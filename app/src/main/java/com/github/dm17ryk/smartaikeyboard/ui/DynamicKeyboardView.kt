@@ -5,74 +5,48 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.view.*
+import android.widget.*
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import kotlin.math.max
 
-/**
- * Рендер клавиатуры:
- * - Ровные колонки внутри каждого ряда.
- * - Верхний числовой ряд всегда 10 колонок.
- * - Последний буквенный ряд: ⇧ | центр букв | ⌫ (⇧ и ⌫ занимают по 1 колонке).
- * - На каждой буквенной клавише отображается маленький alt-хинт (первый элемент из lp в XML).
- * - Тап: показываем single-превью над клавишей и печатаем основную букву.
- * - Long-press: всплывает полоса вариантов из lp; выбор — горизонтальным движением, коммит по отпусканию.
- */
 class DynamicKeyboardView(
     private val context: Context,
     private val onKey: (KeyEvent) -> Unit
 ) {
-
     enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER }
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
 
-    /** Состояние Shift (caps one-shot). Управляет регистром основной метки и вывода. */
-    var isShift: Boolean = false
-        set(value) {
-            field = value
-            refreshLabels()
-        }
+    private final var defaultSinglePreviewDurationMs: Long = 200L
 
-    /** Надпись на кнопке смены языка в нижнем ряду. */
+    var isShift = false
+        set(value) { field = value; refreshLabels() }
+
     var langLabel: String = "EN"
 
     private var root: LinearLayout? = null
 
-    /** Храним ссылки на текстовые метки, чтобы быстро обновлять их при смене Shift. */
+    // Храним ссылки на метки, чтобы обновлять регистры
     private data class LetterViews(
         val root: FrameLayout,
-        val mainLabel: TextView,    // большая метка по центру
-        val altLabel: TextView?,    // маленькая метка вверху-справа (может быть null)
-        val base: String,           // исходная буква из XML (label)
-        val altBase: String?,       // первый элемент из lp (как отображаемый хинт)
-        val spec: KeySpec           // сам KeySpec (нужен для набора опций lp)
+        val mainLabel: TextView,
+        val altLabel: TextView?,
+        val base: String,
+        val altBase: String?,
+        val spec: KeySpec
     )
-
     private val letterViews = mutableListOf<LetterViews>()
     private val specialButtons = mutableMapOf<SpecialKey, Button>()
 
-    // Превью/меню вариантов
+    // Popup + таймеры
     private val popup = KeyPopup(context)
     private val handler = Handler(Looper.getMainLooper())
+    private val hidePopupRunnable = Runnable { popup.hideAll() }
 
-    // ---- utils ----
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
-    // =====================================================================
-    // Public API
-    // =====================================================================
-
-    /**
-     * Построить вью клавиатуры внутри данного контейнера по спецификации.
-     */
+    // ---------- Публичный API ----------
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
         container.removeAllViews()
         root = container
@@ -84,39 +58,34 @@ class DynamicKeyboardView(
         val gap = dp(4)
         val halfGap = gap / 2
 
-        // ---------------- Row 0: числовой (всегда 10 колонок) ----------------
-        val numbers = spec.rows.firstOrNull()
-        if (numbers != null) {
-            val row0 = LinearLayout(context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, keyH
-                )
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            // На цифрах alt-хинт не рисуем и long-press не даём (при необходимости — добавим позже)
-            numbers.keys.forEach { k ->
-                val cell = makeKeyCell(
-                    label = k.label,
-                    alt = null,
-                    onTap = { onKey(KeyEvent(text = k.label)) },
-                    onLong = { null } // нет меню
-                )
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = halfGap; rightMargin = halfGap
-                }
-                row0.addView(cell.root, lp)
-                letterViews.add(cell)
-            }
-            container.addView(row0)
+        // ------- Row 0: Числа — всегда 10 плиток -------
+        val numbers = spec.rows.first()
+        val row0 = LinearLayout(context).apply {
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, keyH
+            )
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
+        numbers.keys.forEach { k ->
+            val cell = makeKeyCell(
+                k,
+                isRu = false, // alt у чисел пока не используем
+                singlePreviewDurationMs = defaultSinglePreviewDurationMs
+            )
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                leftMargin = halfGap; rightMargin = halfGap
+            }
+            row0.addView(cell.root, lp)
+            letterViews.add(cell)
+        }
+        container.addView(row0)
 
-        // ---------------- Буквенные ряды ----------------
-        // Для выравнивания задаём "целевое" число колонок на ряд: EN → 10/9/9, RU → 11/11/11
+        // ------- Буквенные ряды -------
         val isRu = isRuLayout(spec)
         val totalColsRow1 = if (isRu) 11 else 10
         val totalColsRow2 = if (isRu) 11 else 9
-        val totalColsRow3 = if (isRu) 11 else 9 // (⇧ + letters + ⌫) суммарно
+        val totalColsRow3 = if (isRu) 11 else 9 // ⇧ + letters + ⌫
 
         spec.rows.drop(1).forEachIndexed { idx, row ->
             val targetCols = when (idx) {
@@ -134,7 +103,7 @@ class DynamicKeyboardView(
             }
 
             if (idx == 2) {
-                // Последний буквенный ряд: ⇧ | pad | letters | pad | ⌫  (в сумме targetCols)
+                // Последняя буквеная: ⇧ | pads | letters | pads | ⌫
                 val lettersCount = row.keys.size
                 val extra = targetCols - lettersCount - 2
                 val padL = max(0, extra / 2)
@@ -144,16 +113,7 @@ class DynamicKeyboardView(
 
                 repeat(padL) { addSpacer(rowView, halfGap) }
                 row.keys.forEach { k ->
-                    val cell = makeKeyCell(
-                        label = k.label,
-                        alt = hintFrom(k),
-                        onTap = { onKey(KeyEvent(text = outputFor(k.label))) },
-                        onLong = {
-                            val opts = optionsFrom(k)
-                            if (opts.isEmpty()) null else opts
-                        },
-                        keySpec = k
-                    )
+                    val cell = makeKeyCell(k, isRu, singlePreviewDurationMs = defaultSinglePreviewDurationMs)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -164,7 +124,7 @@ class DynamicKeyboardView(
 
                 addSpecialColumn(rowView, SpecialKey.DELETE, "⌫", halfGap)
             } else {
-                // Обычная буквенная строка: pad | letters | pad  (до targetCols)
+                // Обычная: pads | letters | pads до targetCols
                 val lettersCount = row.keys.size
                 val extra = targetCols - lettersCount
                 val padL = max(0, extra / 2)
@@ -172,16 +132,7 @@ class DynamicKeyboardView(
 
                 repeat(padL) { addSpacer(rowView, halfGap) }
                 row.keys.forEach { k ->
-                    val cell = makeKeyCell(
-                        label = k.label,
-                        alt = hintFrom(k),
-                        onTap = { onKey(KeyEvent(text = outputFor(k.label))) },
-                        onLong = {
-                            val opts = optionsFrom(k)
-                            if (opts.isEmpty()) null else opts
-                        },
-                        keySpec = k
-                    )
+                    val cell = makeKeyCell(k, isRu, singlePreviewDurationMs = defaultSinglePreviewDurationMs)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -194,7 +145,7 @@ class DynamicKeyboardView(
             container.addView(rowView)
         }
 
-        // ---------------- Нижний служебный ряд ----------------
+        // ------- Нижний ряд: LANG | SPACE | ENTER -------
         val bottom = LinearLayout(context).apply {
             layoutParams = ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
@@ -210,86 +161,72 @@ class DynamicKeyboardView(
         refreshLabels()
     }
 
-    // =====================================================================
-    // Построение ячеек
-    // =====================================================================
-
-    /**
-     * Создать буквенную/символьную ячейку с фоном‑кнопкой, основной меткой и alt‑хинтом.
-     *
-     * @param label   основной символ (из XML)
-     * @param alt     маленький хинт (первый элемент lp) — может быть null
-     * @param onTap   действие по короткому нажатию (обычно вставка label)
-     * @param onLong  возвращает список опций для long‑press меню или null/пусто, если меню не нужно
-     * @param keySpec исходный KeySpec (храним для обновления меток)
-     */
+    // ---------- Создание буквенной ячейки с превью/меню ----------
     private fun makeKeyCell(
-        label: String,
-        alt: String?,
-        onTap: () -> Unit,
-        onLong: (() -> List<String>?)?,
-        keySpec: KeySpec? = null
+        k: KeySpec,
+        isRu: Boolean,
+        singlePreviewDurationMs: Long
     ): LetterViews {
-        // фон-кнопка (даёт ripple/нажатие)
+        val altHint = hintFrom(k)
+
         val buttonBg = styledButtonBg()
         val cell = FrameLayout(context)
-
-        // основная метка
         val tvMain = TextView(context).apply {
             setTextColor(0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
-            text = label
+            text = k.label
             gravity = Gravity.CENTER
         }
-
-        // alt‑подсказка (верх‑право), синим
-        val tvAlt = alt?.let {
+        val tvAlt = altHint?.let {
             TextView(context).apply {
-                setTextColor(0xFF4FC3F7.toInt()) // голубой как в референсе
+                setTextColor(0xFF4FC3F7.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 text = it
             }
         }
 
-        // иерархия
-        cell.addView(
-            buttonBg,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        cell.addView(
-            tvMain,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        cell.addView(buttonBg, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        cell.addView(tvMain, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         tvAlt?.let {
             val lpAlt = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                val m = dp(4); setMargins(m, m, m, m)
+                val m = dp(4)
+                setMargins(m, m, m, m)
             }
             cell.addView(it, lpAlt)
         }
 
-        // touch‑логика: single preview + возможное переключение в multi
+        // touch logic: preview + long-press options
         val longPressDelay = 300L
         var longTriggered = false
         var options: List<String> = emptyList()
 
         val longPressRunnable = Runnable {
-            val opts = onLong?.invoke() ?: emptyList()
+            // переключаемся на меню вариантов
+            val opts = optionsFrom(k)
             longTriggered = true
-            options = opts.ifEmpty { listOf(outputFor(label)) }
-            popup.showMulti(cell, options, 0)  // даже один — показываем
+            options = if (opts.isEmpty()) listOf(outputFor(k.label)) else opts
+            popup.showMulti(cell, options, 0)
         }
 
-
-        buttonBg.setOnTouchListener { v, ev ->
+        buttonBg.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // любое новое касание — отменяем отложенное скрытие предыдущего single
+                    handler.removeCallbacks(hidePopupRunnable)
                     longTriggered = false
-                    popup.showSingle(cell, outputFor(label))
+                    options = emptyList()
+                    // показываем single превью
+                    popup.showSingle(cell, outputFor(k.label))
+                    // планируем переход в long-press
                     handler.postDelayed(longPressRunnable, longPressDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -297,34 +234,32 @@ class DynamicKeyboardView(
                         popup.selectByTouchX(cell, ev.rawX)
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longPressRunnable)
                     if (longTriggered && options.isNotEmpty()) {
-                        val chosen = popup.getSelected()
-                        if (chosen != null) onKey(KeyEvent(text = chosen))
+                        // Коммит выбранного и СРАЗУ закрыть бабл (фикс бага)
+                        popup.getSelected()?.let { onKey(KeyEvent(text = it)) }
+                        popup.hideAll()
                     } else {
-                        onTap()
+                        // Короткий тап: коммит буквы и оставить single еще на ~0.5s
+                        onKey(KeyEvent(text = outputFor(k.label)))
+                        handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // Любой cancel — всё прячем немедленно
+                    handler.removeCallbacks(longPressRunnable)
+                    handler.removeCallbacks(hidePopupRunnable)
                     popup.hideAll()
                 }
             }
             true
         }
 
-        return LetterViews(
-            root = cell,
-            mainLabel = tvMain,
-            altLabel = tvAlt,
-            base = label,
-            altBase = alt,
-            spec = keySpec ?: KeySpec(label)
-        )
+        return LetterViews(cell, tvMain, tvAlt, base = k.label, altBase = altHint, spec = k)
     }
 
-    // =====================================================================
-    // Вспомогательные строители рядов / кнопок
-    // =====================================================================
-
+    // ---------- Вспомогательные сборщики рядов/кнопок ----------
     private fun addSpacer(row: LinearLayout, halfGap: Int) {
         val v = View(context)
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
@@ -338,7 +273,7 @@ class DynamicKeyboardView(
             text = label
             setOnClickListener { onKey(KeyEvent(special = which)) }
         }
-        b.minWidth = dp(44) // спец-клавиши не становятся уж слишком узкими
+        b.minWidth = dp(44)
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
             leftMargin = halfGap; rightMargin = halfGap
         }
@@ -380,7 +315,6 @@ class DynamicKeyboardView(
         setPadding(0, 0, 0, 0)
     }
 
-    /** Фон‑кнопка без текста — используется внутри LetterViews как кликабельный слой. */
     private fun styledButtonBg(): Button = Button(context).apply {
         text = ""
         setBackgroundColor(0xFF444444.toInt())
@@ -388,21 +322,10 @@ class DynamicKeyboardView(
         setPadding(0, 0, 0, 0)
     }
 
-    // =====================================================================
-    // Лейблы и вывод с учётом Shift
-    // =====================================================================
-
+    // ---------- Регистры / подписи ----------
     private fun displayMain(text: String): String =
         if (isShift) text.uppercase() else text.lowercase()
 
-    private fun applyShiftIfLetter(s: String): String {
-        // Если строка состоит из одной буквы — поднимаем/опускаем регистр по Shift.
-        return if (s.length == 1 && s[0].isLetter()) {
-            if (isShift) s.uppercase() else s.lowercase()
-        } else s
-    }
-
-    /** Обновить метки на всех буквенных клавишах (регистр + alt, если он буквенный). */
     private fun refreshLabels() {
         letterViews.forEach { v ->
             v.mainLabel.text = displayMain(v.base)
@@ -417,37 +340,18 @@ class DynamicKeyboardView(
         specialButtons[SpecialKey.LANG]?.text = langLabel
     }
 
-    // =====================================================================
-    // Разбор XML-атрибутов lp (универсально для всех языков)
-    // =====================================================================
-
-    /** Маленький хинт на клавише — это первый элемент списка lp, если он задан. */
+    // ---------- Разбор alt из XML ----------
     private fun hintFrom(k: KeySpec): String? =
-        k.longPress
-            ?.split(',')
-            ?.map { it.trim() }
-            ?.firstOrNull()
-            ?.takeIf { it.isNotEmpty() }
+        k.longPress?.split(',')?.map { it.trim() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
 
-    /** Полный список опций для long‑press — все элементы lp, если заданы. */
     private fun optionsFrom(k: KeySpec): List<String> =
-        k.longPress
-            ?.split(',')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
+        k.longPress?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
 
-    // =====================================================================
-    // Эвристики компоновки
-    // =====================================================================
-
-    /** Простейшая эвристика распознать RU: первая буквенная строка содержит >10 клавиш (11). */
     private fun isRuLayout(spec: KeyboardSpec): Boolean {
         val row1 = spec.rows.getOrNull(1) ?: return false
         return row1.keys.size > 10
     }
 
-    /** Вычислить итоговый вывод для основной буквы с учётом Shift. */
     private fun outputFor(base: String): String =
         if (isShift) base.uppercase() else base
 }
