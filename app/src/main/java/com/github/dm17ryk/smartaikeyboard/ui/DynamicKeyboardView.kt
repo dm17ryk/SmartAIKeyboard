@@ -102,7 +102,6 @@ class DynamicKeyboardView(
         if (!isShiftActive()) return alt
         val cp = alt.codePointCount(0, alt.length)
         if (cp == 1) {
-            // единичный символ — если буква, апперкасим
             val ch = alt.codePointAt(0)
             if (Character.isLetter(ch)) {
                 return toUpper(alt)
@@ -243,9 +242,9 @@ class DynamicKeyboardView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = gap/2, rightM = gap/2)
-        addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = gap/2, rightM = gap/2)
-        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = gap/2, rightM = gap/2)
+        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
 
         refreshLabels()
@@ -420,7 +419,7 @@ class DynamicKeyboardView(
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(b) // первый тап
+                    doHapticTap(b) // первый тик
                     isDown = true
                     onKey(KeyEvent(special = SpecialKey.DELETE))
                     handler.postDelayed(repeatRunnable, initialDelay)
