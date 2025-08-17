@@ -64,7 +64,6 @@ class LlmKeyboardService : InputMethodService() {
             null -> {
                 val out = ev.text ?: return
                 ic.commitText(out, 1)
-                if (dyn.isShift) dyn.isShift = false // одноразовый шифт
             }
         }
     }

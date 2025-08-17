@@ -7,8 +7,11 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
+import androidx.appcompat.widget.AppCompatImageButton
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
+import java.util.Locale
 import kotlin.math.max
 
 class DynamicKeyboardView(
@@ -18,16 +21,30 @@ class DynamicKeyboardView(
     enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER }
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
 
-    private final var defaultSinglePreviewDurationMs: Long = 200L
+    // ---------- Shift state ----------
+    private enum class ShiftMode { OFF, ONE_SHOT, LOCKED }
+    private var shiftMode: ShiftMode = ShiftMode.OFF
 
-    var isShift = false
-        set(value) { field = value; refreshLabels() }
+    // единая точка изменения режима (иконки + метки обновляются всегда)
+    private fun setShiftMode(newMode: ShiftMode) {
+        if (shiftMode == newMode) return
+        shiftMode = newMode
+        refreshLabels() // обновляет и ⇧, и буквы
+    }
+
+    private fun isShiftActive(): Boolean = shiftMode != ShiftMode.OFF
+
+    // внешний флаг — оставлен для совместимости; ONE_SHOT при true
+    var isShift: Boolean
+        get() = isShiftActive()
+        set(value) {
+            setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF)
+        }
 
     var langLabel: String = "EN"
 
     private var root: LinearLayout? = null
 
-    // хранение ссылок для обновления подписей
     private data class LetterViews(
         val root: FrameLayout,
         val mainLabel: TextView,
@@ -37,28 +54,36 @@ class DynamicKeyboardView(
         val spec: KeySpec
     )
     private val letterViews = mutableListOf<LetterViews>()
-    private val specialButtons = mutableMapOf<SpecialKey, Button>()
+    private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
+    private val specialIconButtons = mutableMapOf<SpecialKey, AppCompatImageButton>()
 
-    // popup + таймеры
+    // popup
     private val popup = KeyPopup(context)
     private val handler = Handler(Looper.getMainLooper())
     private val hidePopupRunnable = Runnable { popup.hideAll() }
 
+    // настраиваемая задержка однострочного превью
+    var defaultSinglePreviewDurationMs: Long = 150L
+
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
-    // ---------- публичный API ----------
+    // ---------- API ----------
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
         container.removeAllViews()
         root = container
         letterViews.clear()
-        specialButtons.clear()
+        specialTextButtons.clear()
+        specialIconButtons.clear()
+
+        // общий фон темнее, чтобы спец-клавиши не сливались
+        container.setBackgroundColor(0xFF111111.toInt())
 
         val rowTop = dp(6)
         val keyH = dp(48)
         val gap = dp(4)
         val halfGap = gap / 2
 
-        // ------- Row 0: Числа — всегда 10 плиток -------
+        // числа — фиксированный ряд
         val numbers = spec.rows.first()
         val row0 = LinearLayout(context).apply {
             layoutParams = ViewGroup.MarginLayoutParams(
@@ -68,11 +93,7 @@ class DynamicKeyboardView(
             gravity = Gravity.CENTER
         }
         numbers.keys.forEach { k ->
-            val cell = makeKeyCell(
-                k,
-                isRu = false, // у чисел alt-меню пока не используем
-                singlePreviewDurationMs = defaultSinglePreviewDurationMs
-            )
+            val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                 leftMargin = halfGap; rightMargin = halfGap
             }
@@ -81,7 +102,7 @@ class DynamicKeyboardView(
         }
         container.addView(row0)
 
-        // ------- Буквенные ряды -------
+        // буквенные ряды
         val isRu = isRuLayout(spec)
         val totalColsRow1 = if (isRu) 11 else 10
         val totalColsRow2 = if (isRu) 11 else 9
@@ -103,17 +124,17 @@ class DynamicKeyboardView(
             }
 
             if (idx == 2) {
-                // Последняя буквеная: ⇧ | pads | letters | pads | ⌫
+                // последняя строка: ⇧ | (пустые) | буквы | (пустые) | ⌫
                 val lettersCount = row.keys.size
                 val extra = targetCols - lettersCount - 2
                 val padL = max(0, extra / 2)
                 val padR = max(0, extra - padL)
 
-                addSpecialColumn(rowView, SpecialKey.SHIFT, "⇧", halfGap)
+                addShiftColumn(rowView, halfGap)
 
                 repeat(padL) { addSpacer(rowView, halfGap) }
                 row.keys.forEach { k ->
-                    val cell = makeKeyCell(k, isRu, singlePreviewDurationMs = defaultSinglePreviewDurationMs)
+                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -122,9 +143,8 @@ class DynamicKeyboardView(
                 }
                 repeat(padR) { addSpacer(rowView, halfGap) }
 
-                addSpecialColumn(rowView, SpecialKey.DELETE, "⌫", halfGap) // автоповтор на удержании реализован внутри
+                addDeleteColumn(rowView, halfGap)
             } else {
-                // Обычная: pads | letters | pads до targetCols
                 val lettersCount = row.keys.size
                 val extra = targetCols - lettersCount
                 val padL = max(0, extra / 2)
@@ -132,7 +152,7 @@ class DynamicKeyboardView(
 
                 repeat(padL) { addSpacer(rowView, halfGap) }
                 row.keys.forEach { k ->
-                    val cell = makeKeyCell(k, isRu, singlePreviewDurationMs = defaultSinglePreviewDurationMs)
+                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -145,7 +165,7 @@ class DynamicKeyboardView(
             container.addView(rowView)
         }
 
-        // ------- Нижний ряд: LANG | SPACE | ENTER -------
+        // нижний ряд: LANG | SPACE | ENTER
         val bottom = LinearLayout(context).apply {
             layoutParams = ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
@@ -153,18 +173,17 @@ class DynamicKeyboardView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addSpecialFixed(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
-        addSpecialWeighted(bottom, SpecialKey.SPACE, "␣", 1f, leftM = halfGap, rightM = halfGap)
-        addSpecialFixed(bottom, SpecialKey.ENTER, "↵", fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
 
         refreshLabels()
     }
 
-    // ---------- создание буквенной ячейки с превью/меню ----------
+    // ---------- создание ячейки буквы ----------
     private fun makeKeyCell(
         k: KeySpec,
-        isRu: Boolean,
         singlePreviewDurationMs: Long
     ): LetterViews {
         val altHint = hintFrom(k)
@@ -204,7 +223,7 @@ class DynamicKeyboardView(
             cell.addView(it, lpAlt)
         }
 
-        // touch logic: preview + long-press options
+        // жесты
         val longPressDelay = 300L
         var longTriggered = false
         var options: List<String> = emptyList()
@@ -237,8 +256,11 @@ class DynamicKeyboardView(
                     if (longTriggered && options.isNotEmpty()) {
                         popup.getSelected()?.let { onKey(KeyEvent(text = it)) }
                         popup.hideAll()
+                        // только ONE_SHOT гасим
+                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
                     } else {
                         onKey(KeyEvent(text = labelForTap()))
+                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
@@ -254,7 +276,92 @@ class DynamicKeyboardView(
         return LetterViews(cell, tvMain, tvAlt, base = k.label, altBase = altHint, spec = k)
     }
 
-    // ---------- вспомогательные сборщики рядов/кнопок ----------
+    // ---------- спецклавиши ----------
+    private fun addShiftColumn(row: LinearLayout, halfGap: Int) {
+        val b = iconButton()
+        applyShiftVisual(b)
+
+        val longDelay = 250L
+        var pressed = false
+        var longFired = false
+
+        val longRunnable = Runnable {
+            if (!pressed) return@Runnable
+            longFired = true
+            // toggle CAPS LOCK
+            setShiftMode(if (shiftMode == ShiftMode.LOCKED) ShiftMode.OFF else ShiftMode.LOCKED)
+        }
+
+        b.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pressed = true
+                    longFired = false
+                    handler.postDelayed(longRunnable, longDelay)
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longRunnable)
+                    if (!longFired) {
+                        // короткий тап: OFF <-> ONE_SHOT ; LOCKED -> OFF
+                        when (shiftMode) {
+                            ShiftMode.OFF -> setShiftMode(ShiftMode.ONE_SHOT)
+                            ShiftMode.ONE_SHOT -> setShiftMode(ShiftMode.OFF)
+                            ShiftMode.LOCKED -> setShiftMode(ShiftMode.OFF)
+                        }
+                    }
+                    pressed = false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longRunnable)
+                    pressed = false
+                }
+            }
+            true
+        }
+
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+            leftMargin = halfGap; rightMargin = halfGap
+        }
+        row.addView(b, lp)
+        specialIconButtons[SpecialKey.SHIFT] = b
+    }
+
+    private fun addDeleteColumn(row: LinearLayout, halfGap: Int) {
+        val b = iconButton().apply { setImageResource(R.drawable.ic_backspace_24) }
+        val initialDelay = 350L
+        val repeatDelay = 60L
+
+        var isDown = false
+        val repeatRunnable = object : Runnable {
+            override fun run() {
+                if (!isDown) return
+                onKey(KeyEvent(special = SpecialKey.DELETE))
+                handler.postDelayed(this, repeatDelay)
+            }
+        }
+
+        b.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    isDown = true
+                    onKey(KeyEvent(special = SpecialKey.DELETE)) // первый удаляем сразу
+                    handler.postDelayed(repeatRunnable, initialDelay)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDown = false
+                    handler.removeCallbacks(repeatRunnable)
+                }
+            }
+            true
+        }
+
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+            leftMargin = halfGap; rightMargin = halfGap
+        }
+        row.addView(b, lp)
+        specialIconButtons[SpecialKey.DELETE] = b
+    }
+
     private fun addSpacer(row: LinearLayout, halfGap: Int) {
         val v = View(context)
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
@@ -263,53 +370,8 @@ class DynamicKeyboardView(
         row.addView(v, lp)
     }
 
-    private fun addSpecialColumn(row: LinearLayout, which: SpecialKey, label: String, halfGap: Int) {
-        val b = styledKey().apply { text = label }
-
-        // === Спецобработка для DELETE: автоповтор при удержании ===
-        if (which == SpecialKey.DELETE) {
-            val initialDelay = 350L   // пауза перед началом автоповтора
-            val repeatDelay = 60L     // интервал автоповтора
-
-            var isDown = false
-            val repeatRunnable = object : Runnable {
-                override fun run() {
-                    if (!isDown) return
-                    onKey(KeyEvent(special = which))
-                    handler.postDelayed(this, repeatDelay)
-                }
-            }
-
-            b.setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        isDown = true
-                        // сразу удаляем один символ, как на обычном тапе
-                        onKey(KeyEvent(special = which))
-                        // планируем автоповтор
-                        handler.postDelayed(repeatRunnable, initialDelay)
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        isDown = false
-                        handler.removeCallbacks(repeatRunnable)
-                    }
-                }
-                true
-            }
-        } else {
-            // остальные спецклавиши — обычный клик
-            b.setOnClickListener { onKey(KeyEvent(special = which)) }
-        }
-
-        b.minWidth = dp(44)
-        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-            leftMargin = halfGap; rightMargin = halfGap
-        }
-        row.addView(b, lp)
-        specialButtons[which] = b
-    }
-
-    private fun addSpecialFixed(parent: LinearLayout, which: SpecialKey, label: String, fixedDp: Int, leftM: Int, rightM: Int) {
+    // нижний ряд helpers
+    private fun addSpecialFixedText(parent: LinearLayout, which: SpecialKey, label: String, fixedDp: Int, leftM: Int, rightM: Int) {
         val b = styledKey().apply {
             text = label
             setOnClickListener { onKey(KeyEvent(special = which)) }
@@ -318,10 +380,10 @@ class DynamicKeyboardView(
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
-        specialButtons[which] = b
+        specialTextButtons[which] = b
     }
 
-    private fun addSpecialWeighted(parent: LinearLayout, which: SpecialKey, label: String, weight: Float, leftM: Int, rightM: Int) {
+    private fun addSpecialWeightedText(parent: LinearLayout, which: SpecialKey, label: String, weight: Float, leftM: Int, rightM: Int) {
         val b = styledKey().apply {
             text = label
             setOnClickListener { onKey(KeyEvent(special = which)) }
@@ -330,12 +392,25 @@ class DynamicKeyboardView(
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
-        specialButtons[which] = b
+        specialTextButtons[which] = b
     }
 
+    private fun addSpecialFixedIcon(parent: LinearLayout, which: SpecialKey, resId: Int, fixedDp: Int, leftM: Int, rightM: Int) {
+        val b = iconButton().apply {
+            setImageResource(resId)
+            setOnClickListener { onKey(KeyEvent(special = which)) }
+        }
+        val lp = LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            leftMargin = leftM; rightMargin = rightM
+        }
+        parent.addView(b, lp)
+        specialIconButtons[which] = b
+    }
+
+    // ---------- виджеты ----------
     private fun styledKey(): Button = Button(context).apply {
         setTextColor(0xFFFFFFFF.toInt())
-        setBackgroundColor(0xFF444444.toInt())
+        setBackgroundColor(0xFF222222.toInt()) // спец-клавиши
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
@@ -345,16 +420,28 @@ class DynamicKeyboardView(
 
     private fun styledButtonBg(): Button = Button(context).apply {
         text = ""
-        setBackgroundColor(0xFF444444.toInt())
+        setBackgroundColor(0xFF444444.toInt()) // буквенные
         stateListAnimator = null
         setPadding(0, 0, 0, 0)
     }
 
-    // ---------- регистры / подписи ----------
+    private fun iconButton(): AppCompatImageButton = AppCompatImageButton(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setBackgroundColor(0xFF222222.toInt())
+        imageTintList = null
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        setImageResource(R.drawable.ic_shift_off_24)
+    }
+
+    // ---------- регистр и подписи ----------
+    private fun toUpper(s: String) = s.uppercase(Locale.getDefault())
+    private fun toLower(s: String) = s.lowercase(Locale.getDefault())
+
     private fun displayMain(text: String): String =
-        if (isShift) text.uppercase() else text.lowercase()
+        if (isShiftActive()) toUpper(text) else toLower(text)
 
     private fun refreshLabels() {
+        // буквы
         letterViews.forEach { v ->
             v.mainLabel.text = displayMain(v.base)
             v.altLabel?.let { altTv ->
@@ -364,11 +451,30 @@ class DynamicKeyboardView(
                 }
             }
         }
-        specialButtons[SpecialKey.SHIFT]?.alpha = if (isShift) 1.0f else 0.85f
-        specialButtons[SpecialKey.LANG]?.text = langLabel
+        // иконка ⇧
+        specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
+        // подпись языка
+        specialTextButtons[SpecialKey.LANG]?.text = langLabel
     }
 
-    // ---------- разбор alt из XML ----------
+    private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
+        when (shiftMode) {
+            ShiftMode.OFF -> {
+                shiftBtn.setImageResource(R.drawable.ic_shift_off_24)
+                shiftBtn.alpha = 0.95f
+            }
+            ShiftMode.ONE_SHOT -> {
+                shiftBtn.setImageResource(R.drawable.ic_shift_on_24)
+                shiftBtn.alpha = 1.0f
+            }
+            ShiftMode.LOCKED -> {
+                shiftBtn.setImageResource(R.drawable.ic_capslock_24)
+                shiftBtn.alpha = 1.0f
+            }
+        }
+    }
+
+    // ---------- alt из XML ----------
     private fun hintFrom(k: KeySpec): String? =
         k.longPress?.split(',')?.map { it.trim() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
 
@@ -381,5 +487,5 @@ class DynamicKeyboardView(
     }
 
     private fun outputFor(base: String): String =
-        if (isShift) base.uppercase() else base
+        if (isShiftActive()) toUpper(base) else base
 }
