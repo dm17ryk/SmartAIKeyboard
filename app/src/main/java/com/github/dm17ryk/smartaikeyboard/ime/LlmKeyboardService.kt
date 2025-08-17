@@ -22,6 +22,11 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        val sysLang = resources.configuration.locales[0].language
+        currentLang = when (sysLang) {
+            "ru" -> Lang.RU
+            else -> Lang.EN
+        }
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
     }
 

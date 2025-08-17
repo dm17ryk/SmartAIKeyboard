@@ -3,16 +3,10 @@
     android:settingsActivity="com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity"
     android:isDefault="false">
 
-    <!-- Подтипы раскладок: можно переключаться жестом/кнопкой -->
     <subtype
-        android:label="@string/subtype_ru"
-        android:imeSubtypeLocale="ru_RU"
+        android:label="@string/app_name"
+        android:subtypeLocale="auto"
         android:imeSubtypeMode="keyboard"
-        android:isAsciiCapable="true" />
-
-    <subtype
-        android:label="@string/subtype_en"
-        android:imeSubtypeLocale="en_US"
-        android:imeSubtypeMode="keyboard"
-        android:isAsciiCapable="true" />
+        android:isAsciiCapable="true"
+        android:overridesImplicitlyEnabledSubtype="true" />
 </input-method>
