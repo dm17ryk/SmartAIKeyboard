@@ -30,7 +30,6 @@ class DynamicKeyboardView(
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
 
     // ---------- Haptics ----------
-    /** глобальный переключатель вибрации */
     var hapticsEnabled: Boolean = true
 
     private fun doHapticTap(v: View) {
@@ -52,10 +51,9 @@ class DynamicKeyboardView(
         shiftMode = newMode
         refreshLabels()
     }
-
     private fun isShiftActive(): Boolean = shiftMode != ShiftMode.OFF
 
-    // совместимость со старым кодом (ONE_SHOT при true)
+    // совместимость со старым кодом (true == ONE_SHOT)
     var isShift: Boolean
         get() = isShiftActive()
         set(value) { setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF) }
@@ -85,6 +83,60 @@ class DynamicKeyboardView(
     var defaultSinglePreviewDurationMs: Long = 150L
 
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
+
+    // ---------- регистр/трансформация ----------
+    private val locale: Locale = Locale.getDefault()
+
+    private fun toUpper(s: String) = s.uppercase(locale)
+    private fun toLower(s: String) = s.lowercase(locale)
+
+    /** основной текст на кнопке */
+    private fun displayMain(text: String): String =
+        if (isShiftActive()) toUpper(text) else toLower(text)
+
+    /**
+     * ALT-символ в подсказке (верхний правый) и в попапе.
+     * Шифтуем **только буквенные** (один юникод-символ).
+     */
+    private fun displayAlt(alt: String): String {
+        if (!isShiftActive()) return alt
+        val cp = alt.codePointCount(0, alt.length)
+        if (cp == 1) {
+            // единичный символ — если буква, апперкасим
+            val ch = alt.codePointAt(0)
+            if (Character.isLetter(ch)) {
+                return toUpper(alt)
+            }
+        }
+        return alt
+    }
+
+    /** выходной текст для печати по короткому тапу */
+    private fun outputFor(base: String): String =
+        if (isShiftActive()) toUpper(base) else base
+
+    // ---------- ПЕРЕРИСОВКА ПОДПИСЕЙ (ВОЗВРАЩЁННАЯ ФУНКЦИЯ) ----------
+    private fun refreshLabels() {
+        // Обновляем буквы на всех клавишах с учётом текущего шифта
+        letterViews.forEach { v ->
+            // основной символ
+            v.mainLabel.text = displayMain(v.base)
+
+            // подсказка ALT в правом верхнем (если она буквенная — тоже шифтуем)
+            v.altLabel?.let { altTv ->
+                val rawAlt = v.altBase
+                if (!rawAlt.isNullOrEmpty()) {
+                    altTv.text = displayAlt(rawAlt)
+                }
+            }
+        }
+
+        // Иконка шифта (OFF / ONE_SHOT / LOCKED)
+        specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
+
+        // Текст на кнопке языка
+        specialTextButtons[SpecialKey.LANG]?.text = langLabel
+    }
 
     // ---------- API ----------
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
@@ -191,9 +243,9 @@ class DynamicKeyboardView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
-        addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = halfGap, rightM = halfGap)
-        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = gap/2, rightM = gap/2)
+        addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = gap/2, rightM = gap/2)
+        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = gap/2, rightM = gap/2)
         container.addView(bottom)
 
         refreshLabels()
@@ -204,7 +256,8 @@ class DynamicKeyboardView(
         k: KeySpec,
         singlePreviewDurationMs: Long
     ): LetterViews {
-        val altHint = hintFrom(k)
+        val altHintRaw = hintFrom(k)
+        val altHint = altHintRaw?.let { displayAlt(it) }
 
         val buttonBg = styledButtonBg()
         val cell = FrameLayout(context)
@@ -246,10 +299,14 @@ class DynamicKeyboardView(
         var options: List<String> = emptyList()
 
         val longPressRunnable = Runnable {
-            val opts = optionsFrom(k)
+            val raw = optionsFrom(k)
             longTriggered = true
-            options = if (opts.isEmpty()) listOf(outputFor(k.label)) else opts
-            doHapticLong(buttonBg)           // haptic: long-press распознан
+            // если альтернатив нет — показываем базовую (с учётом шифта)
+            val baseAsOption = listOf(outputFor(k.label))
+            val prepared = if (raw.isEmpty()) baseAsOption else raw
+            // ШИФТУЕМ АЛЬТЫ для отображения/выхода
+            options = prepared.map { displayAlt(it) }
+            doHapticLong(buttonBg)
             popup.showMulti(cell, options, 0)
         }
 
@@ -258,7 +315,7 @@ class DynamicKeyboardView(
         buttonBg.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(buttonBg)     // haptic: короткий тап
+                    doHapticTap(buttonBg)
                     handler.removeCallbacks(hidePopupRunnable)
                     longTriggered = false
                     options = emptyList()
@@ -291,7 +348,7 @@ class DynamicKeyboardView(
             true
         }
 
-        return LetterViews(cell, tvMain, tvAlt, base = k.label, altBase = altHint, spec = k)
+        return LetterViews(cell, tvMain, tvAlt, base = k.label, altBase = altHintRaw, spec = k)
     }
 
     // ---------- спец-клавиши ----------
@@ -306,14 +363,14 @@ class DynamicKeyboardView(
         val longRunnable = Runnable {
             if (!pressed) return@Runnable
             longFired = true
-            doHapticLong(b) // haptic: long-press на шифте
+            doHapticLong(b)
             setShiftMode(if (shiftMode == ShiftMode.LOCKED) ShiftMode.OFF else ShiftMode.LOCKED)
         }
 
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(b) // haptic: тап по шифту
+                    doHapticTap(b)
                     pressed = true
                     longFired = false
                     handler.postDelayed(longRunnable, longDelay)
@@ -353,6 +410,8 @@ class DynamicKeyboardView(
         val repeatRunnable = object : Runnable {
             override fun run() {
                 if (!isDown) return
+                // Вибрация на каждый тик автоповтора
+                doHapticTap(b)
                 onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
@@ -361,7 +420,7 @@ class DynamicKeyboardView(
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(b) // haptic: тап по backspace
+                    doHapticTap(b) // первый тап
                     isDown = true
                     onKey(KeyEvent(special = SpecialKey.DELETE))
                     handler.postDelayed(repeatRunnable, initialDelay)
@@ -464,27 +523,6 @@ class DynamicKeyboardView(
         setImageResource(R.drawable.ic_shift_off_24)
     }
 
-    // ---------- регистр и подписи ----------
-    private fun toUpper(s: String) = s.uppercase(Locale.getDefault())
-    private fun toLower(s: String) = s.lowercase(Locale.getDefault())
-
-    private fun displayMain(text: String): String =
-        if (isShiftActive()) toUpper(text) else toLower(text)
-
-    private fun refreshLabels() {
-        letterViews.forEach { v ->
-            v.mainLabel.text = displayMain(v.base)
-            v.altLabel?.let { altTv ->
-                val baseAlt = v.altBase
-                if (!baseAlt.isNullOrEmpty() && baseAlt.length == 1 && baseAlt[0].isLetter()) {
-                    altTv.text = displayMain(baseAlt)
-                }
-            }
-        }
-        specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
-        specialTextButtons[SpecialKey.LANG]?.text = langLabel
-    }
-
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
         when (shiftMode) {
             ShiftMode.OFF -> {
@@ -513,7 +551,4 @@ class DynamicKeyboardView(
         val row1 = spec.rows.getOrNull(1) ?: return false
         return row1.keys.size > 10
     }
-
-    private fun outputFor(base: String): String =
-        if (isShiftActive()) toUpper(base) else base
 }
