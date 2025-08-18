@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<keyboard>
+<keyboard label="Ru" name="Русский">
     <!-- Numbers: 10 колонок -->
     <row>
         <key l="1"/><key l="2"/><key l="3"/><key l="4"/><key l="5"/>

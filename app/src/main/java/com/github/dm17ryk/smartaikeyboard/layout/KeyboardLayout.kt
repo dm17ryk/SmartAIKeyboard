@@ -7,13 +7,20 @@ data class KeySpec(
     val label: String,
     val longPress: String? = null // одно значение или список через запятую — пока берем первое
 )
+
 data class RowSpec(val keys: List<KeySpec>)
-data class KeyboardSpec(val rows: List<RowSpec>)
+data class KeyboardSpec(
+    val rows: List<RowSpec>,
+    val label: String = "",
+    val name: String = ""
+)
 
 object KeyboardLoader {
-
     fun load(context: Context, xmlResId: Int): KeyboardSpec {
         val rows = mutableListOf<RowSpec>()
+        var labelAttr: String? = null
+        var nameAttr: String? = null
+
         val parser = context.resources.getXml(xmlResId)
         var event = parser.eventType
         var currentRow: MutableList<KeySpec>? = null
@@ -22,10 +29,17 @@ object KeyboardLoader {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     when (parser.name) {
-                        "row" -> currentRow = mutableListOf()
+                        "keyboard" -> {
+                            // Читаем атрибуты языка из корневого тега
+                            labelAttr = parser.getAttributeValue(null, "label")
+                            nameAttr  = parser.getAttributeValue(null, "name")
+                        }
+                        "row" -> {
+                            currentRow = mutableListOf()
+                        }
                         "key" -> {
-                            val l = parser.getAttributeValue(null, "l") ?: ""
-                            val lp = parser.getAttributeValue(null, "lp") // может быть null
+                            val l  = parser.getAttributeValue(null, "l") ?: ""
+                            val lp = parser.getAttributeValue(null, "lp")
                             currentRow?.add(KeySpec(label = l, longPress = lp))
                         }
                     }
@@ -39,6 +53,6 @@ object KeyboardLoader {
             }
             event = parser.next()
         }
-        return KeyboardSpec(rows)
+        return KeyboardSpec(rows = rows, label = labelAttr ?: "", name = nameAttr ?: "")
     }
 }

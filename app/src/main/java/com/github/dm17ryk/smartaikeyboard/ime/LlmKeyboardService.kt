@@ -16,18 +16,44 @@ class LlmKeyboardService : InputMethodService() {
 
     private var inputView: View? = null
     private lateinit var dyn: DynamicKeyboardView
-    private var currentLang: Lang = Lang.EN
+    //private var currentLang: Lang = Lang.EN
 
-    enum class Lang { EN, RU }
+    //enum class Lang { EN, RU }
+    // Дата-класс для описания языка клавиатуры
+    private data class LanguageSpec(val label: String, val name: String, val resId: Int)
+
+    private lateinit var languages: List<LanguageSpec>
+    private var currentLangIndex: Int = 0
 
     override fun onCreate() {
         super.onCreate()
-        val sysLang = resources.configuration.locales[0].language
-        currentLang = when (sysLang) {
-            "ru" -> Lang.RU
-            else -> Lang.EN
-        }
+        // Инициализируем список языков, доступных через файлы раскладки
+        languages = loadAvailableLanguages()
+        // Выбираем язык по умолчанию на основе системного (если доступен)
+        val sysLang = resources.configuration.locales[0].language // системный код, например "ru" или "en"
+        currentLangIndex = languages.indexOfFirst {
+            it.label.equals(sysLang, ignoreCase = true)
+        }.let { if (it != -1) it else 0 }
+
+        // Инициализируем DynamicKeyboardView с колбэком
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
+    }
+
+    /** Сканирует ресурсы и загружает все раскладки клавиатур */
+    private fun loadAvailableLanguages(): List<LanguageSpec> {
+        val result = mutableListOf<LanguageSpec>()
+        val fields = R.xml::class.java.fields
+        for (field in fields) {
+            val name = field.name
+            if (name.startsWith("layout_")) {
+                val resId = field.getInt(null)
+                // Загружаем раскладку, чтобы получить данные языка
+                val spec = KeyboardLoader.load(this, resId)
+                // Добавляем язык в список
+                result.add(LanguageSpec(spec.label, spec.name, resId))
+            }
+        }
+        return result
     }
 
     override fun onCreateInputView(): View {
@@ -45,12 +71,13 @@ class LlmKeyboardService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     private fun renderCurrentLayout(container: LinearLayout) {
-        val spec = when (currentLang) {
-            Lang.EN -> KeyboardLoader.load(this, R.xml.layout_en_qwerty)
-            Lang.RU -> KeyboardLoader.load(this, R.xml.layout_ru_jcuken)
-        }
-        dyn.langLabel = when (currentLang) { Lang.EN -> "EN"; Lang.RU -> "RU" }
-        dyn.buildInto(container, spec)
+        // Загружаем раскладку для текущего языка по индексу
+        val langSpec = languages[currentLangIndex]
+        val keyboardSpec = KeyboardLoader.load(this, langSpec.resId)
+        // Устанавливаем метку языка на кнопке переключения (например "EN" или "RU")
+        dyn.langLabel = langSpec.label
+        // Строим раскладку в контейнер
+        dyn.buildInto(container, keyboardSpec)
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
@@ -58,17 +85,18 @@ class LlmKeyboardService : InputMethodService() {
         when (ev.special) {
             SpecialKey.SHIFT -> dyn.isShift = !dyn.isShift
             SpecialKey.LANG  -> {
-                currentLang = if (currentLang == Lang.EN) Lang.RU else Lang.EN
+                // Переключаем индекс языка по кругу
+                currentLangIndex = (currentLangIndex + 1) % languages.size
                 dyn.isShift = false
+                // Перерисовываем клавиатуру под новый язык
                 val container = inputView?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
                 renderCurrentLayout(container)
             }
             SpecialKey.SPACE -> ic.commitText(" ", 1)
             SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
-            SpecialKey.ENTER -> sendEnter(ic)
+            SpecialKey.ENTER  -> sendEnter(ic)
             null -> {
-                val out = ev.text ?: return
-                ic.commitText(out, 1)
+                ev.text?.let { ic.commitText(it, 1) }
             }
         }
     }

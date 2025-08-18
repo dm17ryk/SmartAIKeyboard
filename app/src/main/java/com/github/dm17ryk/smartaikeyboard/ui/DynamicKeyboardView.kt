@@ -172,18 +172,12 @@ class DynamicKeyboardView(
         }
         container.addView(row0)
 
-        // буквенные ряды
-        val isRu = isRuLayout(spec)
-        val totalColsRow1 = if (isRu) 11 else 10
-        val totalColsRow2 = if (isRu) 11 else 9
-        val totalColsRow3 = if (isRu) 11 else 9 // ⇧ + letters + ⌫
-
-        spec.rows.drop(1).forEachIndexed { idx, row ->
-            val targetCols = when (idx) {
-                0 -> totalColsRow1
-                1 -> totalColsRow2
-                else -> totalColsRow3
-            }
+        // Буквенные ряды (остальные строки)
+        val letterRows = spec.rows.drop(1)  // все строки кроме первой с цифрами
+        letterRows.forEachIndexed { idx, row ->
+            val isLastRow = (idx == letterRows.lastIndex)
+            // Если это последняя буквенная строка – учитываем 2 спец-клавиши (Shift, Delete)
+            val targetCols = if (isLastRow) row.keys.size + 2 else row.keys.size
 
             val rowView = LinearLayout(context).apply {
                 layoutParams = ViewGroup.MarginLayoutParams(
@@ -192,15 +186,14 @@ class DynamicKeyboardView(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-
-            if (idx == 2) {
+            if (isLastRow) {
+                // Последний ряд: добавляем Shift, затем буквы, затем Delete, с равномерным отступом
                 val lettersCount = row.keys.size
-                val extra = targetCols - lettersCount - 2
+                val extra = targetCols - lettersCount - 2  // свободные колонки для выравнивания
                 val padL = max(0, extra / 2)
                 val padR = max(0, extra - padL)
 
                 addShiftColumn(rowView, halfGap)
-
                 repeat(padL) { addSpacer(rowView, halfGap) }
                 row.keys.forEach { k ->
                     val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
@@ -211,11 +204,11 @@ class DynamicKeyboardView(
                     letterViews.add(cell)
                 }
                 repeat(padR) { addSpacer(rowView, halfGap) }
-
                 addDeleteColumn(rowView, halfGap)
             } else {
+                // Обычный буквенный ряд (без Shift/Delete)
                 val lettersCount = row.keys.size
-                val extra = targetCols - lettersCount
+                val extra = targetCols - lettersCount  // свободные колонки для выравнивания
                 val padL = max(0, extra / 2)
                 val padR = max(0, extra - padL)
 
@@ -230,7 +223,6 @@ class DynamicKeyboardView(
                 }
                 repeat(padR) { addSpacer(rowView, halfGap) }
             }
-
             container.addView(rowView)
         }
 
@@ -242,7 +234,7 @@ class DynamicKeyboardView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addSpecialFixedText(bottom, SpecialKey.LANG, langLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedText(bottom, SpecialKey.LANG, spec.label, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         addSpecialWeightedText(bottom, SpecialKey.SPACE, "␣", 1f, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
