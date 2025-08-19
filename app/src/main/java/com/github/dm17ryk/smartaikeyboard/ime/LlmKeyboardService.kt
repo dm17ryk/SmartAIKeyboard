@@ -25,8 +25,7 @@ class LlmKeyboardService : InputMethodService() {
         super.onCreate()
         languages = loadAvailableLanguages()
         val sysLang = resources.configuration.locales[0].language
-        currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }
-            .let { if (it >= 0) it else 0 }
+        currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
 
         // провайдер подписей языков для бабла на пробеле
@@ -71,17 +70,16 @@ class LlmKeyboardService : InputMethodService() {
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         val ic = currentInputConnection ?: return
         when (ev.special) {
-            SpecialKey.SHIFT -> { /* режим шифта управляется во view */ }
-            SpecialKey.LANG -> { switchLang(+1) }
-            SpecialKey.LANG_PREV -> { switchLang(-1) }
-            SpecialKey.LANG_NEXT -> { switchLang(+1) }
+            SpecialKey.SHIFT -> Unit
+            SpecialKey.LANG,
+            SpecialKey.LANG_NEXT -> switchLang(+1)
+            SpecialKey.LANG_PREV -> switchLang(-1)
             SpecialKey.SPACE -> ic.commitText(" ", 1)
             SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
             SpecialKey.ENTER -> sendEnter(ic)
             null -> {
                 val out = ev.text ?: return
                 ic.commitText(out, 1)
-                // ONE_SHOT сбрасывается внутри view
             }
         }
     }
@@ -94,14 +92,9 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun wrapIndex(i: Int): Int {
-        val n = languages.size
-        var x = i % n
-        if (x < 0) x += n
-        return x
+        val n = languages.size; var x = i % n; if (x < 0) x += n; return x
     }
-
-    private fun LanguageSpec.nameOrLabel(): String =
-        if (name.isNotBlank()) name else label
+    private fun LanguageSpec.nameOrLabel(): String = if (name.isNotBlank()) name else label
 
     private fun sendEnter(ic: InputConnection) {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
