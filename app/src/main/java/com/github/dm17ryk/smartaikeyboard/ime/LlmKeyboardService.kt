@@ -13,7 +13,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView.SpecialKey
 
 class LlmKeyboardService : InputMethodService() {
 
-    private data class LanguageSpec(val label: String, val name: String, val resId: Int)
+    private data class LanguageSpec(val code: String, val label: String, val name: String, val resId: Int)
 
     private lateinit var dyn: DynamicKeyboardView
     private lateinit var languages: List<LanguageSpec>
@@ -24,17 +24,10 @@ class LlmKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         languages = loadAvailableLanguages()
-        val sysLang = resources.configuration.locales[0].language
-        currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
+        val sys = resources.configuration.locales[0].language
+        currentLangIndex = languages.indexOfFirst { it.code.equals(sys, true) }
+            .let { if (it >= 0) it else 0 }
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
-
-        // провайдер подписей языков для бабла на пробеле
-        /*dyn.langPeekProvider = {
-            val prev = languages[wrapIndex(currentLangIndex - 1)].nameOrLabel()
-            val curr = languages[wrapIndex(currentLangIndex)].nameOrLabel()
-            val next = languages[wrapIndex(currentLangIndex + 1)].nameOrLabel()
-            Triple(prev, curr, next)
-        }*/
     }
 
     override fun onCreateInputView(): View {
@@ -53,7 +46,8 @@ class LlmKeyboardService : InputMethodService() {
             if (name.startsWith("layout_")) {
                 val resId = f.getInt(null)
                 val spec = KeyboardLoader.load(this, resId)
-                out.add(LanguageSpec(label = spec.label.ifBlank { name.takeLast(2).uppercase() }, name = spec.name, resId = resId))
+                val code = spec.label.lowercase() // из xml <layout langLabel="En"> ...
+                out.add(LanguageSpec(code = code, label = spec.label, name = spec.name, resId = resId))
             }
         }
         return out
@@ -61,25 +55,46 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun renderCurrentLayout(container: LinearLayout) {
         if (languages.isEmpty()) return
+
+        // перед пересборкой ОБЯЗАТЕЛЬНО отцепляем popup
+        dyn.detachPopups()
+
         val lang = languages[currentLangIndex]
         val spec = KeyboardLoader.load(this, lang.resId)
-        dyn.langLabel = lang.label.ifBlank { lang.name.ifBlank { ".." } }
+
+        dyn.langLabel = lang.label
+        dyn.langName = lang.name
+
+        // провайдер для SPACE бабла
+        dyn.langPeekProvider = {
+            val prev = languages[wrapIndex(currentLangIndex - 1)].name
+            val curr = languages[wrapIndex(currentLangIndex)].name
+            val next = languages[wrapIndex(currentLangIndex + 1)].name
+            Triple(prev, curr, next)
+        }
+
         dyn.buildInto(container, spec)
+    }
+
+    private fun wrapIndex(i: Int): Int {
+        if (languages.isEmpty()) return 0
+        val n = languages.size
+        return ((i % n) + n) % n
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         val ic = currentInputConnection ?: return
         when (ev.special) {
-            SpecialKey.SHIFT -> Unit
-            SpecialKey.LANG,
-            SpecialKey.LANG_NEXT -> switchLang(+1)
-            SpecialKey.LANG_PREV -> switchLang(-1)
-            SpecialKey.SPACE -> ic.commitText(" ", 1)
-            SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
-            SpecialKey.ENTER -> sendEnter(ic)
+            SpecialKey.LANG_PREV -> { switchLang(-1) }
+            SpecialKey.LANG_NEXT -> { switchLang(+1) }
+            SpecialKey.SPACE     -> ic.commitText(" ", 1)
+            SpecialKey.DELETE    -> ic.deleteSurroundingText(1, 0)
+            SpecialKey.ENTER     -> sendEnter(ic)
+            SpecialKey.SHIFT, SpecialKey.LANG -> { /* handled in view */ }
             null -> {
                 val out = ev.text ?: return
                 ic.commitText(out, 1)
+                // ONE_SHOT сбрасывается во view
             }
         }
     }
@@ -90,11 +105,6 @@ class LlmKeyboardService : InputMethodService() {
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         renderCurrentLayout(container)
     }
-
-    private fun wrapIndex(i: Int): Int {
-        val n = languages.size; var x = i % n; if (x < 0) x += n; return x
-    }
-    private fun LanguageSpec.nameOrLabel(): String = if (name.isNotBlank()) name else label
 
     private fun sendEnter(ic: InputConnection) {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
