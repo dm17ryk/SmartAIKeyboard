@@ -29,12 +29,12 @@ class LlmKeyboardService : InputMethodService() {
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
 
         // провайдер подписей языков для бабла на пробеле
-        dyn.langPeekProvider = {
+        /*dyn.langPeekProvider = {
             val prev = languages[wrapIndex(currentLangIndex - 1)].nameOrLabel()
             val curr = languages[wrapIndex(currentLangIndex)].nameOrLabel()
             val next = languages[wrapIndex(currentLangIndex + 1)].nameOrLabel()
             Triple(prev, curr, next)
-        }
+        }*/
     }
 
     override fun onCreateInputView(): View {
