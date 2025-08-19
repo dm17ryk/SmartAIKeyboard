@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
 import com.github.dm17ryk.smartaikeyboard.R
@@ -22,6 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 class DynamicKeyboardView(
     private val context: Context,
@@ -29,6 +31,9 @@ class DynamicKeyboardView(
 ) {
     enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER, LANG_PREV, LANG_NEXT }
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
+
+    /** Поставщик подписей языков для бабла: Triple(prev, current, next) */
+    var langPeekProvider: (() -> Triple<String, String, String>)? = null
 
     // ---------- Haptics ----------
     var hapticsEnabled: Boolean = true
@@ -80,13 +85,13 @@ class DynamicKeyboardView(
     private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
     private val specialIconButtons = mutableMapOf<SpecialKey, AppCompatImageButton>()
 
-    // popup
+    // popup для символов
     private val popup = KeyPopup(context)
     private val handler = Handler(Looper.getMainLooper())
     private val hidePopupRunnable = Runnable { popup.hideAll() }
 
     // задержка превью
-    var defaultSinglePreviewDurationMs: Long = 150L
+    var defaultSinglePreviewDurationMs: Long = 500L
 
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
@@ -437,7 +442,18 @@ class DynamicKeyboardView(
             var downX = 0f
             var downY = 0f
             var swiping = false
-            val swipeThresholdPx = dp(48)
+            val swipeStepPx = dp(48) // порог перелистывания
+            val langBubble = LangSwipeBubble(context)
+
+            fun refreshBubble() {
+                val triple = langPeekProvider?.invoke()
+                if (triple != null) {
+                    langBubble.setLabels("◀  ${triple.first}", triple.second, "${triple.third}  ▶")
+                } else {
+                    langBubble.setLabels("◀", langLabel, "▶")
+                }
+            }
+
             b.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -445,27 +461,36 @@ class DynamicKeyboardView(
                         downX = e.rawX
                         downY = e.rawY
                         swiping = false
-                        // Показать превью пробела
-                        popup.showSingle(v, "␣")
-                        handler.postDelayed(hidePopupRunnable, 500L)
+                        refreshBubble()
+                        langBubble.showAbove(v)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = e.rawX - downX
                         val dy = e.rawY - downY
-                        if (!swiping && abs(dx) > swipeThresholdPx && abs(dx) > abs(dy)) {
-                            swiping = true
-                            popup.hideAll()
-                            doHapticLong(v)
-                            if (dx > 0) onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
-                            else        onKey(KeyEvent(special = SpecialKey.LANG_PREV))
-                            // Позволим листать дальше, если продолжить тянуть
-                            downX = e.rawX
+                        // немного двигаем центральный лейбл за пальцем (‑0.5..0.5 ширины)
+                        val px = max(-langBubble.maxShift(), min(langBubble.maxShift(), dx.toInt()))
+                        langBubble.offsetCenter(px)
+
+                        if (abs(dx) > abs(dy)) {
+                            val steps = (dx / swipeStepPx).toInt()
+                            if (steps != 0) {
+                                // перелистываем пачками, сбрасывая базовую точку
+                                repeat(abs(steps)) {
+                                    if (steps > 0) onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
+                                    else           onKey(KeyEvent(special = SpecialKey.LANG_PREV))
+                                    doHapticLong(v)
+                                    refreshBubble()
+                                }
+                                swiping = true
+                                // заново отсчитываем от текущей позиции
+                                downX = e.rawX
+                            }
                         }
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        popup.hideAll()
+                        langBubble.dismiss()
                         if (!swiping) {
                             onKey(KeyEvent(special = SpecialKey.SPACE))
                         }
@@ -552,4 +577,82 @@ class DynamicKeyboardView(
 
     private fun optionsFrom(k: KeySpec): List<String> =
         k.longPress?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+    // ---------- Bubble выбора языка ----------
+    private class LangSwipeBubble(ctx: Context) {
+        private val tvPrev = TextView(ctx).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            alpha = 0.85f
+            setPadding(0, 0, 0, 0)
+            gravity = Gravity.CENTER
+        }
+        private val tvCurr = TextView(ctx).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 0)
+            gravity = Gravity.CENTER
+        }
+        private val tvNext = TextView(ctx).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            alpha = 0.85f
+            setPadding(0, 0, 0, 0)
+            gravity = Gravity.CENTER
+        }
+
+        private val row = LinearLayout(ctx).apply {
+            setBackgroundResource(android.R.color.transparent)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val pad = (ctx.resources.displayMetrics.density * 12).toInt()
+            setPadding(pad, pad, pad, pad)
+            addView(tvPrev, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(tvCurr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(tvNext, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        private val root = FrameLayout(ctx).apply {
+            setBackgroundColor(0xCC333333.toInt())
+            val pad = (ctx.resources.displayMetrics.density * 6).toInt()
+            setPadding(pad, pad, pad, pad)
+            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        private val popup = PopupWindow(
+            root,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        )
+
+        fun setLabels(prev: String, current: String, next: String) {
+            tvPrev.text = prev
+            tvCurr.text = current
+            tvNext.text = next
+        }
+
+        fun showAbove(anchor: View) {
+            if (popup.isShowing) return
+            // показать прямо над пробелом
+            val yOff = - (anchor.height + (anchor.resources.displayMetrics.density * 8).toInt())
+            popup.showAsDropDown(anchor, 0, yOff)
+        }
+
+        fun dismiss() {
+            if (popup.isShowing) popup.dismiss()
+        }
+
+        fun maxShift(): Int = (root.measuredWidth.takeIf { it > 0 } ?: 300) / 3
+
+        fun offsetCenter(px: Int) {
+            // смещаем центральный текст относительно контейнера
+            tvCurr.translationX = px.toFloat()
+            tvPrev.translationX = px.toFloat()
+            tvNext.translationX = px.toFloat()
+        }
+    }
 }

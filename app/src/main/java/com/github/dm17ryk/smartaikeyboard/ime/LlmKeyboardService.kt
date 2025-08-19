@@ -28,6 +28,14 @@ class LlmKeyboardService : InputMethodService() {
         currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }
             .let { if (it >= 0) it else 0 }
         dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
+
+        // провайдер подписей языков для бабла на пробеле
+        dyn.langPeekProvider = {
+            val prev = languages[wrapIndex(currentLangIndex - 1)].nameOrLabel()
+            val curr = languages[wrapIndex(currentLangIndex)].nameOrLabel()
+            val next = languages[wrapIndex(currentLangIndex + 1)].nameOrLabel()
+            Triple(prev, curr, next)
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -80,10 +88,20 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun switchLang(step: Int) {
         if (languages.isEmpty()) return
-        currentLangIndex = ((currentLangIndex + step) % languages.size + languages.size) % languages.size
+        currentLangIndex = wrapIndex(currentLangIndex + step)
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         renderCurrentLayout(container)
     }
+
+    private fun wrapIndex(i: Int): Int {
+        val n = languages.size
+        var x = i % n
+        if (x < 0) x += n
+        return x
+    }
+
+    private fun LanguageSpec.nameOrLabel(): String =
+        if (name.isNotBlank()) name else label
 
     private fun sendEnter(ic: InputConnection) {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
