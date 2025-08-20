@@ -307,7 +307,7 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым label, который двигается между стрелками.
      */
     private fun addSpaceBar(parent: LinearLayout, weight: Float, leftM: Int, rightM: Int) {
-        val sb = SpaceBarView(context)
+        val sb = SpaceBarView(context, parent)
         sb.setLabel(langLabel)
         spaceBar = sb
 
@@ -335,7 +335,7 @@ class DynamicKeyboardView(
                     val dy = e.rawY - downY
                     sb.offsetLabel(dx.toInt()) // двигаем центральный текст между стрелками
                     // немного двигаем и в бабле (визуальная связка)
-                    langBubble.offsetCenter((dx/2).toInt())
+                    langBubble.offsetCenter((dx/2))
 
                     if (abs(dx) > abs(dy)) {
                         val steps = (dx / swipeStepPx).toInt()
@@ -348,7 +348,7 @@ class DynamicKeyboardView(
                             swiping = true
                             downX = e.rawX // перезапускаем шаг
                             sb.resetOffset()
-                            langBubble.offsetCenter(0)
+                            langBubble.offsetCenter(0f)
                         }
                     }
                     true
@@ -438,7 +438,9 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым лейблом.
      * Центровый лейбл можно сдвигать, но он зажат «рамками» между стрелками.
      */
-    private class SpaceBarView(ctx: Context) : FrameLayout(ctx) {
+    private class SpaceBarView(ctx: Context, parent: LinearLayout) : FrameLayout(ctx) {
+
+        private val anchor: LinearLayout = parent
         private val tvLeft = TextView(ctx).apply {
             text = "◀"; setTextColor(0xFFB0C4DE.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -484,7 +486,7 @@ class DynamicKeyboardView(
     /**
      * Бабл языков. Центрируется НАД пробелом и принимает его ширину — так лейблы всегда видимы.
      */
-    private class LangSwipeBubble(ctx: Context) {
+    /*private class LangSwipeBubble(ctx: Context) {
         private val tvPrev = TextView(ctx).apply {
             setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD; alpha = 0.85f; gravity = Gravity.CENTER
@@ -528,7 +530,8 @@ class DynamicKeyboardView(
             val anchorX = loc[0]; val anchorY = loc[1]
 
             // Позиция — строго над пробелом, небольшой отступ
-            val y = anchorY - root.measuredHeight - (anchor.resources.displayMetrics.density * 6).toInt()
+            // val y = anchorY - root.measuredHeight - (anchor.resources.displayMetrics.density * 6).toInt()
+            val y = anchorY - root.measuredHeight - 560
             // Центрируем по X
             val x = anchorX
 
@@ -543,5 +546,5 @@ class DynamicKeyboardView(
             tvPrev.translationX = px.toFloat()
             tvNext.translationX = px.toFloat()
         }
-    }
+    }*/
 }
