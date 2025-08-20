@@ -321,48 +321,30 @@ class DynamicKeyboardView(
             else langBubble.setLabels("◀", langLabel, "▶")
         }
 
-        sb.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(v)
-                    downX = e.rawX; downY = e.rawY; swiping = false
-                    refreshBubble()
-                    langBubble.showAboveCentered(v) // над пробелом, по центру
-                    true
+        val controller = SpaceSwipeController(
+            spaceView = spaceBar as View,            // ваш виджет пробела (тот же, который вы передаёте в showAboveCentered)
+            langBubble = langBubble,             // экземпляр LangSwipeBubble
+            peekProvider = { langPeekProvider?.invoke() }, // как раньше, возвращает Triple(prev, current, next)
+            onSwitchLang = { step ->
+                when (step) {
+                    -1 -> onKey(KeyEvent(special = SpecialKey.LANG_PREV))   // вызовите ваш путь смены языка "prev" (например, SpecialKey.LANG_PREV)
+                    +1 -> onKey(KeyEvent(special = SpecialKey.LANG_NEXT))   // вызовите ваш путь смены языка "next" (например, SpecialKey.LANG_NEXT)
+                    else -> Unit
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX
-                    val dy = e.rawY - downY
-                    sb.offsetLabel(dx.toInt()) // двигаем центральный текст между стрелками
-                    // немного двигаем и в бабле (визуальная связка)
-                    langBubble.offsetCenter((dx/2))
-
-                    if (abs(dx) > abs(dy)) {
-                        val steps = (dx / swipeStepPx).toInt()
-                        if (steps != 0) {
-                            repeat(abs(steps)) {
-                                if (steps > 0) onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
-                                else           onKey(KeyEvent(special = SpecialKey.LANG_PREV))
-                                doHapticLong(v); refreshBubble()
-                            }
-                            swiping = true
-                            downX = e.rawX // перезапускаем шаг
-                            sb.resetOffset()
-                            langBubble.offsetCenter(0f)
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    langBubble.dismiss()
-                    sb.resetOffset()
-                    if (!swiping) onKey(KeyEvent(special = SpecialKey.SPACE))
-                    swiping = false
-                    true
-                }
-                else -> false
+            },
+            onSendSpace = {
+                //onKeyEventSpace()                // вставить пробел (например, SpecialKey.SPACE)
+                onKey(KeyEvent(special = SpecialKey.SPACE))
+            },
+            onSpaceLabelOffset = { dx ->
+                // Если у вас есть кастомный SpaceBarView с методом offsetLabel(dx) — используйте его
+                spaceBar?.offsetLabel(dx.toInt())
+            },
+            onSpaceLabelReset = {
+                spaceBar?.resetOffset()
             }
-        }
+        )
+        controller.attach()
 
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
             leftMargin = leftM; rightMargin = rightM
@@ -482,69 +464,4 @@ class DynamicKeyboardView(
             maxShift = max(0, avail / 2)
         }
     }
-
-    /**
-     * Бабл языков. Центрируется НАД пробелом и принимает его ширину — так лейблы всегда видимы.
-     */
-    /*private class LangSwipeBubble(ctx: Context) {
-        private val tvPrev = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; alpha = 0.85f; gravity = Gravity.CENTER
-        }
-        private val tvCurr = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        }
-        private val tvNext = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; alpha = 0.85f; gravity = Gravity.CENTER
-        }
-        private val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(tvPrev, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(tvCurr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(tvNext, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        private val root = FrameLayout(ctx).apply {
-            setBackgroundColor(0xCC3A3A3A.toInt())
-            val p = (ctx.resources.displayMetrics.density * 8).toInt()
-            setPadding(p, p, p, p)
-            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        private val popup = PopupWindow(root, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
-
-        fun setLabels(prev: String, current: String, next: String) {
-            tvPrev.text = prev; tvCurr.text = current; tvNext.text = next
-        }
-
-        fun showAboveCentered(anchor: View) {
-            // ширина попапа = ширина пробела
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(anchor.width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            popup.width = anchor.width
-
-            // Координаты якоря на экране
-            val loc = IntArray(2); anchor.getLocationOnScreen(loc)
-            val anchorX = loc[0]; val anchorY = loc[1]
-
-            // Позиция — строго над пробелом, небольшой отступ
-            // val y = anchorY - root.measuredHeight - (anchor.resources.displayMetrics.density * 6).toInt()
-            val y = anchorY - root.measuredHeight - 560
-            // Центрируем по X
-            val x = anchorX
-
-            if (popup.isShowing) popup.update(x, y, popup.width, root.measuredHeight)
-            else popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
-        }
-
-        fun dismiss() { if (popup.isShowing) popup.dismiss() }
-
-        fun offsetCenter(px: Int) {
-            tvCurr.translationX = px.toFloat()
-            tvPrev.translationX = px.toFloat()
-            tvNext.translationX = px.toFloat()
-        }
-    }*/
 }
