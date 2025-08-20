@@ -50,11 +50,11 @@ class DynamicKeyboardView(
         set(value) { setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF) }
 
     /** Метка языка — теперь отображается в кастомном SpaceBarView */
-    var langLabel: String = "EN"
+    var langLabel: String = "En"
         set(value) {
             field = value
-            spaceBar?.setLabel(value)
-            specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
+            spaceBar?.setLanguageName(value)
+            //specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
         }
 
     private var root: LinearLayout? = null
@@ -68,7 +68,7 @@ class DynamicKeyboardView(
         val spec: KeySpec
     )
     private val letterViews = mutableListOf<LetterViews>()
-    private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
+    //private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
     private val specialIconButtons = mutableMapOf<SpecialKey, AppCompatImageButton>()
 
     // popup для символов
@@ -105,9 +105,10 @@ class DynamicKeyboardView(
 
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
         container.removeAllViews()
+        root = null
         root = container
         letterViews.clear()
-        specialTextButtons.clear()
+        //specialTextButtons.clear()
         specialIconButtons.clear()
         spaceBar = null
 
@@ -307,9 +308,9 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым label, который двигается между стрелками.
      */
     private fun addSpaceBar(parent: LinearLayout, weight: Float, leftM: Int, rightM: Int) {
-        val sb = SpaceBarView(context, parent)
-        sb.setLabel(langLabel)
-        spaceBar = sb
+        spaceBar = null
+        spaceBar = SpaceBarView(context)
+        spaceBar?.setLanguageName(langLabel)
 
         var downX = 0f; var downY = 0f
         var swiping = false
@@ -322,36 +323,28 @@ class DynamicKeyboardView(
         }
 
         val controller = SpaceSwipeController(
-            spaceView = spaceBar as View,            // ваш виджет пробела (тот же, который вы передаёте в showAboveCentered)
-            langBubble = langBubble,             // экземпляр LangSwipeBubble
-            peekProvider = { langPeekProvider?.invoke() }, // как раньше, возвращает Triple(prev, current, next)
+            spaceView = spaceBar as View,
+            langBubble = langBubble,
+            peekProvider = { langPeekProvider?.invoke() },
             onSwitchLang = { step ->
                 when (step) {
-                    -1 -> onKey(KeyEvent(special = SpecialKey.LANG_PREV))   // вызовите ваш путь смены языка "prev" (например, SpecialKey.LANG_PREV)
-                    +1 -> onKey(KeyEvent(special = SpecialKey.LANG_NEXT))   // вызовите ваш путь смены языка "next" (например, SpecialKey.LANG_NEXT)
+                    -1 -> onKey(KeyEvent(special = SpecialKey.LANG_PREV))
+                    +1 -> onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
                     else -> Unit
                 }
             },
-            onSendSpace = {
-                //onKeyEventSpace()                // вставить пробел (например, SpecialKey.SPACE)
-                onKey(KeyEvent(special = SpecialKey.SPACE))
-            },
-            onSpaceLabelOffset = { dx ->
-                // Если у вас есть кастомный SpaceBarView с методом offsetLabel(dx) — используйте его
-                spaceBar?.offsetLabel(dx.toInt())
-            },
-            onSpaceLabelReset = {
-                spaceBar?.resetOffset()
-            }
+            onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
+            onSpaceLabelOffset = { /*dx -> spaceBar?.offsetLabel(dx)*/ },    // <-- float
+            onSpaceLabelReset  = { /*spaceBar?.resetOffset()*/ }
         )
         controller.attach()
 
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
             leftMargin = leftM; rightMargin = rightM
         }
-        parent.addView(sb, lp)
+        parent.addView(spaceBar, lp)
         // на случай старых обращений по карте:
-        specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
+        //specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
     }
 
     // нижний ряд helpers
@@ -399,7 +392,7 @@ class DynamicKeyboardView(
             v.altLabel?.let { altTv -> v.altBase?.takeIf { it.isNotEmpty() }?.let { altTv.text = displayAlt(it) } }
         }
         specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
-        spaceBar?.setLabel(langLabel)
+        spaceBar?.setLanguageName(langLabel)
     }
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
         when (shiftMode) {
@@ -420,7 +413,7 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым лейблом.
      * Центровый лейбл можно сдвигать, но он зажат «рамками» между стрелками.
      */
-    private class SpaceBarView(ctx: Context, parent: LinearLayout) : FrameLayout(ctx) {
+    /*private class SpaceBarView(ctx: Context, parent: LinearLayout) : FrameLayout(ctx) {
 
         private val anchor: LinearLayout = parent
         private val tvLeft = TextView(ctx).apply {
@@ -463,5 +456,5 @@ class DynamicKeyboardView(
             val avail = width - paddingLeft - paddingRight - guard * 2
             maxShift = max(0, avail / 2)
         }
-    }
+    }*/
 }
