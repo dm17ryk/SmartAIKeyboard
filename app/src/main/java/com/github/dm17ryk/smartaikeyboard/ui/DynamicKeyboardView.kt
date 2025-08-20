@@ -317,7 +317,7 @@ class DynamicKeyboardView(
 
         fun refreshBubble() {
             val triple = langPeekProvider?.invoke()
-            if (triple != null) langBubble.setLabels("◀  ${triple.first}", triple.second, "${triple.third}  ▶")
+            if (triple != null) langBubble.setLabels(triple.first, triple.second, triple.third)
             else langBubble.setLabels("◀", langLabel, "▶")
         }
 
