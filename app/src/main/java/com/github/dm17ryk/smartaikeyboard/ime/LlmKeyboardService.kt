@@ -76,7 +76,7 @@ class LlmKeyboardService : InputMethodService() {
         if (languages.isEmpty()) return
         val lang = languages[currentLangIndex]
         val spec = KeyboardLoader.load(this, lang.resId)
-        dyn.langLabel = lang.label.ifBlank { lang.name.ifBlank { ".." } }
+        dyn.langLabel = lang.name.ifBlank { lang.label.ifBlank { ".." } }
         dyn.buildInto(container, spec)
     }
 
