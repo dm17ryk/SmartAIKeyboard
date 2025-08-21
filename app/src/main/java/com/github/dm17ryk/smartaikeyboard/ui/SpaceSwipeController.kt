@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -33,6 +34,7 @@ class SpaceSwipeController(
     private var swiping = false
     private var finished = false // гарантируем 1 завершение на жест
 
+    @SuppressLint("ClickableViewAccessibility")
     fun attach() {
         spaceView.setOnTouchListener { v, e ->
             when (e.actionMasked) {

@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import kotlin.math.roundToInt
+import androidx.core.graphics.drawable.toDrawable
 
 class LangSwipeBubble(private val context: Context) {
 
@@ -63,7 +64,7 @@ class LangSwipeBubble(private val context: Context) {
         root.addView(right)
 
         popup.contentView = root
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         popup.isFocusable = false
         popup.isOutsideTouchable = false
         // ВАЖНО: чтобы можно было центрировать бабл шириной > anchor.width

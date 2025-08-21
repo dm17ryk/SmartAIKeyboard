@@ -98,9 +98,9 @@ class KeyPopup(private val context: Context) {
     }
 
     /** Если нужно — обновить текст одиночного превью (оставит формат прежним) */
-    fun updateSingle(text: String) {
+    /*fun updateSingle(text: String) {
         if (itemViews.size == 1) itemViews[0].text = text
-    }
+    }*/
 
     /** Long-press: полоса вариантов (если список пуст — показываем "один" из базового символа) */
     fun showMulti(anchor: View, optionsIn: List<String>, initialIndex: Int = 0) {

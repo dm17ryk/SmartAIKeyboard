@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -92,37 +93,38 @@ class SpaceBarView @JvmOverloads constructor(
     }
 
     /** Смещение метки языка (px), безопасно — только translationX */
-    fun offsetLabel(dx: Float) {
+    /*fun offsetLabel(dx: Float) {
         val clamped = dx.coerceIn(-maxOffset, maxOffset)
         center.translationX = clamped
-    }
+    }*/
 
     /** Перегрузка на Int для совместимости со старым кодом */
-    fun offsetLabel(dx: Int) = offsetLabel(dx.toFloat())
+    //fun offsetLabel(dx: Int) = offsetLabel(dx.toFloat())
 
     /** Сброс метки в центр */
-    fun resetOffset() {
+    /*fun resetOffset() {
         center.translationX = 0f
-    }
+    }*/
 
     /** Показать/скрыть стрелки (если когда-то понадобится) */
-    fun setArrowsVisible(visible: Boolean) {
+    /*fun setArrowsVisible(visible: Boolean) {
         val v = if (visible) View.VISIBLE else View.INVISIBLE
         left.visibility = v
         right.visibility = v
-    }
+    }*/
 
     /**
      * Копировать фон со «спец‑клавиши», если хочется гарантированного визуального совпадения.
      * Можно вызвать с view Shift/Enter/Backspace при построении раскладки.
      */
-    fun applyBackgroundLike(other: View?) {
+    /*fun applyBackgroundLike(other: View?) {
         val d = other?.background?.constantState?.newDrawable()?.mutate()
         if (d != null) background = d
-    }
+    }*/
 
     // ==== helpers ====
 
+    @SuppressLint("DiscouragedApi", "ObsoleteSdkInt")
     private fun resolveSpecialKeyBackground(context: Context): Drawable {
         // 1) Пытаемся найти существующий drawable по частым названиям
         val candidates = arrayOf(

@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
@@ -45,9 +46,9 @@ class DynamicKeyboardView(
     private var shiftMode: ShiftMode = ShiftMode.OFF
     private fun setShiftMode(newMode: ShiftMode) { if (shiftMode != newMode) { shiftMode = newMode; refreshLabels() } }
     private fun isShiftActive(): Boolean = shiftMode != ShiftMode.OFF
-    var isShift: Boolean
+    /*var isShift: Boolean
         get() = isShiftActive()
-        set(value) { setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF) }
+        set(value) { setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF) }*/
 
     /** Метка языка — теперь отображается в кастомном SpaceBarView */
     var langLabel: String = "En"
@@ -181,6 +182,7 @@ class DynamicKeyboardView(
     }
 
     // ---------- буквы ----------
+    @SuppressLint("ClickableViewAccessibility")
     private fun makeKeyCell(k: KeySpec, singlePreviewDurationMs: Long): LetterViews {
         val altHintRaw = hintFrom(k)
         val altHint = altHintRaw?.let { displayAlt(it) }
@@ -256,6 +258,7 @@ class DynamicKeyboardView(
     }
 
     // ---------- спец‑клавиши ----------
+    @SuppressLint("ClickableViewAccessibility")
     private fun addShiftColumn(row: LinearLayout, halfGap: Int) {
         val b = iconButton(); applyShiftVisual(b)
         val longDelay = 250L
@@ -283,6 +286,7 @@ class DynamicKeyboardView(
         row.addView(b, lp); specialIconButtons[SpecialKey.SHIFT] = b
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun addDeleteColumn(row: LinearLayout, halfGap: Int) {
         val b = iconButton().apply { setImageResource(R.drawable.ic_backspace_24) }
         val initialDelay = 350L; val repeatDelay = 60L
@@ -312,15 +316,15 @@ class DynamicKeyboardView(
         spaceBar = SpaceBarView(context)
         spaceBar?.setLanguageName(langLabel)
 
-        var downX = 0f; var downY = 0f
-        var swiping = false
-        val swipeStepPx = dp(48)
+        //var downX = 0f; var downY = 0f
+        //var swiping = false
+        //val swipeStepPx = dp(48)
 
-        fun refreshBubble() {
+        /*fun refreshBubble() {
             val triple = langPeekProvider?.invoke()
             if (triple != null) langBubble.setLabels(triple.first, triple.second, triple.third)
             else langBubble.setLabels("◀", langLabel, "▶")
-        }
+        }*/
 
         val controller = SpaceSwipeController(
             spaceView = spaceBar as View,
@@ -348,6 +352,7 @@ class DynamicKeyboardView(
     }
 
     // нижний ряд helpers
+    @SuppressLint("ClickableViewAccessibility")
     private fun addSpecialFixedIcon(parent: LinearLayout, which: SpecialKey, resId: Int, fixedDp: Int, leftM: Int, rightM: Int) {
         val b = iconButton().apply {
             setImageResource(resId)
@@ -365,7 +370,7 @@ class DynamicKeyboardView(
     }
 
     // ---------- виджеты ----------
-    private fun styledKey(): Button = Button(context).apply {
+    /*private fun styledKey(): Button = Button(context).apply {
         setTextColor(0xFFFFFFFF.toInt())
         setBackgroundColor(0xFF222222.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -373,7 +378,7 @@ class DynamicKeyboardView(
         isAllCaps = false
         stateListAnimator = null
         setPadding(0, 0, 0, 0)
-    }
+    }*/
     private fun styledButtonBg(): Button = Button(context).apply {
         text = ""; setBackgroundColor(0xFF444444.toInt()); stateListAnimator = null; setPadding(0, 0, 0, 0)
     }
