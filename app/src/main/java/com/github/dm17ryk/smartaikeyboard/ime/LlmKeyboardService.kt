@@ -21,6 +21,19 @@ class LlmKeyboardService : InputMethodService() {
 
     private var inputRoot: View? = null
 
+    @Volatile private var switchingLang = false
+
+    private fun handleLang(step: Int) {
+        if (switchingLang)
+            return
+        switchingLang = true
+        try {
+            switchLang(step) // внутри уже вызовет renderCurrentLayout(...)
+        } finally {
+            switchingLang = false
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         languages = loadAvailableLanguages()
@@ -72,8 +85,8 @@ class LlmKeyboardService : InputMethodService() {
         when (ev.special) {
             SpecialKey.SHIFT -> Unit
             SpecialKey.LANG,
-            SpecialKey.LANG_NEXT -> switchLang(+1)
-            SpecialKey.LANG_PREV -> switchLang(-1)
+            SpecialKey.LANG_NEXT -> handleLang(+1)
+            SpecialKey.LANG_PREV -> handleLang(-1)
             SpecialKey.SPACE -> ic.commitText(" ", 1)
             SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
             SpecialKey.ENTER -> sendEnter(ic)

@@ -44,7 +44,6 @@ class SpaceBarView @JvmOverloads constructor(
         setSingleLine(true)
     }
 
-    // «охранные поля» под стрелки, чтобы центр не заезжал на них
     private val guardPx = dp(18f)
     private var maxOffset = 0f
 
@@ -53,7 +52,6 @@ class SpaceBarView @JvmOverloads constructor(
         isFocusable = false
         clipToPadding = false
         clipChildren = false
-        // Расположение: стрелки по краям, центр — между ними c маргинами
         addView(left, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
         addView(right, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         addView(center, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER).apply {
@@ -69,32 +67,25 @@ class SpaceBarView @JvmOverloads constructor(
     }
 
     private fun recomputeMaxOffset() {
-        // Доступная ширина без «охранных полей» слева/справа
         val usable = (width - paddingLeft - paddingRight - guardPx * 2).coerceAtLeast(0)
-        // Смещение ограничим половиной usable, чуть меньше, чтобы не упираться
         maxOffset = usable * 0.45f
     }
 
-    /** Установить полное имя языка в центр */
     fun setLanguageName(name: String) {
         center.text = name
     }
 
-    /** Смещение метки языка (px), безопасно — только translationX */
     fun offsetLabel(dx: Float) {
         val clamped = dx.coerceIn(-maxOffset, maxOffset)
         center.translationX = clamped
     }
 
-    /** Перегрузка на Int для совместимости со старым кодом */
     fun offsetLabel(dx: Int) = offsetLabel(dx.toFloat())
 
-    /** Сброс метки в центр */
     fun resetOffset() {
         center.translationX = 0f
     }
 
-    /** Показать/скрыть стрелки (если когда-то понадобится) */
     fun setArrowsVisible(visible: Boolean) {
         val v = if (visible) View.VISIBLE else View.INVISIBLE
         left.visibility = v
