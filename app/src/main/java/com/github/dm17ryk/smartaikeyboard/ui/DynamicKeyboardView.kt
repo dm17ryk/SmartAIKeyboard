@@ -50,11 +50,11 @@ class DynamicKeyboardView(
         set(value) { setShiftMode(if (value) ShiftMode.ONE_SHOT else ShiftMode.OFF) }
 
     /** Метка языка — теперь отображается в кастомном SpaceBarView */
-    var langLabel: String = "EN"
+    var langLabel: String = "En"
         set(value) {
             field = value
-            spaceBar?.setLabel(value)
-            specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
+            spaceBar?.setLanguageName(value)
+            //specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
         }
 
     private var root: LinearLayout? = null
@@ -68,7 +68,7 @@ class DynamicKeyboardView(
         val spec: KeySpec
     )
     private val letterViews = mutableListOf<LetterViews>()
-    private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
+    //private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
     private val specialIconButtons = mutableMapOf<SpecialKey, AppCompatImageButton>()
 
     // popup для символов
@@ -80,7 +80,7 @@ class DynamicKeyboardView(
     private val langBubble by lazy { LangSwipeBubble(context) }
 
     // задержка превью
-    var defaultSinglePreviewDurationMs: Long = 500L
+    var defaultSinglePreviewDurationMs: Long = 150L
 
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
@@ -105,9 +105,10 @@ class DynamicKeyboardView(
 
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
         container.removeAllViews()
+        root = null
         root = container
         letterViews.clear()
-        specialTextButtons.clear()
+        //specialTextButtons.clear()
         specialIconButtons.clear()
         spaceBar = null
 
@@ -307,9 +308,9 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым label, который двигается между стрелками.
      */
     private fun addSpaceBar(parent: LinearLayout, weight: Float, leftM: Int, rightM: Int) {
-        val sb = SpaceBarView(context)
-        sb.setLabel(langLabel)
-        spaceBar = sb
+        spaceBar = null
+        spaceBar = SpaceBarView(context)
+        spaceBar?.setLanguageName(langLabel)
 
         var downX = 0f; var downY = 0f
         var swiping = false
@@ -317,59 +318,33 @@ class DynamicKeyboardView(
 
         fun refreshBubble() {
             val triple = langPeekProvider?.invoke()
-            if (triple != null) langBubble.setLabels("◀  ${triple.first}", triple.second, "${triple.third}  ▶")
+            if (triple != null) langBubble.setLabels(triple.first, triple.second, triple.third)
             else langBubble.setLabels("◀", langLabel, "▶")
         }
 
-        sb.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    doHapticTap(v)
-                    downX = e.rawX; downY = e.rawY; swiping = false
-                    refreshBubble()
-                    langBubble.showAboveCentered(v) // над пробелом, по центру
-                    true
+        val controller = SpaceSwipeController(
+            spaceView = spaceBar as View,
+            langBubble = langBubble,
+            peekProvider = { langPeekProvider?.invoke() },
+            onSwitchLang = { step ->
+                when (step) {
+                    -1 -> onKey(KeyEvent(special = SpecialKey.LANG_PREV))
+                    +1 -> onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
+                    else -> Unit
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX
-                    val dy = e.rawY - downY
-                    sb.offsetLabel(dx.toInt()) // двигаем центральный текст между стрелками
-                    // немного двигаем и в бабле (визуальная связка)
-                    langBubble.offsetCenter((dx/2).toInt())
-
-                    if (abs(dx) > abs(dy)) {
-                        val steps = (dx / swipeStepPx).toInt()
-                        if (steps != 0) {
-                            repeat(abs(steps)) {
-                                if (steps > 0) onKey(KeyEvent(special = SpecialKey.LANG_NEXT))
-                                else           onKey(KeyEvent(special = SpecialKey.LANG_PREV))
-                                doHapticLong(v); refreshBubble()
-                            }
-                            swiping = true
-                            downX = e.rawX // перезапускаем шаг
-                            sb.resetOffset()
-                            langBubble.offsetCenter(0)
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    langBubble.dismiss()
-                    sb.resetOffset()
-                    if (!swiping) onKey(KeyEvent(special = SpecialKey.SPACE))
-                    swiping = false
-                    true
-                }
-                else -> false
-            }
-        }
+            },
+            onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
+            onSpaceLabelOffset = { /*dx -> spaceBar?.offsetLabel(dx)*/ },    // <-- float
+            onSpaceLabelReset  = { /*spaceBar?.resetOffset()*/ }
+        )
+        controller.attach()
 
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
             leftMargin = leftM; rightMargin = rightM
         }
-        parent.addView(sb, lp)
+        parent.addView(spaceBar, lp)
         // на случай старых обращений по карте:
-        specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
+        //specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
     }
 
     // нижний ряд helpers
@@ -417,7 +392,7 @@ class DynamicKeyboardView(
             v.altLabel?.let { altTv -> v.altBase?.takeIf { it.isNotEmpty() }?.let { altTv.text = displayAlt(it) } }
         }
         specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
-        spaceBar?.setLabel(langLabel)
+        spaceBar?.setLanguageName(langLabel)
     }
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
         when (shiftMode) {
@@ -438,7 +413,9 @@ class DynamicKeyboardView(
      * Кастомный пробел со стрелками «◀ … ▶» и центровым лейблом.
      * Центровый лейбл можно сдвигать, но он зажат «рамками» между стрелками.
      */
-    private class SpaceBarView(ctx: Context) : FrameLayout(ctx) {
+    /*private class SpaceBarView(ctx: Context, parent: LinearLayout) : FrameLayout(ctx) {
+
+        private val anchor: LinearLayout = parent
         private val tvLeft = TextView(ctx).apply {
             text = "◀"; setTextColor(0xFFB0C4DE.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -479,69 +456,5 @@ class DynamicKeyboardView(
             val avail = width - paddingLeft - paddingRight - guard * 2
             maxShift = max(0, avail / 2)
         }
-    }
-
-    /**
-     * Бабл языков. Центрируется НАД пробелом и принимает его ширину — так лейблы всегда видимы.
-     */
-    private class LangSwipeBubble(ctx: Context) {
-        private val tvPrev = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; alpha = 0.85f; gravity = Gravity.CENTER
-        }
-        private val tvCurr = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        }
-        private val tvNext = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; alpha = 0.85f; gravity = Gravity.CENTER
-        }
-        private val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(tvPrev, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(tvCurr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(tvNext, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        private val root = FrameLayout(ctx).apply {
-            setBackgroundColor(0xCC3A3A3A.toInt())
-            val p = (ctx.resources.displayMetrics.density * 8).toInt()
-            setPadding(p, p, p, p)
-            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        private val popup = PopupWindow(root, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
-
-        fun setLabels(prev: String, current: String, next: String) {
-            tvPrev.text = prev; tvCurr.text = current; tvNext.text = next
-        }
-
-        fun showAboveCentered(anchor: View) {
-            // ширина попапа = ширина пробела
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(anchor.width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            popup.width = anchor.width
-
-            // Координаты якоря на экране
-            val loc = IntArray(2); anchor.getLocationOnScreen(loc)
-            val anchorX = loc[0]; val anchorY = loc[1]
-
-            // Позиция — строго над пробелом, небольшой отступ
-            val y = anchorY - root.measuredHeight - (anchor.resources.displayMetrics.density * 6).toInt()
-            // Центрируем по X
-            val x = anchorX
-
-            if (popup.isShowing) popup.update(x, y, popup.width, root.measuredHeight)
-            else popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
-        }
-
-        fun dismiss() { if (popup.isShowing) popup.dismiss() }
-
-        fun offsetCenter(px: Int) {
-            tvCurr.translationX = px.toFloat()
-            tvPrev.translationX = px.toFloat()
-            tvNext.translationX = px.toFloat()
-        }
-    }
+    }*/
 }
