@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -20,10 +21,8 @@ import androidx.appcompat.widget.AppCompatImageButton
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
+import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 class DynamicKeyboardView(
     private val context: Context,
@@ -191,7 +190,9 @@ class DynamicKeyboardView(
             gravity = Gravity.CENTER_VERTICAL
         }
         addModeBottomButton(bottom, bottomModeToggle, bottomModeLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialComa(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap, 14, 0xFF4FC3F7.toInt())
         addSpaceBar(bottom, weight = 1f, leftM = halfGap, rightM = halfGap)
+        addSpecialDot(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
 
@@ -423,6 +424,94 @@ class DynamicKeyboardView(
         specialTextButtons[which] = b
     }
 
+    fun addSpecialDot(
+        parent: LinearLayout,
+        fixedDp: Int,
+        leftM: Int,
+        rightM: Int
+    ) {
+        val layout = KeyboardLoader.load(context, R.xml.special_dot)
+        val key = layout.rows.firstOrNull()?.keys?.firstOrNull()
+        val cell = key?.let { makeKeyCell(it, defaultSinglePreviewDurationMs) }
+        parent.addView(cell?.root, fixedLp(parent.context, fixedDp, leftM, rightM))
+    }
+
+    fun addSpecialComa(
+        parent: LinearLayout,
+        fixedDp: Int,
+        leftM: Int,
+        rightM: Int,
+        altIconDp: Int,          // размер иконки (dp)
+        altTint: Int?            // цвет tint для иконки (Int из ContextCompat.getColor)
+    ) {
+        // 1) Берём key из маленького layout'а (аналогично addSpecialDot).
+        val layout = KeyboardLoader.load(context, R.xml.special_comma)
+        val key = layout.rows.firstOrNull()?.keys?.firstOrNull() ?: return
+
+        // 2) Делаем нормальную ячейку вашей фабрикой (даёт tap/preview/bubble как обычно).
+        val cell = makeKeyCell(key, defaultSinglePreviewDurationMs)
+
+        // 3) Оборачиваем в FrameLayout и кладём туда иконку микрофона как alt-индикатор.
+        val container = FrameLayout(parent.context).apply {
+            // сама клавиша
+            addView(
+                cell.root,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+
+            // alt-иконка микрофона (визуальный хинт alt-функции; логики пока нет)
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_mic_24)
+                    // компактный размер + аккуратная посадка
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    // Если передали цвет — красим «как alt»
+                    if (altTint != null) {
+                        imageTintList = ColorStateList.valueOf(altTint)
+                    }
+                    // лёгкая прозрачность, чтобы не спорила с лейблом
+                    alpha = 0.9f
+                },
+                FrameLayout.LayoutParams(
+                    dp(altIconDp),
+                    dp(altIconDp),
+                    Gravity.END or Gravity.TOP
+                ).apply {
+                    val m = dp(4)
+                    leftMargin = m
+                    topMargin = m
+                }
+            )
+
+            // Long-press — заглушка: ничего не делаем (не перехватываем),
+            // вся базовая логика остаётся у makeKeyCell.
+            isHapticFeedbackEnabled = true
+        }
+
+        // 4) Вставляем фиксированной шириной, как просили.
+        parent.addView(
+            container,
+            LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                leftMargin = leftM
+                rightMargin = rightM
+            }
+        )
+    }
+
+    /* ---------- Вспомогательные мини-утилиты (локально, без влияния на проект) ---------- */
+
+    private fun fixedLp(context: Context, fixedDp: Int, leftM: Int, rightM: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(dp(context, fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            leftMargin = leftM
+            rightMargin = rightM
+        }
+
+    private fun dp(context: Context, v: Int): Int =
+        (v * context.resources.displayMetrics.density).toInt()
+
     // ---------- виджеты ----------
     private fun styledButtonBg(): Button = Button(context).apply {
         text = ""; setBackgroundColor(0xFF444444.toInt()); stateListAnimator = null; setPadding(0, 0, 0, 0)
@@ -454,7 +543,8 @@ class DynamicKeyboardView(
 
     // ---------- alt из XML ----------
     private fun hintFrom(k: KeySpec): String? =
-        k.longPress?.split(',')?.map { it.trim() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
-    private fun optionsFrom(k: KeySpec): List<String> =
-        k.longPress?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        k.longPress?.map{ it.toString() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
+
+    private fun optionsFrom(k: KeySpec?): List<String> =
+        k?.longPress?.map{ it.toString() } ?: emptyList()
 }

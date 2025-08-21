@@ -3,6 +3,6 @@
 <keyboard label="." name="Special Dot">
     <row>
         <!-- В lp записаны: ! , . ?   (запятая через числовую сущность &#44;) -->
-        <key l="." lp="!,&#44;,.,?"/>
+        <key l="." lp="!,.?"/>
     </row>
 </keyboard>
