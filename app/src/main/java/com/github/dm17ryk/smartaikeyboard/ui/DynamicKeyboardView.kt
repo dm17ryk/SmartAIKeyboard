@@ -30,7 +30,7 @@ class DynamicKeyboardView(
     private val context: Context,
     private val onKey: (KeyEvent) -> Unit
 ) {
-    enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER, LANG_PREV, LANG_NEXT }
+    enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER, LANG_PREV, LANG_NEXT, HIDE }
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
 
     /** Поставщик подписей языков для бабла: Triple(prev, current, next) */
@@ -168,12 +168,13 @@ class DynamicKeyboardView(
             container.addView(rowView)
         }
 
-        // Нижний ряд: [ SPACE (кастом) ] [ ENTER ]
+        // Нижний ряд: [ HIDE ] [ SPACE (кастом) ] [ ENTER ]
         val bottom = LinearLayout(context).apply {
             layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        addSpecialFixedIcon(bottom, SpecialKey.HIDE, R.drawable.ic_hide_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         addSpaceBar(bottom, weight = 1f, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)

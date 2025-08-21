@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
@@ -90,6 +91,7 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.SPACE -> ic.commitText(" ", 1)
             SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
             SpecialKey.ENTER -> sendEnter(ic)
+            SpecialKey.HIDE -> requestHideSelf(InputMethodManager.HIDE_NOT_ALWAYS)
             null -> {
                 val out = ev.text ?: return
                 ic.commitText(out, 1)
