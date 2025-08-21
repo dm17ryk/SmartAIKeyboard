@@ -10,6 +10,8 @@ import kotlin.math.roundToInt
  * - MOVE: только визуальное превью (никакой смены языка)
  * - UP/CANCEL: финально решаем -1/0/+1 и вызываем onSwitchLang один раз
  *
+ * Бабл показывается ТОЛЬКО после того, как движение стало свайпом (превысило порог и доминирует по X).
+ *
  * Направление:
  *  - ВПРАВО  => prev (step = -1)
  *  - ВЛЕВО   => next (step = +1)
@@ -40,12 +42,7 @@ class SpaceSwipeController(
                     downY = e.rawY
                     totalDx = 0f
                     swiping = false
-
-                    // Показать бабл (prev, current, next)
-                    peekProvider.invoke()?.let { (prev, cur, next) ->
-                        langBubble.setLabels(prev, cur, next) // без стрелок!
-                    } ?: langBubble.setLabels("", "", "")
-                    langBubble.showAboveCentered(v)
+                    // ВАЖНО: на DOWN бабл НЕ показываем
                     true
                 }
 
@@ -55,8 +52,14 @@ class SpaceSwipeController(
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
 
+                    // Решаем, это "наш" горизонтальный свайп?
                     if (!swiping && abs(dx) > abs(dy) && abs(dx) >= startSwipeThresholdPx) {
                         swiping = true
+                        // Теперь, когда жест стал свайпом — показываем бабл и заполняем его
+                        peekProvider.invoke()?.let { (prev, cur, next) ->
+                            langBubble.setLabels(prev, cur, next) // без стрелок
+                        } ?: langBubble.setLabels("", "", "")
+                        langBubble.showAboveCentered(v)
                     }
 
                     if (swiping) {
