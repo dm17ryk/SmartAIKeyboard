@@ -1,17 +1,25 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import kotlin.math.roundToInt
 
 /**
  * Клавиша пробела с левой/правой стрелкой и центральной меткой языка.
- * Смещение метки — через translationX (никаких .z / getZ()).
+ * - Фон: как у спец‑клавиш (Shift/Enter/Backspace). Сначала пробуем найти существующий drawable;
+ *   если нет — даём аккуратный fallback (тёмный прямоугольник + ripple).
+ * - Смещение метки: через translationX (никаких .z / getZ()).
  */
 class SpaceBarView @JvmOverloads constructor(
     context: Context,
@@ -44,6 +52,7 @@ class SpaceBarView @JvmOverloads constructor(
         setSingleLine(true)
     }
 
+    // «охранные поля» под стрелки, чтобы центр не заезжал на них
     private val guardPx = dp(18f)
     private var maxOffset = 0f
 
@@ -52,12 +61,18 @@ class SpaceBarView @JvmOverloads constructor(
         isFocusable = false
         clipToPadding = false
         clipChildren = false
+
+        // === ФОН ПРОБЕЛА: как у спец‑клавиш ===
+        background = resolveSpecialKeyBackground(context)
+
+        // Размещение: стрелки по краям, центр — между ними c маргинами
         addView(left, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
         addView(right, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         addView(center, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER).apply {
             leftMargin = guardPx
             rightMargin = guardPx
         })
+
         post { recomputeMaxOffset() }
     }
 
@@ -71,24 +86,73 @@ class SpaceBarView @JvmOverloads constructor(
         maxOffset = usable * 0.45f
     }
 
+    /** Установить полное имя языка в центр */
     fun setLanguageName(name: String) {
         center.text = name
     }
 
+    /** Смещение метки языка (px), безопасно — только translationX */
     fun offsetLabel(dx: Float) {
         val clamped = dx.coerceIn(-maxOffset, maxOffset)
         center.translationX = clamped
     }
 
+    /** Перегрузка на Int для совместимости со старым кодом */
     fun offsetLabel(dx: Int) = offsetLabel(dx.toFloat())
 
+    /** Сброс метки в центр */
     fun resetOffset() {
         center.translationX = 0f
     }
 
+    /** Показать/скрыть стрелки (если когда-то понадобится) */
     fun setArrowsVisible(visible: Boolean) {
         val v = if (visible) View.VISIBLE else View.INVISIBLE
         left.visibility = v
         right.visibility = v
+    }
+
+    /**
+     * Копировать фон со «спец‑клавиши», если хочется гарантированного визуального совпадения.
+     * Можно вызвать с view Shift/Enter/Backspace при построении раскладки.
+     */
+    fun applyBackgroundLike(other: View?) {
+        val d = other?.background?.constantState?.newDrawable()?.mutate()
+        if (d != null) background = d
+    }
+
+    // ==== helpers ====
+
+    private fun resolveSpecialKeyBackground(context: Context): Drawable {
+        // 1) Пытаемся найти существующий drawable по частым названиям
+        val candidates = arrayOf(
+            "bg_key_special", "key_bg_special", "bg_key_fn",
+            "bg_special_key", "key_special_bg", "bg_key_action"
+        )
+        for (name in candidates) {
+            val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+            if (id != 0) {
+                ResourcesCompat.getDrawable(resources, id, context.theme)?.let { return it }
+            }
+        }
+
+        // 2) Fallback: аккуратный тёмный прямоугольник со скруглениями + ripple (L+)
+        val corner = dp(6f).toFloat()
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = corner
+            // Цвет подобран под «спец»-фон; при необходимости поправьте под ваш стиль
+            setColor(0xFF1F1F1F.toInt())
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = corner
+                setColor(Color.WHITE)
+            }
+            RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), base, mask)
+        } else {
+            base
+        }
     }
 }
