@@ -9,7 +9,7 @@
         <key l="_"/><key l="-"/><key l="("/><key l=")"/><key l="="/>
     </row>
     <row>
-        <key l="." lp="…"/><key l=","/><key l=":" lp=";"/><key l=";"/>
+        <key l="." lp="…"/><key l=","/><key l=":" lp=";"/><key l="%"/>
         <key l="'"/><key l="&quot;"/><key l="/"/><key l="!"/><key l="?"/>
     </row>
 </keyboard>

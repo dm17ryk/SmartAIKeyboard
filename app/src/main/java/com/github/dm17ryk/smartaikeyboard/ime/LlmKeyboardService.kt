@@ -22,6 +22,10 @@ class LlmKeyboardService : InputMethodService() {
 
     private var inputRoot: View? = null
 
+    // --- режимы: буквы / 123 / {&=} ---
+    private enum class Mode { ALPHA, NUM, SYM }
+    private var mode: Mode = Mode.ALPHA
+    
     @Volatile private var switchingLang = false
 
     private fun handleLang(step: Int) {
@@ -74,11 +78,44 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun renderCurrentLayout(container: LinearLayout) {
-        if (languages.isEmpty()) return
-        val lang = languages[currentLangIndex]
-        val spec = KeyboardLoader.load(this, lang.resId)
-        dyn.langLabel = lang.name.ifBlank { lang.label.ifBlank { ".." } }
-        dyn.buildInto(container, spec)
+        when (mode) {
+            Mode.ALPHA -> {
+                if (languages.isEmpty()) return
+                val lang = languages[currentLangIndex]
+                val spec = KeyboardLoader.load(this, lang.resId)
+                dyn.langLabel = lang.name.ifBlank { lang.label.ifBlank { ".." } }
+
+                // В буквенном режиме: нижний левый — "123", слева в последней строке — обычный Shift
+                dyn.bottomModeLabel = "123"
+                dyn.bottomModeToggle = SpecialKey.MODE_NUM
+                dyn.leftEdgeLabel = null
+                dyn.leftEdgeToggle = null
+
+                dyn.buildInto(container, spec)
+            }
+            Mode.NUM -> {
+                val spec = KeyboardLoader.load(this, R.xml.digits)
+
+                // В NUM: нижний левый — "ABC", слева в последней строке — "{&=" (включить SYM)
+                dyn.bottomModeLabel = "ABC"
+                dyn.bottomModeToggle = SpecialKey.MODE_ALPHA
+                dyn.leftEdgeLabel = "{&="
+                dyn.leftEdgeToggle = SpecialKey.MODE_SYM
+
+                dyn.buildInto(container, spec)
+            }
+            Mode.SYM -> {
+                val spec = KeyboardLoader.load(this, R.xml.symbols)
+
+                // В SYM: нижний левый — "ABC", слева в последней строке — "123" (вернуться на NUM)
+                dyn.bottomModeLabel = "ABC"
+                dyn.bottomModeToggle = SpecialKey.MODE_ALPHA
+                dyn.leftEdgeLabel = "123"
+                dyn.leftEdgeToggle = SpecialKey.MODE_NUM
+
+                dyn.buildInto(container, spec)
+            }
+        }
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
@@ -91,7 +128,12 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.SPACE -> ic.commitText(" ", 1)
             SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
             SpecialKey.ENTER -> sendEnter(ic)
-            SpecialKey.HIDE -> requestHideSelf(InputMethodManager.HIDE_NOT_ALWAYS)
+
+            // Новые спецклавиши режимов
+            SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
+            SpecialKey.MODE_SYM -> { mode = Mode.SYM; rerender() }
+            SpecialKey.MODE_ALPHA -> { mode = Mode.ALPHA; rerender() }
+
             null -> {
                 val out = ev.text ?: return
                 ic.commitText(out, 1)
@@ -99,11 +141,16 @@ class LlmKeyboardService : InputMethodService() {
         }
     }
 
+    private fun rerender() {
+        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        renderCurrentLayout(container)
+    }
+
     private fun switchLang(step: Int) {
         if (languages.isEmpty()) return
         currentLangIndex = wrapIndex(currentLangIndex + step)
-        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
-        renderCurrentLayout(container)
+        // При смене языка остаёмся в текущем режиме ALPHA/NUM/SYM; если ALPHA — меняется язык.
+        rerender()
     }
 
     private fun wrapIndex(i: Int): Int {

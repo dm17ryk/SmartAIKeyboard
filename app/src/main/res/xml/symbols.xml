@@ -5,7 +5,7 @@
         <key l="&gt;"/><key l="^"/><key l="`"/><key l="~"/>
     </row>
     <row>
-        <key l="\"/><key l="|"/><key l="÷"/><key l="×"/><key l="±"/>
+        <key l="\\"/><key l="|"/><key l="÷"/><key l="×"/><key l="±"/>
         <key l="§"/><key l="¶"/><key l="•"/><key l="°" lp="˚,º,ª"/>
     </row>
     <row>
