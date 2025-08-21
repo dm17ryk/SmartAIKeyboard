@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Цвет фона клавиатуры для тёмной темы (по умолчанию тёмно-серый #222222): -->
+    <color name="keyboard_background">#222222</color>
+</resources>

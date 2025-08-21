@@ -12,5 +12,9 @@
         <!-- Status bar color. -->
         <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
         <!-- Customize your theme here. -->
+        <!-- В тёмной теме панели навигации светлые значки не нужны -->
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <!-- (navigationBarColor берётся из colors.xml ночной версии автоматически) -->
     </style>
 </resources>

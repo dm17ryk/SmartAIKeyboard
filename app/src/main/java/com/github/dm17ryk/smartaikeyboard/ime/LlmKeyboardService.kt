@@ -1,12 +1,18 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import androidx.annotation.RequiresApi
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
@@ -55,11 +61,26 @@ class LlmKeyboardService : InputMethodService() {
         }
     }
 
+    override fun onInitializeInterface() {
+        super.onInitializeInterface()
+        //KeyboardLoader.initialize(this)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreateInputView(): View {
         val view = LayoutInflater.from(this).inflate(R.layout.ime_keyboard, null)
         inputRoot = view
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
         renderCurrentLayout(container)
+
+        // ВАЖНО: отступ по нижним inset’ам даём ИМЕННО контейнеру клавиш,
+        // и не «съедаем» inset’ы (возвращаем их), чтобы система не рисовала поверх «полосу».
+        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom)
+            insets // не CONSUMED — прокидываем дальше
+        }
+
         return view
     }
 
