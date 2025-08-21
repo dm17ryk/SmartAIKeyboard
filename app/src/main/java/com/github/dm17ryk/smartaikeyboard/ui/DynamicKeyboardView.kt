@@ -54,7 +54,7 @@ class DynamicKeyboardView(
         set(value) {
             field = value
             spaceBar?.setLanguageName(value)
-            //specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
+            specialTextButtons[SpecialKey.SPACE]?.text = value // на случай, если SpaceBarView ещё не создан
         }
 
     private var root: LinearLayout? = null
@@ -68,7 +68,7 @@ class DynamicKeyboardView(
         val spec: KeySpec
     )
     private val letterViews = mutableListOf<LetterViews>()
-    //private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
+    private val specialTextButtons = mutableMapOf<SpecialKey, Button>()
     private val specialIconButtons = mutableMapOf<SpecialKey, AppCompatImageButton>()
 
     // popup для символов
@@ -80,7 +80,7 @@ class DynamicKeyboardView(
     private val langBubble by lazy { LangSwipeBubble(context) }
 
     // задержка превью
-    var defaultSinglePreviewDurationMs: Long = 150L
+    var defaultSinglePreviewDurationMs: Long = 100L
 
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
@@ -108,7 +108,7 @@ class DynamicKeyboardView(
         root = null
         root = container
         letterViews.clear()
-        //specialTextButtons.clear()
+        specialTextButtons.clear()
         specialIconButtons.clear()
         spaceBar = null
 
@@ -344,7 +344,7 @@ class DynamicKeyboardView(
         }
         parent.addView(spaceBar, lp)
         // на случай старых обращений по карте:
-        //specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
+        specialTextButtons[SpecialKey.SPACE] = Button(context).apply { text = langLabel }
     }
 
     // нижний ряд helpers
@@ -407,54 +407,4 @@ class DynamicKeyboardView(
         k.longPress?.split(',')?.map { it.trim() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
     private fun optionsFrom(k: KeySpec): List<String> =
         k.longPress?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
-
-    // ---------- Внутренние классы ----------
-    /**
-     * Кастомный пробел со стрелками «◀ … ▶» и центровым лейблом.
-     * Центровый лейбл можно сдвигать, но он зажат «рамками» между стрелками.
-     */
-    /*private class SpaceBarView(ctx: Context, parent: LinearLayout) : FrameLayout(ctx) {
-
-        private val anchor: LinearLayout = parent
-        private val tvLeft = TextView(ctx).apply {
-            text = "◀"; setTextColor(0xFFB0C4DE.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        }
-        private val tvRight = TextView(ctx).apply {
-            text = "▶"; setTextColor(0xFFB0C4DE.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL or Gravity.END
-        }
-        private val tvCenter = TextView(ctx).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        }
-        private val pad = (ctx.resources.displayMetrics.density * 12).toInt()
-        private val guard = (ctx.resources.displayMetrics.density * 18).toInt() // «поля» под стрелки
-
-        private var maxShift = 0
-
-        init {
-            setBackgroundColor(0xFF222222.toInt())
-            setPadding(pad, 0, pad, 0)
-            addView(tvLeft, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL or Gravity.START))
-            addView(tvRight, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL or Gravity.END))
-            addView(tvCenter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-
-        fun setLabel(txt: String) { tvCenter.text = txt }
-
-        fun offsetLabel(px: Int) {
-            ensureBounds()
-            val clamped = max(-maxShift, min(maxShift, px))
-            tvCenter.translationX = clamped.toFloat()
-        }
-        fun resetOffset() { tvCenter.translationX = 0f }
-
-        private fun ensureBounds() {
-            if (width == 0) return
-            // ширина, в пределах которой центральный лейбл может ездить, не залезая на стрелки
-            val avail = width - paddingLeft - paddingRight - guard * 2
-            maxShift = max(0, avail / 2)
-        }
-    }*/
 }
