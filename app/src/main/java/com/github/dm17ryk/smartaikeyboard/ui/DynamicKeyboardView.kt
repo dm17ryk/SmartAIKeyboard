@@ -80,7 +80,7 @@ class DynamicKeyboardView(
     private val langBubble by lazy { LangSwipeBubble(context) }
 
     // задержка превью
-    var defaultSinglePreviewDurationMs: Long = 500L
+    var defaultSinglePreviewDurationMs: Long = 150L
 
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
