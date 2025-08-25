@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ui
 import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
+import android.view.HapticFeedbackConstants
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -11,7 +12,7 @@ import kotlin.math.roundToInt
  * - MOVE: только визуальное превью (никакой смены языка)
  * - UP/CANCEL: финально решаем -1/0/+1 и вызываем onSwitchLang один раз
  *
- * Бабл показывается ТОЛЬКО после того, как движение стало свайпом (превысило порог и доминирует по X).
+ * Бабл показывается ТОЛЬКО после того, как движение стало свайпом (превысило порог и доминирует по X).
  *
  * Направление:
  *  - ВПРАВО  => prev (step = -1)
@@ -34,6 +35,14 @@ class SpaceSwipeController(
     private var swiping = false
     private var finished = false // гарантируем 1 завершение на жест
 
+    // Добавлены поля для управления тактильной отдачей
+    private val longPressDelay = 300L
+    private var longTriggered = false
+    private val longPressRunnable = Runnable {
+        longTriggered = true
+        spaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun attach() {
         spaceView.setOnTouchListener { v, e ->
@@ -44,6 +53,11 @@ class SpaceSwipeController(
                     downY = e.rawY
                     totalDx = 0f
                     swiping = false
+                    // Сброс флага и вибрация при коротком нажатии
+                    longTriggered = false
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    // Запуск таймера для вибрации долгого нажатия
+                    spaceView.postDelayed(longPressRunnable, longPressDelay)
                     // ВАЖНО: на DOWN бабл НЕ показываем
                     true
                 }
@@ -57,6 +71,10 @@ class SpaceSwipeController(
                     // Решаем, это "наш" горизонтальный свайп?
                     if (!swiping && abs(dx) > abs(dy) && abs(dx) >= startSwipeThresholdPx) {
                         swiping = true
+                        if (!longTriggered) {
+                            // Отменяем вибрацию долгого нажатия, т.к. жест стал свайпом
+                            spaceView.removeCallbacks(longPressRunnable)
+                        }
                         // Теперь, когда жест стал свайпом — показываем бабл и заполняем его
                         peekProvider.invoke()?.let { (prev, cur, next) ->
                             langBubble.setLabels(prev, cur, next) // без стрелок
@@ -84,6 +102,8 @@ class SpaceSwipeController(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (finished) return@setOnTouchListener true
                     finished = true
+                    // Отменяем отложенную вибрацию (если ещё не сработала)
+                    spaceView.removeCallbacks(longPressRunnable)
 
                     if (langBubble.isShowing) langBubble.dismiss()
                     try { onSpaceLabelReset() } catch (_: Throwable) { /* no-op */ }
@@ -93,6 +113,10 @@ class SpaceSwipeController(
                             totalDx >= switchThresholdPx -> -1   // вправо => prev
                             totalDx <= -switchThresholdPx -> +1  // влево => next
                             else -> 0
+                        }
+                        if (step != 0 && !longTriggered) {
+                            // Короткая вибрация на отпускании после свайпа
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         }
                         if (step != 0) {
                             // ВАЖНО: откладываем смену языка в очередь UI, чтобы не ребилдить layout в середине dispatch'а

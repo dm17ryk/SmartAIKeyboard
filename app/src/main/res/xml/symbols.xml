@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<keyboard name="Symbols">
+    <row>
+        <key l="["/><key l="]"/><key l="{"/><key l="}"/><key l="&lt;"/>
+        <key l="&gt;"/><key l="^"/><key l="`"/><key l="~"/>
+    </row>
+    <row>
+        <key l="\\"/><key l="|"/><key l="÷"/><key l="×"/><key l="±"/>
+        <key l="§"/><key l="¶"/><key l="•"/><key l="°" lp="˚ºª"/>
+    </row>
+    <row>
+        <key l="™"/><key l="©"/><key l="®"/><key l="¢"/>
+        <key l="‰" lp="%"/><key l="¿"/><key l="¡"/><key l="…" lp="."/><key l="·" lp=","/>
+    </row>
+</keyboard>

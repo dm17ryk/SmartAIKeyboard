@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<keyboard name="Numbers">
+    <row>
+        <key l="1"/><key l="2"/><key l="3"/><key l="4"/><key l="5"/>
+        <key l="6"/><key l="7"/><key l="8"/><key l="9"/><key l="0"/>
+    </row>
+    <row>
+        <key l="@"/><key l="#"/><key l="$" lp="€£¥₹"/><key l="&amp;"/>
+        <key l="_"/><key l="-"/><key l="("/><key l=")"/><key l="="/>
+    </row>
+    <row>
+        <key l="." lp="…"/><key l=","/><key l=":" lp=";"/><key l="%"/>
+        <key l="'"/><key l="&quot;"/><key l="/"/><key l="!"/><key l="?"/>
+    </row>
+</keyboard>
