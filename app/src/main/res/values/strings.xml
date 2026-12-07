@@ -7,4 +7,7 @@
 
     <!-- Текст в нашей заглушке клавиатуры -->
     <string name="ime_placeholder">SmartAIKeyboard: клавиатура подключена</string>
+
+    <!-- Полоса подсказок -->
+    <string name="dictionary_loading">Загружаю словарь…</string>
 </resources>

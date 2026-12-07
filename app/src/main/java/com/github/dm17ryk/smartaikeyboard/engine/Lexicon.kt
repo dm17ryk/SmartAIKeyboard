@@ -1,0 +1,155 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.io.BufferedReader
+import kotlin.math.ln
+
+/**
+ * Word list with frequencies, stored as a compact array-based trie.
+ *
+ * Input format: one `word<TAB>count` per line (lower-case words). Lines that do not parse are skipped.
+ * Every node also keeps its [TOP_PER_NODE] most frequent words below it, for fast completions.
+ */
+class Lexicon private constructor(
+    private val words: Array<String>,
+    private val logProbs: DoubleArray,
+    internal val nodeChar: CharArray,
+    internal val firstChild: IntArray,
+    internal val nextSibling: IntArray,
+    internal val wordAt: IntArray,
+    private val top: IntArray,
+) {
+    private val index: Map<String, Int> = HashMap<String, Int>(words.size * 2).apply {
+        words.forEachIndexed { i, w -> put(w, i) }
+    }
+
+    val size: Int get() = words.size
+
+    fun word(id: Int): String = words[id]
+    fun words(): List<String> = words.asList()
+    fun logProb(id: Int): Double = logProbs[id]
+
+    /** Log-probability of [word] (lower-case), or null when the word is unknown. */
+    fun logProb(word: String): Double? = index[word]?.let { logProbs[it] }
+
+    fun contains(word: String): Boolean = index.containsKey(word)
+
+    /** Rank of a word by frequency, 0 = most frequent; null when unknown. */
+    fun rank(word: String): Int? = index[word]
+
+    /** Most frequent words that start at trie [node] (including the node's own word). */
+    internal fun topWords(node: Int): List<Int> {
+        val out = ArrayList<Int>(TOP_PER_NODE)
+        for (k in 0 until TOP_PER_NODE) {
+            val id = top[node * TOP_PER_NODE + k]
+            if (id < 0) break
+            out.add(id)
+        }
+        return out
+    }
+
+    /** Trie node reached by spelling [prefix] exactly, or null. */
+    internal fun nodeFor(prefix: String): Int? {
+        var node = ROOT
+        for (ch in prefix) {
+            var c = firstChild[node]
+            while (c >= 0 && nodeChar[c] != ch) c = nextSibling[c]
+            if (c < 0) return null
+            node = c
+        }
+        return node
+    }
+
+    companion object {
+        const val ROOT = 0
+        const val TOP_PER_NODE = 3
+
+        fun load(reader: BufferedReader): Lexicon {
+            val counts = LinkedHashMap<String, Long>()
+            reader.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab <= 0) return@forEachLine
+                val word = line.substring(0, tab).trim().lowercase()
+                val count = line.substring(tab + 1).trim().toLongOrNull() ?: return@forEachLine
+                if (word.isNotEmpty() && count > 0) counts[word] = (counts[word] ?: 0L) + count
+            }
+            return build(counts)
+        }
+
+        fun build(counts: Map<String, Long>): Lexicon {
+            // Ids are frequency ranks: id 0 is the most frequent word.
+            val byFreq = counts.entries.sortedByDescending { it.value }
+            val words = Array(byFreq.size) { byFreq[it].key }
+            val total = byFreq.sumOf { it.value }.toDouble()
+            val logProbs = DoubleArray(byFreq.size) { ln(byFreq[it].value / total) }
+            return TrieBuilder(words, logProbs).build()
+        }
+    }
+
+    private class TrieBuilder(val words: Array<String>, val logProbs: DoubleArray) {
+        private var size = 0
+        private var chars = CharArray(1024)
+        private var first = IntArray(1024)
+        private var next = IntArray(1024)
+        private var last = IntArray(1024)
+        private var wordIds = IntArray(1024)
+
+        private fun newNode(ch: Char): Int {
+            if (size == chars.size) {
+                val cap = size * 2
+                chars = chars.copyOf(cap); first = first.copyOf(cap); next = next.copyOf(cap)
+                last = last.copyOf(cap); wordIds = wordIds.copyOf(cap)
+            }
+            chars[size] = ch; first[size] = -1; next[size] = -1; last[size] = -1; wordIds[size] = -1
+            return size++
+        }
+
+        fun build(): Lexicon {
+            newNode('\u0000') // root
+            val order = words.indices.sortedBy { words[it] }
+            val path = IntArray((words.maxOfOrNull { it.length } ?: 0) + 1)
+            var prev = ""
+            for (id in order) {
+                val w = words[id]
+                val common = w.commonPrefixWith(prev).length
+                var node = path[common]
+                for (i in common until w.length) {
+                    val child = newNode(w[i])
+                    // Words are sorted, so a new child is always the greatest sibling: append it.
+                    if (last[node] < 0) first[node] = child else next[last[node]] = child
+                    last[node] = child
+                    node = child
+                    path[i + 1] = child
+                }
+                wordIds[node] = id
+                prev = w
+            }
+            return Lexicon(
+                words, logProbs,
+                chars.copyOf(size), first.copyOf(size), next.copyOf(size), wordIds.copyOf(size),
+                computeTop(),
+            )
+        }
+
+        /** Children always have larger indices than parents, so one reverse pass fills every node. */
+        private fun computeTop(): IntArray {
+            val top = IntArray(size * TOP_PER_NODE) { -1 }
+            val pool = ArrayList<Int>()
+            for (node in size - 1 downTo 0) {
+                pool.clear()
+                if (wordIds[node] >= 0) pool.add(wordIds[node])
+                var c = first[node]
+                while (c >= 0) {
+                    for (k in 0 until TOP_PER_NODE) {
+                        val id = top[c * TOP_PER_NODE + k]
+                        if (id < 0) break
+                        pool.add(id)
+                    }
+                    c = next[c]
+                }
+                pool.sort() // id order == frequency order
+                for (k in 0 until minOf(TOP_PER_NODE, pool.size)) top[node * TOP_PER_NODE + k] = pool[k]
+            }
+            return top
+        }
+    }
+}

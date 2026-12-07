@@ -1,0 +1,11 @@
+Word frequency dictionaries (en.txt, ru.txt, he.txt)
+
+Source: FrequencyWords by Hermit Dave - https://github.com/hermitdave/FrequencyWords
+        (2018 "full" lists, built from the OpenSubtitles 2018 corpus - http://www.opensubtitles.org/)
+License: the repository code is MIT; the frequency list data is published under
+         Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0).
+
+Changes made here: kept words with count >= 20; removed likely subtitle typos
+(rare words that are one edit away from a far more frequent word), English
+glued pairs of function words, and Hebrew words ending in a non-final letter form.
+Format: one "word<TAB>count" line per word.

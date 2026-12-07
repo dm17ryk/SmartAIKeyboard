@@ -2,6 +2,15 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -27,6 +36,14 @@ class LlmKeyboardService : InputMethodService() {
     private var currentLangIndex: Int = 0
 
     private var inputRoot: View? = null
+
+    // --- автокоррекция ---
+    private lateinit var correctors: CorrectorRepository
+    private lateinit var session: AutocorrectSession
+    private var strip: SuggestionStripView? = null
+    private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
+    private val suggestionGeneration = AtomicInteger()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- режимы: буквы / 123 / {&=} ---
     private enum class Mode { ALPHA, NUM, SYM }
@@ -59,6 +76,41 @@ class LlmKeyboardService : InputMethodService() {
             val next = languages[wrapIndex(currentLangIndex + 1)].nameOrLabel()
             Triple(prev, curr, next)
         }
+
+        correctors = CorrectorRepository(this)
+        correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
+        session = AutocorrectSession(EditorTarget()) { currentCorrector() }
+        session.onWordChanged = { showSuggestions(it) }
+        requestCorrector()
+    }
+
+    override fun onDestroy() {
+        suggestionWorker.shutdownNow()
+        correctors.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        session.reset()
+        session.correctionEnabled = attribute != null && allowsCorrection(attribute)
+    }
+
+    override fun onFinishInput() {
+        session.reset()
+        super.onFinishInput()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // The user moved the cursor away from the word being typed: keep the word as it is.
+        val composing = session.currentWord.isNotEmpty()
+        if (composing && (candidatesEnd < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            session.reset()
+        }
     }
 
     override fun onInitializeInterface() {
@@ -72,6 +124,14 @@ class LlmKeyboardService : InputMethodService() {
         inputRoot = view
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
         renderCurrentLayout(container)
+
+        strip = SuggestionStripView(this).also { s ->
+            s.onPick = { item -> onSuggestionPicked(item) }
+            view.findViewById<FrameLayout>(R.id.suggestion_strip).addView(
+                s, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+            )
+        }
+        showSuggestions(session.currentWord)
 
         // ВАЖНО: отступ по нижним inset’ам даём ИМЕННО контейнеру клавиш,
         // и не «съедаем» inset’ы (возвращаем их), чтобы система не рисовала поверх «полосу».
@@ -146,9 +206,9 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.LANG,
             SpecialKey.LANG_NEXT -> handleLang(+1)
             SpecialKey.LANG_PREV -> handleLang(-1)
-            SpecialKey.SPACE -> ic.commitText(" ", 1)
-            SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
-            SpecialKey.ENTER -> sendEnter(ic)
+            SpecialKey.SPACE -> session.onSpace()
+            SpecialKey.DELETE -> session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+            SpecialKey.ENTER -> session.onEnter { sendEnter(ic) }
 
             // Новые спецклавиши режимов
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
@@ -157,7 +217,7 @@ class LlmKeyboardService : InputMethodService() {
 
             null -> {
                 val out = ev.text ?: return
-                ic.commitText(out, 1)
+                if (isWordPart(out)) session.onLetter(out) else session.onSeparator(out)
             }
         }
     }
@@ -169,9 +229,95 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun switchLang(step: Int) {
         if (languages.isEmpty()) return
+        session.reset()
         currentLangIndex = wrapIndex(currentLangIndex + step)
         // При смене языка остаёмся в текущем режиме ALPHA/NUM/SYM; если ALPHA — меняется язык.
         rerender()
+        requestCorrector()
+    }
+
+    // ------------------------------------------------------------------ автокоррекция
+
+    /** Language code of the active letter layout ("en", "ru", "he"), from the layout's label. */
+    private fun currentLangCode(): String =
+        languages.getOrNull(currentLangIndex)?.label?.lowercase().orEmpty()
+
+    private fun currentCorrector(): Corrector? = correctors.get(currentLangCode())
+
+    private fun requestCorrector() {
+        val lang = languages.getOrNull(currentLangIndex) ?: return
+        val spec = KeyboardLoader.load(this, lang.resId)
+        val letterRows = spec.rows.drop(1).map { row -> row.keys.map { it.label } } // row 0 = digits
+        correctors.request(currentLangCode(), letterRows)
+    }
+
+    private fun isWordPart(text: String): Boolean =
+        text.isNotEmpty() && text.all { it.isLetter() || it == '-' }
+
+    /** Password, e-mail, URL, number and "no suggestions" fields are typed exactly as pressed. */
+    private fun allowsCorrection(info: EditorInfo): Boolean {
+        val type = info.inputType
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI -> false
+            else -> true
+        }
+    }
+
+    /** Suggestions are computed off the main thread; only the newest request is shown. */
+    private fun showSuggestions(word: String) {
+        val generation = suggestionGeneration.incrementAndGet()
+        val s = strip ?: return
+        val corrector = if (session.correctionEnabled) currentCorrector() else null
+        when {
+            !session.correctionEnabled -> s.show(emptyList())
+            corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
+            corrector == null || word.isEmpty() -> s.show(emptyList())
+            else -> suggestionWorker.execute {
+                if (suggestionGeneration.get() != generation) return@execute
+                val result = corrector.correct(word)
+                mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result) }
+            }
+        }
+    }
+
+    /** Middle slot = what space will commit; highlighted when that is a correction. */
+    private fun renderSuggestions(word: String, result: Corrector.Result) {
+        val auto = result.autoCorrection
+        val onSpace = auto ?: word
+        val others = result.suggestions.map { it.text }.filter { it != onSpace && it != word }
+        val empty = SuggestionStripView.Item("", "")
+        val left = if (auto != null) {
+            SuggestionStripView.Item(word, label = "\u00AB$word\u00BB")
+        } else {
+            others.getOrNull(0)?.let { SuggestionStripView.Item(it) } ?: empty
+        }
+        val right = others.getOrNull(if (auto != null) 0 else 1)?.let { SuggestionStripView.Item(it) } ?: empty
+        val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
+        strip?.show(listOf(left, middle, right))
+    }
+
+    private fun onSuggestionPicked(item: SuggestionStripView.Item) {
+        if (item.text.isEmpty()) return
+        val typed = session.currentWord
+        // Choosing exactly what was typed means "this is a real word": stop correcting it.
+        if (item.text == typed) currentCorrector()?.addUserWord(typed)
+        session.pick(item.text)
+    }
+
+    /** Routes the session's edits to the focused editor. */
+    private inner class EditorTarget : TextTarget {
+        override fun setComposing(text: CharSequence) { currentInputConnection?.setComposingText(text, 1) }
+        override fun commit(text: CharSequence) { currentInputConnection?.commitText(text, 1) }
+        override fun finishComposing() { currentInputConnection?.finishComposingText() }
+        override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
+        override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
     }
 
     private fun wrapIndex(i: Int): Int {
