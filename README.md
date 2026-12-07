@@ -1,7 +1,7 @@
 # Smart AI Keyboard
 > Multilingual, on‑device, LLM‑powered keyboard: type faster, smarter, privately.
 
-<!-- Optional badges (replace with real links later) -->
+[![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
 ![Languages](https://img.shields.io/badge/languages-ALL-blueviolet)
 ![On‑device AI](https://img.shields.io/badge/on‑device-AI%20%2F%20NPU-important)
@@ -99,6 +99,43 @@ Smart AI Keyboard is a next‑generation mobile keyboard that combines a modern 
 2. Ensure **NDK** / **CMake** components are installed if native runtimes are used.
 3. Select a device with NNAPI support (optional but recommended).
 4. **Run ▶** to install the debug build.
+
+From the command line (JDK 17, Android SDK in `local.properties` or `ANDROID_HOME`):
+
+```sh
+./gradlew :app:testDebugUnitTest   # unit tests, including the autocorrection quality gates
+./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+### CI
+
+GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests and builds the debug APK
+for every pull request and every push to `master`. The APK and the test reports are attached to
+each run as artifacts. Dependabot keeps the actions and Gradle dependencies up to date.
+
+### Releases
+
+Push a version tag to publish a signed APK on the
+[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) page ([`release.yml`](.github/workflows/release.yml)):
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
+```
+
+The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100 + patch`).
+Release notes are generated from the merged pull requests.
+
+Signing uses these repository secrets:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | the release keystore (`.jks`), base64-encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key password |
+
+Keep a backup of the keystore outside GitHub: Android installs an update only if it is signed
+with the same key.
 
 Environment notes:
 - Enable **ML acceleration** in developer options if your device supports it.
