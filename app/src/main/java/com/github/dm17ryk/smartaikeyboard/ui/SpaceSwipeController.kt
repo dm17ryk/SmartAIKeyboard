@@ -49,6 +49,7 @@ class SpaceSwipeController(
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     finished = false
+                    v.isPressed = true // sinks the keycap
                     downX = e.rawX
                     downY = e.rawY
                     totalDx = 0f
@@ -100,6 +101,7 @@ class SpaceSwipeController(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
                     if (finished) return@setOnTouchListener true
                     finished = true
                     // Отменяем отложенную вибрацию (если ещё не сработала)

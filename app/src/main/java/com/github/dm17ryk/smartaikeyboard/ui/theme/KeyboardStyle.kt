@@ -1,0 +1,72 @@
+package com.github.dm17ryk.smartaikeyboard.ui.theme
+
+/**
+ * Everything the user can set about how the keyboard looks and feels. Pure data: [toMap] and
+ * [fromMap] are how it is stored (see StylePrefs), so stored values are checked and clamped here.
+ */
+data class KeyboardStyle(
+    val theme: KeyboardTheme = Themes.GRAPHITE,
+    val shape: KeyShape = KeyShape.CYLINDRICAL,
+    /** Key height, percent of the default. */
+    val heightPct: Int = 100,
+    /** Letter size, percent of the default. */
+    val legendPct: Int = 100,
+    /** How fast a key pops back after release: 0 slow and soft, 100 snappy. */
+    val springPct: Int = 70,
+    /** Gap between keys, dp. */
+    val gapDp: Int = 4,
+    val uppercaseLegends: Boolean = false,
+    val showHints: Boolean = true,
+    val keyPreview: Boolean = true,
+) {
+    fun toMap(): Map<String, String> = mapOf(
+        THEME to theme.id,
+        SHAPE to shape.name,
+        HEIGHT to heightPct.toString(),
+        LEGEND to legendPct.toString(),
+        SPRING to springPct.toString(),
+        GAP to gapDp.toString(),
+        UPPERCASE to uppercaseLegends.toString(),
+        HINTS to showHints.toString(),
+        PREVIEW to keyPreview.toString(),
+    )
+
+    companion object {
+        const val THEME = "theme"
+        const val SHAPE = "shape"
+        const val HEIGHT = "height_pct"
+        const val LEGEND = "legend_pct"
+        const val SPRING = "spring_pct"
+        const val GAP = "gap_dp"
+        const val UPPERCASE = "uppercase_legends"
+        const val HINTS = "show_hints"
+        const val PREVIEW = "key_preview"
+
+        val HEIGHT_RANGE = 70..140
+        val LEGEND_RANGE = 70..150
+        val SPRING_RANGE = 0..100
+        val GAP_RANGE = 0..10
+
+        /** Missing or broken values fall back to the defaults. */
+        fun fromMap(m: Map<String, String?>): KeyboardStyle {
+            val d = KeyboardStyle()
+            fun int(key: String, range: IntRange, default: Int) =
+                m[key]?.toIntOrNull()?.coerceIn(range) ?: default
+            fun bool(key: String, default: Boolean) = m[key]?.toBooleanStrictOrNull() ?: default
+            return KeyboardStyle(
+                theme = Themes.byId(m[THEME]),
+                shape = KeyShape.byName(m[SHAPE]),
+                heightPct = int(HEIGHT, HEIGHT_RANGE, d.heightPct),
+                legendPct = int(LEGEND, LEGEND_RANGE, d.legendPct),
+                springPct = int(SPRING, SPRING_RANGE, d.springPct),
+                gapDp = int(GAP, GAP_RANGE, d.gapDp),
+                uppercaseLegends = bool(UPPERCASE, d.uppercaseLegends),
+                showHints = bool(HINTS, d.showHints),
+                keyPreview = bool(PREVIEW, d.keyPreview),
+            )
+        }
+
+        /** Release animation length for [springPct]: 260 ms at 0, 60 ms at 100. */
+        fun releaseMs(springPct: Int): Long = (260 - 2 * springPct.coerceIn(SPRING_RANGE)).toLong()
+    }
+}

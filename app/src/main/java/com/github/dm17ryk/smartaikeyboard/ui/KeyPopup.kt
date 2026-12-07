@@ -26,9 +26,18 @@ class KeyPopup(private val context: Context) {
     // ---- общие утилиты ----
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
+    private var background = 0xFF333333.toInt()
+    private var textColor = 0xFFFFFFFF.toInt()
+
+    /** Colors of the bubble and its text (from the keyboard theme). */
+    fun setColors(background: Int, text: Int) {
+        this.background = background
+        textColor = text
+    }
+
     private fun bubbleBg(): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(8).toFloat()
-        setColor(0xFF333333.toInt())
+        cornerRadius = dp(10).toFloat()
+        setColor(background)
     }
 
     private fun buildRow(options: List<String>, selectedIdx: Int): Pair<LinearLayout, List<TextView>> {
@@ -43,7 +52,7 @@ class KeyPopup(private val context: Context) {
                 text = s
                 textSize = 26f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(0xFFFFFFFF.toInt())
+                setTextColor(textColor)
                 val padH = dp(12); val padV = dp(10)
                 setPadding(padH, padV, padH, padV)
                 alpha = if (i == selectedIdx) 1f else 0.65f
