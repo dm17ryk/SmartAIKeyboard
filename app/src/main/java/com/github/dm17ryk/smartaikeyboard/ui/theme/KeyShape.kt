@@ -34,7 +34,14 @@ enum class KeyShape(
     DSA("DSA", 0.2f, 3f, 3f, Surface.SPHERICAL),
     XDA("XDA", 0.22f, 3f, 1.5f, Surface.SPHERICAL),
     PILL("Pill", 0.5f, 3f, 0f, Surface.CONVEX),
-    GLOSS("Gloss", 0.2f, 4f, 1.5f, Surface.GLOSS);
+    GLOSS("Gloss", 0.2f, 4f, 1.5f, Surface.GLOSS),
+    MT3("MT3", 0.22f, 6f, 4f, Surface.SPHERICAL),
+    OEM("OEM", 0.14f, 4.5f, 2.5f, Surface.CYLINDRICAL),
+    KAT("KAT", 0.2f, 5f, 3f, Surface.SPHERICAL),
+    RETRO("Retro", 0.08f, 6f, 3f, Surface.CYLINDRICAL),
+    ROUND("Round", 0.5f, 4f, 2.5f, Surface.SPHERICAL),
+    LOW("Low profile", 0.14f, 1.5f, 0.5f, Surface.CONVEX),
+    STUDIO("Studio", 0.3f, 3.5f, 2f, Surface.CONVEX);
 
     companion object {
         fun byName(name: String?): KeyShape = entries.firstOrNull { it.name == name } ?: CYLINDRICAL

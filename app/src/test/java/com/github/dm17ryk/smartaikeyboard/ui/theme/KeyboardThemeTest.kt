@@ -23,6 +23,35 @@ class KeyboardThemeTest {
     }
 
     @Test
+    fun `every letter key of every theme is readable wherever it sits`() {
+        for (t in Themes.ALL) for (row in 0..4) for (step in 0..20) {
+            val p = t.letterAt(row, step / 20f)
+            assertTrue("${t.id} row $row x $step legend", contrast(p.legend, p.top) >= MIN_CONTRAST)
+            assertTrue("${t.id} row $row x $step hint", contrast(t.hintFor(p), p.top) >= MIN_CONTRAST)
+        }
+    }
+
+    @Test
+    fun `there are many themes in several collections`() {
+        assertTrue(Themes.ALL.size >= 50)
+        assertTrue(Themes.COLLECTIONS.size >= 10)
+        assertEquals("Essentials", Themes.COLLECTIONS.first().first)
+    }
+
+    @Test
+    fun `letter palettes spread by rows, stripes and gradient`() {
+        val a = ThemeColors.key(ThemeColors.rgb(0xFF0000)); val b = ThemeColors.key(ThemeColors.rgb(0x0000FF))
+        val rows = Themes.PAPER.copy(letters = listOf(a, b), spread = KeyboardTheme.Spread.ROWS)
+        assertEquals(a, rows.letterAt(0, 0.9f)); assertEquals(b, rows.letterAt(1, 0.1f)); assertEquals(a, rows.letterAt(2, 0.5f))
+        val stripes = rows.copy(spread = KeyboardTheme.Spread.STRIPES)
+        assertEquals(a, stripes.letterAt(3, 0.2f)); assertEquals(b, stripes.letterAt(0, 0.8f)); assertEquals(b, stripes.letterAt(0, 1f))
+        val gradient = rows.copy(spread = KeyboardTheme.Spread.GRADIENT)
+        assertEquals(a.top, gradient.letterAt(0, 0f).top); assertEquals(b.top, gradient.letterAt(0, 1f).top)
+        assertEquals(ThemeColors.mix(a.top, b.top, 0.5f), gradient.letterAt(0, 0.5f).top)
+        assertEquals(Themes.PAPER.letter, Themes.PAPER.letterAt(1, 0.5f))
+    }
+
+    @Test
     fun `theme ids are unique and unknown ids fall back`() {
         assertEquals(Themes.ALL.size, Themes.ALL.map { it.id }.toSet().size)
         assertEquals(Themes.GRAPHITE, Themes.byId("no-such-theme"))
@@ -32,7 +61,8 @@ class KeyboardThemeTest {
     @Test
     fun `style survives a round trip through storage`() {
         val style = KeyboardStyle(Themes.SAGE, KeyShape.PILL, heightPct = 120, legendPct = 90, springPct = 30,
-            gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false)
+            gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false,
+            accentKeys = true, glowLegends = true)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
     }
 

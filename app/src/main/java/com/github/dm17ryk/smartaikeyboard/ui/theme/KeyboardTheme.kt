@@ -24,7 +24,45 @@ data class KeyboardTheme(
     val stripText: Int,
     val popup: Int,
     val popupText: Int,
-)
+    /** Gallery section the theme is listed under. */
+    val collection: String = "Essentials",
+    /** More letter-key palettes spread over the keyboard by [spread]; empty means every letter uses [letter]. */
+    val letters: List<KeyPalette> = emptyList(),
+    val spread: Spread = Spread.ROWS,
+    /** Keys are raised out of the deck by light and shadow instead of having sides. */
+    val morph: Boolean = false,
+) {
+    enum class Spread {
+        /** One palette per row, repeating. */
+        ROWS,
+        /** Vertical stripes: the keyboard width is split evenly between the palettes. */
+        STRIPES,
+        /** Colors flow smoothly from the left edge to the right edge. */
+        GRADIENT,
+    }
+
+    /** Palette of a letter key in row [row] whose center is at [x] (0 = left edge, 1 = right edge). */
+    fun letterAt(row: Int, x: Float): KeyPalette {
+        if (letters.isEmpty()) return letter
+        val n = letters.size
+        return when (spread) {
+            Spread.ROWS -> letters[((row % n) + n) % n]
+            Spread.STRIPES -> letters[(x.coerceIn(0f, 1f) * n).toInt().coerceAtMost(n - 1)]
+            Spread.GRADIENT -> {
+                if (n == 1) return letters[0]
+                val pos = x.coerceIn(0f, 1f) * (n - 1)
+                val i = pos.toInt().coerceAtMost(n - 2)
+                val t = pos - i
+                val a = letters[i]; val b = letters[i + 1]
+                val top = ThemeColors.mix(a.top, b.top, t)
+                KeyPalette(top, ThemeColors.mix(a.side, b.side, t), ThemeColors.legendOn(top, ThemeColors.mix(a.legend, b.legend, t)))
+            }
+        }
+    }
+
+    /** Corner-symbol color for a key drawn with [palette]. */
+    fun hintFor(palette: KeyPalette): Int = if (palette == letter) hint else ThemeColors.hintOn(palette.top, palette.legend)
+}
 
 /** Built-in themes. Colors are our own; every legend keeps at least 4.5:1 contrast (see KeyboardThemeTest). */
 object Themes {
@@ -88,7 +126,13 @@ object Themes {
         popup = 0xFFF7F2E7.toInt(), popupText = 0xFF2B2620.toInt(),
     )
 
-    val ALL: List<KeyboardTheme> = listOf(PAPER, GRAPHITE, CARBON, SAGE, OCEAN, RETRO)
+    val ESSENTIALS: List<KeyboardTheme> = listOf(PAPER, GRAPHITE, CARBON, SAGE, OCEAN, RETRO)
+
+    val ALL: List<KeyboardTheme> = ESSENTIALS + ThemeCatalog.ALL
+
+    /** Collections in gallery order with their themes. */
+    val COLLECTIONS: List<Pair<String, List<KeyboardTheme>>> =
+        ALL.groupBy { it.collection }.toList()
 
     fun byId(id: String?): KeyboardTheme = ALL.firstOrNull { it.id == id } ?: GRAPHITE
 }

@@ -25,6 +25,7 @@ import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 import java.util.Locale
 
 class DynamicKeyboardView(
@@ -43,10 +44,23 @@ class DynamicKeyboardView(
 
     private fun keycap(palette: KeyPalette) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
-        KeyboardStyle.releaseMs(style.springPct),
+        KeyboardStyle.releaseMs(style.springPct), style.theme.morph,
     )
 
     private fun legendSp(base: Float) = base * style.legendPct / 100f
+
+    /** Palette of the letter key at position [pos] (in key widths) of a row [width] keys wide. */
+    private fun letterPalette(row: Int, pos: Float, width: Float): KeyPalette {
+        val x = pos / width
+        val p = style.theme.letterAt(row, x)
+        if (!style.glowLegends) return p
+        // A spectrum from warm on the left to violet on the right, kept readable on the key.
+        val glow = ThemeColors.hsl(20f + 280f * x, 0.95f, if (ThemeColors.isLight(p.top)) 0.38f else 0.68f)
+        return p.copy(legend = ThemeColors.legendOn(p.top, glow))
+    }
+
+    /** Shift and Delete: the accent palette when the style asks for accent keys. */
+    private val editPalette get() = if (style.accentKeys) style.theme.accent else style.theme.function
 
     /** Поставщик подписей языков для бабла: Triple(prev, current, next) */
     var langPeekProvider: (() -> Triple<String, String, String>)? = null
@@ -150,8 +164,8 @@ class DynamicKeyboardView(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            numbers.keys.forEach { k ->
-                val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
+            numbers.keys.forEachIndexed { i, k ->
+                val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, letterPalette(0, i + 0.5f, numbers.keys.size.toFloat()))
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     leftMargin = halfGap; rightMargin = halfGap
                 }
@@ -176,8 +190,10 @@ class DynamicKeyboardView(
                 } else {
                     addShiftColumn(rowView, halfGap)
                 }
-                row.keys.forEach { k ->
-                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
+                row.keys.forEachIndexed { i, k ->
+                    // Shift and Delete take about 1.5 key widths each.
+                    val palette = letterPalette(idx + 1, 1.5f + i + 0.5f, row.keys.size + 3f)
+                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, palette)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -185,8 +201,8 @@ class DynamicKeyboardView(
                 }
                 addDeleteColumn(rowView, halfGap)
             } else {
-                row.keys.forEach { k ->
-                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs)
+                row.keys.forEachIndexed { i, k ->
+                    val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, letterPalette(idx + 1, i + 0.5f, row.keys.size.toFloat()))
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
                     }
@@ -214,21 +230,21 @@ class DynamicKeyboardView(
 
     // ---------- буквы ----------
     @SuppressLint("ClickableViewAccessibility")
-    private fun makeKeyCell(k: KeySpec, singlePreviewDurationMs: Long): LetterViews {
+    private fun makeKeyCell(k: KeySpec, singlePreviewDurationMs: Long, palette: KeyPalette = style.theme.letter): LetterViews {
         val altHintRaw = hintFrom(k)
         val altHint = altHintRaw?.let { displayAlt(it) }
 
-        val cap = keycap(style.theme.letter)
+        val cap = keycap(palette)
         val buttonBg = View(context).apply { background = cap }
         val cell = FrameLayout(context)
         val tvMain = TextView(context).apply {
-            setTextColor(style.theme.letter.legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
+            setTextColor(palette.legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
             typeface = LEGEND_FONT; text = k.label; gravity = Gravity.CENTER
             includeFontPadding = false
         }
         val tvAlt = altHint?.takeIf { style.showHints }?.let {
             TextView(context).apply {
-                setTextColor(style.theme.hint); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(10f))
+                setTextColor(style.theme.hintFor(palette)); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(10f))
                 typeface = LEGEND_FONT; text = it
                 includeFontPadding = false
             }
@@ -301,7 +317,7 @@ class DynamicKeyboardView(
     // ---------- спец‑клавиши ----------
     @SuppressLint("ClickableViewAccessibility")
     private fun addShiftColumn(row: LinearLayout, halfGap: Int) {
-        val b = iconButton()
+        val b = iconButton(editPalette)
         applyShiftVisual(b)
         val longDelay = 250L
         var pressed = false; var longFired = false
@@ -346,7 +362,7 @@ class DynamicKeyboardView(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addDeleteColumn(row: LinearLayout, halfGap: Int) {
-        val b = iconButton().apply { setImageResource(R.drawable.ic_backspace_24) }
+        val b = iconButton(editPalette).apply { setImageResource(R.drawable.ic_backspace_24) }
         val initialDelay = 350L; val repeatDelay = 60L
         var isDown = false
         val repeatRunnable = object : Runnable {
@@ -550,6 +566,8 @@ class DynamicKeyboardView(
 
     private companion object {
         val LEGEND_FONT: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        const val LED_ON = 0xFF3BE36B.toInt()
+        const val LED_LOCK = 0xFFFFB020.toInt()
     }
 
     // ---------- перерисовка ----------
@@ -562,6 +580,11 @@ class DynamicKeyboardView(
         spaceBar?.setLanguageName(langLabel)
     }
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
+        (shiftBtn.background as? KeycapDrawable)?.led = when (shiftMode) {
+            ShiftMode.OFF -> null
+            ShiftMode.ONE_SHOT -> LED_ON
+            ShiftMode.LOCKED -> LED_LOCK
+        }
         when (shiftMode) {
             ShiftMode.OFF -> { shiftBtn.setImageResource(R.drawable.ic_shift_off_24); shiftBtn.alpha = 0.95f }
             ShiftMode.ONE_SHOT -> { shiftBtn.setImageResource(R.drawable.ic_shift_on_24); shiftBtn.alpha = 1.0f }

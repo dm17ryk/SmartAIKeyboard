@@ -30,9 +30,15 @@ class KeycapDrawable(
     private val darkTheme: Boolean,
     private val density: Float,
     private val releaseMs: Long,
+    /** Raise the key out of the deck with light and shadow instead of a side (see [KeyboardTheme.morph]). */
+    private val morph: Boolean = false,
 ) : Drawable() {
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
+
+    /** Color of a small indicator light in the top-right corner of the face (Shift, Caps Lock); null hides it. */
+    var led: Int? = null
+        set(value) { field = value; invalidateSelf() }
 
     /** 0 = resting, 1 = fully pressed. */
     private var press = 0f
@@ -53,6 +59,7 @@ class KeycapDrawable(
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.isEmpty) return
+        if (morph) { drawMorph(canvas); return }
         val shift = depth * PRESS_TRAVEL * press
         val skirtBottom = b.bottom - shadow
 
@@ -78,6 +85,51 @@ class KeycapDrawable(
         lip.strokeWidth = density
         lip.color = if (darkTheme) 0x1AFFFFFF else 0x80FFFFFF.toInt()
         canvas.drawRoundRect(face, r, r, lip)
+        drawLed(canvas)
+    }
+
+    private fun drawLed(canvas: Canvas) {
+        val color = led ?: return
+        val rad = LED_DP * density
+        val cx = face.right - rad * 3.2f; val cy = face.top + rad * 3.2f
+        fill.shader = null
+        fill.color = ColorUtils.setAlphaComponent(color, 0x55)
+        canvas.drawCircle(cx, cy, rad * 2f, fill)
+        fill.color = color
+        canvas.drawCircle(cx, cy, rad, fill)
+    }
+
+    /**
+     * Soft UI: a light glow up-left and a shadow down-right, faked with a few widening translucent
+     * outlines (blur filters need a software layer). Pressing flattens the key into the deck.
+     */
+    private fun drawMorph(canvas: Canvas) {
+        val b = bounds
+        val m = MORPH_MARGIN_DP * density
+        face.set(b.left + m, b.top + m, b.right - m, b.bottom - m)
+        val r = radius(face)
+        val raise = 1f - press
+        fill.shader = null
+        for (i in MORPH_LAYERS downTo 1) {
+            val spread = i * density * raise
+            val alpha = (MORPH_ALPHA * raise / i).toInt()
+            fill.color = ColorUtils.setAlphaComponent(0xFFFFFFFF.toInt(), if (darkTheme) alpha / 3 else alpha * 2)
+            rect.set(face); rect.offset(-spread, -spread); rect.inset(-spread * 0.5f, -spread * 0.5f)
+            canvas.drawRoundRect(rect, r + spread, r + spread, fill)
+            fill.color = ColorUtils.setAlphaComponent(0xFF000000.toInt(), if (darkTheme) alpha * 2 else alpha)
+            rect.set(face); rect.offset(spread, spread); rect.inset(-spread * 0.5f, -spread * 0.5f)
+            canvas.drawRoundRect(rect, r + spread, r + spread, fill)
+        }
+        fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press)
+        canvas.drawRoundRect(face, r, r, fill)
+        if (press > 0f) {
+            // Pressed: the face looks sunk, shaded from the top-left edge.
+            shade.shader = LinearGradient(face.left, face.top, face.centerX(), face.centerY(),
+                ColorUtils.setAlphaComponent(palette.side, (0x60 * press).toInt()), 0, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(face, r, r, shade)
+            shaderKey = null
+        }
+        drawLed(canvas)
     }
 
     private fun radius(r: RectF) = shape.cornerRatio * min(r.width(), r.height())
@@ -117,6 +169,7 @@ class KeycapDrawable(
     private fun reportFace() {
         val b = bounds
         if (b.isEmpty) return
+        if (morph) { onFaceMoved?.invoke(press * density); return }
         val shift = depth * PRESS_TRAVEL * press
         val top = b.top + shift + inset * 0.5f
         val bottom = b.bottom - shadow - (depth - shift)
@@ -159,5 +212,9 @@ class KeycapDrawable(
         const val PRESS_TRAVEL = 0.75f
         const val PRESS_DARKEN = 0.12f
         const val PRESS_MS = 35L
+        const val MORPH_MARGIN_DP = 3f
+        const val LED_DP = 2f
+        const val MORPH_LAYERS = 4
+        const val MORPH_ALPHA = 0x28
     }
 }

@@ -3,12 +3,15 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,13 +21,15 @@ import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.DynamicTheme
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyShape
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 
@@ -37,6 +42,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private var style = KeyboardStyle()
     private lateinit var preview: LinearLayout
+    private lateinit var shapeGrid: LinearLayout
+    private val swatches = mutableListOf<Pair<ThemeSwatchView, KeyboardTheme>>()
     private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,10 +65,23 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
 
         page.addView(section("Theme"))
-        page.addView(chips(Themes.ALL.map { it.name }, Themes.ALL.indexOf(style.theme)) { update(style.copy(theme = Themes.ALL[it])) })
+        val collections = DynamicTheme.build(this)?.let { listOf("Material You" to listOf(it)) + Themes.COLLECTIONS } ?: Themes.COLLECTIONS
+        collections.forEach { (collection, themes) ->
+            page.addView(TextView(this).apply {
+                text = collection
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setPadding(0, dp(10), 0, dp(6))
+            })
+            page.addView(gallery(themes))
+        }
 
         page.addView(section("Key shape"))
-        page.addView(chips(KeyShape.entries.map { it.title }, style.shape.ordinal) { update(style.copy(shape = KeyShape.entries[it])) })
+        shapeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(shapeGrid)
+
+        page.addView(section("Accents and light"))
+        page.addView(switch("Shift and Delete in the accent color", style.accentKeys) { update(style.copy(accentKeys = it)) })
+        page.addView(switch("Glowing spectrum letters", style.glowLegends) { update(style.copy(glowLegends = it)) })
 
         page.addView(section("Size and feel"))
         page.addView(slider("Key height", KeyboardStyle.HEIGHT_RANGE, style.heightPct, "%") { update(style.copy(heightPct = it)) })
@@ -83,13 +103,65 @@ class SettingsActivity : AppCompatActivity() {
         }
         setContentView(scroll)
         renderPreview()
+        renderShapes()
     }
 
     private fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
+        val themeChanged = newStyle.theme != style.theme || newStyle.shape != style.shape || newStyle.accentKeys != style.accentKeys
         style = newStyle
         StylePrefs.save(this, style)
         renderPreview()
+        if (themeChanged) renderShapes()
+    }
+
+    /** Shape cards: a letter key and Enter drawn in the current theme; the chosen one is outlined. */
+    private fun renderShapes() {
+        shapeGrid.removeAllViews()
+        KeyShape.entries.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { shape -> row.addView(shapeCard(shape), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+            shapeGrid.addView(row)
+        }
+    }
+
+    private fun shapeCard(shape: KeyShape): View {
+        val t = style.theme
+        val density = resources.displayMetrics.density
+        fun cap(p: KeyPalette, label: String, sp: Float = 15f) = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(p.legend)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+            background = KeycapDrawable(p, shape, t.dark, density, KeyboardStyle.releaseMs(style.springPct), t.morph)
+            isClickable = false
+        }
+        val keys = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setBackgroundColor(t.deck)
+            addView(cap(t.letter, "A"), LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
+            addView(cap(t.accent, "↵", 24f), LinearLayout.LayoutParams(dp(76), dp(44)))
+        }
+        val chosen = shape == style.shape
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(if (chosen) 2 else 1), if (chosen) t.accent.top else 0x22000000)
+            }
+            addView(keys, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(TextView(this@SettingsActivity).apply {
+                text = shape.title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(dp(4), dp(6), 0, dp(2))
+            })
+            contentDescription = shape.title
+            setOnClickListener { update(style.copy(shape = shape)) }
+        }
     }
 
     private fun renderPreview() {
@@ -125,18 +197,30 @@ class SettingsActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
-    private fun chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = ChipGroup(this).apply {
-        isSingleSelection = true
-        isSelectionRequired = true
-        labels.forEachIndexed { i, label ->
-            addView(Chip(this@SettingsActivity).apply {
-                id = View.generateViewId()
-                text = label
-                isCheckable = true
-                isChecked = i == selected
-                setOnCheckedChangeListener { _, checked -> if (checked) onPick(i) }
-            })
+    /** A row of theme previews; tapping one applies it. */
+    private fun gallery(themes: List<KeyboardTheme>) = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        val strip = LinearLayout(this@SettingsActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        themes.forEach { theme ->
+            val swatch = ThemeSwatchView(this@SettingsActivity, theme).apply { chosen = theme.id == style.theme.id }
+            swatches += swatch to theme
+            val card = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(swatch, LinearLayout.LayoutParams(dp(132), dp(84)))
+                addView(TextView(this@SettingsActivity).apply {
+                    text = theme.name
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setPadding(dp(2), dp(4), 0, 0)
+                })
+                contentDescription = theme.name
+                setOnClickListener {
+                    update(style.copy(theme = theme))
+                    swatches.forEach { (v, t) -> v.chosen = t.id == theme.id }
+                }
+            }
+            strip.addView(card, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(10) })
         }
+        addView(strip)
     }
 
     private fun slider(label: String, range: IntRange, value: Int, unit: String, onChange: (Int) -> Unit): View {

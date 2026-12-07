@@ -18,6 +18,10 @@ data class KeyboardStyle(
     val uppercaseLegends: Boolean = false,
     val showHints: Boolean = true,
     val keyPreview: Boolean = true,
+    /** Shift and Delete use the accent color, like Enter. */
+    val accentKeys: Boolean = false,
+    /** Letter legends glow in a spectrum from left to right. */
+    val glowLegends: Boolean = false,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -29,6 +33,8 @@ data class KeyboardStyle(
         UPPERCASE to uppercaseLegends.toString(),
         HINTS to showHints.toString(),
         PREVIEW to keyPreview.toString(),
+        ACCENT_KEYS to accentKeys.toString(),
+        GLOW to glowLegends.toString(),
     )
 
     companion object {
@@ -41,6 +47,8 @@ data class KeyboardStyle(
         const val UPPERCASE = "uppercase_legends"
         const val HINTS = "show_hints"
         const val PREVIEW = "key_preview"
+        const val ACCENT_KEYS = "accent_keys"
+        const val GLOW = "glow_legends"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
@@ -63,6 +71,8 @@ data class KeyboardStyle(
                 uppercaseLegends = bool(UPPERCASE, d.uppercaseLegends),
                 showHints = bool(HINTS, d.showHints),
                 keyPreview = bool(PREVIEW, d.keyPreview),
+                accentKeys = bool(ACCENT_KEYS, d.accentKeys),
+                glowLegends = bool(GLOW, d.glowLegends),
             )
         }
 
