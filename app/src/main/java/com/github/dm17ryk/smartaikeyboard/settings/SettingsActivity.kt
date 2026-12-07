@@ -25,6 +25,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.DynamicTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyShape
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
@@ -43,6 +44,7 @@ class SettingsActivity : AppCompatActivity() {
     private var style = KeyboardStyle()
     private lateinit var preview: LinearLayout
     private lateinit var shapeGrid: LinearLayout
+    private val lightPreviews = mutableListOf<Pair<LightPreviewView, LightEffect>>()
     private val swatches = mutableListOf<Pair<ThemeSwatchView, KeyboardTheme>>()
     private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
 
@@ -79,9 +81,13 @@ class SettingsActivity : AppCompatActivity() {
         shapeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(shapeGrid)
 
-        page.addView(section("Accents and light"))
+        page.addView(section("Accents"))
         page.addView(switch("Shift and Delete in the accent color", style.accentKeys) { update(style.copy(accentKeys = it)) })
         page.addView(switch("Glowing spectrum letters", style.glowLegends) { update(style.copy(glowLegends = it)) })
+
+        page.addView(section("Lights and effects"))
+        page.addView(lightGrid())
+        page.addView(slider("Light brightness", KeyboardStyle.LIGHT_RANGE, style.lightPct, "%") { update(style.copy(lightPct = it)) })
 
         page.addView(section("Size and feel"))
         page.addView(slider("Key height", KeyboardStyle.HEIGHT_RANGE, style.heightPct, "%") { update(style.copy(heightPct = it)) })
@@ -106,6 +112,16 @@ class SettingsActivity : AppCompatActivity() {
         renderShapes()
     }
 
+    override fun onStart() {
+        super.onStart()
+        previewKeyboard.resumeLights()
+    }
+
+    override fun onStop() {
+        previewKeyboard.pauseLights()
+        super.onStop()
+    }
+
     private fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
         val themeChanged = newStyle.theme != style.theme || newStyle.shape != style.shape || newStyle.accentKeys != style.accentKeys
@@ -113,6 +129,36 @@ class SettingsActivity : AppCompatActivity() {
         StylePrefs.save(this, style)
         renderPreview()
         if (themeChanged) renderShapes()
+        lightPreviews.forEach { (v, e) -> v.theme = style.theme; v.chosen = e == style.lights }
+    }
+
+    /** Effect cards in two columns, each animating its own effect. */
+    private fun lightGrid() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        LightEffect.entries.chunked(2).forEach { pair ->
+            val row = LinearLayout(this@SettingsActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { effect ->
+                val preview = LightPreviewView(this@SettingsActivity, effect).apply {
+                    theme = style.theme
+                    chosen = effect == style.lights
+                }
+                lightPreviews += preview to effect
+                val card = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, dp(64)))
+                    addView(TextView(this@SettingsActivity).apply {
+                        text = effect.title
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setPadding(dp(4), dp(4), 0, dp(6))
+                    })
+                    contentDescription = effect.title
+                    setOnClickListener { update(style.copy(lights = effect)) }
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            if (pair.size == 1) row.addView(View(this@SettingsActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(row)
+        }
     }
 
     /** Shape cards: a letter key and Enter drawn in the current theme; the chosen one is outlined. */

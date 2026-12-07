@@ -22,6 +22,10 @@ data class KeyboardStyle(
     val accentKeys: Boolean = false,
     /** Letter legends glow in a spectrum from left to right. */
     val glowLegends: Boolean = false,
+    /** Lighting effect under the keys. */
+    val lights: LightEffect = LightEffect.NONE,
+    /** Brightness of the lights in percent. */
+    val lightPct: Int = 80,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -35,6 +39,8 @@ data class KeyboardStyle(
         PREVIEW to keyPreview.toString(),
         ACCENT_KEYS to accentKeys.toString(),
         GLOW to glowLegends.toString(),
+        LIGHTS to lights.name,
+        LIGHT_PCT to lightPct.toString(),
     )
 
     companion object {
@@ -49,11 +55,14 @@ data class KeyboardStyle(
         const val PREVIEW = "key_preview"
         const val ACCENT_KEYS = "accent_keys"
         const val GLOW = "glow_legends"
+        const val LIGHTS = "lights"
+        const val LIGHT_PCT = "light_pct"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
         val SPRING_RANGE = 0..100
         val GAP_RANGE = 0..10
+        val LIGHT_RANGE = 10..100
 
         /** Missing or broken values fall back to the defaults. */
         fun fromMap(m: Map<String, String?>): KeyboardStyle {
@@ -73,6 +82,8 @@ data class KeyboardStyle(
                 keyPreview = bool(PREVIEW, d.keyPreview),
                 accentKeys = bool(ACCENT_KEYS, d.accentKeys),
                 glowLegends = bool(GLOW, d.glowLegends),
+                lights = LightEffect.byName(m[LIGHTS]),
+                lightPct = int(LIGHT_PCT, LIGHT_RANGE, d.lightPct),
             )
         }
 

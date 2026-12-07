@@ -42,10 +42,20 @@ class DynamicKeyboardView(
     /** Look and feel of the keys; takes effect on the next [buildInto]. */
     var style: KeyboardStyle = KeyboardStyle()
 
-    private fun keycap(palette: KeyPalette) = KeycapDrawable(
+    /** Lighting under the keys; [buildInto] registers every keycap with it. */
+    private val lights = KeyLightAnimator()
+
+    /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
+    private fun keycap(palette: KeyPalette, lit: Boolean = true) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
         KeyboardStyle.releaseMs(style.springPct), style.theme.morph,
-    )
+    ).also { if (lit) lights.register(it, palette) }
+
+    /** Stops the light animation while the keyboard is hidden. */
+    fun pauseLights() = lights.stop()
+
+    /** Resumes the light animation when the keyboard is shown again. */
+    fun resumeLights() = lights.start()
 
     private fun legendSp(base: Float) = base * style.legendPct / 100f
 
@@ -149,6 +159,9 @@ class DynamicKeyboardView(
         spaceBar = null
 
         container.setBackgroundColor(style.theme.deck)
+        lights.reset(container)
+        lights.effect = style.lights
+        lights.brightness = style.lightPct / 100f
         popup.setColors(style.theme.popup, style.theme.popupText)
 
         val rowTop = dp(style.gapDp + 2)
@@ -226,6 +239,7 @@ class DynamicKeyboardView(
         container.addView(bottom)
 
         refreshLabels()
+        container.post { lights.start() }
     }
 
     // ---------- буквы ----------
@@ -234,7 +248,7 @@ class DynamicKeyboardView(
         val altHintRaw = hintFrom(k)
         val altHint = altHintRaw?.let { displayAlt(it) }
 
-        val cap = keycap(palette)
+        val cap = keycap(palette, lit = false)
         val buttonBg = View(context).apply { background = cap }
         val cell = FrameLayout(context)
         val tvMain = TextView(context).apply {
@@ -249,6 +263,7 @@ class DynamicKeyboardView(
                 includeFontPadding = false
             }
         }
+        lights.register(cap, palette, tvMain)
         // Labels sit on the top surface of the keycap and sink with it.
         cap.onFaceMoved = { dy -> tvMain.translationY = dy; tvAlt?.translationY = dy }
 

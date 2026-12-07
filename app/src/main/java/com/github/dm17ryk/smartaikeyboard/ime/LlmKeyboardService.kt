@@ -94,6 +94,16 @@ class LlmKeyboardService : InputMethodService() {
         super.onDestroy()
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        dyn.resumeLights()
+    }
+
+    override fun onWindowHidden() {
+        dyn.pauseLights()
+        super.onWindowHidden()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // The settings screen may have changed the look since the keys were built.
