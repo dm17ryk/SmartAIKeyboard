@@ -9,6 +9,8 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import android.view.KeyEvent
@@ -92,6 +94,23 @@ class LlmKeyboardService : InputMethodService() {
         super.onDestroy()
     }
 
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        // The settings screen may have changed the look since the keys were built.
+        val saved = StylePrefs.load(this)
+        if (saved != dyn.style) {
+            applyStyle(saved)
+            rerender()
+        }
+    }
+
+    /** Colors the frame around the keys and the suggestion strip; the keys pick it up on the next render. */
+    private fun applyStyle(style: KeyboardStyle) {
+        dyn.style = style
+        inputRoot?.setBackgroundColor(style.theme.deck)
+        strip?.applyTheme(style.theme)
+    }
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         session.reset()
@@ -147,14 +166,14 @@ class LlmKeyboardService : InputMethodService() {
         val view = LayoutInflater.from(this).inflate(R.layout.ime_keyboard, null)
         inputRoot = view
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
-        renderCurrentLayout(container)
-
         strip = SuggestionStripView(this).also { s ->
             s.onPick = { item -> onSuggestionPicked(item) }
             view.findViewById<FrameLayout>(R.id.suggestion_strip).addView(
                 s, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
             )
         }
+        applyStyle(StylePrefs.load(this))
+        renderCurrentLayout(container)
         showSuggestions(session.currentWord)
 
         // ВАЖНО: отступ по нижним inset’ам даём ИМЕННО контейнеру клавиш,

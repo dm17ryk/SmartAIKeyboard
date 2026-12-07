@@ -22,6 +22,13 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
     private val slots: List<TextView>
     private val dividers = ArrayList<View>()
 
+    // Declared before init, which calls show().
+    private var text = TEXT
+    private var status = STATUS
+    private var accent = ACCENT
+    private var accentText = 0xFF000000.toInt()
+    private var lastItems: List<Item> = emptyList()
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -44,12 +51,29 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
         show(emptyList())
     }
 
+    /** Colors from the keyboard theme: the strip sits on the keyboard deck, the space-bar pick is an accent pill. */
+    fun applyTheme(theme: com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme) {
+        setBackgroundColor(theme.deck)
+        text = theme.stripText
+        status = theme.hint
+        accent = theme.accent.top
+        accentText = theme.accent.legend
+        dividers.forEach { it.setBackgroundColor(theme.letter.side) }
+        show(lastItems)
+    }
+
     fun show(items: List<Item>) {
+        lastItems = items
         slots.forEachIndexed { i, tv ->
             val item = items.getOrNull(i)
             tv.text = item?.label ?: ""
-            tv.setTextColor(if (item?.highlighted == true) ACCENT else TEXT)
-            tv.typeface = if (item?.highlighted == true) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val highlighted = item?.highlighted == true && item.label.isNotEmpty()
+            tv.setTextColor(if (highlighted) accentText else text)
+            tv.background = if (highlighted) android.graphics.drawable.InsetDrawable(
+                android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accent) },
+                dp(4),
+            ) else null
+            tv.typeface = if (highlighted) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             if (item != null) tv.setOnClickListener { onPick(item) } else tv.setOnClickListener(null)
             tv.isClickable = item != null
         }
@@ -60,7 +84,8 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
     fun showStatus(text: String) {
         slots.forEach { it.text = ""; it.setOnClickListener(null); it.isClickable = false }
         slots[1].text = text
-        slots[1].setTextColor(STATUS)
+        slots[1].setTextColor(status)
+        slots[1].background = null
         slots[1].typeface = Typeface.DEFAULT
         dividers.forEach { it.visibility = INVISIBLE }
     }
