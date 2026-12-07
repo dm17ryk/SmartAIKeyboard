@@ -8,7 +8,11 @@ object StylePrefs {
 
     fun load(context: Context): KeyboardStyle {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        return KeyboardStyle.fromMap(prefs.all.mapValues { it.value?.toString() })
+        val map = prefs.all.mapValues { it.value?.toString() }
+        val style = KeyboardStyle.fromMap(map)
+        // Material You is built from the system colors, so only a Context can resolve it.
+        val dynamic = if (map[KeyboardStyle.THEME] == DynamicTheme.ID) DynamicTheme.build(context) else null
+        return if (dynamic != null) style.copy(theme = dynamic) else style
     }
 
     fun save(context: Context, style: KeyboardStyle) {
