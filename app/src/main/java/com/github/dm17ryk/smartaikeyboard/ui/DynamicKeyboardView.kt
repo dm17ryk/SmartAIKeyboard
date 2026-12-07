@@ -99,6 +99,8 @@ class DynamicKeyboardView(
         if (shiftMode != newMode) { shiftMode = newMode; refreshLabels() }
     }
 
+    private fun consumeOneShot() { if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF) }
+
     /** Whether the current one-shot Shift was turned on by [setAutoShift], not by the user. */
     private var autoShifted = false
 
@@ -329,12 +331,16 @@ class DynamicKeyboardView(
                     buttonBg.isPressed = false
                     handler.removeCallbacks(longPressRunnable)
                     if (longTriggered && options.isNotEmpty()) {
-                        popup.getSelected()?.let { onKey(KeyEvent(text = it)) }
+                        val picked = popup.getSelected()
                         popup.hideAll()
-                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
+                        // Shift is used up before the key goes out, so the editor's reply
+                        // (auto-capitalization) can turn it on again for the next letter.
+                        consumeOneShot()
+                        picked?.let { onKey(KeyEvent(text = it)) }
                     } else {
-                        onKey(KeyEvent(text = labelForTap()))
-                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
+                        val out = labelForTap()
+                        consumeOneShot()
+                        onKey(KeyEvent(text = out))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
@@ -405,9 +411,12 @@ class DynamicKeyboardView(
         // Slide left on Backspace to delete whole words: one more word per WORD_STEP_DP.
         var downX = 0f
         var words = 0
+        // A tap deletes on release, so a slide that turns into word delete has not removed a letter first.
+        var repeated = false
         val repeatRunnable = object : Runnable {
             override fun run() {
                 if (!isDown) return
+                repeated = true
                 doHapticTap(b); onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
@@ -415,8 +424,8 @@ class DynamicKeyboardView(
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    b.isPressed = true; doHapticTap(b); isDown = true; downX = ev.rawX; words = 0
-                    onKey(KeyEvent(special = SpecialKey.DELETE)); handler.postDelayed(repeatRunnable, initialDelay)
+                    b.isPressed = true; doHapticTap(b); isDown = true; downX = ev.rawX; words = 0; repeated = false
+                    handler.postDelayed(repeatRunnable, initialDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val pulled = downX - ev.rawX
@@ -428,7 +437,8 @@ class DynamicKeyboardView(
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
-                    repeat(words) { onKey(KeyEvent(special = SpecialKey.DELETE_WORD)) }
+                    if (words > 0) repeat(words) { onKey(KeyEvent(special = SpecialKey.DELETE_WORD)) }
+                    else if (!repeated) onKey(KeyEvent(special = SpecialKey.DELETE))
                 }
                 MotionEvent.ACTION_CANCEL -> { b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable) }
             }; true

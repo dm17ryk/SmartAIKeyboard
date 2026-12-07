@@ -144,7 +144,8 @@ class LlmKeyboardService : InputMethodService() {
         val now = android.os.SystemClock.uptimeMillis()
         val quick = now - lastSpaceAt < DOUBLE_SPACE_MS
         lastSpaceAt = now
-        if (!quick || !dyn.style.doubleSpacePeriod) return false
+        // Passwords, e-mail addresses and URLs keep exactly what was typed (see allowsCorrection).
+        if (!quick || !dyn.style.doubleSpacePeriod || !session.correctionEnabled) return false
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
         if (before.length < 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
         lastSpaceAt = 0L
@@ -196,6 +197,8 @@ class LlmKeyboardService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         // The user moved the cursor away from the word being typed: keep the word as it is.
+        // Wherever the cursor went (a tap, a cursor handle, our own edit), Shift follows the new position.
+        updateAutoCaps()
         val composing = session.currentWord.isNotEmpty()
         if (composing && (candidatesEnd < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             session.reset()
