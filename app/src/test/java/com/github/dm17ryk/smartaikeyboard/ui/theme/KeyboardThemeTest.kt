@@ -64,7 +64,7 @@ class KeyboardThemeTest {
             gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false,
             accentKeys = true, glowLegends = true, lights = LightEffect.RIPPLE, lightPct = 55,
             autoCaps = false, doubleSpacePeriod = false, spaceCursor = false,
-            mechanical = true, case = KeyboardCase.ALUMINIUM)
+            mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
     }
 

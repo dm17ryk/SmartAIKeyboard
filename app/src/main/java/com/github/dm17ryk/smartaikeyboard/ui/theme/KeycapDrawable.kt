@@ -53,6 +53,9 @@ class KeycapDrawable(
     /** Called when the key goes down, for reactive lights. */
     var onPress: (() -> Unit)? = null
 
+    /** Called when the key goes down (true) and comes back up (false), e.g. for key vibration. */
+    var onPressChange: ((Boolean) -> Unit)? = null
+
     /** Color of a small indicator light in the top-right corner of the face (Shift, Caps Lock); null hides it. */
     var led: Int? = null
         set(value) { field = value; invalidateSelf() }
@@ -288,6 +291,7 @@ class KeycapDrawable(
         if (now == pressed) return false
         pressed = now
         if (now) onPress?.invoke()
+        onPressChange?.invoke(now)
         animateTo(if (now) 1f else 0f, if (now) PRESS_MS else releaseMs)
         return true
     }

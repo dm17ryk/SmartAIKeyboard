@@ -71,7 +71,7 @@ class SpaceSwipeController(
                     swiping = false
                     // Сброс флага и вибрация при коротком нажатии
                     longTriggered = false
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    // The press vibration comes from the keycap (KeyHaptics).
                     // Запуск таймера для вибрации долгого нажатия
                     spaceView.postDelayed(longPressRunnable, longPressDelay)
                     // ВАЖНО: на DOWN бабл НЕ показываем

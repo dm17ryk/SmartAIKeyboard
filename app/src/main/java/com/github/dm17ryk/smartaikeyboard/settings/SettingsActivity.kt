@@ -100,6 +100,8 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(slider("Light brightness", KeyboardStyle.LIGHT_RANGE, style.lightPct, "%") { update(style.copy(lightPct = it)) })
 
         page.addView(section("Size and feel"))
+        page.addView(slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { update(style.copy(hapticPct = it)) })
+        page.addView(switch("Vibrate on key release too", style.releaseHaptic) { update(style.copy(releaseHaptic = it)) })
         page.addView(slider("Key height", KeyboardStyle.HEIGHT_RANGE, style.heightPct, "%") { update(style.copy(heightPct = it)) })
         page.addView(slider("Letter size", KeyboardStyle.LEGEND_RANGE, style.legendPct, "%") { update(style.copy(legendPct = it)) })
         page.addView(slider("Key spring", KeyboardStyle.SPRING_RANGE, style.springPct, "%") { update(style.copy(springPct = it)) })
