@@ -9,7 +9,6 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightPress
-import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 
 /**
  * Runs the key lights: every frame (about 30 per second) it asks [KeyLights] for the light under
@@ -107,10 +106,7 @@ class KeyLightAnimator {
             val a = ((raw ushr 24) * brightness).toInt()
             val light = if (a == 0) 0 else (raw and 0x00FFFFFF) or (a shl 24)
             k.cap.light = light
-            k.label?.setTextColor(
-                if (light == 0) k.palette.legend
-                else ThemeColors.legendOn(k.palette.top, ThemeColors.mix(k.palette.legend, light or OPAQUE, a / 255f * 0.85f))
-            )
+            k.label?.setTextColor(KeyLights.litLegend(k.palette, light))
         }
     }
 
@@ -142,6 +138,5 @@ class KeyLightAnimator {
         const val FRAME_MS = 33L
         /** Frames to wait for layout before giving up on keys that never get a size. */
         const val PLACE_FRAMES = 60
-        const val OPAQUE = 0xFF000000.toInt()
     }
 }

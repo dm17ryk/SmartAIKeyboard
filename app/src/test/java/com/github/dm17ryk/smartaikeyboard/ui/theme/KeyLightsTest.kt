@@ -45,6 +45,23 @@ class KeyLightsTest {
     }
 
     @Test
+    fun `time stays precise after weeks of uptime`() {
+        val month = 30L * 24 * 3600 * 1000
+        val hues = (0 until 31).map { KeyLights.light(LightEffect.SPIRAL, 0.5f, 0.4f, month + it * 33L) }.toSet()
+        assertTrue("only ${hues.size} distinct frames", hues.size > 20)
+        assertEquals(KeyLights.cycle(month + 1234, 3000), KeyLights.cycle(1234 + month % 3000, 3000), 1e-6f)
+    }
+
+    @Test
+    fun `lit legends stay readable on every theme and every light`() {
+        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (hue in 0 until 360 step 15) {
+            val light = KeyLights.color(hue.toFloat(), 1f)
+            val c = ThemeColors.contrast(KeyLights.litLegend(p, light), KeyLights.litFace(p.top, light))
+            assertTrue("${t.id} hue $hue contrast $c", c >= ThemeColors.MIN_CONTRAST)
+        }
+    }
+
+    @Test
     fun `ripple spreads outward from the press`() {
         val p = listOf(LightPress(0.5f, 0.5f, 0))
         val nearEarly = alpha(KeyLights.light(LightEffect.RIPPLE, 0.55f, 0.5f, 50, p))

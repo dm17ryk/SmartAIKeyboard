@@ -41,17 +41,25 @@ data class LightPress(val x: Float, val y: Float, val atMs: Long)
  */
 object KeyLights {
     /** Reactive lights fade out after this long. */
-    const val PRESS_LIFE_MS = 900L
+    const val PRESS_LIFE_MS = 1400L
     /** Width-to-height ratio of a keyboard, so circles look round. */
     private const val ASPECT = 2.4f
+    private const val TAU = (2 * PI).toFloat()
+    private const val OPAQUE = 0xFF000000.toInt()
+    /**
+     * How strongly the light tints the face around the legend. The key draws the light from the
+     * bottom at 75% fading to none; the legend sits in the middle, under about a quarter of it.
+     * 0.45 leaves a margin.
+     */
+    private const val FACE_GLOW = 0.45f
 
     fun light(effect: LightEffect, x: Float, y: Float, t: Long, presses: List<LightPress> = emptyList()): Int = when (effect) {
         LightEffect.NONE -> 0
         LightEffect.STATIC -> color(360f * x, 1f)
-        LightEffect.BREATHING -> color(t / 9000f * 360f, 0.2f + 0.8f * wave(t / 3200f))
-        LightEffect.WAVE -> color(360f * (x - t / 3000f), 1f)
-        LightEffect.WATERFALL -> color(360f * (y * 0.6f - t / 2600f), 1f)
-        LightEffect.SPECTRUM -> color(t / 7000f * 360f, 1f)
+        LightEffect.BREATHING -> color(cycle(t, 9000) * 360f, 0.2f + 0.8f * wave(cycle(t, 3200)))
+        LightEffect.WAVE -> color(360f * (x - cycle(t, 3000)), 1f)
+        LightEffect.WATERFALL -> color(360f * (y * 0.6f - cycle(t, 2600)), 1f)
+        LightEffect.SPECTRUM -> color(cycle(t, 7000) * 360f, 1f)
         LightEffect.REACTIVE -> {
             var best = 0f
             for (p in presses) {
@@ -73,25 +81,25 @@ object KeyLights {
         }
         LightEffect.STARLIGHT -> {
             val h = hash(x, y)
-            val twinkle = max(0f, sin(2 * PI * (t / 2800.0 + h)).toFloat()).pow(8)
+            val twinkle = max(0f, sin(2 * PI * (cycle(t, 2800) + h)).toFloat()).pow(8)
             color(h * 360f, twinkle)
         }
         LightEffect.SPIRAL -> {
             val angle = Math.toDegrees(atan2((y - 0.5f).toDouble(), ((x - 0.5f) * ASPECT).toDouble())).toFloat()
-            color(angle + hypot((x - 0.5f) * ASPECT, y - 0.5f) * 240f - t / 8f, 1f)
+            color(angle + hypot((x - 0.5f) * ASPECT, y - 0.5f) * 240f - cycle(t, 2880) * 360f, 1f)
         }
         LightEffect.RAIN -> {
             val column = (x * 10).toInt()
-            val head = frac(t / 1500f + hash(column.toFloat(), 0.37f))
+            val head = frac(cycle(t, 1500) + hash(column.toFloat(), 0.37f))
             val trail = head * 1.4f - y
             color(195f + 20f * y, if (trail in 0f..0.45f) 1f - trail / 0.45f else 0f)
         }
         LightEffect.VISOR -> {
-            val pos = 1f - abs(frac(t / 3600f) * 2f - 1f)
+            val pos = 1f - abs(cycle(t, 3600) * 2f - 1f)
             color(355f, max(0f, 1f - abs(x - pos) * 6f))
         }
         LightEffect.FIRE -> {
-            val flicker = 0.75f + 0.25f * sin(t / 90f + hash(x, 0.5f) * 20f) * sin(t / 230f + x * 9f)
+            val flicker = 0.75f + 0.25f * sin(TAU * cycle(t, 565) + hash(x, 0.5f) * 20f) * sin(TAU * cycle(t, 1445) + x * 9f)
             val heat = (0.15f + y * 0.95f) * flicker
             color(4f + 46f * (1f - min(1f, heat)), min(1f, heat))
         }
@@ -102,6 +110,26 @@ object KeyLights {
         val a = (intensity.coerceIn(0f, 1f) * 255).roundToInt()
         if (a == 0) return 0
         return (ThemeColors.hsl(hue, 1f, 0.55f) and 0x00FFFFFF) or (a shl 24)
+    }
+
+    /**
+     * Where [t] is in a cycle of [periodMs], 0..1. The modulo runs on the Long, so the result stays
+     * precise however long the device has been up (a Float of weeks of milliseconds steps in 256 ms).
+     */
+    fun cycle(t: Long, periodMs: Long): Float = Math.floorMod(t, periodMs).toFloat() / periodMs
+
+    /** The face color under the legend when [light] shines on a key whose top is [top]. */
+    fun litFace(top: Int, light: Int): Int {
+        val a = light ushr 24
+        return if (a == 0) top else ThemeColors.mix(top, light or OPAQUE, a / 255f * FACE_GLOW)
+    }
+
+    /** A legend tinted by [light] that stays readable on the lit face (see [litFace]). */
+    fun litLegend(palette: KeyPalette, light: Int): Int {
+        val a = light ushr 24
+        if (a == 0) return palette.legend
+        val tinted = ThemeColors.mix(palette.legend, light or OPAQUE, a / 255f * 0.85f)
+        return ThemeColors.legendOn(litFace(palette.top, light), tinted)
     }
 
     /** Whether reactive [presses] still light anything at [t]. */

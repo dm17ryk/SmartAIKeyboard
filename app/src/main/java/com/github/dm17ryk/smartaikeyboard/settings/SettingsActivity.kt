@@ -112,6 +112,16 @@ class SettingsActivity : AppCompatActivity() {
         renderShapes()
     }
 
+    override fun onStart() {
+        super.onStart()
+        previewKeyboard.resumeLights()
+    }
+
+    override fun onStop() {
+        previewKeyboard.pauseLights()
+        super.onStop()
+    }
+
     private fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
         val themeChanged = newStyle.theme != style.theme || newStyle.shape != style.shape || newStyle.accentKeys != style.accentKeys
