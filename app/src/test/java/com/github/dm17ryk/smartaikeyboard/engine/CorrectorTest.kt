@@ -98,4 +98,19 @@ class CorrectorTest {
         assertTrue(c.isKnown(typed))
         assertNull(c.correct(typed).autoCorrection)
     }
+
+    @Test
+    fun `a dictionary word the user kept is not real-word corrected again`() {
+        val c = TestData.corrector("en")
+        assertEquals("graduates", c.correct("graduated", "university").autoCorrection)
+        c.addUserWord("graduated")
+        assertNull(c.correct("graduated", "university").autoCorrection)
+    }
+
+    @Test
+    fun `the letter model uses the longest history`() {
+        // After "abc" only "d" was seen; a 3-letter history must tell "abcd" from "abcz".
+        val model = CharModel.train(listOf("abcd", "xbcz"))
+        assertTrue(model.logProb("abcd") > model.logProb("abcz") + 1.0)
+    }
 }

@@ -144,6 +144,16 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `letters typed right after existing letters are not corrected on their own`() {
+        val en = FakeEditor()
+        val s = AutocorrectSession(en) { TestData.corrector("en") }
+        for (ch in "an ") if (ch == ' ') s.onSpace() else s.onLetter(ch.toString())
+        s.onBackspace { en.deleteBefore(1) }
+        for (ch in "ything ") if (ch == ' ') s.onSpace() else s.onLetter(ch.toString())
+        assertEquals("anything ", en.toString())
+    }
+
+    @Test
     fun `nothing is corrected when correction is disabled`() {
         session.correctionEnabled = false
         type("привкт пр ивет ")

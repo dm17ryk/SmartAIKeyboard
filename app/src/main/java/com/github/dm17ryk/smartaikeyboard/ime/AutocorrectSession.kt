@@ -42,6 +42,11 @@ class AutocorrectSession(
     /** Up to two previous words, each followed by exactly one space, with nothing else typed since. */
     private var previousWords: List<Previous> = emptyList()
     private var undo: Undo? = null
+    /**
+     * The word being typed continues letters already in the editor ("an" + "ything"): only part of
+     * the word is known, so it is neither corrected nor merged.
+     */
+    private var attached = false
 
     val currentWord: String get() = word.toString()
 
@@ -59,6 +64,7 @@ class AutocorrectSession(
 
     fun onLetter(text: String) {
         undo = null
+        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE } == true
         word.append(text)
         target.setComposing(word)
         onWordChanged(currentWord)
@@ -125,10 +131,11 @@ class AutocorrectSession(
             return
         }
         val typed = currentWord
-        val context = if (correctionEnabled) contextWord() else null
+        val context = if (correctionEnabled && !attached) contextWord() else null
         word.setLength(0)
         onWordChanged("")
-        val c = if (correctionEnabled) corrector() else null
+        val c = if (correctionEnabled && !attached) corrector() else null
+        if (attached) previousWords = emptyList()
 
         if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
 
@@ -136,7 +143,7 @@ class AutocorrectSession(
         val out = auto ?: typed
         target.commit(out + trailing)
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
-        previousWords = if (trailing == " ") (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
+        previousWords = if (trailing == " " && !attached) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
     }
 
     /**
@@ -173,7 +180,8 @@ class AutocorrectSession(
         private const val CONTEXT_CHARS = 48
         /** At most this many tokens are joined into one word. */
         private const val MAX_MERGED = 3
-        private const val SENTENCE_END = ".!?\n"
+        private const val APOSTROPHE = '\''
+        private const val SENTENCE_END =".!?\n"
 
         /** Last word of [text] (the text before the current word); see [contextWord]. */
         internal fun previousWordOf(text: String, atFieldStart: Boolean): String? {

@@ -28,7 +28,7 @@ class Corrector(
         val maxResults: Int = 3,
         /** Minimum score lead of the best correction over the runner-up before auto-replacing. */
         val autoMargin: Double = 0.7,
-        val splitCost: Double = 1.6,
+        val splitCost: Double = 0.6,
         val mergeCost: Double = 1.2,
         val mergeMargin: Double = 1.0,
         /**
@@ -73,10 +73,14 @@ class Corrector(
     // Written on the main thread, read by the suggestion worker.
     private val userWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Dictionary words the user kept as typed: never replaced by a real-word correction again. */
+    private val keptWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Remember a word the user insisted on (for example by undoing an auto-correction). */
     fun addUserWord(word: String) {
         val w = word.lowercase()
-        if (w.isNotBlank() && !lexicon.contains(w)) userWords.add(w)
+        if (w.isBlank()) return
+        if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
     }
 
     fun isKnown(word: String): Boolean {
@@ -140,7 +144,7 @@ class Corrector(
         val auto = when {
             !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore)
             // A real word can still be a typo, but only the context can tell.
-            context != null && lower !in userWords ->
+            context != null && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
                     // Swapping a correct word for its ё spelling is not a correction.
                     val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }

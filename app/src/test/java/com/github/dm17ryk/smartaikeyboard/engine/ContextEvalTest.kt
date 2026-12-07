@@ -55,12 +55,14 @@ class ContextEvalTest {
             val nearSpace = TestData.letterRows(lang).flatten().mapNotNull { it.singleOrNull() }
                 .filter { it.isLetter() && (geometry.spaceDistance(it) ?: 99.0) <= NEAR_SPACE }.toSet()
             val sentences = File(TestData.resourceDir, "eval/sentences_$lang.txt").readLines(Charsets.UTF_8)
-                .map(::tokens).filter { it.size >= 2 }
+                .map(::spacedTokens).filter { it.first.size >= 2 }
             val rnd = Random(SEED)
             val extra = IntArray(4); val instead = IntArray(4); val glued = IntArray(4) // fixed/n with ctx, fixed/n without
             val wrongExamples = ArrayList<String>()
-            for (words in sentences) {
+            for ((words, spaced) in sentences) {
                 for (i in 0 until words.size - 1) { // false merges
+                    // The keyboard only merges words that stand between spaces: never "can" + "t" in "can't".
+                    if (!spaced[i] || !spaced[i + 1]) continue
                     val previous = previousOf(words, i)
                     glued[1]++
                     if (corrector.tryMerge(words[i], words[i + 1], previous) != null) {
@@ -194,6 +196,20 @@ class ContextEvalTest {
     private fun previousOf(words: List<String>, i: Int) = if (i == 0) BigramModel.START else words[i - 1]
 
     private fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
+
+    /**
+     * Words of [text] and, for each, whether only whitespace separates it from the word before
+     * (for the first word: from the start of the text), as the keyboard requires for a merge.
+     */
+    private fun spacedTokens(text: String): Pair<List<String>, BooleanArray> {
+        val matches = WORD.findAll(text).toList()
+        val spaced = BooleanArray(matches.size) { i ->
+            val gapStart = if (i == 0) 0 else matches[i - 1].range.last + 1
+            val gap = text.substring(gapStart, matches[i].range.first)
+            gap.all { it.isWhitespace() } && (i == 0 || gap.isNotEmpty())
+        }
+        return matches.map { it.value.lowercase() } to spaced
+    }
 
     private companion object {
         const val SEED = 11

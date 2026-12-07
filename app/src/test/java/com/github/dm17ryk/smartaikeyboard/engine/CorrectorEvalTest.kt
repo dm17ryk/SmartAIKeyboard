@@ -37,7 +37,7 @@ class CorrectorEvalTest {
     }
 
     /**
-     * Parameter sweep, run only when app/build/sweep.txt exists. Each line: `oovLogPrior alpha missCost`.
+     * Parameter sweep, run only when app/build/sweep.txt exists. Each line: `oovLogPrior alpha missCost [splitCost]`.
      * Prints one fixed/wrong/harm row per language and setting.
      */
     @Test
@@ -45,13 +45,14 @@ class CorrectorEvalTest {
         val file = listOf(File("build/sweep.txt"), File("app/build/sweep.txt")).firstOrNull { it.isFile }
         org.junit.Assume.assumeTrue(file != null)
         val settings = file!!.readLines().map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
-            val (oov, alpha, miss) = line.split(' ').map(String::toDouble)
-            Corrector.Config(oovLogPrior = oov, alpha = alpha, missCost = miss)
+            val v = line.split(' ').map(String::toDouble)
+            val base = Corrector.Config(oovLogPrior = v[0], alpha = v[1], missCost = v[2])
+            if (v.size > 3) base.copy(splitCost = v[3]) else base
         }
         for (lang in listOf("en", "ru", "he")) for (cfg in settings) {
             val r = evaluate(lang, cfg, verbose = false, samples = SWEEP_SAMPLES)
-            println("SWEEP %s oov=%5.1f alpha=%.1f miss=%.1f  fixed=%5.1f wrong=%5.1f harm=%5.1f".format(
-                lang, cfg.oovLogPrior, cfg.alpha, cfg.missCost, r.fixedPct, r.wrongPct, r.harmPct))
+            println("SWEEP %s oov=%5.1f alpha=%.1f miss=%.1f split=%.1f  fixed=%5.1f wrong=%5.1f harm=%5.1f".format(
+                lang, cfg.oovLogPrior, cfg.alpha, cfg.missCost, cfg.splitCost, r.fixedPct, r.wrongPct, r.harmPct))
         }
     }
 

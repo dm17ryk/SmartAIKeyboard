@@ -9,8 +9,8 @@ import kotlin.math.ln
  * words ("лабиринтов", "כשחוצים") follow the language's spelling patterns, typos usually do not.
  * Order-[ORDER] Witten-Bell interpolation down to a uniform distribution over the alphabet.
  *
- * N-grams are packed into Longs (16 bits per char) and kept in open-addressing maps, so the
- * model stays small enough for a keyboard process.
+ * N-grams are packed into Longs ([CHAR_BITS] bits per char after a length marker) and kept in
+ * open-addressing maps, so the model stays small enough for a keyboard process.
  */
 class CharModel private constructor(
     private val ngramCount: LongIntMap,
@@ -56,19 +56,26 @@ class CharModel private constructor(
             val historyCount = LongIntMap()
             val historyTypes = LongIntMap()
             ngrams.forEach { key, count ->
-                val history = key ushr 16 // drop the last char; unigrams get the empty history (1L)
+                val history = key ushr CHAR_BITS // drop the last char; unigrams get the empty history (1L)
                 historyCount.add(history, count)
                 historyTypes.add(history, 1)
             }
             return CharModel(ngrams, historyCount, historyTypes, alphabet.size)
         }
 
-        /** Chars [from, to) packed into a Long, 16 bits each, with a leading 1 to keep the length. */
+        /**
+         * Chars [from, to) packed into a Long, [CHAR_BITS] each, after a leading 1 that keeps the
+         * length: ORDER * CHAR_BITS + 1 must fit in 63 bits. Chars above the 15-bit range (none of
+         * the supported alphabets) share the top code.
+         */
         private fun pack(s: String, from: Int, to: Int): Long {
             var key = 1L
-            for (k in from until to) key = (key shl 16) or s[k].code.toLong()
+            for (k in from until to) key = (key shl CHAR_BITS) or minOf(s[k].code, CHAR_MASK).toLong()
             return key
         }
+
+        private const val CHAR_BITS = 15
+        private const val CHAR_MASK = (1 shl CHAR_BITS) - 1
     }
 }
 
