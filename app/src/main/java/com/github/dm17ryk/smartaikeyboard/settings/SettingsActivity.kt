@@ -95,6 +95,11 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(slider("Key spring", KeyboardStyle.SPRING_RANGE, style.springPct, "%") { update(style.copy(springPct = it)) })
         page.addView(slider("Space between keys", KeyboardStyle.GAP_RANGE, style.gapDp, " dp") { update(style.copy(gapDp = it)) })
 
+        page.addView(section("Typing"))
+        page.addView(switch("Capitalize the start of sentences", style.autoCaps) { update(style.copy(autoCaps = it)) })
+        page.addView(switch("Double space types a period", style.doubleSpacePeriod) { update(style.copy(doubleSpacePeriod = it)) })
+        page.addView(switch("Hold space and slide to move the cursor", style.spaceCursor) { update(style.copy(spaceCursor = it)) })
+
         page.addView(section("Legends"))
         page.addView(switch("Symbols in the corner of keys", style.showHints) { update(style.copy(showHints = it)) })
         page.addView(switch("Capital letters on keys", style.uppercaseLegends) { update(style.copy(uppercaseLegends = it)) })

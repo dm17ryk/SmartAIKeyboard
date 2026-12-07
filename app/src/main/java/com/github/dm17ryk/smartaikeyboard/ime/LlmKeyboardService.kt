@@ -108,10 +108,68 @@ class LlmKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
-        if (saved != dyn.style) {
+        val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
+        if (saved != dyn.style || action != dyn.enterAction) {
             applyStyle(saved)
+            dyn.enterAction = action
             rerender()
         }
+        lastSpaceAt = 0L
+        updateAutoCaps()
+    }
+
+    /** The action the Enter key performs in this editor, or IME_ACTION_NONE for a plain new line. */
+    private fun enterActionOf(info: EditorInfo): Int {
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EditorInfo.IME_ACTION_NONE
+        return info.imeOptions and EditorInfo.IME_MASK_ACTION
+    }
+
+    /** Turns Shift on at the start of a sentence (see [KeyboardStyle.autoCaps]). */
+    private fun updateAutoCaps() {
+        val info = currentInputEditorInfo
+        val ic = currentInputConnection
+        if (info == null || ic == null || !dyn.style.autoCaps || mode != Mode.ALPHA) { dyn.setAutoShift(false); return }
+        var modes = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        // Plain text fields that ask for nothing still start sentences with a capital, as on paper.
+        if (modes == 0 && allowsCorrection(info)) modes = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        dyn.setAutoShift(modes != 0 && ic.getCursorCapsMode(modes) != 0)
+    }
+
+    /** When the last plain space was typed, for the double-space period. */
+    private var lastSpaceAt = 0L
+
+    /** Two quick spaces after a word or number: replace the first with a period. */
+    private fun doubleSpacePeriod(ic: InputConnection): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        val quick = now - lastSpaceAt < DOUBLE_SPACE_MS
+        lastSpaceAt = now
+        if (!quick || !dyn.style.doubleSpacePeriod) return false
+        val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
+        if (before.length < 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
+        lastSpaceAt = 0L
+        session.reset()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText(". ", 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    /** Moves the cursor one character; the word being typed is kept as it is. */
+    private fun moveCursor(ic: InputConnection, keyCode: Int) {
+        ic.finishComposingText()
+        session.reset()
+        sendDownUpKeyEvents(keyCode)
+    }
+
+    /** Deletes the word before the cursor and the spaces after it. */
+    private fun deleteWordBefore(ic: InputConnection) {
+        ic.finishComposingText()
+        session.reset()
+        val before = ic.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString().orEmpty()
+        val count = wordDeleteLength(before)
+        if (count > 0) ic.deleteSurroundingText(count, 0)
     }
 
     /** Colors the frame around the keys and the suggestion strip; the keys pick it up on the next render. */
@@ -259,9 +317,12 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.LANG,
             SpecialKey.LANG_NEXT -> handleLang(+1)
             SpecialKey.LANG_PREV -> handleLang(-1)
-            SpecialKey.SPACE -> sessionEdit(ic) { session.onSpace() }
+            SpecialKey.SPACE -> if (!doubleSpacePeriod(ic)) sessionEdit(ic) { session.onSpace() }
+            SpecialKey.CURSOR_LEFT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_LEFT)
+            SpecialKey.CURSOR_RIGHT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_RIGHT)
+            SpecialKey.DELETE_WORD -> deleteWordBefore(ic)
             SpecialKey.DELETE -> sessionEdit(ic) { session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) } }
-            SpecialKey.ENTER -> sessionEdit(ic) { session.onEnter { sendEnter(ic) } }
+            SpecialKey.ENTER -> { lastSpaceAt = 0L; sessionEdit(ic) { session.onEnter { sendEnter(ic) } } }
 
             // Новые спецклавиши режимов
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
@@ -270,9 +331,11 @@ class LlmKeyboardService : InputMethodService() {
 
             null -> {
                 val out = ev.text ?: return
+                lastSpaceAt = 0L
                 sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out) else session.onSeparator(out) }
             }
         }
+        if (ev.special != SpecialKey.SHIFT) updateAutoCaps()
     }
 
     private fun rerender() {
@@ -385,8 +448,39 @@ class LlmKeyboardService : InputMethodService() {
     }
     private fun LanguageSpec.nameOrLabel(): String = if (name.isNotBlank()) name else label
 
+    /** Performs the editor's action (search, send, ...) when it has one; otherwise a new line. */
     private fun sendEnter(ic: InputConnection) {
+        val action = dyn.enterAction
+        if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+            return
+        }
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+    }
+
+    companion object {
+        /** Two spaces closer than this type a period. */
+        const val DOUBLE_SPACE_MS = 600L
+        /** How much text before the cursor Backspace-slide looks at for one word. */
+        const val WORD_LOOKBACK = 64
+
+        /**
+         * How many characters to delete for one word before the cursor in [before]: trailing spaces,
+         * then the word; a run of punctuation counts as a word of its own.
+         */
+        fun wordDeleteLength(before: String): Int {
+            var i = before.length
+            while (i > 0 && before[i - 1].isWhitespace()) i--
+            if (i == 0) return before.length
+            val wordy = isWordChar(before[i - 1])
+            while (i > 0 && !before[i - 1].isWhitespace() && isWordChar(before[i - 1]) == wordy) i--
+            return before.length - i
+        }
+
+        private fun isWordChar(c: Char) = c.isLetterOrDigit() || c in WORD_MARKS
+
+        /** Characters that belong to a word: apostrophes, hyphens and Hebrew geresh/gershayim. */
+        private val WORD_MARKS = setOf('\'', '\u2019', '-', '\u05F3', '\u05F4')
     }
 }
