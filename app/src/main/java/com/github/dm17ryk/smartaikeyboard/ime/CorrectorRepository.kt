@@ -13,7 +13,8 @@ import java.util.concurrent.Executors
 
 /**
  * Loads the corrector of the active language in the background (dictionary and word pairs from
- * assets/dict, letter model trained on the dictionary). Only one language is kept in memory at a time.
+ * assets/dict, letter model trained on the dictionary). Only one language is kept in memory at a time;
+ * the words the user insisted on are kept per language and restored when the language is loaded again.
  */
 class CorrectorRepository(private val context: Context) {
 
@@ -23,6 +24,8 @@ class CorrectorRepository(private val context: Context) {
     @Volatile private var loadedLang: String? = null
     @Volatile private var corrector: Corrector? = null
     @Volatile private var requestedLang: String? = null
+    /** Learned words of languages that are not loaded right now (touched only on the worker thread). */
+    private val learnedWords = HashMap<String, List<String>>()
 
     /** Called on the main thread when a language finished loading (or failed: corrector null). */
     var onLoaded: (lang: String, corrector: Corrector?) -> Unit = { _, _ -> }
@@ -52,12 +55,16 @@ class CorrectorRepository(private val context: Context) {
         val files = context.assets.list("dict").orEmpty()
         if ("$lang.txt" !in files) return null
         val started = System.currentTimeMillis()
+        val previous = corrector
+        val previousLang = loadedLang
+        if (previous != null && previousLang != null) learnedWords[previousLang] = previous.learnedWords()
         corrector = null // let the previous language be collected before building the next one
         val lexicon = context.assets.open(path).bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
         val bigrams = "$lang.bigrams.txt".takeIf { it in files }?.let { name ->
             context.assets.open("dict/$name").bufferedReader(Charsets.UTF_8).use { BigramModel.load(it, lexicon) }
         }
         val built = Languages.buildCorrector(lang, lexicon, letterRows, bigrams = bigrams)
+        learnedWords[lang]?.forEach(built::addUserWord)
         Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
         return built
     }

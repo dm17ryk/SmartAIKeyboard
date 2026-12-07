@@ -83,6 +83,9 @@ class Corrector(
         if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
     }
 
+    /** Every word passed to [addUserWord], to carry the user's choices over to a rebuilt corrector. */
+    fun learnedWords(): List<String> = (userWords + keptWords).sorted()
+
     fun isKnown(word: String): Boolean {
         val w = word.lowercase()
         if (w in userWords) return true

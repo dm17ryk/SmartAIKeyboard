@@ -113,4 +113,17 @@ class CorrectorTest {
         val model = CharModel.train(listOf("abcd", "xbcz"))
         assertTrue(model.logProb("abcd") > model.logProb("abcz") + 1.0)
     }
+
+    @Test
+    fun `learned words carry over to a rebuilt corrector`() {
+        val first = TestData.corrector("en")
+        first.addUserWord("graduated") // a dictionary word kept as typed
+        first.addUserWord("Zorbly")    // an unknown word
+        assertEquals(listOf("graduated", "zorbly"), first.learnedWords())
+
+        val rebuilt = TestData.corrector("en")
+        first.learnedWords().forEach(rebuilt::addUserWord)
+        assertNull(rebuilt.correct("graduated", "university").autoCorrection)
+        assertTrue(rebuilt.isKnown("zorbly"))
+    }
 }
