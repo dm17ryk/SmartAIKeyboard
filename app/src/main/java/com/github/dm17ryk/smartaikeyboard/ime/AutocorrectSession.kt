@@ -1,0 +1,215 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+
+/** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
+interface TextTarget {
+    /** Show [text] as the word being typed (underlined, still replaceable). */
+    fun setComposing(text: CharSequence)
+    /** Insert [text], replacing the word being typed if there is one. */
+    fun commit(text: CharSequence)
+    fun finishComposing()
+    fun deleteBefore(count: Int)
+    fun textBefore(count: Int): CharSequence?
+}
+
+/**
+ * Typing logic between key presses and the editor, free of Android types.
+ *
+ * - Letters build the current word as composing text.
+ * - Space and punctuation finish the word; the space may auto-correct it.
+ * - An accidental space inside a word ("пр ивет") is undone when the next word finishes.
+ * - Backspace right after an auto-correction restores what was typed and remembers that word.
+ * - The word before the current one (read from the editor) is passed to the corrector as context.
+ */
+class AutocorrectSession(
+    private val target: TextTarget,
+    private val corrector: () -> Corrector?,
+) {
+    /** False in password, e-mail, URL and similar fields: type exactly what was pressed. */
+    var correctionEnabled: Boolean = true
+
+    /** Called whenever the word being typed changes (empty string = no word). */
+    var onWordChanged: (String) -> Unit = {}
+
+    private data class Undo(val committed: String, val original: String, val learnWord: String?)
+
+    /** A finished word followed by exactly one space: what was typed and what ended up in the editor. */
+    private data class Previous(val typed: String, val committed: String)
+
+    private val word = StringBuilder()
+    /** Up to two previous words, each followed by exactly one space, with nothing else typed since. */
+    private var previousWords: List<Previous> = emptyList()
+    private var undo: Undo? = null
+    /**
+     * The word being typed continues letters already in the editor ("an" + "ything"): only part of
+     * the word is known, so it is neither corrected nor merged.
+     */
+    private var attached = false
+
+    val currentWord: String get() = word.toString()
+
+    /**
+     * True while the keyboard relies on the cursor staying where it left it: a backspace may still
+     * undo the last correction, or the next word may still be merged with the previous ones.
+     */
+    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty()
+
+    /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
+    fun onCursorMoved() {
+        undo = null
+        previousWords = emptyList()
+    }
+
+    /**
+     * The word before the one being typed, read from the editor: [BigramModel.START] after a sentence
+     * end or at the start of the field, null when it cannot be told (digits, symbols, long words cut off).
+     */
+    fun contextWord(): String? {
+        val typed = currentWord
+        val before = target.textBefore(CONTEXT_CHARS + typed.length)?.toString() ?: return null
+        if (!before.endsWith(typed)) return null
+        val atFieldStart = before.length < CONTEXT_CHARS + typed.length
+        return previousWordOf(before.substring(0, before.length - typed.length), atFieldStart)
+    }
+
+    fun onLetter(text: String) {
+        undo = null
+        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE || it in HEBREW_MARKS } == true
+        word.append(text)
+        target.setComposing(word)
+        onWordChanged(currentWord)
+    }
+
+    fun onSpace() = finishWord(" ")
+
+    /** Punctuation, digits, symbols: finish the word, then insert [text]. */
+    fun onSeparator(text: String) {
+        finishWord("")
+        target.commit(text)
+        previousWords = emptyList()
+    }
+
+    fun onEnter(sendEnter: () -> Unit) {
+        finishWord("")
+        previousWords = emptyList()
+        undo = null
+        sendEnter()
+    }
+
+    fun onBackspace(deleteOne: () -> Unit) {
+        if (word.isNotEmpty()) {
+            word.setLength(word.length - 1)
+            target.setComposing(word)
+            onWordChanged(currentWord)
+            return
+        }
+        val u = undo
+        undo = null
+        previousWords = emptyList()
+        if (u != null && target.textBefore(u.committed.length)?.toString() == u.committed) {
+            target.deleteBefore(u.committed.length)
+            target.commit(u.original)
+            u.learnWord?.let { corrector()?.addUserWord(it) }
+            return
+        }
+        deleteOne()
+    }
+
+    /** The user tapped a suggestion: it replaces the word being typed. */
+    fun pick(suggestion: String) {
+        word.setLength(0)
+        target.commit("$suggestion ")
+        previousWords = emptyList()
+        undo = null
+        onWordChanged("")
+    }
+
+    /** The cursor moved or the field changed: forget everything about the current word. */
+    fun reset() {
+        if (word.isNotEmpty()) target.finishComposing()
+        word.setLength(0)
+        previousWords = emptyList()
+        undo = null
+        onWordChanged("")
+    }
+
+    private fun finishWord(trailing: String) {
+        if (word.isEmpty()) {
+            if (trailing.isNotEmpty()) target.commit(trailing)
+            previousWords = emptyList()
+            undo = null
+            return
+        }
+        val typed = currentWord
+        // Acronyms and transliterations ("צה״ל", "צ׳רלי") are not in the dictionary: keep them as typed.
+        val correctable = correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }
+        val context = if (correctable) contextWord() else null
+        word.setLength(0)
+        onWordChanged("")
+        val c = if (correctable) corrector() else null
+        if (!correctable) previousWords = emptyList()
+
+        if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
+
+        val auto = c?.correct(typed, context)?.autoCorrection
+        val out = auto ?: typed
+        target.commit(out + trailing)
+        undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
+        previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
+    }
+
+    /**
+     * Joins the word being finished with the previous one or two words when the spaces between them
+     * were accidents ("пр ивет", "при в ет", "бол шое" with the space hit instead of "ь").
+     */
+    private fun mergeAccidentalSpaces(c: Corrector, typed: String, trailing: String): Boolean {
+        for (n in previousWords.size downTo 1) { // the longest run first
+            val parts = previousWords.takeLast(n)
+            // The word being typed is still in the editor as composing text, right before the cursor.
+            val expected = parts.joinToString(" ") { it.committed } + " " + typed
+            val before = target.textBefore(CONTEXT_CHARS + expected.length)?.toString() ?: continue
+            if (!before.endsWith(expected)) continue
+            // "didn't he": the "t" is glued to an apostrophe, it is not a fragment of "the".
+            val start = before.length - expected.length
+            if (start > 0 && !before[start - 1].isWhitespace()) continue
+            val context = previousWordOf(
+                before.substring(0, before.length - expected.length),
+                atFieldStart = before.length < CONTEXT_CHARS + expected.length,
+            )
+            // Judge what was typed: "пр ивет" is "привет" even if "пр" was already corrected to "по".
+            val merged = c.tryMerge(parts.map { it.typed } + typed, context) ?: continue
+            target.setComposing("")
+            target.deleteBefore(expected.length - typed.length)
+            target.commit(merged + trailing)
+            undo = Undo(merged + trailing, parts.joinToString(" ") { it.typed } + " " + typed, learnWord = null)
+            previousWords = emptyList()
+            return true
+        }
+        return false
+    }
+
+    companion object {
+        private const val CONTEXT_CHARS = 48
+        /** At most this many tokens are joined into one word. */
+        private const val MAX_MERGED = 3
+        private const val APOSTROPHE = '\''
+        /** Hebrew geresh and gershayim: part of a word, like a letter. */
+        const val HEBREW_MARKS = "׳״"
+        private const val SENTENCE_END =".!?\n"
+
+        /** Last word of [text] (the text before the current word); see [contextWord]. */
+        internal fun previousWordOf(text: String, atFieldStart: Boolean): String? {
+            val trimmed = text.trimEnd(' ')
+            if (trimmed.isEmpty()) return if (atFieldStart) BigramModel.START else null
+            val last = trimmed.last()
+            if (last in SENTENCE_END) return BigramModel.START
+            if (!last.isLetter()) return null
+            var start = trimmed.length
+            while (start > 0 && trimmed[start - 1].isLetter()) start--
+            if (start == 0 && !atFieldStart) return null // the word may be cut off
+            return trimmed.substring(start)
+        }
+    }
+}

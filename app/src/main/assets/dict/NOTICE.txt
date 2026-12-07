@@ -1,0 +1,21 @@
+Word frequency dictionaries (en.txt, ru.txt, he.txt)
+
+Source: FrequencyWords by Hermit Dave - https://github.com/hermitdave/FrequencyWords
+        (2018 "full" lists, built from the OpenSubtitles 2018 corpus - http://www.opensubtitles.org/)
+License: the repository code is MIT; the frequency list data is published under
+         Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0).
+
+Changes made here: kept words with count >= 20; removed likely subtitle typos
+(rare words that are one edit away from a far more frequent word), English
+glued pairs of function words, and Hebrew words ending in a non-final letter form.
+Format: one "word<TAB>count" line per word.
+
+Word pair counts (en.bigrams.txt, ru.bigrams.txt, he.bigrams.txt)
+
+Source: Tatoeba sentence collection - https://tatoeba.org/ (sentence exports per language)
+License: Creative Commons Attribution 2.0 France (CC BY 2.0 FR).
+
+Changes made here: sentences were lower-cased and split into words; "<s>" marks a
+sentence start. Only pairs whose words are both in the dictionary above and that occur
+at least twice are kept. Every 50th sentence (by id) was held out for evaluation and
+not counted. Format: one "previous next<TAB>count" line per pair (the two words separated by a space).

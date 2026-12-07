@@ -1,0 +1,51 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+
+/** Loads the real app dictionaries and layouts from src/main for JVM tests (cached per language). */
+object TestData {
+    private val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main/assets/dict").isDirectory }
+
+    val resourceDir: File = File(moduleDir, "src/test/resources")
+
+    private val layoutFiles = mapOf(
+        "en" to "layout_en_qwerty.xml",
+        "ru" to "layout_ru_jcuken.xml",
+        "he" to "layout_he_hebrew.xml",
+    )
+
+    private val lexicons = HashMap<String, Lexicon>()
+    private val charModels = HashMap<String, CharModel>()
+    private val bigramModels = HashMap<String, BigramModel>()
+
+    fun lexicon(lang: String): Lexicon = lexicons.getOrPut(lang) {
+        File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
+    }
+
+    /** Letter rows of the layout (the first row of every layout holds the digits and is skipped). */
+    fun letterRows(lang: String): List<List<String>> {
+        val file = File(moduleDir, "src/main/res/xml/${layoutFiles.getValue(lang)}")
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val rows = doc.getElementsByTagName("row")
+        return (0 until rows.length).map { r ->
+            val keys = (rows.item(r) as Element).getElementsByTagName("key")
+            (0 until keys.length).map { (keys.item(it) as Element).getAttribute("l") }
+        }.drop(1)
+    }
+
+    fun geometry(lang: String): KeyGeometry = KeyGeometry(letterRows(lang))
+
+    fun bigrams(lang: String): BigramModel = bigramModels.getOrPut(lang) {
+        File(moduleDir, "src/main/assets/dict/$lang.bigrams.txt").bufferedReader(Charsets.UTF_8)
+            .use { BigramModel.load(it, lexicon(lang)) }
+    }
+
+    fun corrector(lang: String, config: Corrector.Config = Corrector.Config(), withContext: Boolean = true): Corrector =
+        Languages.buildCorrector(
+            lang, lexicon(lang), letterRows(lang), config,
+            charModels.getOrPut(lang) { CharModel.train(lexicon(lang).words()) },
+            if (withContext) bigrams(lang) else null,
+        )
+}
