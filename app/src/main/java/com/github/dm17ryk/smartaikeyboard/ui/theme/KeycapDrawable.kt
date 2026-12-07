@@ -36,6 +36,13 @@ class KeycapDrawable(
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
 
+    /** Light under the key (see [KeyLights]): ARGB whose alpha is the intensity; 0 is dark. */
+    var light: Int = 0
+        set(value) { if (field != value) { field = value; invalidateSelf() } }
+
+    /** Called when the key goes down, for reactive lights. */
+    var onPress: (() -> Unit)? = null
+
     /** Color of a small indicator light in the top-right corner of the face (Shift, Caps Lock); null hides it. */
     var led: Int? = null
         set(value) { field = value; invalidateSelf() }
@@ -47,6 +54,7 @@ class KeycapDrawable(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
     private val face = RectF()
@@ -85,7 +93,22 @@ class KeycapDrawable(
         lip.strokeWidth = density
         lip.color = if (darkTheme) 0x1AFFFFFF else 0x80FFFFFF.toInt()
         canvas.drawRoundRect(face, r, r, lip)
+        drawLight(canvas, r)
         drawLed(canvas)
+    }
+
+    /** The light shines up through the bottom of the face and outlines its edge. */
+    private fun drawLight(canvas: Canvas, r: Float) {
+        val a = light ushr 24
+        if (a == 0) return
+        val rgb = light and 0x00FFFFFF
+        glow.shader = LinearGradient(0f, face.bottom, 0f, face.top,
+            intArrayOf(rgb or ((a * 0.75f).toInt() shl 24), rgb or ((a * 0.25f).toInt() shl 24), rgb),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(face, r, r, glow)
+        lip.strokeWidth = 1.5f * density
+        lip.color = light
+        canvas.drawRoundRect(face, r, r, lip)
     }
 
     private fun drawLed(canvas: Canvas) {
@@ -129,6 +152,7 @@ class KeycapDrawable(
             canvas.drawRoundRect(face, r, r, shade)
             shaderKey = null
         }
+        drawLight(canvas, r)
         drawLed(canvas)
     }
 
@@ -182,6 +206,7 @@ class KeycapDrawable(
         val now = state.contains(android.R.attr.state_pressed)
         if (now == pressed) return false
         pressed = now
+        if (now) onPress?.invoke()
         animateTo(if (now) 1f else 0f, if (now) PRESS_MS else releaseMs)
         return true
     }

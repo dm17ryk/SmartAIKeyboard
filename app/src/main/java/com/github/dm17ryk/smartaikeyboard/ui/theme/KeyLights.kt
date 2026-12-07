@@ -1,0 +1,120 @@
+package com.github.dm17ryk.smartaikeyboard.ui.theme
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Lighting effects under the keys. [animated] effects need a frame loop; [reactive] ones light up on presses. */
+enum class LightEffect(val title: String, val animated: Boolean, val reactive: Boolean = false) {
+    NONE("Normal", false),
+    STATIC("Static", false),
+    BREATHING("Breathing", true),
+    WAVE("Wave", true),
+    WATERFALL("Waterfall", true),
+    SPECTRUM("Spectrum cycle", true),
+    REACTIVE("Reactive", false, reactive = true),
+    RIPPLE("Ripple", false, reactive = true),
+    STARLIGHT("Starlight", true),
+    SPIRAL("Spiral", true),
+    RAIN("Rain", true),
+    VISOR("Visor", true),
+    FIRE("Fire", true);
+
+    companion object {
+        fun byName(name: String?): LightEffect = entries.firstOrNull { it.name == name } ?: NONE
+    }
+}
+
+/** A key press for reactive effects: where (0..1 over the keyboard) and when. */
+data class LightPress(val x: Float, val y: Float, val atMs: Long)
+
+/**
+ * Pure light math: the color of the light under a key whose center is at [x], [y] (0..1 from the
+ * top-left of the keyboard) at time [t] ms. Returns ARGB; the alpha is the intensity (0 = dark).
+ */
+object KeyLights {
+    /** Reactive lights fade out after this long. */
+    const val PRESS_LIFE_MS = 900L
+    /** Width-to-height ratio of a keyboard, so circles look round. */
+    private const val ASPECT = 2.4f
+
+    fun light(effect: LightEffect, x: Float, y: Float, t: Long, presses: List<LightPress> = emptyList()): Int = when (effect) {
+        LightEffect.NONE -> 0
+        LightEffect.STATIC -> color(360f * x, 1f)
+        LightEffect.BREATHING -> color(t / 9000f * 360f, 0.2f + 0.8f * wave(t / 3200f))
+        LightEffect.WAVE -> color(360f * (x - t / 3000f), 1f)
+        LightEffect.WATERFALL -> color(360f * (y * 0.6f - t / 2600f), 1f)
+        LightEffect.SPECTRUM -> color(t / 7000f * 360f, 1f)
+        LightEffect.REACTIVE -> {
+            var best = 0f
+            for (p in presses) {
+                val age = t - p.atMs
+                if (age in 0..PRESS_LIFE_MS && dist(x, y, p) <= 0.07f) best = max(best, 1f - age / PRESS_LIFE_MS.toFloat())
+            }
+            color(200f + 160f * x, best)
+        }
+        LightEffect.RIPPLE -> {
+            var best = 0f
+            for (p in presses) {
+                val age = t - p.atMs
+                if (age !in 0..PRESS_LIFE_MS) continue
+                val radius = age / 1000f * 2.6f
+                val ring = max(0f, 1f - abs(dist(x, y, p) - radius) / 0.22f)
+                best = max(best, ring * (1f - age / PRESS_LIFE_MS.toFloat()))
+            }
+            color(170f + 120f * best, best)
+        }
+        LightEffect.STARLIGHT -> {
+            val h = hash(x, y)
+            val twinkle = max(0f, sin(2 * PI * (t / 2800.0 + h)).toFloat()).pow(8)
+            color(h * 360f, twinkle)
+        }
+        LightEffect.SPIRAL -> {
+            val angle = Math.toDegrees(atan2((y - 0.5f).toDouble(), ((x - 0.5f) * ASPECT).toDouble())).toFloat()
+            color(angle + hypot((x - 0.5f) * ASPECT, y - 0.5f) * 240f - t / 8f, 1f)
+        }
+        LightEffect.RAIN -> {
+            val column = (x * 10).toInt()
+            val head = frac(t / 1500f + hash(column.toFloat(), 0.37f))
+            val trail = head * 1.4f - y
+            color(195f + 20f * y, if (trail in 0f..0.45f) 1f - trail / 0.45f else 0f)
+        }
+        LightEffect.VISOR -> {
+            val pos = 1f - abs(frac(t / 3600f) * 2f - 1f)
+            color(355f, max(0f, 1f - abs(x - pos) * 6f))
+        }
+        LightEffect.FIRE -> {
+            val flicker = 0.75f + 0.25f * sin(t / 90f + hash(x, 0.5f) * 20f) * sin(t / 230f + x * 9f)
+            val heat = (0.15f + y * 0.95f) * flicker
+            color(4f + 46f * (1f - min(1f, heat)), min(1f, heat))
+        }
+    }
+
+    /** Fully saturated light at [hue] degrees with [intensity] 0..1 as its alpha; 0 when dark. */
+    fun color(hue: Float, intensity: Float): Int {
+        val a = (intensity.coerceIn(0f, 1f) * 255).roundToInt()
+        if (a == 0) return 0
+        return (ThemeColors.hsl(hue, 1f, 0.55f) and 0x00FFFFFF) or (a shl 24)
+    }
+
+    /** Whether reactive [presses] still light anything at [t]. */
+    fun anyAlive(presses: List<LightPress>, t: Long) = presses.any { t - it.atMs in 0..PRESS_LIFE_MS }
+
+    private fun dist(x: Float, y: Float, p: LightPress) = hypot((x - p.x) * ASPECT, y - p.y)
+    private fun wave(phase: Float) = 0.5f + 0.5f * sin(2 * PI * phase).toFloat()
+    private fun frac(v: Float) = v - floor(v)
+
+    /** A stable pseudo-random 0..1 per key position. */
+    private fun hash(x: Float, y: Float): Float {
+        var h = (x * 1000).roundToInt() * 73856093 xor (y * 1000).roundToInt() * 19349663
+        h = h xor (h ushr 13); h *= 0x5bd1e995; h = h xor (h ushr 15)
+        return (h and 0xFFFF) / 65535f
+    }
+}
