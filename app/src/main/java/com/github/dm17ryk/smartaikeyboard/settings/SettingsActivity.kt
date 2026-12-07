@@ -23,6 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.DynamicTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyShape
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
@@ -31,6 +32,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 
@@ -81,6 +83,14 @@ class SettingsActivity : AppCompatActivity() {
         shapeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(shapeGrid)
 
+        page.addView(section("Realism"))
+        page.addView(switch("Realistic mechanical keycaps", style.mechanical) { update(style.copy(mechanical = it)) })
+        page.addView(TextView(this).apply {
+            text = "Keyboard case"
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        page.addView(choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { update(style.copy(case = KeyboardCase.entries[it])) })
+
         page.addView(section("Accents"))
         page.addView(switch("Shift and Delete in the accent color", style.accentKeys) { update(style.copy(accentKeys = it)) })
         page.addView(switch("Glowing spectrum letters", style.glowLegends) { update(style.copy(glowLegends = it)) })
@@ -129,12 +139,29 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
-        val themeChanged = newStyle.theme != style.theme || newStyle.shape != style.shape || newStyle.accentKeys != style.accentKeys
+        val themeChanged = newStyle.theme != style.theme || newStyle.shape != style.shape ||
+            newStyle.accentKeys != style.accentKeys || newStyle.mechanical != style.mechanical
         style = newStyle
         StylePrefs.save(this, style)
         renderPreview()
         if (themeChanged) renderShapes()
         lightPreviews.forEach { (v, e) -> v.theme = style.theme; v.chosen = e == style.lights }
+    }
+
+    /** A row of exclusive choices; the picked one is filled. */
+    private fun choiceRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = MaterialButtonToggleGroup(this).apply {
+        isSingleSelection = true
+        isSelectionRequired = true
+        labels.forEachIndexed { i, label ->
+            val b = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                id = View.generateViewId()
+                text = label
+                isAllCaps = false
+            }
+            addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (i == selected) check(b.id)
+        }
+        addOnButtonCheckedListener { _, id, checked -> if (checked) onPick(indexOfChild(findViewById(id))) }
     }
 
     /** Effect cards in two columns, each animating its own effect. */
@@ -185,7 +212,7 @@ class SettingsActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(p.legend)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-            background = KeycapDrawable(p, shape, t.dark, density, KeyboardStyle.releaseMs(style.springPct), t.morph)
+            background = KeycapDrawable(p, shape, t.dark, density, KeyboardStyle.releaseMs(style.springPct), t.morph, style.mechanical)
             isClickable = false
         }
         val keys = LinearLayout(this).apply {

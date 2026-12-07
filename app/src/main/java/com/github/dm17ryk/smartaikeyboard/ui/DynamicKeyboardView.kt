@@ -23,7 +23,9 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.theme.CaseDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
@@ -50,8 +52,25 @@ class DynamicKeyboardView(
     /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
     private fun keycap(palette: KeyPalette, lit: Boolean = true) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
-        KeyboardStyle.releaseMs(style.springPct), style.theme.morph,
+        KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical,
     ).also { if (lit) lights.register(it, palette) }
+
+    /** The padding each container had before a case added its frame. */
+    private val basePadding = java.util.WeakHashMap<View, IntArray>()
+
+    /** Draws the case (or the plain deck) behind the keys and makes room for its frame. */
+    private fun applyCase(container: LinearLayout) {
+        val base = basePadding.getOrPut(container) {
+            intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight, container.paddingBottom)
+        }
+        val frame = dp(style.case.frameDp)
+        container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, base[3] + frame)
+        if (style.case == KeyboardCase.NONE) {
+            container.setBackgroundColor(style.theme.deck)
+        } else {
+            container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+        }
+    }
 
     /** Stops the light animation while the keyboard is hidden. */
     fun pauseLights() = lights.stop()
@@ -182,7 +201,7 @@ class DynamicKeyboardView(
         specialIconButtons.clear()
         spaceBar = null
 
-        container.setBackgroundColor(style.theme.deck)
+        applyCase(container)
         lights.reset(container)
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f

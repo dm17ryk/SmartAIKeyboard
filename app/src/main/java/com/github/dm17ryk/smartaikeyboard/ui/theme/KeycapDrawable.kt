@@ -1,10 +1,12 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
+import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -13,6 +15,9 @@ import android.graphics.drawable.Drawable
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -32,6 +37,11 @@ class KeycapDrawable(
     private val releaseMs: Long,
     /** Raise the key out of the deck with light and shadow instead of a side (see [KeyboardTheme.morph]). */
     private val morph: Boolean = false,
+    /**
+     * A real mechanical keycap seen a little from the front: a tapered body with shaded side walls,
+     * a long keystroke and a small bounce when the switch springs back.
+     */
+    private val mechanical: Boolean = false,
 ) : Drawable() {
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
@@ -58,6 +68,9 @@ class KeycapDrawable(
     private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
     private val face = RectF()
+    private val body = RectF()
+    private val bodyPath = Path()
+    private val wallShape = Path()
     private var shaderKey: Any? = null
 
     private val depth get() = shape.depthDp * density
@@ -68,6 +81,7 @@ class KeycapDrawable(
         val b = bounds
         if (b.isEmpty) return
         if (morph) { drawMorph(canvas); return }
+        if (mechanical) { drawMechanical(canvas); return }
         val shift = depth * PRESS_TRAVEL * press
         val skirtBottom = b.bottom - shadow
 
@@ -95,6 +109,72 @@ class KeycapDrawable(
         canvas.drawRoundRect(face, r, r, lip)
         drawLight(canvas, r)
         drawLed(canvas)
+    }
+
+    /** Wall height of a mechanical keycap: taller than the flat style so the body reads as 3D. */
+    private val wall get() = max(shape.depthDp, MIN_WALL_DP) * density * WALL_SCALE
+
+    /** Lays out [body] (the keycap's footprint) and [face] (its top) for the current press. */
+    private fun mechanicalGeometry() {
+        val b = bounds
+        val shift = wall * MECH_TRAVEL * press.coerceAtLeast(-0.3f)
+        body.set(b.left + density, b.top + density + shift * 0.35f, b.right - density, b.bottom - SHADOW_DP * density)
+        val side = wall * 0.42f + inset * 0.5f
+        val top = body.top + wall * 0.2f + shift * 0.65f
+        val bottom = body.bottom - wall + shift * 0.65f
+        face.set(body.left + side, top, body.right - side, bottom)
+    }
+
+    private fun drawMechanical(canvas: Canvas) {
+        val b = bounds
+        mechanicalGeometry()
+        val rest = 1f - press.coerceIn(0f, 1f) * 0.6f
+
+        // Contact shadow on the plate: wide when the key is up, tight when it bottoms out.
+        fill.shader = null
+        val shadowAlpha = ((if (darkTheme) 0x90 else 0x48) * rest).toInt()
+        for (i in 2 downTo 0) {
+            val spread = i * density * rest
+            rect.set(body.left - spread, body.top + wall * 0.4f, body.right + spread, b.bottom + spread * 0.3f)
+            fill.color = ColorUtils.setAlphaComponent(0xFF000000.toInt(), shadowAlpha / (i + 1))
+            canvas.drawRoundRect(rect, radius(rect), radius(rect), fill)
+        }
+
+        // Body: the walls, each lit as if from above and slightly to the left.
+        val br = radius(body)
+        bodyPath.reset()
+        bodyPath.addRoundRect(body, br, br, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(bodyPath)
+        fill.color = palette.side
+        canvas.drawRect(body, fill)
+        wallPath(body.left, body.top, face.left, face.top, face.left, face.bottom, body.left, body.bottom)
+        fill.color = ThemeColors.lighten(palette.side, 0.10f); canvas.drawPath(wallShape, fill)
+        wallPath(body.right, body.top, face.right, face.top, face.right, face.bottom, body.right, body.bottom)
+        fill.color = ThemeColors.darken(palette.side, 0.10f); canvas.drawPath(wallShape, fill)
+        wallPath(body.left, body.bottom, face.left, face.bottom, face.right, face.bottom, body.right, body.bottom)
+        fill.color = ThemeColors.darken(palette.side, 0.22f); canvas.drawPath(wallShape, fill)
+        wallPath(body.left, body.top, face.left, face.top, face.right, face.top, body.right, body.top)
+        fill.color = ThemeColors.lighten(palette.side, 0.18f); canvas.drawPath(wallShape, fill)
+        canvas.restore()
+
+        // Top face with its dish, gloss, a lit edge, the light and the LED.
+        val r = radius(face)
+        fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press.coerceIn(0f, 1f))
+        canvas.drawRoundRect(face, r, r, fill)
+        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, r, r, shade) }
+        if (shape.surface == Surface.GLOSS) drawGloss(canvas, r)
+        lip.strokeWidth = density
+        lip.color = if (darkTheme) 0x22FFFFFF else 0x99FFFFFF.toInt()
+        canvas.drawRoundRect(face, r, r, lip)
+        drawLight(canvas, r)
+        drawLed(canvas)
+    }
+
+    private fun wallPath(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+        wallShape.reset()
+        wallShape.moveTo(x0, y0); wallShape.lineTo(x1, y1); wallShape.lineTo(x2, y2); wallShape.lineTo(x3, y3)
+        wallShape.close()
     }
 
     /** The light shines up through the bottom of the face and outlines its edge. */
@@ -194,6 +274,7 @@ class KeycapDrawable(
         val b = bounds
         if (b.isEmpty) return
         if (morph) { onFaceMoved?.invoke(press * density); return }
+        if (mechanical) { mechanicalGeometry(); onFaceMoved?.invoke(face.centerY() - b.exactCenterY()); return }
         val shift = depth * PRESS_TRAVEL * press
         val top = b.top + shift + inset * 0.5f
         val bottom = b.bottom - shadow - (depth - shift)
@@ -213,9 +294,15 @@ class KeycapDrawable(
 
     private fun animateTo(target: Float, durationMs: Long) {
         animator?.cancel()
+        val release = target < press
         animator = ValueAnimator.ofFloat(press, target).apply {
-            duration = durationMs
-            interpolator = if (target > press) LinearInterpolator() else DecelerateInterpolator(1.6f)
+            duration = if (mechanical && release) (durationMs * BOUNCE_STRETCH).toLong() else durationMs
+            interpolator = when {
+                !release -> LinearInterpolator()
+                // The switch spring overshoots: the cap pops a little above rest and settles.
+                mechanical -> TimeInterpolator { t -> if (t >= 1f) 1f else 1f - exp(-6f * t) * cos(3.5f * PI.toFloat() * t) }
+                else -> DecelerateInterpolator(1.6f)
+            }
             addUpdateListener {
                 press = it.animatedValue as Float
                 shaderKey = null
@@ -239,6 +326,11 @@ class KeycapDrawable(
         const val PRESS_MS = 35L
         const val MORPH_MARGIN_DP = 3f
         const val LED_DP = 2f
+        const val MIN_WALL_DP = 3f
+        const val WALL_SCALE = 1.7f
+        /** Share of the wall height a mechanical key travels down when pressed. */
+        const val MECH_TRAVEL = 0.6f
+        const val BOUNCE_STRETCH = 1.8f
         const val MORPH_LAYERS = 4
         const val MORPH_ALPHA = 0x28
     }

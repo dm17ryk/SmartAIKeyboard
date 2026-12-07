@@ -63,7 +63,8 @@ class KeyboardThemeTest {
         val style = KeyboardStyle(Themes.SAGE, KeyShape.PILL, heightPct = 120, legendPct = 90, springPct = 30,
             gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false,
             accentKeys = true, glowLegends = true, lights = LightEffect.RIPPLE, lightPct = 55,
-            autoCaps = false, doubleSpacePeriod = false, spaceCursor = false)
+            autoCaps = false, doubleSpacePeriod = false, spaceCursor = false,
+            mechanical = true, case = KeyboardCase.ALUMINIUM)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
     }
 

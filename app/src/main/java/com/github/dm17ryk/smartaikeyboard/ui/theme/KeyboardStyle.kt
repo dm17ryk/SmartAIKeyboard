@@ -32,6 +32,10 @@ data class KeyboardStyle(
     val doubleSpacePeriod: Boolean = true,
     /** Hold the space bar and slide to move the cursor. */
     val spaceCursor: Boolean = true,
+    /** Keys look and move like real mechanical keycaps (see [KeycapDrawable]). */
+    val mechanical: Boolean = false,
+    /** The body drawn around the keys. */
+    val case: KeyboardCase = KeyboardCase.NONE,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -50,6 +54,8 @@ data class KeyboardStyle(
         AUTO_CAPS to autoCaps.toString(),
         DOUBLE_SPACE to doubleSpacePeriod.toString(),
         SPACE_CURSOR to spaceCursor.toString(),
+        MECHANICAL to mechanical.toString(),
+        CASE to case.name,
     )
 
     companion object {
@@ -69,6 +75,8 @@ data class KeyboardStyle(
         const val AUTO_CAPS = "auto_caps"
         const val DOUBLE_SPACE = "double_space_period"
         const val SPACE_CURSOR = "space_cursor"
+        const val MECHANICAL = "mechanical"
+        const val CASE = "case"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
@@ -99,6 +107,8 @@ data class KeyboardStyle(
                 autoCaps = bool(AUTO_CAPS, d.autoCaps),
                 doubleSpacePeriod = bool(DOUBLE_SPACE, d.doubleSpacePeriod),
                 spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
+                mechanical = bool(MECHANICAL, d.mechanical),
+                case = KeyboardCase.byName(m[CASE]),
             )
         }
 
