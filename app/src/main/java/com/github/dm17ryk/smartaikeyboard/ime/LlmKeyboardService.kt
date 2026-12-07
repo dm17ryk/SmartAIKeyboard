@@ -41,6 +41,8 @@ class LlmKeyboardService : InputMethodService() {
     private lateinit var correctors: CorrectorRepository
     private lateinit var session: AutocorrectSession
     private var strip: SuggestionStripView? = null
+    /** The word the visible suggestions were computed for; null while they are outdated. */
+    private var suggestionsWord: String? = null
     private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
     private val suggestionGeneration = AtomicInteger()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -273,6 +275,7 @@ class LlmKeyboardService : InputMethodService() {
     /** Suggestions are computed off the main thread; only the newest request is shown. */
     private fun showSuggestions(word: String) {
         val generation = suggestionGeneration.incrementAndGet()
+        suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         when {
@@ -304,11 +307,14 @@ class LlmKeyboardService : InputMethodService() {
         val right = others.getOrNull(if (auto != null) 0 else 1)?.let { SuggestionStripView.Item(it) } ?: empty
         val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
         strip?.show(listOf(left, middle, right))
+        suggestionsWord = word
     }
 
     private fun onSuggestionPicked(item: SuggestionStripView.Item) {
         if (item.text.isEmpty()) return
         val typed = session.currentWord
+        // A tap on suggestions computed for an older word would replace letters typed since.
+        if (suggestionsWord != typed) return
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
         if (item.text == typed) currentCorrector()?.addUserWord(typed)
         session.pick(item.text)
