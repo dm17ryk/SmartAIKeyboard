@@ -1,0 +1,74 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.io.BufferedReader
+import kotlin.math.exp
+import kotlin.math.ln
+
+/**
+ * Word bigram model P(word | previous word), Witten-Bell interpolated with the lexicon's
+ * unigram probabilities:
+ *
+ *   P(w | v) = (c(v, w) + T(v) * P(w)) / (c(v) + T(v))
+ *
+ * where c(v) is the number of pair occurrences that start with v and T(v) the number of
+ * different words seen after v. A previous word with no pairs falls back to P(w).
+ * [START] stands for the beginning of a sentence.
+ */
+class BigramModel private constructor(
+    private val lexicon: Lexicon,
+    private val pairs: LongIntMap,
+    private val followerTotal: IntArray,
+    private val followerTypes: IntArray,
+) {
+    private val startId get() = lexicon.size
+
+    /** Context id for [previous] ([START] at a sentence start); null when the word is unknown. */
+    fun contextId(previous: String): Int? =
+        if (previous == START) startId else lexicon.rank(previous.lowercase())
+
+    fun logProb(contextId: Int, id: Int): Double {
+        val total = followerTotal[contextId]
+        if (total == 0) return lexicon.logProb(id)
+        val types = followerTypes[contextId]
+        val count = pairs[key(contextId, id)]
+        return ln((count + types * exp(lexicon.logProb(id))) / (total + types))
+    }
+
+    /**
+     * log of the share of probability left for words never seen after this context, T(v) / (c(v) + T(v)).
+     * The fewer different words follow a context, the less likely an unknown word is after it.
+     */
+    fun unseenLogWeight(contextId: Int): Double {
+        val total = followerTotal[contextId]
+        if (total == 0) return 0.0
+        val types = followerTypes[contextId]
+        return ln(types.toDouble() / (total + types))
+    }
+
+    companion object {
+        const val START = "<s>"
+
+        /** Reads `previous word<TAB>count` lines; pairs with a word missing from [lexicon] are skipped. */
+        fun load(reader: BufferedReader, lexicon: Lexicon): BigramModel {
+            val contexts = lexicon.size + 1 // the extra slot is START
+            val total = IntArray(contexts)
+            val types = IntArray(contexts)
+            val pairs = LongIntMap(1 shl 16)
+            reader.forEachLine { line ->
+                val space = line.indexOf(' ')
+                val tab = line.indexOf('\t')
+                if (space <= 0 || tab <= space) return@forEachLine
+                val first = line.substring(0, space)
+                val a = if (first == START) contexts - 1 else lexicon.rank(first) ?: return@forEachLine
+                val b = lexicon.rank(line.substring(space + 1, tab)) ?: return@forEachLine
+                val count = line.substring(tab + 1).trim().toIntOrNull() ?: return@forEachLine
+                pairs.add(key(a, b), count)
+                total[a] += count
+                types[a]++
+            }
+            return BigramModel(lexicon, pairs, total, types)
+        }
+
+        private fun key(a: Int, b: Int): Long = (a.toLong() shl 32) or b.toLong()
+    }
+}

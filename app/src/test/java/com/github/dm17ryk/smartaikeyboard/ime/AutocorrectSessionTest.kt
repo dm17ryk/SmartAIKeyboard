@@ -102,10 +102,74 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `space pressed instead of a letter above it is undone`() {
+        type("бол шое спаси о по ню ")
+        assertEquals("большое спасибо помню ", editor.toString())
+    }
+
+    @Test
+    fun `a split word is joined in the middle of a sentence too`() {
+        type("привет бол шое спаси о ")
+        assertEquals("привет большое спасибо ", editor.toString())
+    }
+
+    @Test
+    fun `two accidental spaces in one word are undone`() {
+        type("при в ет ")
+        assertEquals("привет ", editor.toString())
+    }
+
+    @Test
+    fun `context decides when both halves are words`() {
+        type("мне на до идти ")
+        assertEquals("мне надо идти ", editor.toString())
+    }
+
+    @Test
+    fun `real two-word phrases are not joined`() {
+        type("и так ясно, так же как дела ")
+        assertEquals("и так ясно, так же как дела ", editor.toString())
+    }
+
+    @Test
+    fun `a word glued to an apostrophe is not merged with the next one`() {
+        val en = FakeEditor()
+        val s = AutocorrectSession(en) { TestData.corrector("en") }
+        for (ch in "didn't he know ") when (ch) {
+            ' ' -> s.onSpace()
+            '\'' -> s.onSeparator("'")
+            else -> s.onLetter(ch.toString())
+        }
+        assertEquals("didn't he know ", en.toString())
+    }
+
+    @Test
     fun `nothing is corrected when correction is disabled`() {
         session.correctionEnabled = false
         type("привкт пр ивет ")
         assertEquals("привкт пр ивет ", editor.toString())
+    }
+
+    @Test
+    fun `the previous word is read from the editor`() {
+        val start = com.github.dm17ryk.smartaikeyboard.engine.BigramModel.START
+        assertEquals(start, AutocorrectSession.previousWordOf("", atFieldStart = true))
+        assertEquals(start, AutocorrectSession.previousWordOf("Привет. ", atFieldStart = true))
+        assertEquals(start, AutocorrectSession.previousWordOf("ок!\n", atFieldStart = true))
+        assertEquals("всем", AutocorrectSession.previousWordOf("привет всем ", atFieldStart = true))
+        assertEquals("всем", AutocorrectSession.previousWordOf("всем ", atFieldStart = true))
+        assertEquals(null, AutocorrectSession.previousWordOf("всем ", atFieldStart = false)) // may be cut off
+        assertEquals(null, AutocorrectSession.previousWordOf("в 12 ", atFieldStart = true))
+        assertEquals(null, AutocorrectSession.previousWordOf("   ", atFieldStart = false))
+    }
+
+    @Test
+    fun `the session passes the previous word to the corrector`() {
+        type("всем прив")
+        assertEquals("всем", session.contextWord())
+        session.reset()
+        type(". Прив")
+        assertEquals(com.github.dm17ryk.smartaikeyboard.engine.BigramModel.START, session.contextWord())
     }
 
     @Test

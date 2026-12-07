@@ -20,6 +20,8 @@ class Corrector(
     private val wordPrefixes: List<String> = emptyList(),
     /** Language spelling rule; a string that breaks it can only be a typo. */
     private val isPlausibleSpelling: (String) -> Boolean = { true },
+    /** Previous-word context model; null scores every word by its frequency alone. */
+    private val bigrams: BigramModel? = null,
 ) {
     data class Config(
         val alpha: Double = 3.0,
@@ -29,6 +31,11 @@ class Corrector(
         val splitCost: Double = 1.6,
         val mergeCost: Double = 1.2,
         val mergeMargin: Double = 1.0,
+        /**
+         * Penalty for reading a token as a word missing from the dictionary when judging an
+         * accidental space: "бол шое" is two fragments of one word far more often than two new words.
+         */
+        val mergeUnknownPenalty: Double = 3.0,
         val completionPenalty: Double = 1.5,
         val userWordLogProb: Double = -11.0,
         /** log P(the user meant a word that is not in the dictionary). */
@@ -39,6 +46,13 @@ class Corrector(
         val missCost: Double = 1.8,
         /** Cost of an extra letter with no neighbouring key to explain it. */
         val extraCost: Double = 2.2,
+        /**
+         * How much more likely (in context) a correction must be than the typed word when the typed
+         * word is itself in the dictionary ("приет" after "всем" -> "привет").
+         */
+        val realWordMargin: Double = 5.0,
+        /** How much of the context's unseen-word weight applies to the out-of-dictionary reading (0..1). */
+        val unseenContextWeight: Double = 0.6,
     )
 
     enum class Kind { TYPED, CORRECTION, COMPLETION, SPLIT, MERGE }
@@ -84,10 +98,16 @@ class Corrector(
     private fun logProbOf(w: String): Double? =
         lexicon.logProb(w) ?: if (w in userWords) config.userWordLogProb else null
 
-    fun correct(typed: String): Result {
+    /**
+     * Corrections for [typed]. [previous] is the word before it ([BigramModel.START] at the start of
+     * a sentence, null when unknown); with a context model it reranks the candidates.
+     */
+    fun correct(typed: String, previous: String? = null): Result {
         val lower = typed.lowercase()
         if (lower.isEmpty()) return Result(typed, emptyList(), null, false, 0.0)
         val known = isKnown(lower)
+        val context = previous?.let { bigrams?.contextId(it) }
+        fun lp(id: Int): Double = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
 
         val search = TrieSearch(lower)
         search.run()
@@ -98,12 +118,12 @@ class Corrector(
             if (old == null || s.score > old.score) best[s.text] = s
         }
         search.corrections.forEach { (id, cost) ->
-            offer(Suggestion(lexicon.word(id), lexicon.logProb(id) - config.alpha * cost, cost, Kind.CORRECTION))
+            offer(Suggestion(lexicon.word(id), lp(id) - config.alpha * cost, cost, Kind.CORRECTION))
         }
         search.completions.forEach { (id, cost) ->
             val w = lexicon.word(id)
             if (w.length > lower.length) {
-                val score = lexicon.logProb(id) - config.alpha * cost - config.completionPenalty
+                val score = lp(id) - config.alpha * cost - config.completionPenalty
                 offer(Suggestion(w, score, cost, Kind.COMPLETION))
             }
         }
@@ -114,8 +134,20 @@ class Corrector(
         if (!known) splits(lower).forEach(::offer)
 
         val ranked = best.values.sortedByDescending { it.score }
-        val typedScore = outOfDictionaryScore(lower)
-        val auto = if (known) null else pickAutoCorrection(lower, ranked, search.maxCost, typedScore)
+        // An unknown word after this context is as (un)likely as any word never seen after it.
+        val typedScore = outOfDictionaryScore(lower) +
+            (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
+        val auto = when {
+            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore)
+            // A real word can still be a typo, but only the context can tell.
+            context != null && lower !in userWords ->
+                lexicon.rank(lower)?.let { id ->
+                    // Swapping a correct word for its ё spelling is not a correction.
+                    val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }
+                    pickAutoCorrection(lower, pool, search.maxCost, lp(id) + config.realWordMargin)
+                }
+            else -> null
+        }
         val shown = ranked.take(config.maxResults).map { it.copy(text = matchCase(typed, it.text)) }
         return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore)
     }
@@ -134,34 +166,67 @@ class Corrector(
     /**
      * Was the space between [previous] and [current] an accident? Returns the joined word
      * (with the case of [previous]) when joining is clearly more likely than two separate words.
+     * [context] is the word before [previous] ([BigramModel.START] at a sentence start).
      */
-    fun tryMerge(previous: String, current: String): String? {
-        val p = previous.lowercase()
-        val c = current.lowercase()
-        if (p.isEmpty() || c.isEmpty()) return null
-        val separate = bestScore(p) + bestScore(c)
+    fun tryMerge(previous: String, current: String, context: String? = null): String? =
+        tryMerge(listOf(previous, current), context)
 
+    /**
+     * Same for several tokens split by accidental spaces ("при в ет"). Every space is either an
+     * extra press (the halves just join) or a press meant for a letter right above the space bar.
+     */
+    fun tryMerge(parts: List<String>, context: String? = null): String? {
+        if (parts.size < 2 || parts.any { it.isEmpty() }) return null
+        val lower = parts.map { it.lowercase() }
+        val start = context?.let { bigrams?.contextId(it) }
+
+        // Reading 1: the tokens are separate words, each in the context of the one before.
+        var separate = 0.0
+        var ctx = start
+        for (w in lower) {
+            separate += scoreInContext(ctx, w)
+            ctx = bigrams?.contextId(w)
+        }
+
+        // Reading 2: one word.
         var bestWord: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
         fun consider(word: String, cost: Double) {
-            val lp = logProbOf(word) ?: return
+            val lp = logProbInContext(start, word) ?: return
             val score = lp - config.alpha * cost
             if (score > bestScore) { bestScore = score; bestWord = word }
         }
-        consider(p + c, config.mergeCost)
-        // The thumb hit space instead of a letter right above it.
-        for (x in lettersNearSpace) consider(p + x + c, spaceSubCost(x))
+        fun join(i: Int, acc: String, cost: Double) {
+            if (i == lower.size) { consider(acc, cost); return }
+            join(i + 1, acc + lower[i], cost + config.mergeCost)
+            for (x in lettersNearSpace) join(i + 1, acc + x + lower[i], cost + spaceSubCost(x))
+        }
+        join(1, lower[0], 0.0)
 
         val word = bestWord ?: return null
-        return if (bestScore > separate + config.mergeMargin) matchCase(previous, word) else null
+        return if (bestScore > separate + config.mergeMargin) matchCase(parts[0], word) else null
     }
 
-    /** Score of the most plausible reading of a single token, for comparisons. */
-    private fun bestScore(word: String): Double {
+    private fun logProbInContext(context: Int?, word: String): Double? {
+        val id = lexicon.rank(word) ?: return logProbOf(word)
+        return if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+    }
+
+    /** A token read as its own word: its probability in context if known, else its best reading. */
+    private fun scoreInContext(context: Int?, word: String): Double =
+        if (lexicon.contains(word)) logProbInContext(context, word)!! else bestScore(word, context)
+
+    /**
+     * Score of the most plausible reading of a single token, for comparisons. Corrections are
+     * scored in [context] like the joined word they compete with, so context is fair to both.
+     */
+    private fun bestScore(word: String, context: Int? = null): Double {
         logProbOf(word)?.let { return it }
         val search = TrieSearch(word).also { it.run() }
-        val bestCorrection = search.corrections.maxOfOrNull { (id, cost) -> lexicon.logProb(id) - config.alpha * cost }
-        return maxOf(bestCorrection ?: UNKNOWN_WORD_SCORE, outOfDictionaryScore(word))
+        fun lp(id: Int) = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+        val bestCorrection = search.corrections.maxOfOrNull { (id, cost) -> lp(id) - config.alpha * cost }
+        val unseen = context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0
+        return maxOf(bestCorrection ?: UNKNOWN_WORD_SCORE, outOfDictionaryScore(word) + unseen - config.mergeUnknownPenalty)
     }
 
     /** Glued words: "приветкак" -> "привет как", or a letter typed instead of the space. */
@@ -329,6 +394,8 @@ class Corrector(
         )
 
         /** Give [candidate] the capitalisation pattern of what the user typed. */
+        private fun foldYo(word: String): String = word.replace('ё', 'е')
+
         fun matchCase(typed: String, candidate: String): String = when {
             typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> candidate.uppercase()
             typed.firstOrNull()?.isUpperCase() == true -> candidate.replaceFirstChar { it.uppercaseChar() }

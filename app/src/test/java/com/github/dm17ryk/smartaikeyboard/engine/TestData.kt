@@ -18,6 +18,7 @@ object TestData {
 
     private val lexicons = HashMap<String, Lexicon>()
     private val charModels = HashMap<String, CharModel>()
+    private val bigramModels = HashMap<String, BigramModel>()
 
     fun lexicon(lang: String): Lexicon = lexicons.getOrPut(lang) {
         File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
@@ -36,9 +37,15 @@ object TestData {
 
     fun geometry(lang: String): KeyGeometry = KeyGeometry(letterRows(lang))
 
-    fun corrector(lang: String, config: Corrector.Config = Corrector.Config()): Corrector =
+    fun bigrams(lang: String): BigramModel = bigramModels.getOrPut(lang) {
+        File(moduleDir, "src/main/assets/dict/$lang.bigrams.txt").bufferedReader(Charsets.UTF_8)
+            .use { BigramModel.load(it, lexicon(lang)) }
+    }
+
+    fun corrector(lang: String, config: Corrector.Config = Corrector.Config(), withContext: Boolean = true): Corrector =
         Languages.buildCorrector(
             lang, lexicon(lang), letterRows(lang), config,
             charModels.getOrPut(lang) { CharModel.train(lexicon(lang).words()) },
+            if (withContext) bigrams(lang) else null,
         )
 }

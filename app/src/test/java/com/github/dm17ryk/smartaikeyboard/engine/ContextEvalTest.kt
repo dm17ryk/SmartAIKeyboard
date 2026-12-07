@@ -1,0 +1,207 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.io.File
+import kotlin.random.Random
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Does the previous word help? Uses held-out sentences that were not counted into the bigram
+ * files (src/test/resources/eval/sentences_*.txt).
+ *
+ * - Typos: one word per sentence gets a synthetic in-word error; we compare what space would
+ *   commit without context and with the previous word as context. Typos that produce another
+ *   dictionary word ("real-word" errors) can only be fixed with context and are counted apart.
+ * - False alarms: every correctly typed dictionary word of every sentence is run with its
+ *   context; with context a known word may now be replaced, and that must stay very rare.
+ * - Rare-word harm: valid words missing from the dictionary (eval/heldout_*.txt) placed after a
+ *   real previous word must not be changed more often than without context.
+ */
+class ContextEvalTest {
+
+    private class Tally(val name: String) {
+        var fixed = 0; var wrong = 0; var missed = 0
+        val total get() = fixed + wrong + missed
+        fun pct(n: Int) = if (total == 0) 0.0 else 100.0 * n / total
+        fun add(result: String?, expected: String) = when (result) {
+            expected -> fixed++
+            null -> missed++
+            else -> wrong++
+        }
+        override fun toString() = "%-26s n=%5d fixed %5.1f  wrong %5.1f  missed %5.1f".format(
+            name, total, pct(fixed), pct(wrong), pct(missed))
+    }
+
+    @Test
+    fun evaluate() {
+        for (lang in listOf("en", "ru", "he")) {
+            val r = evaluate(lang, Corrector.Config(), verbose = true)
+            assertTrue("$lang: context made non-word typos worse", r.withContext.fixed >= r.noContext.fixed)
+            assertTrue("$lang: false alarms ${r.falseAlarmPct}", r.falseAlarmPct <= MAX_FALSE_ALARM_PCT)
+            assertTrue("$lang: rare-word harm ${r.harmNoContextPct} -> ${r.harmPct}",
+                r.harmPct <= r.harmNoContextPct + MAX_EXTRA_HARM_PCT)
+        }
+    }
+
+    /**
+     * Accidental spaces: a word split by an extra space, or with a letter near the space bar typed
+     * as a space, must be joined back; neighbouring words of a sentence must not be glued together.
+     */
+    @Test
+    fun accidentalSpaces() {
+        for (lang in listOf("en", "ru", "he")) {
+            val corrector = TestData.corrector(lang)
+            val geometry = TestData.geometry(lang)
+            val nearSpace = TestData.letterRows(lang).flatten().mapNotNull { it.singleOrNull() }
+                .filter { it.isLetter() && (geometry.spaceDistance(it) ?: 99.0) <= NEAR_SPACE }.toSet()
+            val sentences = File(TestData.resourceDir, "eval/sentences_$lang.txt").readLines(Charsets.UTF_8)
+                .map(::tokens).filter { it.size >= 2 }
+            val rnd = Random(SEED)
+            val extra = IntArray(4); val instead = IntArray(4); val glued = IntArray(4) // fixed/n with ctx, fixed/n without
+            val wrongExamples = ArrayList<String>()
+            for (words in sentences) {
+                for (i in 0 until words.size - 1) { // false merges
+                    val previous = previousOf(words, i)
+                    glued[1]++
+                    if (corrector.tryMerge(words[i], words[i + 1], previous) != null) {
+                        glued[0]++; if (wrongExamples.size < 200) wrongExamples += "$previous [${words[i]} ${words[i + 1]}]"
+                    }
+                    glued[3]++
+                    if (corrector.tryMerge(words[i], words[i + 1]) != null) glued[2]++
+                }
+                val positions = words.indices.filter { words[it].length >= 4 && TestData.lexicon(lang).contains(words[it]) }
+                if (positions.isEmpty()) continue
+                val i = positions[rnd.nextInt(positions.size)]
+                val w = words[i]
+                val previous = previousOf(words, i)
+                val cut = 1 + rnd.nextInt(w.length - 1)
+                tally(extra, corrector, w.substring(0, cut), w.substring(cut), previous, w)
+                val holes = (1 until w.length - 1).filter { w[it] in nearSpace }
+                if (holes.isNotEmpty()) {
+                    val h = holes[rnd.nextInt(holes.size)]
+                    tally(instead, corrector, w.substring(0, h), w.substring(h + 1), previous, w)
+                }
+            }
+            fun pct(a: IntArray, k: Int) = 100.0 * a[k] / maxOf(1, a[k + 1])
+            println("===== $lang accidental spaces")
+            println("extra space joined back:      %5.1f%% with context, %5.1f%% without (n=%d)".format(pct(extra, 0), pct(extra, 2), extra[1]))
+            println("space instead of letter:      %5.1f%% with context, %5.1f%% without (n=%d)".format(pct(instead, 0), pct(instead, 2), instead[1]))
+            println("real word pairs glued (harm): %5.2f%% with context, %5.2f%% without (n=%d)".format(pct(glued, 0), pct(glued, 2), glued[1]))
+            println("  glued: " + wrongExamples.shuffled(Random(1)).take(15))
+            assertTrue("$lang: glued ${pct(glued, 0)}", pct(glued, 0) <= MAX_GLUED_PCT)
+        }
+    }
+
+    private fun tally(t: IntArray, c: Corrector, left: String, right: String, previous: String, expected: String) {
+        t[1]++; if (c.tryMerge(left, right, previous) == expected) t[0]++
+        t[3]++; if (c.tryMerge(left, right) == expected) t[2]++
+    }
+
+    /** Sweep, run only when app/build/sweep_ctx.txt exists. Each line: `realWordMargin unseenContextWeight`. */
+    @Test
+    fun sweep() {
+        val file = listOf(File("build/sweep_ctx.txt"), File("app/build/sweep_ctx.txt")).firstOrNull { it.isFile }
+        org.junit.Assume.assumeTrue(file != null)
+        val settings = file!!.readLines().map { it.trim().split(' ') }.filter { it.size == 2 }
+            .map { (m, u) -> Corrector.Config(realWordMargin = m.toDouble(), unseenContextWeight = u.toDouble()) }
+        for (lang in listOf("en", "ru", "he")) for (cfg in settings) {
+            val r = evaluate(lang, cfg, verbose = false, maxSentences = SWEEP_SENTENCES)
+            println("SWEEP %s margin=%4.1f unseen=%.2f  nonword fixed %5.1f (no ctx %5.1f)  realword fixed %5.1f wrong %5.1f  false alarms %.2f%%  harm %.1f%% (no ctx %.1f%%)".format(
+                lang, cfg.realWordMargin, cfg.unseenContextWeight, r.withContext.pct(r.withContext.fixed), r.noContext.pct(r.noContext.fixed),
+                r.realWord.pct(r.realWord.fixed), r.realWord.pct(r.realWord.wrong), r.falseAlarmPct,
+                r.harmPct, r.harmNoContextPct))
+        }
+    }
+
+    private class Report(
+        val noContext: Tally, val withContext: Tally, val realWord: Tally, val falseAlarmPct: Double,
+        val harmPct: Double, val harmNoContextPct: Double,
+    )
+
+    private fun evaluate(lang: String, config: Corrector.Config, verbose: Boolean, maxSentences: Int = Int.MAX_VALUE): Report {
+        val lexicon = TestData.lexicon(lang)
+        val geometry = TestData.geometry(lang)
+        val corrector = TestData.corrector(lang, config)
+        val letters = TestData.letterRows(lang).flatten().mapNotNull { it.singleOrNull() }.filter(Char::isLetter)
+        val sentences = File(TestData.resourceDir, "eval/sentences_$lang.txt").readLines(Charsets.UTF_8)
+            .map(::tokens).filter { it.size >= 2 }.take(maxSentences)
+        val rnd = Random(SEED)
+
+        val noContext = Tally("non-word, no context")
+        val withContext = Tally("non-word, previous word")
+        val realWord = Tally("real-word, previous word")
+        val changed = ArrayList<String>()
+        val examples = ArrayList<String>()
+        var checked = 0
+        var falseAlarms = 0
+
+        for (words in sentences) {
+            // False alarms: correctly typed words must stay as they are.
+            words.forEachIndexed { i, w ->
+                if (!lexicon.contains(w)) return@forEachIndexed
+                checked++
+                val auto = corrector.correct(w, previousOf(words, i)).autoCorrection
+                if (auto != null) { falseAlarms++; if (changed.size < 400) changed += "${previousOf(words, i)} $w -> $auto" }
+            }
+            // One typo per sentence.
+            val positions = words.indices.filter { i ->
+                val w = words[i]
+                w.length >= 3 && lexicon.contains(w) && w.all { it in letters }
+            }
+            if (positions.isEmpty()) continue
+            val i = positions[rnd.nextInt(positions.size)]
+            val intended = words[i]
+            val typed = Typos.typo(intended, Typos.pickOp(rnd, Typos.IN_WORD_WEIGHTS), geometry, letters, rnd) ?: continue
+            val previous = previousOf(words, i)
+            val auto = corrector.correct(typed, previous).autoCorrection
+            if (corrector.isKnown(typed)) {
+                realWord.add(auto, intended)
+            } else {
+                noContext.add(corrector.correct(typed).autoCorrection, intended)
+                withContext.add(auto, intended)
+                if (auto != intended && examples.size < 400) examples += "$previous $typed -> $auto ($intended)"
+            }
+        }
+
+        val falseAlarmPct = 100.0 * falseAlarms / checked
+
+        // Rare valid words the dictionary does not know, each after a real previous word.
+        val rare = File(TestData.resourceDir, "eval/heldout_$lang.txt").readLines(Charsets.UTF_8)
+            .filter { w -> w.isNotBlank() && !corrector.isKnown(w) }.take(maxSentences)
+        var harmed = 0
+        var harmedNoContext = 0
+        val harmExamples = ArrayList<String>()
+        for (w in rare) {
+            val words = sentences[rnd.nextInt(sentences.size)]
+            val previous = previousOf(words, rnd.nextInt(words.size))
+            corrector.correct(w, previous).autoCorrection?.let { harmed++; if (harmExamples.size < 200) harmExamples += "$previous $w -> $it" }
+            if (corrector.correct(w).autoCorrection != null) harmedNoContext++
+        }
+        val harmPct = 100.0 * harmed / rare.size
+        val harmNoContextPct = 100.0 * harmedNoContext / rare.size
+        if (verbose) {
+            println("===== $lang  (${sentences.size} held-out sentences)")
+            listOf(noContext, withContext, realWord).forEach(::println)
+            println("FALSE ALARMS: %.2f%% of %d correctly typed words were changed".format(falseAlarmPct, checked))
+            println("  changed:  " + changed.shuffled(Random(1)).take(15))
+            println("  not fixed: " + examples.shuffled(Random(1)).take(15))
+            println("RARE-WORD HARM: %.1f%% with context, %.1f%% without (%d words)".format(harmPct, harmNoContextPct, rare.size))
+            println("  harmed: " + harmExamples.shuffled(Random(1)).take(15))
+        }
+        return Report(noContext, withContext, realWord, falseAlarmPct, harmPct, harmNoContextPct)
+    }
+
+    private fun previousOf(words: List<String>, i: Int) = if (i == 0) BigramModel.START else words[i - 1]
+
+    private fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
+
+    private companion object {
+        const val SEED = 11
+        const val MAX_FALSE_ALARM_PCT = 1.0
+        const val SWEEP_SENTENCES = 700
+        const val MAX_EXTRA_HARM_PCT = 3.0
+        const val MAX_GLUED_PCT = 0.5
+        const val NEAR_SPACE = 2.0 // same reach as the corrector's letters "above the space bar"
+        val WORD = Regex("\\p{L}+")
+    }
+}

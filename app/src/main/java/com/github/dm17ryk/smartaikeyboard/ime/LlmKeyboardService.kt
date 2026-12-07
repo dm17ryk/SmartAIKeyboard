@@ -279,10 +279,13 @@ class LlmKeyboardService : InputMethodService() {
             !session.correctionEnabled -> s.show(emptyList())
             corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
             corrector == null || word.isEmpty() -> s.show(emptyList())
-            else -> suggestionWorker.execute {
-                if (suggestionGeneration.get() != generation) return@execute
-                val result = corrector.correct(word)
-                mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result) }
+            else -> {
+                val context = session.contextWord() // read the editor on the main thread
+                suggestionWorker.execute {
+                    if (suggestionGeneration.get() != generation) return@execute
+                    val result = corrector.correct(word, context)
+                    mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result) }
+                }
             }
         }
     }

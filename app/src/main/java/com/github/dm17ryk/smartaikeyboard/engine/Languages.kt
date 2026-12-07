@@ -32,6 +32,7 @@ object Languages {
         letterRows: List<List<String>>,
         config: Corrector.Config = Corrector.Config(),
         charModel: CharModel = CharModel.train(lexicon.words()),
+        bigrams: BigramModel? = null,
     ): Corrector = Corrector(
         lexicon = lexicon,
         geometry = KeyGeometry(letterRows),
@@ -39,5 +40,6 @@ object Languages {
         charModel = charModel,
         wordPrefixes = wordPrefixes(lang),
         isPlausibleSpelling = { isPlausibleSpelling(lang, it) },
+        bigrams = bigrams,
     )
 }

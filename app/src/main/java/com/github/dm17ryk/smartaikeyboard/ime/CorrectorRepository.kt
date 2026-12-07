@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Languages
 import com.github.dm17ryk.smartaikeyboard.engine.Lexicon
@@ -11,8 +12,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Loads the corrector of the active language in the background (dictionary from assets/dict,
- * letter model trained on it). Only one language is kept in memory at a time.
+ * Loads the corrector of the active language in the background (dictionary and word pairs from
+ * assets/dict, letter model trained on the dictionary). Only one language is kept in memory at a time.
  */
 class CorrectorRepository(private val context: Context) {
 
@@ -48,12 +49,16 @@ class CorrectorRepository(private val context: Context) {
 
     private fun load(lang: String, letterRows: List<List<String>>): Corrector? {
         val path = "dict/$lang.txt"
-        if (context.assets.list("dict")?.contains("$lang.txt") != true) return null
+        val files = context.assets.list("dict").orEmpty()
+        if ("$lang.txt" !in files) return null
         val started = System.currentTimeMillis()
         corrector = null // let the previous language be collected before building the next one
         val lexicon = context.assets.open(path).bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
-        val built = Languages.buildCorrector(lang, lexicon, letterRows)
-        Log.i(TAG, "corrector $lang: ${lexicon.size} words in ${System.currentTimeMillis() - started} ms")
+        val bigrams = "$lang.bigrams.txt".takeIf { it in files }?.let { name ->
+            context.assets.open("dict/$name").bufferedReader(Charsets.UTF_8).use { BigramModel.load(it, lexicon) }
+        }
+        val built = Languages.buildCorrector(lang, lexicon, letterRows, bigrams = bigrams)
+        Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
         return built
     }
 

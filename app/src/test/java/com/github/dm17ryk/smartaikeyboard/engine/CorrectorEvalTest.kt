@@ -1,10 +1,12 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
 import java.io.File
-import kotlin.math.exp
 import kotlin.random.Random
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.github.dm17ryk.smartaikeyboard.engine.Typos.Op
+import com.github.dm17ryk.smartaikeyboard.engine.Typos.pickOp
+import com.github.dm17ryk.smartaikeyboard.engine.Typos.typo
 
 /**
  * Offline quality evaluation of the corrector.
@@ -16,8 +18,6 @@ import org.junit.Test
  * The report is printed to stdout (see the test report); the asserts only guard against regressions.
  */
 class CorrectorEvalTest {
-
-    private enum class Op { NEIGHBOUR, OMIT, INSERT, TRANSPOSE, DOUBLE, EXTRA_SPACE, MISSING_SPACE }
 
     private class Tally {
         var fixed = 0; var wrong = 0; var missed = 0; var top3 = 0; var realWord = 0
@@ -58,7 +58,7 @@ class CorrectorEvalTest {
     private fun evaluate(lang: String, config: Corrector.Config, verbose: Boolean, samples: Int = SAMPLES): LangReport {
         val lexicon = TestData.lexicon(lang)
         val geometry = TestData.geometry(lang)
-        val corrector = TestData.corrector(lang, config)
+        val corrector = TestData.corrector(lang, config, withContext = false)
         val rnd = Random(SEED)
         val letters = TestData.letterRows(lang).flatten().mapNotNull { it.singleOrNull() }.filter(Char::isLetter)
         val pool = (0 until minOf(POOL_SIZE, lexicon.size)).map(lexicon::word)
@@ -125,42 +125,6 @@ class CorrectorEvalTest {
         return report
     }
 
-    private fun pickOp(rnd: Random): Op {
-        var x = rnd.nextInt(100)
-        for ((op, weight) in OP_WEIGHTS) { if (x < weight) return op; x -= weight }
-        return Op.NEIGHBOUR
-    }
-
-    /** One typing error of the given kind, or null when it cannot be applied to [word]. */
-    private fun typo(word: String, op: Op, g: KeyGeometry, letters: List<Char>, rnd: Random): String? {
-        val i = rnd.nextInt(word.length)
-        val sb = StringBuilder(word)
-        when (op) {
-            Op.NEIGHBOUR -> sb.setCharAt(i, neighbour(word[i], g, letters, rnd) ?: return null)
-            Op.OMIT -> sb.deleteCharAt(i)
-            Op.INSERT -> sb.insert(i + 1, neighbour(word[i], g, letters, rnd) ?: return null)
-            Op.TRANSPOSE -> {
-                if (i == word.lastIndex || word[i] == word[i + 1]) return null
-                sb.setCharAt(i, word[i + 1]); sb.setCharAt(i + 1, word[i])
-            }
-            Op.DOUBLE -> sb.insert(i, word[i])
-            else -> return null
-        }
-        return sb.toString()
-    }
-
-    /** A key near [ch], more likely the closer it is. */
-    private fun neighbour(ch: Char, g: KeyGeometry, letters: List<Char>, rnd: Random): Char? {
-        val near = letters.mapNotNull { other ->
-            val d = g.distance(ch, other) ?: return@mapNotNull null
-            if (other == ch || d > 1.7) null else other to exp(-d * d / 0.8)
-        }
-        if (near.isEmpty()) return null
-        var x = rnd.nextDouble() * near.sumOf { it.second }
-        for ((c, w) in near) { if (x < w) return c; x -= w }
-        return near.last().first
-    }
-
     private companion object {
         const val SEED = 7
         const val SAMPLES = 3000
@@ -169,9 +133,5 @@ class CorrectorEvalTest {
         // Regression guards, a few points around the tuned baseline (alpha 3, oov prior 4).
         const val MIN_FIXED_PCT = 45.0
         const val MAX_HARM_PCT = 20.0
-        val OP_WEIGHTS = listOf(
-            Op.NEIGHBOUR to 45, Op.OMIT to 15, Op.INSERT to 12, Op.TRANSPOSE to 10,
-            Op.DOUBLE to 6, Op.EXTRA_SPACE to 6, Op.MISSING_SPACE to 6,
-        )
     }
 }
