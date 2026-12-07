@@ -112,7 +112,29 @@ class LlmKeyboardService : InputMethodService() {
         val composing = session.currentWord.isNotEmpty()
         if (composing && (candidatesEnd < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             session.reset()
+            return
         }
+        // Where our own last edit left the cursor; any other position means the user moved it.
+        if (awaitingCursor) {
+            awaitingCursor = false
+            expectedCursor = newSelEnd
+        } else if (session.hasPendingEdit && (newSelStart != expectedCursor || newSelEnd != expectedCursor)) {
+            session.onCursorMoved()
+        }
+    }
+
+    /** Set after a key that changed the text while the session waits on the cursor (see [onUpdateSelection]). */
+    private var awaitingCursor = false
+    private var expectedCursor = -1
+
+    /**
+     * Runs one session edit as a batch, so the editor reports a single cursor update for it. Every
+     * edit that leaves [AutocorrectSession.hasPendingEdit] set has changed the text, so that update comes.
+     */
+    private fun sessionEdit(ic: InputConnection, edit: () -> Unit) {
+        ic.beginBatchEdit()
+        try { edit() } finally { ic.endBatchEdit() }
+        awaitingCursor = session.hasPendingEdit
     }
 
     override fun onInitializeInterface() {
@@ -208,9 +230,9 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.LANG,
             SpecialKey.LANG_NEXT -> handleLang(+1)
             SpecialKey.LANG_PREV -> handleLang(-1)
-            SpecialKey.SPACE -> session.onSpace()
-            SpecialKey.DELETE -> session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
-            SpecialKey.ENTER -> session.onEnter { sendEnter(ic) }
+            SpecialKey.SPACE -> sessionEdit(ic) { session.onSpace() }
+            SpecialKey.DELETE -> sessionEdit(ic) { session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) } }
+            SpecialKey.ENTER -> sessionEdit(ic) { session.onEnter { sendEnter(ic) } }
 
             // Новые спецклавиши режимов
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
@@ -219,7 +241,7 @@ class LlmKeyboardService : InputMethodService() {
 
             null -> {
                 val out = ev.text ?: return
-                if (isWordPart(out)) session.onLetter(out) else session.onSeparator(out)
+                sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out) else session.onSeparator(out) }
             }
         }
     }
@@ -254,7 +276,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun isWordPart(text: String): Boolean =
-        text.isNotEmpty() && text.all { it.isLetter() || it == '-' }
+        text.isNotEmpty() && text.all { it.isLetter() || it == '-' || it in AutocorrectSession.HEBREW_MARKS }
 
     /** Password, e-mail, URL, number and "no suggestions" fields are typed exactly as pressed. */
     private fun allowsCorrection(info: EditorInfo): Boolean {

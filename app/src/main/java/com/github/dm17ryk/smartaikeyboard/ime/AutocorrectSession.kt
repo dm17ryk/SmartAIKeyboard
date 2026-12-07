@@ -51,6 +51,18 @@ class AutocorrectSession(
     val currentWord: String get() = word.toString()
 
     /**
+     * True while the keyboard relies on the cursor staying where it left it: a backspace may still
+     * undo the last correction, or the next word may still be merged with the previous ones.
+     */
+    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty()
+
+    /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
+    fun onCursorMoved() {
+        undo = null
+        previousWords = emptyList()
+    }
+
+    /**
      * The word before the one being typed, read from the editor: [BigramModel.START] after a sentence
      * end or at the start of the field, null when it cannot be told (digits, symbols, long words cut off).
      */
@@ -64,7 +76,7 @@ class AutocorrectSession(
 
     fun onLetter(text: String) {
         undo = null
-        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE } == true
+        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE || it in HEBREW_MARKS } == true
         word.append(text)
         target.setComposing(word)
         onWordChanged(currentWord)
@@ -131,11 +143,13 @@ class AutocorrectSession(
             return
         }
         val typed = currentWord
-        val context = if (correctionEnabled && !attached) contextWord() else null
+        // Acronyms and transliterations ("צה״ל", "צ׳רלי") are not in the dictionary: keep them as typed.
+        val correctable = correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }
+        val context = if (correctable) contextWord() else null
         word.setLength(0)
         onWordChanged("")
-        val c = if (correctionEnabled && !attached) corrector() else null
-        if (attached) previousWords = emptyList()
+        val c = if (correctable) corrector() else null
+        if (!correctable) previousWords = emptyList()
 
         if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
 
@@ -143,7 +157,7 @@ class AutocorrectSession(
         val out = auto ?: typed
         target.commit(out + trailing)
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
-        previousWords = if (trailing == " " && !attached) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
+        previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
     }
 
     /**
@@ -181,6 +195,8 @@ class AutocorrectSession(
         /** At most this many tokens are joined into one word. */
         private const val MAX_MERGED = 3
         private const val APOSTROPHE = '\''
+        /** Hebrew geresh and gershayim: part of a word, like a letter. */
+        const val HEBREW_MARKS = "׳״"
         private const val SENTENCE_END =".!?\n"
 
         /** Last word of [text] (the text before the current word); see [contextWord]. */

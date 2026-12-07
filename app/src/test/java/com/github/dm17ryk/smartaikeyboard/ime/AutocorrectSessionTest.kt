@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,6 +75,24 @@ class AutocorrectSessionTest {
         assertTrue(ru.isKnown("привкт"))
         type(" привкт ")
         assertEquals("привкт привкт ", editor.toString())
+    }
+
+    @Test
+    fun `a cursor move forgets the pending undo`() {
+        type("привкт ")
+        assertTrue(session.hasPendingEdit)
+        session.onCursorMoved()
+        assertFalse(session.hasPendingEdit)
+        backspace()
+        assertEquals("привет", editor.toString())
+    }
+
+    @Test
+    fun `hebrew words with geresh or gershayim are kept as typed`() {
+        val he = TestData.corrector("he")
+        val hebrew = AutocorrectSession(editor) { he }
+        for (ch in "צה״ל צ׳רלי ") if (ch == ' ') hebrew.onSpace() else hebrew.onLetter(ch.toString())
+        assertEquals("צה״ל צ׳רלי ", editor.toString())
     }
 
     @Test
