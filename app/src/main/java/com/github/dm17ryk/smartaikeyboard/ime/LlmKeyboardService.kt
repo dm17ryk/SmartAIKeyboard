@@ -17,6 +17,8 @@ import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
+import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
@@ -102,7 +104,7 @@ class LlmKeyboardService : InputMethodService() {
             Triple(prev, curr, next)
         }
 
-        correctors = CorrectorRepository(this)
+        correctors = CorrectorRepository(this) { typingPrefs.dictionaryChangedAt }
         correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
         session = AutocorrectSession(EditorTarget()) { currentCorrector() }
         session.onWordChanged = { showSuggestions(it) }
@@ -232,7 +234,8 @@ class LlmKeyboardService : InputMethodService() {
         session.reset()
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
         // Never learn from or record what is typed in password and private fields.
-        session.learningEnabled = session.correctionEnabled &&
+        applyTypingPrefs()
+        session.learningEnabled = session.correctionEnabled && typingPrefs.learnFromTyping &&
             (attribute == null || attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0)
         DebugLog.paused = !session.learningEnabled
         learner.enabled = session.learningEnabled
@@ -478,6 +481,19 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun currentCorrector(): Corrector? = correctors.get(currentLangCode())
 
+    private val typingPrefs by lazy { TypingPrefs(this) }
+
+    /** Reads the typing settings, which may have changed in the settings app since the last field. */
+    private fun applyTypingPrefs() {
+        val strength = typingPrefs.autocorrect
+        session.autoCorrectEnabled = strength != AutocorrectStrength.OFF
+        correctors.configure(strength.boldness, typingPrefs.personalSuggestions)
+        if (correctors.reloadIfChanged(typingPrefs.dictionaryChangedAt)) {
+            learner.finish(null) // the words journaled so far belong to what was just removed
+            requestCorrector()
+        }
+    }
+
     private fun requestCorrector() {
         val lang = languages.getOrNull(currentLangIndex) ?: return
         val spec = KeyboardLoader.load(this, lang.resId)
@@ -531,7 +547,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Middle slot = what space will commit; highlighted when that is a correction. */
     private fun renderSuggestions(word: String, result: Corrector.Result) {
-        val auto = result.autoCorrection
+        val auto = result.autoCorrection?.takeIf { session.autoCorrectEnabled }
         val onSpace = auto ?: word
         val others = result.suggestions.map { it.text }.filter { it != onSpace && it != word }
         val empty = SuggestionStripView.Item("", "")

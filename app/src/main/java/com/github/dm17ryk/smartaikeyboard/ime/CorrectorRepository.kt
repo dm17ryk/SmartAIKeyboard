@@ -9,6 +9,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Languages
 import com.github.dm17ryk.smartaikeyboard.engine.Lexicon
 import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
+import com.github.dm17ryk.smartaikeyboard.settings.UserWords
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -19,7 +20,11 @@ import java.util.concurrent.Executors
  * The user's own words are saved per language in files/userdict/<lang>.txt (one word per line) and
  * loaded with the language, so they survive restarts and updates.
  */
-class CorrectorRepository(private val context: Context) {
+class CorrectorRepository(
+    private val context: Context,
+    /** The settings' stamp of the last change to the saved files (TypingPrefs.dictionaryChangedAt). */
+    private val changeStamp: () -> Long,
+) {
 
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "corrector-loader") }
     private val main = Handler(Looper.getMainLooper())
@@ -34,8 +39,57 @@ class CorrectorRepository(private val context: Context) {
     /** Called on the main thread when a language finished loading (or failed: corrector null). */
     var onLoaded: (lang: String, corrector: Corrector?) -> Unit = { _, _ -> }
 
+    /** Shifts every correction decision: negative = gentler, positive = bolder (the user's setting). */
+    @Volatile private var strength = 0.0
+    /** False: suggest from the built-in dictionary only, ignoring what was learned about the user. */
+    @Volatile private var usePersonal = true
+    /** The stamp of the last change to the saved words seen by this keyboard; null before the first look. */
+    @Volatile private var dictionaryStamp: Long? = null
+
+    /**
+     * Queues a write of the saved files. It is dropped if the settings change the files before it
+     * runs (a word removed, everything forgotten), so it cannot bring deleted data back.
+     */
+    private fun queueWrite(write: () -> Unit) {
+        val queuedAt = dictionaryStamp ?: changeStamp()
+        worker.execute { UserWords.writeIfUnchanged(queuedAt, changeStamp, write) }
+    }
+
     /** The corrector for [lang] if it is ready, otherwise null (the keyboard then types plainly). */
     fun get(lang: String): Corrector? = if (loadedLang == lang) corrector else null
+
+    /** Applies the user's typing settings to the loaded corrector and to every one loaded later. */
+    fun configure(strength: Double, usePersonal: Boolean) {
+        this.strength = strength
+        this.usePersonal = usePersonal
+        corrector?.let(::applySettings)
+    }
+
+    private fun applySettings(c: Corrector) {
+        c.strength = strength
+        c.usePersonal = usePersonal
+    }
+
+    /**
+     * The settings removed saved words or forgot everything ([stamp] changed): drops the loaded
+     * corrector and the models learned so far, so the next [request] reads the files again.
+     * Returns true when something was dropped.
+     */
+    fun reloadIfChanged(stamp: Long): Boolean {
+        val seen = dictionaryStamp
+        dictionaryStamp = stamp
+        if (seen == null || seen == stamp) return false
+        corrector?.let { old ->
+            // Words still on their way to it must not bring the removed ones back.
+            old.onWordLearned = {}
+            old.personal = null
+        }
+        personalModels.clear()
+        requestedLang = null
+        loadedLang = null
+        corrector = null
+        return true
+    }
 
     fun isLoading(lang: String): Boolean = requestedLang == lang && loadedLang != lang
 
@@ -68,8 +122,9 @@ class CorrectorRepository(private val context: Context) {
         val saved = userDictFile(lang)
         if (saved.isFile) saved.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.forEach(built::addUserWord)
         // Set after loading: only new words are appended.
-        built.onWordLearned = { word -> worker.execute { appendWord(lang, word) } }
+        built.onWordLearned = { word -> queueWrite { appendWord(lang, word) } }
         built.personal = loadPersonal(lang)
+        applySettings(built)
         Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
         return built
     }
@@ -99,7 +154,9 @@ class CorrectorRepository(private val context: Context) {
 
     /** Writes [model] in the background; a half-written file never replaces the saved one. */
     fun savePersonal(model: PersonalModel) {
-        worker.execute {
+        queueWrite {
+            // A model dropped by [reloadIfChanged] (the user forgot it) is never written back.
+            if (personalModels[model.lang] !== model) return@queueWrite
             try {
                 personalDir.mkdirs()
                 val tmp = File(personalDir, "${model.lang}.tmp")

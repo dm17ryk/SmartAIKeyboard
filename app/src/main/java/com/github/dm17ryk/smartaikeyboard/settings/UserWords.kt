@@ -1,0 +1,72 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import java.io.File
+
+/**
+ * What the keyboard learned, as files under the app's files dir: the saved words in
+ * userdict/<lang>.txt (one word per line, written by CorrectorRepository) and the rest of the
+ * personal model in personal/. Plain file work, so it is tested without Android.
+ */
+object UserWords {
+    const val DICT_DIR = "userdict"
+    const val PERSONAL_DIR = "personal"
+
+    /**
+     * Held by the settings while they change the files and by the keyboard while it writes them,
+     * so a write queued before a change can never land after it.
+     */
+    val LOCK = Any()
+
+    /**
+     * Runs the keyboard's [write] unless the settings changed the files after it was queued:
+     * [queuedAt] is the change stamp seen when the write was queued, [currentStamp] reads it now.
+     * Returns false when the write was dropped as stale.
+     */
+    fun writeIfUnchanged(queuedAt: Long, currentStamp: () -> Long, write: () -> Unit): Boolean =
+        synchronized(LOCK) {
+            if (currentStamp() != queuedAt) return false
+            write()
+            true
+        }
+
+    /** Languages with a keyboard dictionary; their lists show even while empty. */
+    val KNOWN_LANGS = listOf("en", "ru", "he")
+
+    /** Known languages first, then any other language that has a saved-words file. */
+    fun languages(filesDir: File): List<String> {
+        val saved = File(filesDir, DICT_DIR).listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".txt") }
+            .map { it.name.removeSuffix(".txt") }
+            .sorted()
+        return (KNOWN_LANGS + saved).distinct()
+    }
+
+    /** The saved words of [lang], without blanks or repeats, in the order they were learned. */
+    fun read(filesDir: File, lang: String): List<String> {
+        val file = file(filesDir, lang)
+        if (!file.isFile) return emptyList()
+        return file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** Rewrites the file of [lang] without [word] (every copy of it). */
+    fun remove(filesDir: File, lang: String, word: String) {
+        val file = file(filesDir, lang)
+        if (!file.isFile) return
+        val kept = file.readLines(Charsets.UTF_8).filter { it.trim().isNotEmpty() && it.trim() != word }
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(kept.joinToString("") { "$it\n" }, Charsets.UTF_8)
+        if (!tmp.renameTo(file)) {
+            file.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    /** Deletes everything in userdict/ and personal/ (the folders themselves stay). */
+    fun forgetAll(filesDir: File) {
+        listOf(DICT_DIR, PERSONAL_DIR).forEach { name ->
+            File(filesDir, name).listFiles().orEmpty().forEach { it.deleteRecursively() }
+        }
+    }
+
+    private fun file(filesDir: File, lang: String) = File(File(filesDir, DICT_DIR), "$lang.txt")
+}

@@ -34,6 +34,9 @@ class AutocorrectSession(
     /** False in private (incognito) fields: nothing typed there is learned or remembered. */
     var learningEnabled: Boolean = true
 
+    /** False when the user turned autocorrect off: words are never replaced, suggestions still show. */
+    var autoCorrectEnabled: Boolean = true
+
     /** Receives every decision (debug mode): an event name and its fields. */
     var trace: (event: String, fields: List<Pair<String, Any?>>) -> Unit = { _, _ -> }
 
@@ -214,10 +217,10 @@ class AutocorrectSession(
         val c = if (correctable) corrector() else null
         if (!correctable) previousWords = emptyList()
 
-        if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
+        if (c != null && autoCorrectEnabled && mergeAccidentalSpaces(c, typed, trailing)) return
 
         val result = c?.correct(typed, context, touched)
-        val auto = result?.autoCorrection
+        val auto = result?.autoCorrection?.takeIf { autoCorrectEnabled }
         val out = auto ?: typed
         trace("word", listOf(
             "typed" to typed,

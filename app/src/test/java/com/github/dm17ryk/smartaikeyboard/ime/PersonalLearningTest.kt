@@ -251,4 +251,42 @@ class PersonalLearningTest {
         assertTrue(en.personal!!.fixesOf("it").isEmpty())
         assertEquals(0.0, en.personal!!.boldness, 0.0)
     }
+
+    @Test
+    fun `with personal suggestions off the learned habits are not used`() {
+        repeat(2) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        fun scoreOfFix() = ru.correct("коччит", "не").suggestions.first { it.text == "косячит" }.score
+        val withHabits = scoreOfFix()
+        ru.usePersonal = false
+        // The fixed word stays a saved word, but the habit no longer lifts it.
+        assertTrue(scoreOfFix() < withHabits)
+    }
+
+    @Test
+    fun `the autocorrect setting makes corrections gentler or bolder`() {
+        assertEquals("привет", ru.correct("привкт").autoCorrection)
+        ru.strength = -100.0
+        assertNull(ru.correct("привкт").autoCorrection)
+    }
+
+    @Test
+    fun `with autocorrect off the typed word is kept`() {
+        val editor = object : TextTarget {
+            val text = StringBuilder()
+            override fun setComposing(text: CharSequence) {}
+            override fun commit(text: CharSequence) { this.text.append(text) }
+            override fun finishComposing() {}
+            override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+            override fun textBefore(count: Int): CharSequence = text.takeLast(count)
+        }
+        val session = AutocorrectSession(editor) { ru }
+        session.autoCorrectEnabled = false
+        "привкт".forEach { session.onLetter(it.toString()) }
+        session.onSpace()
+        assertEquals("привкт ", editor.text.toString())
+    }
 }
