@@ -251,7 +251,8 @@ class LlmKeyboardService : InputMethodService() {
         // и не «съедаем» inset’ы (возвращаем их), чтобы система не рисовала поверх «полосу».
         ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom)
+            dyn.bottomInsetPx = nav.bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom + dyn.caseFramePx())
             insets // не CONSUMED — прокидываем дальше
         }
 

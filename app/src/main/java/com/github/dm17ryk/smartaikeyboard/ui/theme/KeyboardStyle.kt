@@ -15,6 +15,10 @@ data class KeyboardStyle(
     val springPct: Int = 70,
     /** Gap between keys, dp. */
     val gapDp: Int = 4,
+    /** Key vibration strength; 0 turns it off. */
+    val hapticPct: Int = 60,
+    /** Vibrate when a key comes back up too, like a switch returning. */
+    val releaseHaptic: Boolean = true,
     val uppercaseLegends: Boolean = false,
     val showHints: Boolean = true,
     val keyPreview: Boolean = true,
@@ -32,6 +36,10 @@ data class KeyboardStyle(
     val doubleSpacePeriod: Boolean = true,
     /** Hold the space bar and slide to move the cursor. */
     val spaceCursor: Boolean = true,
+    /** Keys look and move like real mechanical keycaps (see [KeycapDrawable]). */
+    val mechanical: Boolean = false,
+    /** The body drawn around the keys. */
+    val case: KeyboardCase = KeyboardCase.NONE,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -40,6 +48,8 @@ data class KeyboardStyle(
         LEGEND to legendPct.toString(),
         SPRING to springPct.toString(),
         GAP to gapDp.toString(),
+        HAPTIC to hapticPct.toString(),
+        RELEASE_HAPTIC to releaseHaptic.toString(),
         UPPERCASE to uppercaseLegends.toString(),
         HINTS to showHints.toString(),
         PREVIEW to keyPreview.toString(),
@@ -50,6 +60,8 @@ data class KeyboardStyle(
         AUTO_CAPS to autoCaps.toString(),
         DOUBLE_SPACE to doubleSpacePeriod.toString(),
         SPACE_CURSOR to spaceCursor.toString(),
+        MECHANICAL to mechanical.toString(),
+        CASE to case.name,
     )
 
     companion object {
@@ -59,6 +71,8 @@ data class KeyboardStyle(
         const val LEGEND = "legend_pct"
         const val SPRING = "spring_pct"
         const val GAP = "gap_dp"
+        const val HAPTIC = "haptic_pct"
+        const val RELEASE_HAPTIC = "release_haptic"
         const val UPPERCASE = "uppercase_legends"
         const val HINTS = "show_hints"
         const val PREVIEW = "key_preview"
@@ -69,11 +83,14 @@ data class KeyboardStyle(
         const val AUTO_CAPS = "auto_caps"
         const val DOUBLE_SPACE = "double_space_period"
         const val SPACE_CURSOR = "space_cursor"
+        const val MECHANICAL = "mechanical"
+        const val CASE = "case"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
         val SPRING_RANGE = 0..100
         val GAP_RANGE = 0..10
+        val HAPTIC_RANGE = 0..100
         val LIGHT_RANGE = 10..100
 
         /** Missing or broken values fall back to the defaults. */
@@ -89,6 +106,8 @@ data class KeyboardStyle(
                 legendPct = int(LEGEND, LEGEND_RANGE, d.legendPct),
                 springPct = int(SPRING, SPRING_RANGE, d.springPct),
                 gapDp = int(GAP, GAP_RANGE, d.gapDp),
+                hapticPct = int(HAPTIC, HAPTIC_RANGE, d.hapticPct),
+                releaseHaptic = bool(RELEASE_HAPTIC, d.releaseHaptic),
                 uppercaseLegends = bool(UPPERCASE, d.uppercaseLegends),
                 showHints = bool(HINTS, d.showHints),
                 keyPreview = bool(PREVIEW, d.keyPreview),
@@ -99,6 +118,8 @@ data class KeyboardStyle(
                 autoCaps = bool(AUTO_CAPS, d.autoCaps),
                 doubleSpacePeriod = bool(DOUBLE_SPACE, d.doubleSpacePeriod),
                 spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
+                mechanical = bool(MECHANICAL, d.mechanical),
+                case = KeyboardCase.byName(m[CASE]),
             )
         }
 

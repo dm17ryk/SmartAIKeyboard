@@ -23,7 +23,9 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.theme.CaseDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
@@ -50,8 +52,40 @@ class DynamicKeyboardView(
     /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
     private fun keycap(palette: KeyPalette, lit: Boolean = true) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
-        KeyboardStyle.releaseMs(style.springPct), style.theme.morph,
-    ).also { if (lit) lights.register(it, palette) }
+        KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical,
+    ).also { cap ->
+        if (lit) lights.register(cap, palette)
+        // Every key vibrates on its own press and release, by its own size.
+        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width()) }
+    }
+
+    private val haptics = KeyHaptics(context)
+
+    /** The padding each container had before a case added its frame. */
+    private val basePadding = java.util.WeakHashMap<View, IntArray>()
+
+    /**
+     * Room the system navigation bar needs below the keys (set by the IME from window insets).
+     * The case frame is added on top of it, so a rebuild never pushes keys under the bar.
+     */
+    var bottomInsetPx: Int = 0
+
+    /** The case frame thickness in px for the current style. */
+    fun caseFramePx(): Int = dp(style.case.frameDp)
+
+    /** Draws the case (or the plain deck) behind the keys and makes room for its frame. */
+    private fun applyCase(container: LinearLayout) {
+        val base = basePadding.getOrPut(container) {
+            intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight)
+        }
+        val frame = caseFramePx()
+        container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, bottomInsetPx + frame)
+        if (style.case == KeyboardCase.NONE) {
+            container.setBackgroundColor(style.theme.deck)
+        } else {
+            container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+        }
+    }
 
     /** Stops the light animation while the keyboard is hidden. */
     fun pauseLights() = lights.stop()
@@ -88,8 +122,9 @@ class DynamicKeyboardView(
 
     // ---------- Haptics ----------
     var hapticsEnabled: Boolean = true
-    private fun doHapticTap(v: View) { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
-    private fun doHapticLong(v: View) { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    /** Whether any vibration may play: the keyboard allows it and the user's strength is above 0. */
+    private fun vibrates() = hapticsEnabled && style.hapticPct > 0
+    private fun doHapticLong(v: View) { if (vibrates()) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     // ---------- Shift ----------
     private enum class ShiftMode { OFF, ONE_SHOT, LOCKED }
@@ -182,8 +217,12 @@ class DynamicKeyboardView(
         specialIconButtons.clear()
         spaceBar = null
 
-        container.setBackgroundColor(style.theme.deck)
+        applyCase(container)
         lights.reset(container)
+        haptics.strengthPct = style.hapticPct
+        haptics.onRelease = style.releaseHaptic
+        // About ten letters across a row; other keys are rated against one letter's width.
+        haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / 10
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f
         popup.setColors(style.theme.popup, style.theme.popupText)
@@ -320,7 +359,7 @@ class DynamicKeyboardView(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     buttonBg.isPressed = true
-                    doHapticTap(buttonBg)
+
                     handler.removeCallbacks(hidePopupRunnable)
                     longTriggered = false; options = emptyList()
                     if (style.keyPreview) popup.showSingle(cell, labelForTap())
@@ -371,7 +410,7 @@ class DynamicKeyboardView(
         }
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { b.isPressed = true; doHapticTap(b); pressed = true; longFired = false; handler.postDelayed(longRunnable, longDelay) }
+                MotionEvent.ACTION_DOWN -> { b.isPressed = true; pressed = true; longFired = false; handler.postDelayed(longRunnable, longDelay) }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false
                     handler.removeCallbacks(longRunnable)
@@ -393,7 +432,7 @@ class DynamicKeyboardView(
         val b = textFunctionButton(label)
         b.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; doHapticTap(v) }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true }
                 MotionEvent.ACTION_UP -> { v.isPressed = false; onKey(KeyEvent(special = which)) }
                 MotionEvent.ACTION_CANCEL -> v.isPressed = false
             }
@@ -419,21 +458,21 @@ class DynamicKeyboardView(
             override fun run() {
                 if (!isDown) return
                 repeated = true
-                doHapticTap(b); onKey(KeyEvent(special = SpecialKey.DELETE))
+                if (vibrates()) haptics.tick(); onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
         }
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    b.isPressed = true; doHapticTap(b); isDown = true; downX = ev.rawX; words = 0; repeated = false; slid = false
+                    b.isPressed = true; isDown = true; downX = ev.rawX; words = 0; repeated = false; slid = false
                     handler.postDelayed(repeatRunnable, initialDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val pulled = downX - ev.rawX
                     val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
                     if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
-                    if (now != words) { words = now; b.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    if (now != words) { words = now; if (vibrates()) haptics.tick() }
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
@@ -469,6 +508,7 @@ class DynamicKeyboardView(
                 }
             },
             onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
+            feedback = { view, kind -> if (vibrates()) view.performHapticFeedback(kind) },
             onMoveCursor = if (style.spaceCursor) { steps ->
                 val key = if (steps < 0) SpecialKey.CURSOR_LEFT else SpecialKey.CURSOR_RIGHT
                 repeat(kotlin.math.abs(steps)) { onKey(KeyEvent(special = key)) }
@@ -493,7 +533,6 @@ class DynamicKeyboardView(
             setImageResource(resId)
             setOnClickListener { onKey(KeyEvent(special = which)) }
             setOnTouchListener { v, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) doHapticTap(v)
                 false
             }
         }
@@ -509,7 +548,7 @@ class DynamicKeyboardView(
         val b = textFunctionButton(label)
         b.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; doHapticTap(v) }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true }
                 MotionEvent.ACTION_UP -> { v.isPressed = false; onKey(KeyEvent(special = which)) }
                 MotionEvent.ACTION_CANCEL -> v.isPressed = false
             }
