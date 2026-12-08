@@ -104,7 +104,7 @@ class LlmKeyboardService : InputMethodService() {
             Triple(prev, curr, next)
         }
 
-        correctors = CorrectorRepository(this)
+        correctors = CorrectorRepository(this) { typingPrefs.dictionaryChangedAt }
         correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
         session = AutocorrectSession(EditorTarget()) { currentCorrector() }
         session.onWordChanged = { showSuggestions(it) }

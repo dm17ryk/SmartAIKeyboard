@@ -50,8 +50,7 @@ private fun Context.wordList(lang: String, onChanged: () -> Unit): View {
         if (words.isEmpty()) addView(note("No saved words yet."))
         words.forEach { word ->
             addView(wordRow(word) {
-                UserWords.remove(filesDir, lang, word)
-                TypingPrefs(this@wordList).markDictionaryChanged()
+                changeSavedWords(this@wordList) { UserWords.remove(filesDir, lang, word) }
                 onChanged()
             })
         }
@@ -83,9 +82,17 @@ private fun confirmForget(ctx: Context, onDone: () -> Unit) {
         .setMessage("Your saved words and everything learned from your typing will be deleted from this phone. This cannot be undone.")
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Forget") { _, _ ->
-            UserWords.forgetAll(ctx.filesDir)
-            TypingPrefs(ctx).markDictionaryChanged()
+            changeSavedWords(ctx) { UserWords.forgetAll(ctx.filesDir) }
             onDone()
         }
         .show()
+}
+
+/**
+ * Changes the saved files so that no keyboard write queued before can bring the old data back:
+ * the change is stamped first, under the lock the keyboard's writes take (see UserWords.writeIfUnchanged).
+ */
+private fun changeSavedWords(ctx: Context, change: () -> Unit) = synchronized(UserWords.LOCK) {
+    TypingPrefs(ctx).markDictionaryChanged()
+    change()
 }

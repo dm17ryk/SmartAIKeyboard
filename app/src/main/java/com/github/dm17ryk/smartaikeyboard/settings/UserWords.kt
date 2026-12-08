@@ -11,6 +11,24 @@ object UserWords {
     const val DICT_DIR = "userdict"
     const val PERSONAL_DIR = "personal"
 
+    /**
+     * Held by the settings while they change the files and by the keyboard while it writes them,
+     * so a write queued before a change can never land after it.
+     */
+    val LOCK = Any()
+
+    /**
+     * Runs the keyboard's [write] unless the settings changed the files after it was queued:
+     * [queuedAt] is the change stamp seen when the write was queued, [currentStamp] reads it now.
+     * Returns false when the write was dropped as stale.
+     */
+    fun writeIfUnchanged(queuedAt: Long, currentStamp: () -> Long, write: () -> Unit): Boolean =
+        synchronized(LOCK) {
+            if (currentStamp() != queuedAt) return false
+            write()
+            true
+        }
+
     /** Languages with a keyboard dictionary; their lists show even while empty. */
     val KNOWN_LANGS = listOf("en", "ru", "he")
 

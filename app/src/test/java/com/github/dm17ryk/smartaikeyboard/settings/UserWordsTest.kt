@@ -48,6 +48,24 @@ class UserWordsTest {
     }
 
     @Test
+    fun `a write queued before forgetting does not bring the words back`() {
+        var stamp = 1L
+        dictFile("en").writeText("teh\n")
+        val queuedAt = stamp // the keyboard queues an append...
+        synchronized(UserWords.LOCK) { stamp = 2L; UserWords.forgetAll(tmp.root) } // ...then the user forgets
+        val written = UserWords.writeIfUnchanged(queuedAt, { stamp }) { dictFile("en").appendText("teh\n") }
+        assertFalse(written)
+        assertFalse(File(tmp.root, "userdict/en.txt").exists())
+    }
+
+    @Test
+    fun `a write with no change in between goes through`() {
+        val written = UserWords.writeIfUnchanged(5L, { 5L }) { dictFile("en").appendText("keeb\n") }
+        assertTrue(written)
+        assertEquals("keeb\n", dictFile("en").readText(Charsets.UTF_8))
+    }
+
+    @Test
     fun `unknown autocorrect strength falls back to normal`() {
         assertEquals(AutocorrectStrength.NORMAL, AutocorrectStrength.byName(null))
         assertEquals(AutocorrectStrength.NORMAL, AutocorrectStrength.byName("WILD"))
