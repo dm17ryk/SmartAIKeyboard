@@ -67,6 +67,24 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `a space typed before punctuation moves after it`() {
+        type("не косячит ли . да")
+        assertEquals("не косячит ли. да", editor.toString())
+    }
+
+    @Test
+    fun `a letter right after a comma gets a space first`() {
+        type("клавиатура,насколько")
+        assertEquals("клавиатура, насколько", editor.toString())
+    }
+
+    @Test
+    fun `a period between letters stays glued`() {
+        type("site.com")
+        assertEquals("site.com", editor.toString())
+    }
+
+    @Test
     fun `backspace right after a correction restores the typed word and learns it`() {
         type("привкт ")
         assertEquals("привет ", editor.toString())

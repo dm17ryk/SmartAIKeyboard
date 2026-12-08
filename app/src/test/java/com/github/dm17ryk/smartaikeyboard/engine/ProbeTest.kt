@@ -28,7 +28,7 @@ class ProbeTest {
                 val lexicon = TestData.lexicon(parts[0])
                 val bigrams = TestData.bigrams(parts[0])
                 val typedCtx = bigrams.contextId(prev)?.let { ctx -> lexicon.rank(word)?.let { bigrams.logProb(ctx, it) } }
-                println("CTX $prev $word known=${r.typedIsKnown} auto=${r.autoCorrection} typed in context=%s".format(typedCtx?.let { "%.2f".format(it) }))
+                println("CTX $prev $word known=${r.typedIsKnown} auto=${r.autoCorrection} oov=%.2f typed in context=%s".format(r.typedScore, typedCtx?.let { "%.2f".format(it) }))
                 r.suggestions.forEach { println("   %-20s %-10s score=%.2f cost=%.2f".format(it.text, it.kind, it.score, it.cost)) }
             } else if (parts.size == 3) {
                 println("MERGE ${parts[1]} + ${parts[2]} -> ${c.tryMerge(parts[1], parts[2])}")

@@ -16,6 +16,8 @@ import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import java.util.concurrent.Executors
@@ -100,6 +102,8 @@ class LlmKeyboardService : InputMethodService() {
         correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
         session = AutocorrectSession(EditorTarget()) { currentCorrector() }
         session.onWordChanged = { showSuggestions(it) }
+        DebugLog.init(this)
+        session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         requestCorrector()
         suggestionWorker.execute {
             val groups = try {
@@ -124,6 +128,8 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        logFieldText("hidden")
+        DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
         super.onWindowHidden()
@@ -212,6 +218,26 @@ class LlmKeyboardService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         session.reset()
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
+        // Never record what is typed in password and private fields.
+        DebugLog.paused = !session.correctionEnabled ||
+            (attribute != null && attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (finishingInput) logFieldText("finish")
+        super.onFinishInputView(finishingInput)
+    }
+
+    /** Debug mode: the whole text around the cursor, to see how everything came out in the end. */
+    private fun logFieldText(why: String) {
+        if (!DebugLog.enabled || DebugLog.paused) return
+        val ic = currentInputConnection ?: return
+        DebugLog.event(
+            "text", "why" to why, "app" to currentInputEditorInfo?.packageName,
+            "before" to ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0)?.toString(),
+            "after" to ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0)?.toString(),
+        )
     }
 
     override fun onFinishInput() {
@@ -355,6 +381,7 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         val ic = currentInputConnection ?: return
+        DebugLog.event("key", "k" to (ev.text ?: ev.special?.name), "mode" to mode.name)
         when (ev.special) {
             SpecialKey.SHIFT -> Unit
             SpecialKey.LANG,
@@ -482,6 +509,7 @@ class LlmKeyboardService : InputMethodService() {
         if (suggestionsWord != typed) return
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
         if (item.text == typed) currentCorrector()?.addUserWord(typed)
+        DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
         session.pick(item.text)
     }
 
@@ -571,6 +599,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val TAG = "LlmKeyboardService"
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
+        /** How much of the field's text the debug log records. */
+        private const val FIELD_TEXT_CHARS = 4000
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor Backspace-slide looks at for one word. */

@@ -1,0 +1,193 @@
+package com.github.dm17ryk.smartaikeyboard.debug
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import android.util.Base64
+import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * Talks to the private debug repository on GitHub over the internet: sends the debug log files,
+ * and installs a newer development build when one is published as a release tagged `dev-<versionCode>`.
+ */
+object DebugSync {
+    const val REPO = "dm17ryk/SmartAIKeyboard-debug"
+    private const val TAG = "DebugSync"
+    private const val API = "https://api.github.com/repos/$REPO"
+    private const val UPLOAD_EVERY_MS = 2 * 60 * 1000L
+    private const val CHECK_EVERY_MS = 15 * 60 * 1000L
+    private const val TIMEOUT_MS = 20_000
+
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-sync") }
+
+    /** Called when the keyboard hides: sends the logs and looks for an update, at most every few minutes. */
+    fun onKeyboardHidden(context: Context) {
+        val app = context.applicationContext
+        val prefs = DebugPrefs(app)
+        if (prefs.token.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (prefs.enabled && now - prefs.lastUploadAt > UPLOAD_EVERY_MS) {
+            prefs.lastUploadAt = now
+            worker.execute { upload(app) }
+        }
+        if (now - prefs.lastUpdateCheckAt > CHECK_EVERY_MS) {
+            prefs.lastUpdateCheckAt = now
+            worker.execute { checkUpdate(app) }
+        }
+    }
+
+    fun uploadNow(context: Context, done: (String) -> Unit) {
+        val app = context.applicationContext
+        worker.execute { done(upload(app)) }
+    }
+
+    fun checkUpdateNow(context: Context, done: (String) -> Unit) {
+        val app = context.applicationContext
+        worker.execute { done(checkUpdate(app)) }
+    }
+
+    /** Sends every finished log file; a file is deleted only after GitHub stored it. */
+    private fun upload(context: Context): String {
+        val prefs = DebugPrefs(context)
+        val token = prefs.token.ifEmpty { return report(prefs, "No GitHub token") }
+        val files = DebugLog.closeAndList()
+        if (files.isEmpty()) return report(prefs, "No new logs")
+        val device = Build.MODEL.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        var sent = 0
+        for (file in files) {
+            val body = JSONObject()
+                .put("message", "log ${file.name}")
+                .put("content", Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+            val code = try {
+                request("PUT", "$API/contents/logs/$device/$day/${file.name}", token, body.toString()).first
+            } catch (e: IOException) {
+                Log.w(TAG, "upload failed", e)
+                return report(prefs, "Sent $sent of ${files.size} logs: ${e.message}")
+            }
+            if (code == 201 || code == 200) { file.delete(); sent++ }
+            else return report(prefs, "Sent $sent of ${files.size} logs: GitHub answered $code")
+        }
+        return report(prefs, "Sent $sent logs")
+    }
+
+    /** Installs the newest `dev-N` release when N is above the installed version. */
+    private fun checkUpdate(context: Context): String {
+        val prefs = DebugPrefs(context)
+        val token = prefs.token.ifEmpty { return report(prefs, "No GitHub token") }
+        return try {
+            val (code, text) = request("GET", "$API/releases/latest", token)
+            if (code != 200) return report(prefs, "Update check: GitHub answered $code")
+            val release = JSONObject(text)
+            val latest = release.optString("tag_name").removePrefix("dev-").toLongOrNull()
+                ?: return report(prefs, "Update check: no dev build published")
+            val installed = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
+            if (latest <= installed) return report(prefs, "Up to date (build $installed)")
+            val assets = release.optJSONArray("assets")
+            val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
+                .firstOrNull { it.optString("name").endsWith(".apk") }
+                ?: return report(prefs, "Build $latest has no APK")
+            val file = File(context.cacheDir, "update.apk")
+            download(apk.getLong("id"), token, file)
+            install(context, file)
+            report(prefs, "Installing build $latest")
+        } catch (e: IOException) {
+            Log.w(TAG, "update check failed", e)
+            report(prefs, "Update check failed: ${e.message}")
+        } catch (e: org.json.JSONException) {
+            report(prefs, "Update check failed: ${e.message}")
+        }
+    }
+
+    /** Release assets redirect to storage that must not see the token. */
+    private fun download(assetId: Long, token: String, to: File) {
+        val first = open("GET", "$API/releases/assets/$assetId", token).apply {
+            setRequestProperty("Accept", "application/octet-stream")
+            instanceFollowRedirects = false
+        }
+        val conn = if (first.responseCode in 300..399) {
+            val location = first.getHeaderField("Location") ?: throw IOException("redirect without a location")
+            first.disconnect()
+            (URL(location).openConnection() as HttpURLConnection).apply { connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS }
+        } else first
+        if (conn.responseCode != 200) throw IOException("download answered ${conn.responseCode}")
+        conn.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } }
+        conn.disconnect()
+    }
+
+    private fun install(context: Context, apk: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            // After the first update made by this app, later ones install without a prompt.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            session.openWrite("update.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val result = PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java), flags)
+            session.commit(result.intentSender)
+        }
+    }
+
+    private fun open(method: String, url: String, token: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = method
+        connectTimeout = TIMEOUT_MS
+        readTimeout = TIMEOUT_MS
+        setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+    }
+
+    private fun request(method: String, url: String, token: String, body: String? = null): Pair<Int, String> {
+        val conn = open(method, url, token)
+        try {
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun report(prefs: DebugPrefs, status: String): String {
+        val stamp = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        prefs.status = "$stamp $status"
+        Log.i(TAG, status)
+        return status
+    }
+}
+
+/** Result of an update install; asks the user to confirm when Android requires it. */
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (status != PackageInstaller.STATUS_SUCCESS) {
+            val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+            DebugPrefs(context).status = "Update not installed: $message"
+        }
+    }
+}
