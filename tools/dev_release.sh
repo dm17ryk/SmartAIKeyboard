@@ -84,9 +84,12 @@ prune() {
 
 # After a failed build: removes the reserved tag, but never one that a release uses.
 unreserve() {
-  local code=${3:?N}
-  if gh api "repos/$REPO/releases/tags/dev-$code" --silent 2>/dev/null; then
-    echo "dev-$code has a release; tag kept"
+  local code=${3:?N} status
+  # Only a clear 404 means "no release": any other answer (a release, an error) keeps the tag, because
+  # deleting the tag of a published release would hide that build from phones.
+  status=$(gh api --include "repos/$REPO/releases/tags/dev-$code" 2>/dev/null | awk 'NR == 1 { print $2 }') || true
+  if [[ "$status" != 404 ]]; then
+    echo "dev-$code: release lookup answered ${status:-nothing}; tag kept"
   elif tag_exists "$code"; then
     gh api -X DELETE "repos/$REPO/git/refs/tags/dev-$code" --silent
     echo "tag dev-$code deleted"

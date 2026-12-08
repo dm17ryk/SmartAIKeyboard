@@ -117,7 +117,7 @@ jobs:
           echo "$out" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Free the number of a build that was not published
-        if: failure() && steps.version.outputs.code != ''
+        if: (failure() || cancelled()) && steps.version.outputs.code != ''
         env:
           GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
           CODE: ${{ steps.version.outputs.code }}
