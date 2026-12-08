@@ -443,6 +443,7 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
             SpecialKey.MODE_SYM -> { mode = Mode.SYM; rerender() }
             SpecialKey.MODE_ALPHA -> { mode = Mode.ALPHA; rerender() }
+            SpecialKey.EMOJI -> openEmoji()
 
             null -> {
                 val out = ev.text ?: return

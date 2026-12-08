@@ -3,10 +3,39 @@ package com.github.dm17ryk.smartaikeyboard.layout
 import android.content.Context
 import org.xmlpull.v1.XmlPullParser
 
+/**
+ * One key: its [label] and the alternatives offered on a long press ([longPress]). Alternatives are
+ * written either as one character each ("@áàä") or, when one of them is longer (an emoji, "gʹ"),
+ * separated by spaces ("5 ⅚ ⅝"). The first one is shown in the corner of the key unless [hint] is false.
+ */
 data class KeySpec(
     val label: String,
-    val longPress: String? = null // одно значение или список через запятую — пока берем первое
-)
+    val longPress: String? = null,
+    val hint: Boolean = true,
+) {
+    /** The long-press alternatives in order (empty when there are none). */
+    val options: List<String> get() = parseOptions(longPress)
+
+    /** What the corner of the key shows: the first alternative. */
+    val hintText: String? get() = options.firstOrNull()?.takeIf { hint }
+
+    companion object {
+        private val WHITESPACE = Regex("""\s+""")
+
+        fun parseOptions(raw: String?): List<String> {
+            if (raw.isNullOrEmpty()) return emptyList()
+            if (raw.any { it.isWhitespace() }) return raw.split(WHITESPACE).filter { it.isNotEmpty() }
+            val out = ArrayList<String>()
+            var i = 0
+            while (i < raw.length) {
+                val next = raw.offsetByCodePoints(i, 1)
+                out += raw.substring(i, next)
+                i = next
+            }
+            return out
+        }
+    }
+}
 
 data class RowSpec(val keys: List<KeySpec>)
 data class KeyboardSpec(
@@ -40,7 +69,8 @@ object KeyboardLoader {
                         "key" -> {
                             val l  = parser.getAttributeValue(null, "l") ?: ""
                             val lp = parser.getAttributeValue(null, "lp")
-                            currentRow?.add(KeySpec(label = l, longPress = lp))
+                            val hint = parser.getAttributeValue(null, "hint") != "false"
+                            currentRow?.add(KeySpec(label = l, longPress = lp, hint = hint))
                         }
                     }
                 }
