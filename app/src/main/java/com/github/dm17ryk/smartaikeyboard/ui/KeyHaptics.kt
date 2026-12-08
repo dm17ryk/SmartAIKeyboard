@@ -46,7 +46,7 @@ class KeyHaptics(context: Context) {
 
     /** A light tick for repeats and slide steps (Backspace repeat, cursor steps). */
     fun tick() {
-        val scale = strengthPct / 100f * 0.5f
+        val scale = strengthPct.coerceIn(0, 100) / 100f * TICK_FACTOR
         if (scale > 0f) play(down = false, scale)
     }
 
@@ -78,24 +78,28 @@ class KeyHaptics(context: Context) {
     }
 
     companion object {
-        const val PRESS_MS = 14L
-        const val RELEASE_MS = 7L
+        /** Press and release length on phones without click primitives (a plain motor pulse). */
+        const val PRESS_MS = 20L
+        const val RELEASE_MS = 10L
         /** A release is this much softer than the press, as a switch spring returning. */
-        const val RELEASE_FACTOR = 0.45f
+        const val RELEASE_FACTOR = 0.6f
+        /** Repeat and slide ticks, relative to the strength setting. */
+        const val TICK_FACTOR = 0.7f
 
         /**
-         * Strength 0..1 for a key [widthPx] wide: a letter key gets [BASE]; wider keys more, up to
-         * the full [strengthPct] for the space bar (about [MAX_RATIO] letters wide).
+         * Strength 0..1 for a key [widthPx] wide. A letter key gets [strengthPct] itself, so 100% is
+         * full strength for every key. Wider keys get up to 1/[BASE] times more, so in the middle of
+         * the range the space bar (about [MAX_RATIO] letters wide) thuds deeper than a letter.
          */
         fun scale(down: Boolean, widthPx: Int, letterWidthPx: Int, strengthPct: Int): Float {
             if (strengthPct <= 0) return 0f
             val ratio = if (letterWidthPx > 0 && widthPx > 0) widthPx.toFloat() / letterWidthPx else 1f
             val size = (BASE + (1f - BASE) * (ln(ratio.coerceIn(1f, MAX_RATIO)) / ln(MAX_RATIO))).coerceIn(BASE, 1f)
-            val s = size * strengthPct.coerceIn(0, 100) / 100f
+            val s = (size / BASE * strengthPct.coerceIn(0, 100) / 100f).coerceAtMost(1f)
             return if (down) s else s * RELEASE_FACTOR
         }
 
-        private const val BASE = 0.55f
+        private const val BASE = 0.7f
         private const val MAX_RATIO = 5f
     }
 }

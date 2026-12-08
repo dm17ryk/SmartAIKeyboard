@@ -10,17 +10,27 @@ class KeyHapticsTest {
     private fun release(width: Int, pct: Int = 100) = KeyHaptics.scale(false, width, letter, pct)
 
     @Test
-    fun `bigger keys vibrate stronger`() {
-        assertTrue(press(letter) < press(150))   // Shift, Backspace
-        assertTrue(press(150) < press(250))      // Enter
-        assertTrue(press(250) < press(500))      // space bar
-        assertEquals(1f, press(500), 1e-6f)
-        assertEquals(1f, press(900), 1e-6f)      // never above full strength
+    fun `bigger keys vibrate stronger in the middle of the range`() {
+        assertTrue(press(letter, 50) < press(150, 50))   // Shift, Backspace
+        assertTrue(press(150, 50) < press(250, 50))      // Enter
+        assertTrue(press(250, 50) < press(500, 50))      // space bar
+        assertEquals(1f, press(900, 90), 1e-6f)          // never above full strength
+    }
+
+    @Test
+    fun `at full strength every key vibrates fully`() {
+        for (w in listOf(40, 100, 150, 250, 500)) assertEquals(1f, press(w), 1e-6f)
+    }
+
+    @Test
+    fun `a letter key gets the strength setting itself`() {
+        for (pct in listOf(10, 35, 60, 100)) assertEquals(pct / 100f, press(letter, pct), 1e-6f)
     }
 
     @Test
     fun `release is softer than press`() {
-        for (w in listOf(60, 100, 250, 500)) assertTrue(release(w) < press(w))
+        for (w in listOf(60, 100, 250, 500)) assertTrue(release(w, 60) < press(w, 60))
+        assertTrue(release(letter) >= 0.5f)   // still felt at full strength
     }
 
     @Test
