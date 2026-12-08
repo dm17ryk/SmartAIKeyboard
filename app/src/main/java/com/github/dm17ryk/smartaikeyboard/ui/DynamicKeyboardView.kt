@@ -231,6 +231,7 @@ class DynamicKeyboardView(
 
         applyCase(container)
         lights.reset(container)
+        haptics.host = container
         haptics.strengthPct = style.hapticPct
         haptics.onRelease = style.releaseHaptic
         // About ten letters across a row; other keys are rated against one letter's width.

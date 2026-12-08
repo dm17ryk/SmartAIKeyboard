@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.view.HapticFeedbackConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,15 +30,20 @@ class KeyHapticsTest {
     }
 
     @Test
-    fun `pulses grow longer and stronger with the strength`() {
-        assertEquals(KeyHaptics.PRESS_MS, KeyHaptics.pulseMs(true, 1f))
-        assertEquals(KeyHaptics.RELEASE_MS, KeyHaptics.pulseMs(false, 1f))
-        assertEquals(KeyHaptics.MIN_MS, KeyHaptics.pulseMs(true, 0f))
-        assertTrue(KeyHaptics.pulseMs(true, 0.3f) < KeyHaptics.pulseMs(true, 0.8f))
-        assertEquals(255, KeyHaptics.amplitude(1f))
-        assertEquals(1, KeyHaptics.amplitude(0f))
-        assertEquals(255, KeyHaptics.amplitude(2f))   // never above the motor's maximum
-        assertTrue(KeyHaptics.amplitude(0.3f) < KeyHaptics.amplitude(0.8f))
+    fun `presses pick heavier system effects as the strength grows`() {
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, KeyHaptics.feedbackFor(true, 0.1f))
+        assertEquals(KeyHaptics.LIGHT, KeyHaptics.feedbackFor(true, 0.3f))
+        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, KeyHaptics.feedbackFor(true, 0.6f))
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, KeyHaptics.feedbackFor(true, 1f))
+        // The default 60% strength gives a letter the keyboard tap, not the lightest tick.
+        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, KeyHaptics.feedbackFor(true, press(letter, 60)))
+    }
+
+    @Test
+    fun `a release is never heavier than a light tick`() {
+        assertEquals(KeyHaptics.LIGHT, KeyHaptics.feedbackFor(false, 1f))
+        assertEquals(KeyHaptics.LIGHT, KeyHaptics.feedbackFor(false, release(letter)))
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, KeyHaptics.feedbackFor(false, 0.1f))
     }
 
     @Test

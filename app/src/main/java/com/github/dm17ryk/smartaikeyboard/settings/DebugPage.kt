@@ -50,11 +50,16 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(status)
 
         addView(ctx.section("Vibration test"))
-        addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer which one feels like a good key press on this phone."))
+        addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer by number which ones you feel and which feels like a good key press."))
         val haptics = KeyHaptics(ctx)
-        KeyHaptics.Sample.entries.chunked(3).forEach { samples ->
+        addView(ctx.note(haptics.describe()))
+        KeyHaptics.Sample.entries.chunked(2).forEach { samples ->
             addView(ctx.row(*samples.map { sample ->
-                ctx.button(sample.label) { show(haptics.test(sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}") }
+                lateinit var button: android.view.View
+                button = ctx.button(sample.label) {
+                    show(haptics.test(button, sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}")
+                }
+                button
             }.toTypedArray()))
         }
     }
