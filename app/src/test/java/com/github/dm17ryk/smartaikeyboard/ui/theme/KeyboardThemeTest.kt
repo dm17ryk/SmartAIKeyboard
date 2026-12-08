@@ -73,18 +73,22 @@ class KeyboardThemeTest {
     @Test
     fun `the space bar follows the key strength unless it has its own`() {
         val keys = KeyboardStyle(hapticPct = 40, spaceHapticPct = 90)
-        assertEquals(40, keys.keyHapticPct(space = false))
-        assertEquals(40, keys.keyHapticPct(space = true))
+        assertEquals(40, keys.keyHapticPct(isSpaceBar = false))
+        assertEquals(40, keys.keyHapticPct(isSpaceBar = true))
         val own = keys.copy(spaceHapticOwn = true)
-        assertEquals(40, own.keyHapticPct(space = false))
-        assertEquals(90, own.keyHapticPct(space = true))
-        assertEquals(0, own.copy(spaceHapticPct = 0).keyHapticPct(space = true))
+        assertEquals(40, own.keyHapticPct(isSpaceBar = false))
+        assertEquals(90, own.keyHapticPct(isSpaceBar = true))
+        assertEquals(0, own.copy(spaceHapticPct = 0).keyHapticPct(isSpaceBar = true))
     }
 
     @Test
     fun `settings saved before the vibration options load with the old behaviour`() {
-        val loaded = KeyboardStyle.fromMap(emptyMap())
-        assertEquals(KeyboardStyle(), loaded)
+        assertEquals(KeyboardStyle(), KeyboardStyle.fromMap(emptyMap()))
+        // What an older version saved: its own vibration settings, none of the new keys.
+        val loaded = KeyboardStyle.fromMap(mapOf(KeyboardStyle.HAPTIC to "35", KeyboardStyle.RELEASE_HAPTIC to "false"))
+        assertEquals(35, loaded.hapticPct)
+        assertEquals(false, loaded.releaseHaptic)
+        assertEquals(35, loaded.keyHapticPct(isSpaceBar = true))
         assertEquals(false, loaded.spaceHapticOwn)
         assertEquals(true, loaded.cursorTicks)
         assertEquals(true, loaded.deleteTicks)
@@ -92,7 +96,7 @@ class KeyboardThemeTest {
 
     @Test
     fun `space bar strength is clamped`() {
-        assertEquals(KeyboardStyle.HAPTIC_RANGE.last, KeyboardStyle.fromMap(mapOf(KeyboardStyle.SPACE_HAPTIC to "250")).spaceHapticPct)
+        assertEquals(KeyboardStyle.HAPTIC_RANGE.last, KeyboardStyle.fromMap(mapOf(KeyboardStyle.SPACE_HAPTIC_PCT to "250")).spaceHapticPct)
     }
 
     @Test

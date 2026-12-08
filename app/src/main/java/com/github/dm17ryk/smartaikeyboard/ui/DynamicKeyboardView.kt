@@ -488,7 +488,8 @@ class DynamicKeyboardView(
             override fun run() {
                 if (!isDown) return
                 repeated = true
-                if (vibrates() && style.deleteTicks) haptics.tick(); onKey(KeyEvent(special = SpecialKey.DELETE))
+                if (vibrates() && style.deleteTicks) haptics.tick()
+                onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
         }
@@ -502,7 +503,10 @@ class DynamicKeyboardView(
                     val pulled = downX - ev.rawX
                     val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
                     if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
-                    if (now != words) { words = now; if (vibrates() && style.deleteTicks) haptics.tick() }
+                    if (now != words) {
+                        words = now
+                        if (vibrates() && style.deleteTicks) haptics.tick()
+                    }
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)

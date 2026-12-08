@@ -30,7 +30,7 @@ fun vibrationPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Tick while moving the cursor", style.cursorTicks) { host.update(host.style.copy(cursorTicks = it)) })
         addView(ctx.note("Hold the space bar and slide: a light tick for each letter the cursor moves."))
         addView(ctx.switch("Tick while deleting", style.deleteTicks) { host.update(host.style.copy(deleteTicks = it)) })
-        addView(ctx.note("Holding Delete, or sliding left on it to delete words."))
+        addView(ctx.note("Hold Delete, or slide left on it to delete words."))
     }
     return PageContent(root)
 }

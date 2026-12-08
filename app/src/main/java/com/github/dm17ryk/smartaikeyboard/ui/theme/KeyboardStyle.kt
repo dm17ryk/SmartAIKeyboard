@@ -59,7 +59,7 @@ data class KeyboardStyle(
         HAPTIC to hapticPct.toString(),
         RELEASE_HAPTIC to releaseHaptic.toString(),
         SPACE_HAPTIC_OWN to spaceHapticOwn.toString(),
-        SPACE_HAPTIC to spaceHapticPct.toString(),
+        SPACE_HAPTIC_PCT to spaceHapticPct.toString(),
         CURSOR_TICKS to cursorTicks.toString(),
         DELETE_TICKS to deleteTicks.toString(),
         UPPERCASE to uppercaseLegends.toString(),
@@ -77,14 +77,14 @@ data class KeyboardStyle(
     )
 
     /** Vibration strength for a key press: the space bar may have its own. */
-    fun keyHapticPct(space: Boolean): Int = if (space && spaceHapticOwn) spaceHapticPct else hapticPct
+    fun keyHapticPct(isSpaceBar: Boolean): Int = if (isSpaceBar && spaceHapticOwn) spaceHapticPct else hapticPct
 
     /**
      * Whether a space bar gesture may vibrate (hold, language swipe, or a [cursorStep] while sliding the
      * cursor). The keyboard's own switch ([hapticPct] above 0) is checked by the caller.
      */
     fun spaceGestureVibrates(cursorStep: Boolean): Boolean =
-        keyHapticPct(space = true) > 0 && (!cursorStep || cursorTicks)
+        keyHapticPct(isSpaceBar = true) > 0 && (!cursorStep || cursorTicks)
 
     companion object {
         const val THEME = "theme"
@@ -96,7 +96,7 @@ data class KeyboardStyle(
         const val HAPTIC = "haptic_pct"
         const val RELEASE_HAPTIC = "release_haptic"
         const val SPACE_HAPTIC_OWN = "space_haptic_own"
-        const val SPACE_HAPTIC = "space_haptic_pct"
+        const val SPACE_HAPTIC_PCT = "space_haptic_pct"
         const val CURSOR_TICKS = "cursor_ticks"
         const val DELETE_TICKS = "delete_ticks"
         const val UPPERCASE = "uppercase_legends"
@@ -135,7 +135,7 @@ data class KeyboardStyle(
                 hapticPct = int(HAPTIC, HAPTIC_RANGE, d.hapticPct),
                 releaseHaptic = bool(RELEASE_HAPTIC, d.releaseHaptic),
                 spaceHapticOwn = bool(SPACE_HAPTIC_OWN, d.spaceHapticOwn),
-                spaceHapticPct = int(SPACE_HAPTIC, HAPTIC_RANGE, d.spaceHapticPct),
+                spaceHapticPct = int(SPACE_HAPTIC_PCT, HAPTIC_RANGE, d.spaceHapticPct),
                 cursorTicks = bool(CURSOR_TICKS, d.cursorTicks),
                 deleteTicks = bool(DELETE_TICKS, d.deleteTicks),
                 uppercaseLegends = bool(UPPERCASE, d.uppercaseLegends),
