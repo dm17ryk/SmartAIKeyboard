@@ -1,0 +1,39 @@
+name: Bug
+description: Something in the keyboard works wrong
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you typed or tapped, and what the keyboard did.
+      placeholder: Typed "превет" in Telegram, pressed space, it stayed "превет".
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: The version from the app info, or the dev build number (dev-NNNN).
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: Galaxy S26 Ultra, Android 16
+  - type: dropdown
+    id: language
+    attributes:
+      label: Keyboard language
+      multiple: true
+      options: [English, Russian, Hebrew, Other]
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screenshots or debug log
+      description: Drop images here. Testers with Debug mode on and a GitHub token saved have their log uploaded on its own; everyone else, describe what you typed.
