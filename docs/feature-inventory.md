@@ -1,7 +1,7 @@
 # Keyboard feature inventory: Bram's Keyboard vs Microsoft SwiftKey vs SmartAIKeyboard
 
 Collected 2026-12-08 on an Android 16 emulator (1080x2400) by walking every settings screen of both apps.
-A snapshot: section 3 and the "Ours" column describe the keyboard as it was that day. What is planned
+Section 3 and the "Ours" column were last updated for master d351eb3 (after PRs #15-#19). What is planned
 lives in the [issues and milestones](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
 Versions: Bram's Keyboard 1.5.29 (`com.adrienmaciel.bramskeyboard`), Microsoft SwiftKey AI Keyboard
 9.13.21.4 (`com.touchtype.swiftkey`, installed from Play for this survey, no sign-in).
@@ -18,8 +18,8 @@ so its options are not enumerated. IME panels are custom-drawn, so panel content
 
 ## 1. Bram's Keyboard 1.5.29 (settings app, Compose, search box at top)
 
-Top of main screen: "Turn on Brams in two steps" setup card, **Account** (sign in to keep BP and buy),
-"Did you know?" tip card (dismissable), **Search settings** box.
+Top of main screen: a two-step setup card, **Account** (sign in to keep BP and buy),
+a dismissable tip card, **Search settings** box.
 
 ### 1.1 KEYBOARD APPEARANCE
 - **Keycaps** (summary "Blue · XDA")
@@ -93,7 +93,7 @@ Top of main screen: "Turn on Brams in two steps" setup card, **Account** (sign i
     Long press in order of use (on, most-used accent first); Touch and hold time slider (300 ms).
 - **Languages** (English (US) ON)
   - Search; ~120 downloadable languages (0.1-20 MB each) grouped LATIN ALPHABET / OTHER SCRIPTS incl.
-    Russian, Ukrainian, Hebrew, Arabic, CJK, Indic. "Type in every active language at once, no switching."
+    Russian, Ukrainian, Hebrew, Arabic, CJK, Indic. Typing in all active languages without switching.
     Language list version; Check for language updates.
 - **Translation** - on-device offline translation, ~30-76 MB per language pack (English = bridge), list of
   ~60 languages incl. Hebrew; "Space used by translation".
@@ -214,8 +214,9 @@ Top of main screen: "Turn on Brams in two steps" setup card, **Account** (sign i
 
 ## 3. SmartAIKeyboard (ours) - current state (from code)
 
-Settings screen (`settings/SettingsActivity.kt`, `ui/theme/KeyboardStyle.kt`):
-Enable / Switch keyboard buttons, test EditText; Theme catalog (swatches, incl. DynamicTheme / Material-like);
+Settings (`settings/`): a home page with Enable / Switch keyboard buttons and a test field, then pages
+(Themes, Keys & look, Lights, Vibration, Typing, Autocorrect & suggestions, Dictionary & learning, Debug, About),
+each with the live keyboard pinned below; Theme catalog (swatches, incl. DynamicTheme / Material-like);
 Key shape (KeyShape incl. Cylindrical, SA, DSA, XDA, Pill, Gloss, MT3, OEM, KAT, Retro, Round, Low profile,
 Studio ...); Accents (Shift/Delete accent color, Glowing spectrum letters); Lights and effects (LightEffect list
 like Starlight, Spiral, Rain, Visor, Fire ... + brightness 10-100%, default 80); Size and feel (key height
@@ -223,9 +224,11 @@ like Starlight, Spiral, Rain, Visor, Fire ... + brightness 10-100%, default 80);
 to move cursor - all on); Legends (symbols in corner, capital letters on keys, enlarged letter preview).
 IME (`ime/LlmKeyboardService.kt` + engine): RU/EN/HE autocorrect with undo-on-backspace and learn-on-undo,
 accidental-space merge, suggestion strip, number row in layout, language swipe on space bar with bubble,
-long-press alternates popup (fixed 300 ms), haptics (always on, no setting), password/email/URL fields typed
-verbatim. Not present: emoji panel, clipboard, toolbar/tools, sound, gesture typing, one-handed/float, voice,
-translation, user dictionary UI, backup.
+long-press accent grid (fixed 300 ms), toolbar (emoji / settings / hide), emoji panel with recents and skin
+tones, vibration strength + release tick, autocorrect levels Off/Gentle/Normal/Strong, saved-words manager with
+forget-all, learning from final edits and touch points, no learning in password or no-personalized-learning
+fields, password/email/URL fields typed verbatim, opt-in Debug mode (logs + dev-build updates).
+Not present: clipboard, configurable tools, sound, gesture typing, one-handed/float, voice, translation, backup.
 
 Note: the brief said "no auto-caps, no cursor control yet" - the code now has both (`autoCaps`, `spaceCursor`).
 
@@ -237,7 +240,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 
 | # | Feature | Bram's | SwiftKey | Ours | Effort | Value |
 |---|---|---|---|---|---|---|
-| 1 | Autocorrect on/off + strength (Off/Moderate/Aggressive) | yes (3 levels) | on/off | partial (always on, no level) | S | H |
+| 1 | Autocorrect on/off + strength (Off/Moderate/Aggressive) | yes (3 levels) | on/off | have (Off/Gentle/Normal/Strong) | - | H |
 | 2 | Undo autocorrect on backspace | implicit | toggle | have | - | H |
 | 3 | Suggestion strip | toggle + size 4 steps | yes + compact mode | have (no toggle/size) | S | M |
 | 4 | Space after picked suggestion toggle | yes | auto space | partial | S | M |
@@ -245,17 +248,17 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 6 | Auto-capitalization | yes | yes | have | - | H |
 | 7 | Double-space period | yes | yes | have | - | H |
 | 8 | Auto space after punctuation / after comma / after period | per-key toggles | auto space | missing | S | M |
-| 9 | Learn new words + learned-words manager (add/remove/blocklist) | yes | clear data only | partial (learns, no UI) | M | H |
+| 9 | Learn new words + learned-words manager (add/remove/blocklist) | yes | clear data only | partial (saved words + remove, no add/blocklist) | S | H |
 | 10 | Text shortcuts / text expansion | yes | no | missing | M | M |
 | 11 | Remember emails, "my email/phone" in fields | yes | no | missing | M | M |
 | 12 | Emoji suggestions while typing / :code | yes | yes | missing | M | H |
-| 13 | Emoji panel (categories, recents, search, skin tone) | yes | yes | missing | L | H |
+| 13 | Emoji panel (categories, recents, search, skin tone) | yes | yes | partial (no search) | S | H |
 | 14 | Emoji size / skin tone default / pinned emojis | yes | font choice | missing | S (after 13) | L |
 | 15 | Kaomoji panel | yes | no | missing | S | L |
 | 16 | GIF / stickers search (online) | space-bar stickers only | GIF + stickers | missing | L | L |
 | 17 | Clipboard history (pin, expiry, images) | yes (15m-6h) | yes (+search, manual clips, quick paste) | missing | M | H |
 | 18 | Quick-paste last copied item in strip | no | yes | missing | S (after 17) | H |
-| 19 | Toolbar with configurable tools (pick/reorder/group/hide) | yes | yes (reorder) | missing | M | H |
+| 19 | Toolbar with configurable tools (pick/reorder/group/hide) | yes | yes (reorder) | partial (fixed toolbar) | M | H |
 | 20 | Editing panel (arrows, select, copy/cut/paste, undo/redo) | yes | arrow-keys toggle | missing | M | M |
 | 21 | Long-press letter shortcuts (A/C/X/V/Z/Y) | yes | no | missing | S | M |
 | 22 | Cursor control via space bar | yes | yes | have | - | H |
@@ -273,7 +276,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 34 | Currency key choice | yes | no | missing | S | L |
 | 35 | Taller symbols keyboard / extra symbol row | yes | no | missing | S | L |
 | 36 | Comma / period key toggles | yes | no | missing | S | L |
-| 37 | Emoji key next to space / emoji-vs-language key | yes | yes (+on enter) | missing | S | M |
+| 37 | Emoji key next to space / emoji-vs-language key | yes | yes (+on enter) | have | - | M |
 | 38 | Layout choice (QWERTY/AZERTY/QWERTZ/Colemak/Dvorak) | 4+ | 6+ per lang | missing (fixed) | M | L |
 | 39 | Languages: download manager, many languages | ~120 | ~700 | partial (RU/EN/HE built-in) | L | M |
 | 40 | Multilingual typing without switching | yes | up to 5 | partial (swipe switch) | L | H |
@@ -301,7 +304,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 62 | Key spring (release speed) | yes | no | have | - | L |
 | 63 | Entrance animation | yes | no | missing | M | L |
 | 64 | Key sounds (profiles, volume, mute in silent) | 16 profiles | profiles + volume | missing | M | M |
-| 65 | Vibration strength / style / space bar / cursor ticks | yes | ms slider / system default | partial (on, no settings) | S | M |
+| 65 | Vibration strength / style / space bar / cursor ticks | yes | ms slider / system default | partial (strength + release tick) | S | M |
 | 66 | Adaptive touch area (neighbour-key correction) | yes | implicit | partial (KeyGeometry in corrector) | M | M |
 | 67 | Translation in keyboard | offline packs | online | missing | L | M |
 | 68 | Grammar / tidy-up text | Tidy up (caps, period) | grammar corrections | missing | M (LLM) | H |
@@ -309,14 +312,14 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 70 | Styled text (bold/italic/cursive Unicode) | yes | no | missing | S | L |
 | 71 | Quick notes | yes | no | missing | M | L |
 | 72 | Quick settings panel in keyboard | yes | Modes/Autocorrect tiles | missing | M | M |
-| 73 | Incognito mode (manual + auto in private fields) | yes | yes | partial (password fields only) | S | H |
+| 73 | Incognito mode (manual + auto in private fields) | yes | yes | partial (auto in private fields, no manual toggle) | S | H |
 | 74 | Character counter for maxLength fields | yes | no | missing | S | L |
 | 75 | Typing statistics | yes (+weekly notif, widget) | Achievements | missing | M | L |
 | 76 | Backup / restore (file, password, auto) | yes | cloud (account) | missing | M | M |
 | 77 | Restore defaults | yes | no | missing | S | M |
 | 78 | Settings search | yes | no | missing | M | L |
 | 79 | Physical keyboard settings / auto-hide | no | yes | missing | M | L |
-| 80 | Hide toolbar / switch-keyboard button | yes | globe in nav | partial (settings button only) | S | M |
+| 80 | Hide toolbar / switch-keyboard button | yes | globe in nav | partial (settings + hide buttons) | S | M |
 | 81 | Space-bar stickers, custom keycaps, points economy | yes (premium) | no | missing | L | L |
 
 ---
@@ -325,16 +328,16 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 
 1. Clipboard history with pin + expiry (17) - M/H
 2. Quick-paste last copied item in suggestion strip (18) - S/H (after 1)
-3. Autocorrect level Off/Moderate/Aggressive (1) - S/H
+3. ~~Autocorrect level (1)~~ - done in #16
 4. Incognito toggle (manual) + respect IME_FLAG_NO_PERSONALIZED_LEARNING (73) - S/H
-5. Emoji panel with categories, recents, search, skin tone (13) - L/H
+5. ~~Emoji panel (13)~~ - done in #15 (search still missing)
 6. Emoji suggestions from typed word (12) - M/H
 7. Toolbar with configurable tools (19) - M/H
-8. Learned-words manager (view/add/remove/blocklist) (9) - M/H
+8. Learned-words manager (9) - view/remove done in #16-#18; add/blocklist left
 9. Grammar/tidy-up via our LLM (68) - M/H
 10. Long-press duration setting (31) - S/M
 11. Number row toggle (27) - S/M
-12. Emoji key next to space bar (37) - S/M
+12. ~~Emoji key next to space bar (37)~~ - done in #19
 13. Vibration strength/space-bar/cursor-tick settings (65) - S/M
 14. Long-press letter shortcuts A/C/X/V/Z/Y (21) - S/M
 15. Slide-from-backspace quick delete + Shift+Del forward (23) - S/M

@@ -12,7 +12,7 @@
   <img src="docs/images/keyboard-1.png" width="30%" alt="Hebrew, dark Graphite theme">
 </p>
 
-Typing, autocorrect and learning all run **on the phone**: no cloud, no account, and nothing you type leaves the device.
+Typing, autocorrect and learning all run **on the phone**: no cloud and no account. What you type stays on the device unless you turn on the opt-in Debug mode for testers.
 The app is free and open source, and it is headed for Google Play.
 
 **[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)** · **[Project board](https://github.com/users/dm17ryk/projects/6)** · **[Report a bug](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose)**
@@ -58,8 +58,9 @@ The app is free and open source, and it is headed for Google Play.
 More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
 
 ## Privacy
-There is no account, no analytics and no ads. What the keyboard learns stays in the app's private storage, and **Forget everything learned** erases it.
-The only network use is the opt-in **Debug mode** for testers, which is off by default. See [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy).
+There is no account, no analytics and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. For now, Android's own device backup still copies it; [#71](https://github.com/dm17ryk/SmartAIKeyboard/issues/71) fixes that.
+The only network use is the opt-in **Debug mode** for testers, which is off by default. It uploads typing logs and checks for dev builds with the GitHub token you enter.
+See [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy).
 
 ## Build
 
