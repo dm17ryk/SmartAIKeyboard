@@ -1,15 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The second symbol page ("{&="): math, currencies, arrows, marks and shapes. Long press offers
+  the related characters; see digits.xml for the rules on values.
+-->
 <keyboard name="Symbols">
     <row>
-        <key l="["/><key l="]"/><key l="{"/><key l="}"/><key l="&lt;"/>
-        <key l="&gt;"/><key l="^"/><key l="`"/><key l="~"/>
+        <key l="~" lp="~ ≈ ∼ ˜" hint="false"/>
+        <key l="`" lp="` ´ ˆ ¨ ˇ" hint="false"/>
+        <key l="|" lp="| ¦ ‖" hint="false"/>
+        <key l="•" lp="• · ◦ ○ ● □ ■ ▪ ▫ ◇ ◆ ▲ ▼" hint="false"/>
+        <key l="√" lp="√ ∛ ∜ ∑ ∏ ∫ ∂ ∇" hint="false"/>
+        <key l="π" lp="π Π µ Ω ∞ θ λ σ φ" hint="false"/>
+        <key l="÷" lp="÷ ⁄ ∕" hint="false"/>
+        <key l="×" lp="× ⋅ ∙ ✕" hint="false"/>
+        <key l="¶" lp="¶ §" hint="false"/>
+        <key l="∆" lp="∆ △ ▽ ◁ ▷" hint="false"/>
     </row>
     <row>
-        <key l="\\"/><key l="|"/><key l="÷"/><key l="×"/><key l="±"/>
-        <key l="§"/><key l="¶"/><key l="•"/><key l="°" lp="˚ºª"/>
+        <key l="£" lp="£ ₤" hint="false"/>
+        <key l="€" lp="€ ₽ ₪ ₹ ₺ ₴ ₸ ₿" hint="false"/>
+        <key l="¥" lp="¥ ₩ 円 元" hint="false"/>
+        <key l="¢" lp="¢ ¤ ₵ ₡" hint="false"/>
+        <key l="^" lp="^ ← ↑ → ↓ ↔ ↕ ⇐ ⇒" hint="false"/>
+        <key l="°" lp="° ′ ″ ‴ ˚ º ª ℃ ℉" hint="false"/>
+        <key l="=" lp="= ≠ ≈ ≡ ≤ ≥ ≅ ∝" hint="false"/>
+        <key l="{" lp="{ [ ⟨ 《" hint="false"/>
+        <key l="}" lp="} ] ⟩ 》" hint="false"/>
+        <key l="\\" lp="\\ ⧵" hint="false"/>
     </row>
     <row>
-        <key l="™"/><key l="©"/><key l="®"/><key l="¢"/>
-        <key l="‰" lp="%"/><key l="¿"/><key l="¡"/><key l="…" lp="."/><key l="·" lp=","/>
+        <key l="©" lp="© ℗" hint="false"/>
+        <key l="®" hint="false"/>
+        <key l="™" lp="™ ℠" hint="false"/>
+        <key l="✓" lp="✓ ✔ ✗ ✘ ☑ ☐ ☒" hint="false"/>
+        <key l="♥" lp="♥ ♡ ♠ ♤ ♦ ♢ ♣ ♧ ♪ ♫" hint="false"/>
+        <key l="☆" lp="☆ ★ ✦ ✧ ✱ ✪" hint="false"/>
+        <key l="&lt;" lp="&lt; ≤ « ‹ ≪ ←" hint="false"/>
+        <key l="&gt;" lp="&gt; ≥ » › ≫ →" hint="false"/>
     </row>
 </keyboard>
