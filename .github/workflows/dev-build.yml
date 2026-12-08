@@ -22,8 +22,6 @@ env:
   DEBUG_REPO: dm17ryk/SmartAIKeyboard-debug
   # Older dev releases beyond this many are deleted.
   KEEP_RELEASES: 30
-  # The highest N among releases tagged dev-N (0 when there are none).
-  TOP_DEV_JQ: '[.[].tagName | select(test("^dev-[0-9]+$")) | ltrimstr("dev-") | tonumber] | max // 0'
 
 jobs:
   publish:
@@ -47,6 +45,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          umask 077 # the keystore is readable by this user only; the last step deletes it
           echo "$DEV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dev.keystore"
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
@@ -87,7 +86,7 @@ jobs:
         run: |
           # Creates the tag dev-N in the debug repo; shared with tools/publish_dev.sh so the two never
           # get the same number.
-          code=$(bash tools/reserve_dev_code.sh "$DEBUG_REPO")
+          code=$(bash tools/dev_release.sh reserve "$DEBUG_REPO")
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "name=dev-$code-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
@@ -109,17 +108,10 @@ jobs:
         run: |
           apk="smartaikeyboard-$NAME.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
-          # Phones read only releases/latest: never move "latest" back to a lower number, in case
-          # tools/publish_dev.sh published a newer build while this one was compiling.
-          top=$(gh release list -R "$DEBUG_REPO" --limit 200 --json tagName --jq "$TOP_DEV_JQ")
-          latest=true
-          if (( top >= CODE )); then
-            latest=false
-            echo "::warning::dev-$top was published meanwhile; dev-$CODE is not marked latest"
-          fi
-          gh release create "dev-$CODE" "$apk" -R "$DEBUG_REPO" --verify-tag --latest="$latest" \
-            --title "$NAME" --notes "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)"
-          echo "Published dev-$CODE ($NAME), latest=$latest" >> "$GITHUB_STEP_SUMMARY"
+          # Marks it latest unless a higher dev build is already out (tools/publish_dev.sh may have
+          # published one while this one was compiling): phones read only releases/latest.
+          bash tools/dev_release.sh publish "$DEBUG_REPO" "$CODE" "$apk" "$NAME" \
+            "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Delete old dev releases
         if: steps.fresh.outputs.go == 'true'
@@ -127,8 +119,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
         run: |
-          gh release list -R "$DEBUG_REPO" --limit 200 --json tagName,createdAt \
-            --jq "map(select(.tagName | startswith(\"dev-\"))) | sort_by(.createdAt) | reverse | .[${KEEP_RELEASES}:] | .[].tagName" |
-          while read -r tag; do
-            gh release delete "$tag" -R "$DEBUG_REPO" --yes --cleanup-tag
-          done
+          bash tools/dev_release.sh prune "$DEBUG_REPO" "$KEEP_RELEASES"
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dev.keystore"
