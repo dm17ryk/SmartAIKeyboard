@@ -36,7 +36,8 @@ class BackupRulesTest {
     }
 
     private fun parse(name: String): Element {
-        val file = listOf("src/main/res/xml/$name", "app/src/main/res/xml/$name").map(::File).first { it.exists() }
+        val file = listOf("src/main/res/xml/$name", "app/src/main/res/xml/$name").map(::File).firstOrNull { it.exists() }
+            ?: error("backup rule file $name not found from ${File(".").absolutePath}")
         return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
     }
 
