@@ -36,4 +36,4 @@ body:
     id: screens
     attributes:
       label: Screenshots or debug log
-      description: Drop images here. With Debug mode on, the log is uploaded on its own.
+      description: Drop images here. Testers with Debug mode on and a GitHub token saved have their log uploaded on its own; everyone else, describe what you typed.
