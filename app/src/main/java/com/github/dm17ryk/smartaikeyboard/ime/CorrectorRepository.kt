@@ -32,9 +32,9 @@ class CorrectorRepository(
     @Volatile private var loadedLang: String? = null
     @Volatile private var corrector: Corrector? = null
     @Volatile private var requestedLang: String? = null
-    private val dictDir = File(context.filesDir, "userdict")
+    private val dictDir = File(context.filesDir, UserWords.DICT_DIR)
     /** What was learned about the user per language (see [PersonalModel]). */
-    private val personalDir = File(context.filesDir, "personal")
+    private val personalDir = File(context.filesDir, UserWords.PERSONAL_DIR)
 
     /** Called on the main thread when a language finished loading (or failed: corrector null). */
     var onLoaded: (lang: String, corrector: Corrector?) -> Unit = { _, _ -> }
