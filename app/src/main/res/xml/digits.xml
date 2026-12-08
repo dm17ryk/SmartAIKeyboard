@@ -5,7 +5,7 @@
   are busy enough without them. A value that starts with "@" or "?" is read as a resource
   reference: write "\@" or "\?" instead.
 -->
-<keyboard name="Numbers">
+<keyboard name="Numbers" cased="false">
     <row>
         <key l="1" lp="1 ¹ ₁ ½ ⅓ ¼ ⅕ ⅙ ⅛ ⅐ ⅑ ⅒ ①" hint="false"/>
         <key l="2" lp="2 ² ₂ ⅔ ⅖ ②" hint="false"/>

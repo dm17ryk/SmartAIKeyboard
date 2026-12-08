@@ -3,7 +3,7 @@
   The second symbol page ("{&="): math, currencies, arrows, marks and shapes. Long press offers
   the related characters; see digits.xml for the rules on values.
 -->
-<keyboard name="Symbols">
+<keyboard name="Symbols" cased="false">
     <row>
         <key l="~" lp="~ ≈ ∼ ˜" hint="false"/>
         <key l="`" lp="` ´ ˆ ¨ ˇ" hint="false"/>

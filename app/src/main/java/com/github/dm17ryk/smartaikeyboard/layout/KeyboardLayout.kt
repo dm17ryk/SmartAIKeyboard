@@ -41,7 +41,9 @@ data class RowSpec(val keys: List<KeySpec>)
 data class KeyboardSpec(
     val rows: List<RowSpec>,
     val label: String = "",
-    val name: String = ""
+    val name: String = "",
+    /** False for symbol pages: Shift and capital legends leave their keys as written (π stays π). */
+    val cased: Boolean = true,
 )
 
 object KeyboardLoader {
@@ -49,6 +51,7 @@ object KeyboardLoader {
         val rows = mutableListOf<RowSpec>()
         var labelAttr: String? = null
         var nameAttr: String? = null
+        var cased = true
 
         val parser = context.resources.getXml(xmlResId)
         var event = parser.eventType
@@ -62,6 +65,7 @@ object KeyboardLoader {
                             // Читаем атрибуты языка из корневого тега
                             labelAttr = parser.getAttributeValue(null, "label")
                             nameAttr  = parser.getAttributeValue(null, "name")
+                            cased = parser.getAttributeValue(null, "cased") != "false"
                         }
                         "row" -> {
                             currentRow = mutableListOf()
@@ -83,6 +87,6 @@ object KeyboardLoader {
             }
             event = parser.next()
         }
-        return KeyboardSpec(rows = rows, label = labelAttr ?: "", name = nameAttr ?: "")
+        return KeyboardSpec(rows = rows, label = labelAttr ?: "", name = nameAttr ?: "", cased = cased)
     }
 }

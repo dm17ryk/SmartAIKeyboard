@@ -47,6 +47,13 @@ class SymbolPagesTest {
     }
 
     @Test
+    fun `symbol pages have no letter case, so Shift keeps π and µ as written`() {
+        for (name in listOf("digits", "symbols")) {
+            assertEquals(name, "false", parse(name).documentElement.getAttribute("cased"))
+        }
+    }
+
+    @Test
     fun `the first two rows of each page have ten keys`() {
         for (name in listOf("digits", "symbols")) {
             val rows = parse(name).getElementsByTagName("row")
