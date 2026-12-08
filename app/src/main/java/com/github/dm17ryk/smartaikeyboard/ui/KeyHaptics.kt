@@ -37,10 +37,10 @@ class KeyHaptics(context: Context) {
     /** The width of a letter key, so other keys are rated against it. */
     var letterWidthPx: Int = 0
 
-    /** A key of [widthPx] went down ([down]) or came back up. */
-    fun key(down: Boolean, widthPx: Int) {
+    /** A key of [widthPx] went down ([down]) or came back up; [pct] overrides the strength (the space bar's own). */
+    fun key(down: Boolean, widthPx: Int, pct: Int = strengthPct) {
         if (!down && !onRelease) return
-        val scale = scale(down, widthPx, letterWidthPx, strengthPct)
+        val scale = scale(down, widthPx, letterWidthPx, pct)
         if (scale > 0f) play(down, scale)
     }
 

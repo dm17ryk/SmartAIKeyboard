@@ -19,6 +19,14 @@ data class KeyboardStyle(
     val hapticPct: Int = 60,
     /** Vibrate when a key comes back up too, like a switch returning. */
     val releaseHaptic: Boolean = true,
+    /** The space bar uses [spaceHapticPct] instead of following [hapticPct]. */
+    val spaceHapticOwn: Boolean = false,
+    /** Space bar vibration strength when [spaceHapticOwn]; 0 keeps the space bar silent. */
+    val spaceHapticPct: Int = 60,
+    /** A light tick for each step while sliding the cursor on the space bar. */
+    val cursorTicks: Boolean = true,
+    /** A light tick for each repeat while holding Delete, and each word while sliding on it. */
+    val deleteTicks: Boolean = true,
     val uppercaseLegends: Boolean = false,
     val showHints: Boolean = true,
     val keyPreview: Boolean = true,
@@ -50,6 +58,10 @@ data class KeyboardStyle(
         GAP to gapDp.toString(),
         HAPTIC to hapticPct.toString(),
         RELEASE_HAPTIC to releaseHaptic.toString(),
+        SPACE_HAPTIC_OWN to spaceHapticOwn.toString(),
+        SPACE_HAPTIC to spaceHapticPct.toString(),
+        CURSOR_TICKS to cursorTicks.toString(),
+        DELETE_TICKS to deleteTicks.toString(),
         UPPERCASE to uppercaseLegends.toString(),
         HINTS to showHints.toString(),
         PREVIEW to keyPreview.toString(),
@@ -64,6 +76,9 @@ data class KeyboardStyle(
         CASE to case.name,
     )
 
+    /** Vibration strength for a key press: the space bar may have its own. */
+    fun keyHapticPct(space: Boolean): Int = if (space && spaceHapticOwn) spaceHapticPct else hapticPct
+
     companion object {
         const val THEME = "theme"
         const val SHAPE = "shape"
@@ -73,6 +88,10 @@ data class KeyboardStyle(
         const val GAP = "gap_dp"
         const val HAPTIC = "haptic_pct"
         const val RELEASE_HAPTIC = "release_haptic"
+        const val SPACE_HAPTIC_OWN = "space_haptic_own"
+        const val SPACE_HAPTIC = "space_haptic_pct"
+        const val CURSOR_TICKS = "cursor_ticks"
+        const val DELETE_TICKS = "delete_ticks"
         const val UPPERCASE = "uppercase_legends"
         const val HINTS = "show_hints"
         const val PREVIEW = "key_preview"
@@ -108,6 +127,10 @@ data class KeyboardStyle(
                 gapDp = int(GAP, GAP_RANGE, d.gapDp),
                 hapticPct = int(HAPTIC, HAPTIC_RANGE, d.hapticPct),
                 releaseHaptic = bool(RELEASE_HAPTIC, d.releaseHaptic),
+                spaceHapticOwn = bool(SPACE_HAPTIC_OWN, d.spaceHapticOwn),
+                spaceHapticPct = int(SPACE_HAPTIC, HAPTIC_RANGE, d.spaceHapticPct),
+                cursorTicks = bool(CURSOR_TICKS, d.cursorTicks),
+                deleteTicks = bool(DELETE_TICKS, d.deleteTicks),
                 uppercaseLegends = bool(UPPERCASE, d.uppercaseLegends),
                 showHints = bool(HINTS, d.showHints),
                 keyPreview = bool(PREVIEW, d.keyPreview),

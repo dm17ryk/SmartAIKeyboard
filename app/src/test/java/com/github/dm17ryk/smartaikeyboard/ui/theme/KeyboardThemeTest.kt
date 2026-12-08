@@ -64,8 +64,30 @@ class KeyboardThemeTest {
             gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false,
             accentKeys = true, glowLegends = true, lights = LightEffect.RIPPLE, lightPct = 55,
             autoCaps = false, doubleSpacePeriod = false, spaceCursor = false,
-            mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false)
+            mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false,
+            spaceHapticOwn = true, spaceHapticPct = 15, cursorTicks = false, deleteTicks = false)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+    }
+
+    @Test
+    fun `the space bar follows the key strength unless it has its own`() {
+        val keys = KeyboardStyle(hapticPct = 40, spaceHapticPct = 90)
+        assertEquals(40, keys.keyHapticPct(space = false))
+        assertEquals(40, keys.keyHapticPct(space = true))
+        val own = keys.copy(spaceHapticOwn = true)
+        assertEquals(40, own.keyHapticPct(space = false))
+        assertEquals(90, own.keyHapticPct(space = true))
+        assertEquals(0, own.copy(spaceHapticPct = 0).keyHapticPct(space = true))
+    }
+
+    @Test
+    fun `vibration defaults keep the old behaviour`() {
+        val d = KeyboardStyle()
+        assertEquals(false, d.spaceHapticOwn)
+        assertEquals(true, d.cursorTicks)
+        assertEquals(true, d.deleteTicks)
+        assertEquals(d, KeyboardStyle.fromMap(mapOf(KeyboardStyle.SPACE_HAPTIC to "250")).copy(spaceHapticPct = d.spaceHapticPct))
+        assertEquals(KeyboardStyle.HAPTIC_RANGE.last, KeyboardStyle.fromMap(mapOf(KeyboardStyle.SPACE_HAPTIC to "250")).spaceHapticPct)
     }
 
     @Test
