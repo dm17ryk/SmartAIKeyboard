@@ -114,6 +114,23 @@ class KeycapDrawable(
         drawLed(canvas)
     }
 
+    /**
+     * The top surface of the key at rest, in the drawable's bounds: where legends and corner hints
+     * belong so they never stick out over the edge of the keycap.
+     */
+    fun restingFace(out: RectF) {
+        val saved = press
+        press = 0f
+        if (mechanical && !morph) {
+            mechanicalGeometry()
+        } else {
+            val b = bounds
+            face.set(b.left + inset, b.top + inset * 0.5f, b.right - inset, b.bottom - shadow - depth)
+        }
+        out.set(face)
+        press = saved
+    }
+
     /** Wall height of a mechanical keycap: taller than the flat style so the body reads as 3D. */
     private val wall get() = max(shape.depthDp, MIN_WALL_DP) * density * WALL_SCALE
 

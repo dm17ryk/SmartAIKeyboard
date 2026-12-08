@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.layout.Accents
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
@@ -40,7 +41,9 @@ class DynamicKeyboardView(
     enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER, LANG_PREV, LANG_NEXT,
         CURSOR_LEFT, CURSOR_RIGHT, DELETE_WORD,
         // Новые режимные клавиши (добавлены в конец, чтобы дифф был чистым)
-        MODE_NUM, MODE_SYM, MODE_ALPHA
+        MODE_NUM, MODE_SYM, MODE_ALPHA,
+        /** Opens the emoji panel (the key next to the mode switch). */
+        EMOJI,
     }
     /** [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector). */
     data class KeyEvent(val text: String? = null, val special: SpecialKey? = null, val touch: Touch? = null)
@@ -114,6 +117,9 @@ class DynamicKeyboardView(
     var langPeekProvider: (() -> Triple<String, String, String>)? = null
 
     // ---------- настройки режима (минимальные поля, без изменения моделей) ----------
+    /** Shows the emoji key next to the mode switch in the bottom row. */
+    var emojiKey: Boolean = true
+
     /** Нижний левый переключатель: текст и спецключ (обычно "123" или "ABC") */
     var bottomModeLabel: String = "123"
     var bottomModeToggle: SpecialKey = SpecialKey.MODE_NUM
@@ -296,8 +302,9 @@ class DynamicKeyboardView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addModeBottomButton(bottom, bottomModeToggle, bottomModeLabel, fixedDp = 64, leftM = halfGap, rightM = halfGap)
-        addSpecialComa(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap, 14, style.theme.hint)
+        addModeBottomButton(bottom, bottomModeToggle, bottomModeLabel, fixedDp = MODE_KEY_DP, leftM = halfGap, rightM = halfGap)
+        if (emojiKey) addSpecialFixedIcon(bottom, SpecialKey.EMOJI, R.drawable.ic_tb_emoji, fixedDp = EMOJI_KEY_DP, leftM = halfGap, rightM = halfGap)
+        addSpecialComa(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
         addSpaceBar(bottom, weight = 1f, leftM = halfGap, rightM = halfGap)
         addSpecialDot(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, enterIcon(enterAction), fixedDp = 64, leftM = halfGap, rightM = halfGap)
@@ -309,7 +316,12 @@ class DynamicKeyboardView(
 
     // ---------- буквы ----------
     @SuppressLint("ClickableViewAccessibility")
-    private fun makeKeyCell(k: KeySpec, singlePreviewDurationMs: Long, palette: KeyPalette = style.theme.letter): LetterViews {
+    private fun makeKeyCell(
+        k: KeySpec,
+        singlePreviewDurationMs: Long,
+        palette: KeyPalette = style.theme.letter,
+        cornerIcon: Int? = null,
+    ): LetterViews {
         val altHintRaw = hintFrom(k)
         val altHint = altHintRaw?.let { displayAlt(it) }
 
@@ -328,19 +340,27 @@ class DynamicKeyboardView(
                 includeFontPadding = false
             }
         }
+        // A small icon in the corner instead of a symbol (the microphone on the comma).
+        val corner: View? = cornerIcon?.let { res ->
+            ImageView(context).apply {
+                setImageResource(res)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                imageTintList = ColorStateList.valueOf(style.theme.hintFor(palette))
+            }
+        } ?: tvAlt
         lights.register(cap, palette, tvMain)
         // Labels sit on the top surface of the keycap and sink with it.
-        cap.onFaceMoved = { dy -> tvMain.translationY = dy; tvAlt?.translationY = dy }
+        cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy }
 
         cell.addView(buttonBg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         cell.addView(tvMain, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        tvAlt?.let {
-            val lpAlt = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.END
-                val m = dp(5) + (style.shape.insetDp * context.resources.displayMetrics.density).toInt()
-                setMargins(m, m, m, m)
+        corner?.let { view ->
+            val size = if (cornerIcon != null) dp(CORNER_ICON_DP) else ViewGroup.LayoutParams.WRAP_CONTENT
+            cell.addView(view, FrameLayout.LayoutParams(size, size).apply { gravity = Gravity.TOP or Gravity.END })
+            // Keep it on the face of the keycap, whatever the key's shape and width.
+            cell.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r - l != or - ol || b - t != ob - ot) placeInCorner(view, cap, r - l, b - t)
             }
-            cell.addView(it, lpAlt)
         }
 
         val longPressDelay = 300L
@@ -353,7 +373,7 @@ class DynamicKeyboardView(
             val prepared = if (raw.isEmpty()) baseAsOption else raw
             options = prepared.map { displayAlt(it) }
             doHapticLong(buttonBg)
-            popup.showMulti(cell, options, 0)
+            popup.showMulti(cell, options)
         }
         val labelForTap = { outputFor(k.label) }
         var touch: Touch? = null
@@ -370,7 +390,7 @@ class DynamicKeyboardView(
                     if (style.keyPreview) popup.showSingle(cell, labelForTap())
                     handler.postDelayed(longPressRunnable, longPressDelay)
                 }
-                MotionEvent.ACTION_MOVE -> { if (longTriggered && options.isNotEmpty()) popup.selectByTouchX(cell, ev.rawX) }
+                MotionEvent.ACTION_MOVE -> { if (longTriggered && options.isNotEmpty()) popup.selectByTouch(ev.rawX, ev.rawY) }
                 MotionEvent.ACTION_UP -> {
                     buttonBg.isPressed = false
                     handler.removeCallbacks(longPressRunnable)
@@ -578,69 +598,12 @@ class DynamicKeyboardView(
         parent.addView(cell?.root, fixedLp(parent.context, fixedDp, leftM, rightM))
     }
 
-    fun addSpecialComa(
-        parent: LinearLayout,
-        fixedDp: Int,
-        leftM: Int,
-        rightM: Int,
-        altIconDp: Int,          // размер иконки (dp)
-        altTint: Int?            // цвет tint для иконки (Int из ContextCompat.getColor)
-    ) {
-        // 1) Берём key из маленького layout'а (аналогично addSpecialDot).
+    /** The comma, with a microphone in its corner (voice input will live on its long press). */
+    fun addSpecialComa(parent: LinearLayout, fixedDp: Int, leftM: Int, rightM: Int) {
         val layout = KeyboardLoader.load(context, R.xml.special_comma)
         val key = layout.rows.firstOrNull()?.keys?.firstOrNull() ?: return
-
-        // 2) Делаем нормальную ячейку вашей фабрикой (даёт tap/preview/bubble как обычно).
-        val cell = makeKeyCell(key, defaultSinglePreviewDurationMs)
-
-        // 3) Оборачиваем в FrameLayout и кладём туда иконку микрофона как alt-индикатор.
-        val container = FrameLayout(parent.context).apply {
-            // сама клавиша
-            addView(
-                cell.root,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
-
-            // alt-иконка микрофона (визуальный хинт alt-функции; логики пока нет)
-            addView(
-                ImageView(context).apply {
-                    setImageResource(R.drawable.ic_mic_24)
-                    // компактный размер + аккуратная посадка
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    // Если передали цвет — красим «как alt»
-                    if (altTint != null) {
-                        imageTintList = ColorStateList.valueOf(altTint)
-                    }
-                    // лёгкая прозрачность, чтобы не спорила с лейблом
-                    alpha = 0.9f
-                },
-                FrameLayout.LayoutParams(
-                    dp(altIconDp),
-                    dp(altIconDp),
-                    Gravity.END or Gravity.TOP
-                ).apply {
-                    val m = dp(4)
-                    leftMargin = m
-                    topMargin = m
-                }
-            )
-
-            // Long-press — заглушка: ничего не делаем (не перехватываем),
-            // вся базовая логика остаётся у makeKeyCell.
-            isHapticFeedbackEnabled = true
-        }
-
-        // 4) Вставляем фиксированной шириной, как просили.
-        parent.addView(
-            container,
-            LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                leftMargin = leftM
-                rightMargin = rightM
-            }
-        )
+        val cell = makeKeyCell(key, defaultSinglePreviewDurationMs, cornerIcon = R.drawable.ic_mic_24)
+        parent.addView(cell.root, fixedLp(parent.context, fixedDp, leftM, rightM))
     }
 
     /* ---------- Вспомогательные мини-утилиты (локально, без влияния на проект) ---------- */
@@ -653,6 +616,33 @@ class DynamicKeyboardView(
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
+
+    private val faceRect = android.graphics.RectF()
+
+    /** Puts a corner hint just inside the top-right of the keycap's face (a key [w] x [h] px). */
+    private fun placeInCorner(view: View, cap: KeycapDrawable, w: Int, h: Int) {
+        val b = cap.bounds
+        val saved = android.graphics.Rect(b)
+        b.set(0, 0, w, h) // a drawable gets its bounds only when drawn: measure the face for this size
+        cap.restingFace(faceRect)
+        b.set(saved)
+        val lp = view.layoutParams as FrameLayout.LayoutParams
+        lp.topMargin = faceRect.top.toInt() + dp(CORNER_GAP_DP)
+        lp.rightMargin = (w - faceRect.right).toInt() + dp(CORNER_GAP_DP + 1)
+        view.layoutParams = lp
+    }
+
+    /**
+     * How much lower a capital must sit than a small letter so that capitals grow down from where
+     * small letters are and keep clear of the corner hint (the label is centred on its line box).
+     */
+    private fun capitalDrop(tv: TextView): Int {
+        val r = android.graphics.Rect()
+        tv.paint.getTextBounds("H", 0, 1, r)
+        val cap = r.height()
+        tv.paint.getTextBounds("x", 0, 1, r)
+        return (cap - r.height()).coerceAtLeast(0)
+    }
 
     // ---------- виджеты ----------
     /** A function key with an icon; [palette] is the function or the accent (Enter) palette. */
@@ -694,12 +684,21 @@ class DynamicKeyboardView(
         /** How far to slide left on Backspace before it deletes words, and how much more per word. */
         const val WORD_START_DP = 24
         const val WORD_STEP_DP = 28
+        /** Bottom row: the mode switch ("123") and the emoji key next to it. */
+        const val MODE_KEY_DP = 48
+        const val EMOJI_KEY_DP = 40
+        const val CORNER_ICON_DP = 12
+        const val CORNER_GAP_DP = 2
     }
 
     // ---------- перерисовка ----------
     private fun refreshLabels() {
         letterViews.forEach { v ->
-            v.mainLabel.text = displayMain(v.base)
+            val shown = displayMain(v.base)
+            v.mainLabel.text = shown
+            // Twice the drop: the label is centred, so top padding moves it down by half of it.
+            val drop = if (shown != toLower(shown)) capitalDrop(v.mainLabel) else 0
+            v.mainLabel.setPadding(0, 2 * drop, 0, 0)
             v.altLabel?.let { altTv -> v.altBase?.takeIf { it.isNotEmpty() }?.let { altTv.text = displayAlt(it) } }
         }
         specialIconButtons[SpecialKey.SHIFT]?.let { applyShiftVisual(it) }
@@ -719,9 +718,9 @@ class DynamicKeyboardView(
     }
 
     // ---------- alt из XML ----------
-    private fun hintFrom(k: KeySpec): String? =
-        k.longPress?.map{ it.toString() }?.firstOrNull()?.takeIf { it.isNotEmpty() }
+    private fun hintFrom(k: KeySpec): String? = k.hintText
 
+    /** The key's own alternatives, then the accented forms of its letter. */
     private fun optionsFrom(k: KeySpec?): List<String> =
-        k?.longPress?.map{ it.toString() } ?: emptyList()
+        if (k == null) emptyList() else (k.options + Accents.of(k.label)).distinct()
 }

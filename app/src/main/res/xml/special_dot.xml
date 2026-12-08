@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Специальный layout только для точки. Нужен для чтения набора alt-символов. -->
+<!-- The dot key. Long press: the punctuation used most, "!" first (shown in its corner). -->
 <keyboard label="." name="Special Dot">
     <row>
-        <!-- В lp записаны: ! , . ?   (запятая через числовую сущность &#44;) -->
-        <key l="." lp="!,.?"/>
+        <key l="." lp="! ? , … : ; ' &quot; - @ # &amp; % ( )"/>
     </row>
 </keyboard>
