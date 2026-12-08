@@ -14,7 +14,8 @@ class KeyHapticsTest {
         assertTrue(press(letter, 50) < press(150, 50))   // Shift, Backspace
         assertTrue(press(150, 50) < press(250, 50))      // Enter
         assertTrue(press(250, 50) < press(500, 50))      // space bar
-        assertEquals(1f, press(900, 90), 1e-6f)          // never above full strength
+        assertEquals(1f, press(900, 100), 1e-6f)         // never above full strength
+        assertEquals(1f, press(letter, 250), 1e-6f)      // a stored value above 100 is clamped
     }
 
     @Test
@@ -42,7 +43,7 @@ class KeyHapticsTest {
     @Test
     fun `release is softer than press`() {
         for (w in listOf(60, 100, 250, 500)) assertTrue(release(w, 60) < press(w, 60))
-        assertTrue(release(letter) >= 0.5f)   // still felt at full strength
+        assertEquals(KeyHaptics.RELEASE_FACTOR, release(letter), 1e-6f)   // still felt at full strength
     }
 
     @Test

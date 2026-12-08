@@ -129,7 +129,7 @@ class KeyHaptics(context: Context) {
         const val TICK_FACTOR = 0.7f
 
         /**
-         * Strength 0..1 for a key [widthPx] wide. A letter key gets [strengthPct] itself, so 100% is
+         * Strength 0..1 for a key [widthPx] wide. A letter key gets [strengthPct] / 100, so 100% is
          * full strength for every key. Wider keys get up to 1/[BASE] times more, so in the middle of
          * the range the space bar (about [MAX_RATIO] letters wide) thuds deeper than a letter.
          */
