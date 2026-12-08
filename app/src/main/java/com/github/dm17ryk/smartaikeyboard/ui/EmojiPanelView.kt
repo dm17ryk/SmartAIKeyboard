@@ -1,0 +1,293 @@
+package com.github.dm17ryk.smartaikeyboard.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.GridView
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.emoji.Emoji
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+
+/**
+ * The emoji panel shown in place of the keys: a grid of one category at a time, and a bottom bar
+ * with ABC, the category tabs (recently used first) and Backspace. A long press on an emoji with
+ * skin tones offers them; the chosen tone is remembered for that emoji.
+ */
+@SuppressLint("ViewConstructor")
+class EmojiPanelView(context: Context, private val prefs: EmojiPrefs) : LinearLayout(context) {
+
+    var onEmoji: (String) -> Unit = {}
+    var onBackspace: () -> Unit = {}
+    var onAbc: () -> Unit = {}
+    /** Plays the tap vibration if the keyboard's vibration is on. */
+    var feedback: (View) -> Unit = {}
+
+    private class Cell(val text: String, val emoji: Emoji?)
+
+    private var groups: List<EmojiGroup> = emptyList()
+    private var cells: List<Cell> = emptyList()
+    private var selected = RECENT
+
+    private var textColor = 0xFFE0E0E0.toInt()
+    private var accent = 0xFF4FC3F7.toInt()
+    private var accentText = 0xFF000000.toInt()
+    private var popupColor = 0xFF2A2A2A.toInt()
+    private var popupText = 0xFFFFFFFF.toInt()
+
+    private val adapter = CellAdapter()
+    private val grid = GridView(context).apply {
+        numColumns = GridView.AUTO_FIT
+        columnWidth = dp(CELL_DP)
+        stretchMode = GridView.STRETCH_COLUMN_WIDTH
+        selector = ColorDrawable(Color.TRANSPARENT)
+        isVerticalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        isFocusable = false
+        adapter = this@EmojiPanelView.adapter
+        setOnItemClickListener { _, view, position, _ -> pick(view, cells[position].text) }
+        setOnItemLongClickListener { _, view, position, _ ->
+            val emoji = cells[position].emoji
+            if (emoji == null || emoji.variants.isEmpty()) false else { showTones(view, emoji); true }
+        }
+    }
+    private val empty = TextView(context).apply {
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        text = "Emoji you use will appear here"
+        visibility = GONE
+    }
+
+    private val tabRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val tabs = ArrayList<View>()
+    private val abc = TextView(context).apply {
+        text = "ABC"
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        contentDescription = "Back to letters"
+        setOnClickListener { feedback(it); onAbc() }
+    }
+    private val backspace = ImageView(context).apply {
+        setImageResource(R.drawable.ic_key_backspace)
+        scaleType = ImageView.ScaleType.CENTER
+        contentDescription = "Delete"
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val repeat = object : Runnable {
+        override fun run() { onBackspace(); handler.postDelayed(this, REPEAT_MS) }
+    }
+    private var tonePopup: PopupWindow? = null
+
+    init {
+        orientation = VERTICAL
+        val gridBox = android.widget.FrameLayout(context).apply {
+            addView(grid, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(empty, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        addView(gridBox, LayoutParams(MATCH, 0, 1f))
+        val bar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(abc, LayoutParams(dp(56), MATCH))
+            addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(tabRow, ViewGroup.LayoutParams(WRAP, MATCH))
+            }, LayoutParams(0, MATCH, 1f))
+            addView(backspace, LayoutParams(dp(56), MATCH))
+        }
+        addView(bar, LayoutParams(MATCH, dp(BAR_DP)))
+        setupBackspace()
+    }
+
+    /** The categories to show (loaded off the main thread by the keyboard service). */
+    fun setGroups(list: List<EmojiGroup>) {
+        groups = list
+        tabRow.removeAllViews()
+        tabs.clear()
+        tabs += ImageView(context).apply {
+            setImageResource(R.drawable.ic_tb_recent)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Recently used"
+        }
+        list.forEach { g ->
+            tabs += TextView(context).apply {
+                text = TAB_ICONS[g.name] ?: g.emoji.first().base
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                contentDescription = g.name
+            }
+        }
+        tabs.forEachIndexed { i, tab ->
+            tab.isFocusable = false
+            tab.setOnClickListener { feedback(it); select(i - 1) }
+            tabRow.addView(tab, LayoutParams(dp(44), dp(BAR_DP)))
+        }
+        select(selected.coerceAtMost(groups.size - 1))
+    }
+
+    /** Opens on the recently used emoji, or on the first category when there are none yet. */
+    fun open() = select(if (prefs.recent.isNotEmpty() || groups.isEmpty()) RECENT else 0)
+
+    fun applyTheme(theme: KeyboardTheme) {
+        setBackgroundColor(theme.deck)
+        textColor = theme.stripText
+        accent = theme.accent.top
+        accentText = theme.accent.legend
+        popupColor = theme.popup
+        popupText = theme.popupText
+        abc.setTextColor(textColor)
+        empty.setTextColor(theme.hint)
+        backspace.imageTintList = ColorStateList.valueOf(textColor)
+        refreshTabs()
+        adapter.notifyDataSetChanged()
+    }
+
+    /** Closes the skin-tone popup and stops a held Backspace (when the panel goes away). */
+    fun dismiss() {
+        tonePopup?.dismiss()
+        handler.removeCallbacks(repeat)
+    }
+
+    private fun select(index: Int) {
+        selected = index
+        cells = if (index == RECENT) {
+            prefs.recent.map { Cell(it, null) }
+        } else {
+            groups.getOrNull(index)?.emoji?.map { Cell(prefs.toned(it), it) }.orEmpty()
+        }
+        empty.visibility = if (cells.isEmpty() && index == RECENT) VISIBLE else GONE
+        adapter.notifyDataSetChanged()
+        grid.setSelection(0)
+        refreshTabs()
+    }
+
+    private fun refreshTabs() {
+        tabs.forEachIndexed { i, tab ->
+            val on = i - 1 == selected
+            tab.background = if (on) InsetDrawable(
+                GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accent) }, dp(2), dp(6), dp(2), dp(6),
+            ) else null
+            if (tab is ImageView) tab.imageTintList = ColorStateList.valueOf(if (on) accentText else textColor)
+        }
+    }
+
+    private fun pick(view: View, text: String) {
+        feedback(view)
+        prefs.use(text)
+        onEmoji(text)
+    }
+
+    private fun showTones(anchor: View, emoji: Emoji) {
+        tonePopup?.dismiss()
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(popupColor) }
+        }
+        val popup = PopupWindow(box, WRAP, WRAP, false)
+        // One row for a single tone (plain + 5); two-person emoji get the plain one on top and a 5x5 grid.
+        val rows = if (emoji.variants.size <= TONES) listOf(listOf(emoji.base) + emoji.variants)
+            else listOf(listOf(emoji.base)) + emoji.variants.chunked(TONES)
+        for (items in rows) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+            box.addView(row, LayoutParams(MATCH, WRAP))
+            for (variant in items) row.addView(TextView(context).apply {
+                text = variant
+                gravity = Gravity.CENTER
+                setTextColor(popupText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_SP)
+                setOnClickListener {
+                    prefs.chooseTone(emoji.base, variant)
+                    popup.dismiss()
+                    pick(it, variant)
+                    if (selected != RECENT) select(selected)
+                }
+            }, LayoutParams(dp(CELL_DP), dp(CELL_DP)))
+        }
+        box.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+        val x = ((anchor.width - box.measuredWidth) / 2)
+        popup.isOutsideTouchable = true
+        popup.showAsDropDown(anchor, x, -(anchor.height + box.measuredHeight))
+        tonePopup = popup
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupBackspace() {
+        backspace.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    feedback(v)
+                    onBackspace()
+                    handler.postDelayed(repeat, FIRST_REPEAT_MS)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(repeat)
+            }
+            true
+        }
+    }
+
+    private inner class CellAdapter : BaseAdapter() {
+        override fun getCount() = cells.size
+        override fun getItem(position: Int) = cells[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val tv = convertView as? TextView ?: TextView(context).apply {
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, EMOJI_SP)
+                layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, dp(CELL_DP + 4))
+            }
+            tv.text = cells[position].text
+            tv.setTextColor(textColor) // only text-style symbols take it; color emoji keep their own colors
+            return tv
+        }
+    }
+
+    private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+
+    private companion object {
+        const val RECENT = -1
+        /** Skin tones per row in the tone popup. */
+        const val TONES = 5
+        const val CELL_DP = 44
+        const val BAR_DP = 44
+        const val EMOJI_SP = 26f
+        const val FIRST_REPEAT_MS = 400L
+        const val REPEAT_MS = 60L
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+        /** Tab icons by Unicode group name; an unknown group uses its first emoji. */
+        val TAB_ICONS = mapOf(
+            "Smileys & Emotion" to "😀",
+            "People & Body" to "👋",
+            "Animals & Nature" to "🐻",
+            "Food & Drink" to "🍔",
+            "Travel & Places" to "✈️",
+            "Activities" to "⚽",
+            "Objects" to "💡",
+            "Symbols" to "❤️",
+            "Flags" to "🏁",
+        )
+    }
+}

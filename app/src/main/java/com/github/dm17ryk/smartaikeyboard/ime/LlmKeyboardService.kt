@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -9,6 +10,12 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
+import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
+import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import java.util.concurrent.Executors
@@ -43,6 +50,14 @@ class LlmKeyboardService : InputMethodService() {
     private lateinit var correctors: CorrectorRepository
     private lateinit var session: AutocorrectSession
     private var strip: SuggestionStripView? = null
+
+    // --- toolbar and emoji panel ---
+    private var toolbar: ToolbarView? = null
+    private var emojiPanel: EmojiPanelView? = null
+    private var emojiOpen = false
+    /** Loaded once off the main thread; null until then. */
+    private var emojiGroups: List<EmojiGroup>? = null
+    private val emojiPrefs by lazy { EmojiPrefs(this) }
     /** The word the visible suggestions were computed for; null while they are outdated. */
     private var suggestionsWord: String? = null
     private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
@@ -86,6 +101,15 @@ class LlmKeyboardService : InputMethodService() {
         session = AutocorrectSession(EditorTarget()) { currentCorrector() }
         session.onWordChanged = { showSuggestions(it) }
         requestCorrector()
+        suggestionWorker.execute {
+            val groups = try {
+                EmojiCatalog.load(this)
+            } catch (e: java.io.IOException) {
+                android.util.Log.w(TAG, "emoji list not loaded", e)
+                emptyList()
+            }
+            mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
+        }
     }
 
     override fun onDestroy() {
@@ -100,12 +124,14 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
         super.onWindowHidden()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (!restarting) closeEmoji()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
@@ -178,6 +204,8 @@ class LlmKeyboardService : InputMethodService() {
         dyn.style = style
         inputRoot?.setBackgroundColor(style.theme.deck)
         strip?.applyTheme(style.theme)
+        toolbar?.applyTheme(style.theme)
+        emojiPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -237,12 +265,23 @@ class LlmKeyboardService : InputMethodService() {
         val view = LayoutInflater.from(this).inflate(R.layout.ime_keyboard, null)
         inputRoot = view
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
+        val stripFrame = view.findViewById<FrameLayout>(R.id.suggestion_strip)
+        val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         strip = SuggestionStripView(this).also { s ->
             s.onPick = { item -> onSuggestionPicked(item) }
-            view.findViewById<FrameLayout>(R.id.suggestion_strip).addView(
-                s, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
-            )
+            stripFrame.addView(s, FrameLayout.LayoutParams(fill))
         }
+        toolbar = ToolbarView(this).also { t ->
+            t.onEmoji = { if (emojiOpen) closeEmoji() else openEmoji() }
+            t.onSettings = { openSettings() }
+            t.onHide = { requestHideSelf(0) }
+            t.feedback = { v -> tapFeedback(v) }
+            stripFrame.addView(t, FrameLayout.LayoutParams(fill))
+        }
+        // A new input view starts with its keys; the old panel belonged to the old view.
+        emojiPanel?.dismiss()
+        emojiPanel = null
+        emojiOpen = false
         applyStyle(StylePrefs.load(this))
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
@@ -343,6 +382,12 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun rerender() {
+        // Building the keys replaces the emoji panel.
+        if (emojiOpen) {
+            emojiOpen = false
+            emojiPanel?.dismiss()
+            toolbar?.setEmojiActive(false)
+        }
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         renderCurrentLayout(container)
     }
@@ -395,6 +440,8 @@ class LlmKeyboardService : InputMethodService() {
         val generation = suggestionGeneration.incrementAndGet()
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
+        // The toolbar takes the strip's place whenever there is no word to suggest for.
+        setToolbarShown(emojiOpen || !session.correctionEnabled || word.isEmpty())
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         when {
             !session.correctionEnabled -> s.show(emptyList())
@@ -438,6 +485,63 @@ class LlmKeyboardService : InputMethodService() {
         session.pick(item.text)
     }
 
+    private fun setToolbarShown(shown: Boolean) {
+        toolbar?.visibility = if (shown) View.VISIBLE else View.GONE
+        strip?.visibility = if (shown) View.GONE else View.VISIBLE
+    }
+
+    // ------------------------------------------------------------------ emoji panel
+
+    /** Shows the emoji panel in place of the keys, at the same height. */
+    private fun openEmoji() {
+        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        currentInputConnection?.finishComposingText()
+        session.reset()
+        val height = container.height - container.paddingTop - container.paddingBottom
+        val panel = emojiPanel ?: EmojiPanelView(this, emojiPrefs).also { p ->
+            p.onEmoji = { text -> commitEmoji(text) }
+            p.onBackspace = { handleKeyEvent(DynamicKeyboardView.KeyEvent(special = SpecialKey.DELETE)) }
+            p.onAbc = { closeEmoji() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            emojiGroups?.let { p.setGroups(it) }
+            emojiPanel = p
+        }
+        (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+        container.removeAllViews()
+        val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
+        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
+        panel.open()
+        emojiOpen = true
+        toolbar?.setEmojiActive(true)
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeEmoji() {
+        if (!emojiOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun commitEmoji(text: String) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        lastSpaceAt = 0L
+        ic.commitText(text, 1)
+    }
+
+    private fun openSettings() {
+        requestHideSelf(0)
+        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** The light tap vibration for toolbar and panel buttons, when the keyboard vibrates at all. */
+    private fun tapFeedback(v: View) {
+        if (dyn.hapticsEnabled && dyn.style.hapticPct > 0) v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
     /** Routes the session's edits to the focused editor. */
     private inner class EditorTarget : TextTarget {
         override fun setComposing(text: CharSequence) { currentInputConnection?.setComposingText(text, 1) }
@@ -464,6 +568,9 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     companion object {
+        private const val TAG = "LlmKeyboardService"
+        /** Emoji panel height if the keys have not been measured yet. */
+        private const val EMOJI_PANEL_DP = 260
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor Backspace-slide looks at for one word. */
