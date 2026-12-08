@@ -1,0 +1,68 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.text.InputType
+import android.util.TypedValue
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.pm.PackageInfoCompat
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+
+/**
+ * Debug mode: typing logs go to the private debug repository, and new development builds are
+ * installed from it. Both need a GitHub token limited to that repository.
+ */
+fun debugPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val prefs = DebugPrefs(ctx)
+    val token = EditText(ctx).apply {
+        hint = "GitHub token"
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        setText(prefs.token)
+    }
+    val status = TextView(ctx).apply {
+        text = prefs.status
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(0, ctx.dp(6), 0, 0)
+    }
+    fun show(msg: String) = ctx.runOnUiThread { status.text = msg }
+    val root = ctx.column {
+        addView(ctx.section("Debug"))
+        addView(ctx.note(
+            "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
+                "and the text of the field when you close the keyboard, and sends it to the developer's private " +
+                "repository. Never in password fields. Updates come from the same place."
+        ))
+        addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
+        addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(ctx.row(
+            ctx.button("Save token") { prefs.token = token.text.toString(); show("Token saved") },
+            ctx.button("Send logs") { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } },
+        ))
+        addView(ctx.row(
+            ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
+        ))
+        addView(status)
+    }
+    return PageContent(root)
+}
+
+fun aboutPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    val build = PackageInfoCompat.getLongVersionCode(info)
+    val root = ctx.column {
+        addView(ctx.section("Smart AI Keyboard"))
+        addView(TextView(ctx).apply {
+            text = "Version ${info.versionName}\nBuild $build"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextIsSelectable(true)
+        })
+        addView(ctx.note("A keyboard for English, Russian and Hebrew that corrects and learns on the phone."))
+    }
+    return PageContent(root)
+}

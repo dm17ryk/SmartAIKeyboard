@@ -1,0 +1,49 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.view.View
+import androidx.appcompat.app.AppCompatActivity
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+
+/**
+ * The settings categories, in the order the home list shows them. [preview] says whether the live
+ * keyboard stays pinned under the page (pages that change how the keyboard looks or feels).
+ */
+enum class SettingsPage(val glyph: String, val title: String, val description: String, val preview: Boolean) {
+    THEMES("🎨", "Themes", "Color themes, in collections", true),
+    KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true),
+    LIGHTS("💡", "Lights", "Lighting effects under the keys", true),
+    VIBRATION("📳", "Vibration", "How strongly the keys vibrate", true),
+    TYPING("✍️", "Typing", "Capitals, double-space period, cursor control, key preview", true),
+    AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),
+    DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
+    DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
+    ABOUT("ℹ️", "About", "Version and build", false);
+
+    companion object {
+        fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/** What a page needs from the settings screen. */
+interface SettingsHost {
+    val activity: AppCompatActivity
+    val style: KeyboardStyle
+    /** Saves [newStyle] and redraws the live keyboard. */
+    fun update(newStyle: KeyboardStyle)
+}
+
+/** A built page: its views, and how it follows a style change (to re-mark the chosen card, ...). */
+class PageContent(val root: View, val onStyle: (KeyboardStyle) -> Unit = {})
+
+/** Builds the body of [page]. */
+fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page) {
+    SettingsPage.THEMES -> themesPage(host)
+    SettingsPage.KEYS -> keysPage(host)
+    SettingsPage.LIGHTS -> lightsPage(host)
+    SettingsPage.VIBRATION -> vibrationPage(host)
+    SettingsPage.TYPING -> typingPage(host)
+    SettingsPage.AUTOCORRECT -> autocorrectPage(host)
+    SettingsPage.DICTIONARY -> dictionaryPage(host)
+    SettingsPage.DEBUG -> debugPage(host)
+    SettingsPage.ABOUT -> aboutPage(host)
+}
