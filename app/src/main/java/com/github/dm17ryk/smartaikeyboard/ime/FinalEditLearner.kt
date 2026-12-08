@@ -85,21 +85,24 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
 
         val typedTokens = ArrayList<Pair<String, Entry>>() // (committed token, its entry)
         for (e in entries) tokens(e.word.committed).forEach { typedTokens += it to e }
-        val finalTokens = tokens(finalText).takeLast(MAX_FINAL_TOKENS)
+        val finalWithContext = tokensWithContext(finalText, last = MAX_FINAL_TOKENS)
+        val finalTokens = finalWithContext.map { it.first }
         if (typedTokens.isEmpty() || finalTokens.isEmpty()) return
+        /** The context the keyboard asks the corrector with when this word is typed. */
+        fun previousOf(fi: Int): String? = finalWithContext[fi].second
 
         val matches = align(typedTokens.map { it.first }, finalTokens)
         for ((ti, fi) in matches) {
             val entry = typedTokens[ti].second
             val model = entry.corrector.personal ?: continue
-            keep(entry, finalTokens[fi], finalTokens.getOrNull(fi - 1) ?: BigramModel.START, model)
+            keep(entry, finalTokens[fi], previousOf(fi), model)
             changed += model
         }
         val replaced = replacements(matches, typedTokens.size, finalTokens.size)
         for ((ti, fi) in replaced) {
             val (token, entry) = typedTokens[ti]
             val model = entry.corrector.personal ?: continue
-            if (fix(entry, token, finalTokens[fi], finalTokens.getOrNull(fi - 1) ?: BigramModel.START, model)) changed += model
+            if (fix(entry, token, finalTokens[fi], previousOf(fi), model, learnPair = true)) changed += model
         }
         // Deleted and typed again: the typo is gone from the text, its retyped form right after it stayed.
         val handled = matches.mapTo(HashSet()) { it.first } + replaced.map { it.first }
@@ -108,13 +111,16 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
             if (ti in handled) continue
             val (token, entry) = typedTokens[ti]
             val model = entry.corrector.personal ?: continue
+            val typed = entry.word.typed.lowercase()
             val retyped = (ti + 1..minOf(ti + MAX_GAP, typedTokens.lastIndex)).firstOrNull { tj ->
-                val fi = finalOf[tj]
-                typedTokens[tj].second !== entry && fi != null && isClose(entry.word.typed.lowercase(), finalTokens[fi])
+                val fi = finalOf[tj] ?: return@firstOrNull false
+                val final = finalTokens[fi]
+                // A typo fixed by retyping, or a correction reverted by typing the original again.
+                typedTokens[tj].second !== entry && (isClose(typed, final) || (entry.word.corrected && final == typed))
             } ?: continue
             val fi = finalOf.getValue(retyped)
             // The retyped word was already counted as kept.
-            if (fix(entry, token, finalTokens[fi], previous = null, model = model)) changed += model
+            if (fix(entry, token, finalTokens[fi], previous = null, model = model, learnPair = false)) changed += model
         }
         changed.forEach(onModelChanged)
     }
@@ -124,7 +130,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         corrector()?.takeIf { it !== entry.corrector && it.personal === entry.corrector.personal } ?: entry.corrector
 
     /** A word the user kept. */
-    private fun keep(entry: Entry, word: String, previous: String, model: PersonalModel) {
+    private fun keep(entry: Entry, word: String, previous: String?, model: PersonalModel) {
         val w = entry.word
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
@@ -144,15 +150,15 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
 
     /**
      * The user replaced [token] (from [entry]) with [final]; returns whether anything was learned.
-     * [previous] null: [final] was already counted as a kept word.
+     * [learnPair] false: [final] was already counted as a kept word.
      */
-    private fun fix(entry: Entry, token: String, final: String, previous: String?, model: PersonalModel): Boolean {
+    private fun fix(entry: Entry, token: String, final: String, previous: String?, model: PersonalModel, learnPair: Boolean): Boolean {
         val w = entry.word
         if (w.committed.contains(' ') || w.typed.contains(' ')) return false // splits and merges
         val typed = w.typed.lowercase()
         if (!isClose(typed, final) && !isClose(token, final)) return false // rewritten, not fixed
         val c = dictionaryOf(entry)
-        if (previous != null) model.learnWord(previous, final)
+        if (learnPair) model.learnWord(previous, final)
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
             model.learnRejectedCorrection()
@@ -172,12 +178,25 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         private const val MAX_JOURNAL = 300
         private const val MAX_FINAL_TOKENS = 600
         private const val MAX_GAP = 3
+        /** How far back the word before a token is looked for (longer words count as cut off). */
+        private const val CONTEXT_WINDOW = 64
         /** An unknown word kept as typed this many times becomes one of the user's words. */
         const val AUTO_LEARN_COUNT = 3.0
 
         private val WORD = Regex("[\\p{L}'${AutocorrectSession.HEBREW_MARKS}]+")
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
+
+        /**
+         * The words of [text], each with the context the keyboard would have passed to the corrector
+         * when it was typed: [BigramModel.START] after a sentence end, null after a comma or a symbol.
+         */
+        internal fun tokensWithContext(text: String, last: Int = Int.MAX_VALUE): List<Pair<String, String?>> =
+            WORD.findAll(text).toList().takeLast(last).map { m ->
+                val from = maxOf(0, m.range.first - CONTEXT_WINDOW)
+                val previous = AutocorrectSession.previousWordOf(text.substring(from, m.range.first), atFieldStart = from == 0)
+                m.value.lowercase() to previous?.let { if (it == BigramModel.START) it else it.lowercase() }
+            }
 
         /** Longest common subsequence of the two token lists: pairs of matching indexes, in order. */
         internal fun align(a: List<String>, b: List<String>): List<Pair<Int, Int>> {

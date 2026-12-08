@@ -172,8 +172,12 @@ class Corrector(
         val typedScore = outOfDictionaryScore(lower) +
             (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
         val boldness = me?.boldness ?: 0.0
+        // A word only the user's dictionary has (perhaps learned on its own after being kept a few
+        // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
+        val disowned = known && lexicon.rank(lower) == null && me != null &&
+            me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val auto = when {
-            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
+            !known || disowned -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->

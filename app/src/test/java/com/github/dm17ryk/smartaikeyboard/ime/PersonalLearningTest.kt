@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
@@ -86,9 +87,47 @@ class PersonalLearningTest {
     fun `kept words count as the user's words and pairs`() {
         commit("клод")
         commit("ты")
-        learner.finish("Клод, ты видишь?")
+        learner.finish("Клод ты видишь?")
         assertEquals(1.0, model.wordCount("ты"), 0.0)
         assertTrue(model.pairBonus("клод", "ты") > 0)
+    }
+
+    @Test
+    fun `word pairs are learned with the context the keyboard asks with`() {
+        commit("да")
+        commit("привет")
+        commit("клод")
+        commit("ты")
+        learner.finish("Да. Привет, клод ты")
+        assertTrue(model.pairBonus(BigramModel.START, "привет") > 0) // after a sentence end
+        assertEquals(0.0, model.pairBonus("да", "привет"), 0.0)
+        assertEquals(0.0, model.pairBonus("привет", "клод"), 0.0) // after a comma the context is unknown
+        assertTrue(model.pairBonus("клод", "ты") > 0)
+    }
+
+    @Test
+    fun `a correction deleted and the original typed again counts as reverted`() {
+        commit("привкт", "привет", corrected = true)
+        commit("привкт")
+        learner.finish("привкт")
+        assertTrue(model.boldness < 0)
+        assertTrue(ru.isKnown("привкт"))
+    }
+
+    @Test
+    fun `a typo learned as a word is still fixed once the user keeps fixing it`() {
+        repeat(3) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не коччит")
+        }
+        assertTrue(ru.isKnown("коччит"))
+        repeat(4) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        assertEquals("косячит", ru.correct("коччит", "не").autoCorrection)
     }
 
     @Test
