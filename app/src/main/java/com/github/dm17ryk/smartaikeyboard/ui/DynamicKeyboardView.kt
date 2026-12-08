@@ -207,7 +207,8 @@ class DynamicKeyboardView(
         val cp = alt.codePointCount(0, alt.length)
         if (cp == 1) {
             val ch = alt.codePointAt(0)
-            if (Character.isLetter(ch)) return toUpper(alt)
+            // ß has no single capital (it would become "SS"): keep such letters as they are.
+            if (Character.isLetter(ch)) return toUpper(alt).takeIf { it.codePointCount(0, it.length) == 1 } ?: alt
         }
         return alt
     }
@@ -220,6 +221,9 @@ class DynamicKeyboardView(
         container.removeAllViews()
         root = null
         root = container
+        // Keys sit where the layout file puts them on screen, in every locale: an RTL system
+        // language must not mirror the rows, the corner hints or the popups anchored to keys.
+        container.layoutDirection = View.LAYOUT_DIRECTION_LTR
         letterViews.clear()
         specialTextButtons.clear()
         specialIconButtons.clear()

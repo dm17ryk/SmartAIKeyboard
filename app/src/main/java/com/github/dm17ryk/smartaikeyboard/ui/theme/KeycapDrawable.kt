@@ -121,7 +121,11 @@ class KeycapDrawable(
     fun restingFace(out: RectF) {
         val saved = press
         press = 0f
-        if (mechanical && !morph) {
+        if (morph) {
+            val b = bounds
+            val m = MORPH_MARGIN_DP * density
+            face.set(b.left + m, b.top + m, b.right - m, b.bottom - m) // as drawMorph draws it
+        } else if (mechanical) {
             mechanicalGeometry()
         } else {
             val b = bounds
