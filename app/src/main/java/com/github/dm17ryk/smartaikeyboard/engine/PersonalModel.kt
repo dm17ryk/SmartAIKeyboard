@@ -110,9 +110,18 @@ class PersonalModel(val lang: String) {
         touches[ch] = doubleArrayOf(old[0] * keep + 1, old[1] * keep + touch.dx, old[2] * keep + touch.dy)
     }
 
-    /** The user undid or reverted an auto-correction. */
-    fun learnRejectedCorrection() {
+    /**
+     * The user undid or reverted an auto-correction of [typed] to [corrected]: the keyboard becomes
+     * gentler, and a learned habit of that fix is forgotten, so it does not come back on its own.
+     */
+    fun learnRejectedCorrection(typed: String? = null, corrected: String? = null) {
         boldness = (boldness - BOLDNESS_DOWN).coerceAtLeast(MIN_BOLDNESS)
+        if (typed != null && corrected != null) forgetFix(typed, corrected)
+    }
+
+    private fun forgetFix(typed: String, intended: String) {
+        fixes.remove(pairKey(typed, intended))
+        fixTargets.computeIfPresent(typed) { _, targets -> (targets - intended).ifEmpty { null } }
     }
 
     /** The user had to fix a typo the keyboard left alone. */

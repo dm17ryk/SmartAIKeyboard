@@ -176,10 +176,19 @@ class AutocorrectSession(
         }
     }
 
-    /** The cursor moved or the field changed: forget everything about the current word. */
+    /**
+     * The cursor moved or the field changed: forget everything about the current word. The word
+     * stays in the editor as typed, so it is reported as committed (for learning) like any other.
+     */
     fun reset() {
         spaceDue = false
-        if (word.isNotEmpty()) target.finishComposing()
+        if (word.isNotEmpty()) {
+            target.finishComposing()
+            val typed = currentWord
+            if (correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }) {
+                onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList()))
+            }
+        }
         word.setLength(0)
         touches.clear()
         previousWords = emptyList()

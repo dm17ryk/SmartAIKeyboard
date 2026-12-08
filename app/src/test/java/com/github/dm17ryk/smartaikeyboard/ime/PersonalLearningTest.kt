@@ -209,4 +209,46 @@ class PersonalLearningTest {
         assertEquals(0.2, loaded.touchOffset('т')!!.first, 0.001)
         assertNotEquals(1.0, loaded.confusionFactor('ы', 'в'))
     }
+
+    @Test
+    fun `undoing a correction the user made a habit of forgets the habit`() {
+        repeat(2) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        assertEquals("косячит", ru.correct("коччит", "не").autoCorrection)
+        commit("коччит", "косячит", corrected = true)
+        learner.onUndone("коччит")
+        ru.addUserWord("коччит") // what the session does on undo
+        assertNull(ru.correct("коччит", "не").autoCorrection)
+    }
+
+    @Test
+    fun `the word still being typed when the field closes is journaled`() {
+        val editor = object : TextTarget {
+            override fun setComposing(text: CharSequence) {}
+            override fun commit(text: CharSequence) {}
+            override fun finishComposing() {}
+            override fun deleteBefore(count: Int) {}
+            override fun textBefore(count: Int): CharSequence = ""
+        }
+        val session = AutocorrectSession(editor) { ru }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        "да".forEach { session.onLetter(it.toString(), Touch(0f, 0f)) }
+        session.reset()
+        assertEquals(listOf("да"), got.map { it.committed })
+    }
+
+    @Test
+    fun `a contraction typed as it is is not taken for a fix`() {
+        val en = TestData.corrector("en").also { it.personal = PersonalModel("en") }
+        val enLearner = FinalEditLearner { en }
+        // The keyboard journals "it"; the apostrophe is a separator and "s" is attached to it.
+        enLearner.onCommitted(CommittedWord("it", "it", false, null))
+        enLearner.finish("it's")
+        assertTrue(en.personal!!.fixesOf("it").isEmpty())
+        assertEquals(0.0, en.personal!!.boldness, 0.0)
+    }
 }

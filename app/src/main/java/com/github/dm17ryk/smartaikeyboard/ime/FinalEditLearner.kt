@@ -44,7 +44,11 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
     /** Called with each model that changed, to save it. */
     var onModelChanged: (PersonalModel) -> Unit = {}
 
-    private class Entry(val word: CommittedWord, val corrector: Corrector)
+    /**
+     * A journaled word with the model of its language. Only the model is kept, not the corrector:
+     * a corrector holds a whole dictionary, and a language switch builds a new one.
+     */
+    private class Entry(val word: CommittedWord, val model: PersonalModel)
 
     private val journal = ArrayList<Entry>()
 
@@ -52,11 +56,11 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
 
     fun onCommitted(w: CommittedWord) {
         if (!enabled) return
-        val c = corrector() ?: return
+        val model = corrector()?.personal ?: return
         repeat(minOf(w.replaces, journal.size)) { journal.removeAt(journal.lastIndex) }
-        journal += Entry(w, c)
+        journal += Entry(w, model)
         if (w.picked && w.typed.lowercase() != w.committed.lowercase() && !w.committed.contains(' ')) {
-            c.personal?.learnFix(w.typed.lowercase(), w.committed.lowercase())
+            model.learnFix(w.typed.lowercase(), w.committed.lowercase())
         }
         if (journal.size > MAX_JOURNAL) journal.removeAt(0)
     }
@@ -65,9 +69,9 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
     fun onUndone(restored: String) {
         if (!enabled) return
         val last = journal.removeLastOrNull() ?: return
-        last.corrector.personal?.learnRejectedCorrection()
+        last.model.learnRejectedCorrection(last.word.typed.lowercase(), last.word.committed.lowercase())
         restored.split(' ').filter { it.isNotEmpty() }.forEach { token ->
-            journal += Entry(CommittedWord(token, token, corrected = false, touches = null), last.corrector)
+            journal += Entry(CommittedWord(token, token, corrected = false, touches = null), last.model)
         }
         trace("learn_undo", listOf("restored" to restored))
     }
@@ -94,14 +98,14 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val matches = align(typedTokens.map { it.first }, finalTokens)
         for ((ti, fi) in matches) {
             val entry = typedTokens[ti].second
-            val model = entry.corrector.personal ?: continue
+            val model = entry.model
             keep(entry, finalTokens[fi], previousOf(fi), model)
             changed += model
         }
         val replaced = replacements(matches, typedTokens.size, finalTokens.size)
         for ((ti, fi) in replaced) {
             val (token, entry) = typedTokens[ti]
-            val model = entry.corrector.personal ?: continue
+            val model = entry.model
             if (fix(entry, token, finalTokens[fi], previousOf(fi), model, learnPair = true)) changed += model
         }
         // Deleted and typed again: the typo is gone from the text, its retyped form right after it stayed.
@@ -110,7 +114,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         for (ti in typedTokens.indices) {
             if (ti in handled) continue
             val (token, entry) = typedTokens[ti]
-            val model = entry.corrector.personal ?: continue
+            val model = entry.model
             val typed = entry.word.typed.lowercase()
             val retyped = (ti + 1..minOf(ti + MAX_GAP, typedTokens.lastIndex)).firstOrNull { tj ->
                 val fi = finalOf[tj] ?: return@firstOrNull false
@@ -125,9 +129,11 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         changed.forEach(onModelChanged)
     }
 
-    /** Where to add a word for [entry]: the live corrector of its language, if it was rebuilt since. */
-    private fun dictionaryOf(entry: Entry): Corrector =
-        corrector()?.takeIf { it !== entry.corrector && it.personal === entry.corrector.personal } ?: entry.corrector
+    /**
+     * The dictionary of [entry]'s language: the live corrector, when it is of that language (each
+     * language has one model). Null after a switch to another language: words are then not added.
+     */
+    private fun dictionaryOf(entry: Entry): Corrector? = corrector()?.takeIf { it.personal === entry.model }
 
     /** A word the user kept. */
     private fun keep(entry: Entry, word: String, previous: String?, model: PersonalModel) {
@@ -135,7 +141,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
         if (w.corrected || w.picked || typed != word) return
-        val c = dictionaryOf(entry)
+        val c = dictionaryOf(entry) ?: return
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
             val touches = w.touches
@@ -161,14 +167,14 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         if (learnPair) model.learnWord(previous, final)
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
-            model.learnRejectedCorrection()
-            c.addUserWord(final)
+            model.learnRejectedCorrection(typed, token)
+            c?.addUserWord(final)
             trace("learn_revert", listOf("typed" to typed, "corrected" to token))
         } else {
             model.learnFix(typed, final)
             // The keyboard left a typo alone: it should have been bolder.
             if (!w.corrected && !w.picked) model.learnMissedCorrection()
-            if (!c.isKnown(final)) c.addUserWord(final)
+            if (c != null && !c.isKnown(final)) c.addUserWord(final)
             trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected))
         }
         return true
@@ -183,7 +189,8 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         /** An unknown word kept as typed this many times becomes one of the user's words. */
         const val AUTO_LEARN_COUNT = 3.0
 
-        private val WORD = Regex("[\\p{L}'${AutocorrectSession.HEBREW_MARKS}]+")
+        /** Letters and Hebrew marks; an apostrophe splits words, as it does while typing ("it's" = "it" + "s"). */
+        private val WORD = Regex("[\\p{L}${AutocorrectSession.HEBREW_MARKS}]+")
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
 

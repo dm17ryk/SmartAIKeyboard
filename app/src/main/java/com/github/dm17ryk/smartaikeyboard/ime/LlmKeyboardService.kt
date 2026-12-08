@@ -138,6 +138,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        session.reset() // the word being typed stays as typed and joins the journal
         takeFieldSnapshot()
         logFieldText("hidden")
         learner.finish(fieldText)
@@ -272,10 +273,10 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        session.reset() // the word being typed stays as typed and joins the journal
         takeFieldSnapshot()
         learner.finish(fieldText)
         fieldText = null
-        session.reset()
         super.onFinishInput()
     }
 
