@@ -8,6 +8,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.pm.PackageInfoCompat
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
@@ -56,7 +57,7 @@ fun aboutPage(host: SettingsHost): PageContent {
     val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
     val build = PackageInfoCompat.getLongVersionCode(info)
     val root = ctx.column {
-        addView(ctx.section("Typegrain"))
+        addView(ctx.section(ctx.getString(R.string.app_name)))
         addView(TextView(ctx).apply {
             text = "Version ${info.versionName}\nBuild $build"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)

@@ -12,7 +12,7 @@ DIRTY=$(git status --porcelain --untracked-files=no | head -c1)
 NAME="dev-$CODE-$SHA${DIRTY:+-dirty}"
 ./gradlew --console=plain -q assembleDebug -PversionCode="$CODE" -PversionName="$NAME"
 APK=app/build/outputs/apk/debug/app-debug.apk
-cp "$APK" "app/build/typegrain-$NAME.apk"
+cp "$APK" "app/build/Typegrain-$NAME.apk"
 # Marked latest unless a higher build (e.g. CI's) is already out.
-bash tools/dev_release.sh publish "$REPO" "$CODE" "app/build/typegrain-$NAME.apk" "$NAME" \
+bash tools/dev_release.sh publish "$REPO" "$CODE" "app/build/Typegrain-$NAME.apk" "$NAME" \
   "Branch $BRANCH, commit $SHA${DIRTY:+ (with uncommitted changes)}"
