@@ -67,7 +67,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          apk="SmartAIKeyboard-$VERSION.apk"
+          apk="Typegrain-$VERSION.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256sum "$apk" > "$apk.sha256"
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
