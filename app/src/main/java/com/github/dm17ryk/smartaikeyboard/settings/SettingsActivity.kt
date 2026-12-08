@@ -56,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DebugLog.ensureInit(this) // the keyboard service may not have started in this process yet
         style = StylePrefs.load(this)
 
         val page = LinearLayout(this).apply {

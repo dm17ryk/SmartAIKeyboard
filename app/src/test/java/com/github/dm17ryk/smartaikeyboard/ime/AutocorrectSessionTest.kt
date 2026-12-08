@@ -96,6 +96,16 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `undo in a private field restores the word without learning it`() {
+        session.learningEnabled = false
+        type("спасибл ")
+        assertEquals("спасибо ", editor.toString())
+        backspace()
+        assertEquals("спасибл", editor.toString())
+        assertFalse(ru.isKnown("спасибл"))
+    }
+
+    @Test
     fun `a cursor move forgets the pending undo`() {
         type("привкт ")
         assertTrue(session.hasPendingEdit)

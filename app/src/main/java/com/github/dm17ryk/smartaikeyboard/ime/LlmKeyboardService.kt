@@ -218,9 +218,10 @@ class LlmKeyboardService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         session.reset()
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
-        // Never record what is typed in password and private fields.
-        DebugLog.paused = !session.correctionEnabled ||
-            (attribute != null && attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        // Never learn from or record what is typed in password and private fields.
+        session.learningEnabled = session.correctionEnabled &&
+            (attribute == null || attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0)
+        DebugLog.paused = !session.learningEnabled
         DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
     }
 
@@ -508,7 +509,7 @@ class LlmKeyboardService : InputMethodService() {
         // A tap on suggestions computed for an older word would replace letters typed since.
         if (suggestionsWord != typed) return
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
-        if (item.text == typed) currentCorrector()?.addUserWord(typed)
+        if (item.text == typed && session.learningEnabled) currentCorrector()?.addUserWord(typed)
         DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
         session.pick(item.text)
     }

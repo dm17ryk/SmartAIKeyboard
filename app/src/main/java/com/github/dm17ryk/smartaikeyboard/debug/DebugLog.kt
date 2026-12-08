@@ -69,6 +69,11 @@ object DebugLog {
         enabled = DebugPrefs(context).enabled
     }
 
+    /** Finds the log directory when nothing in this process has called [init] yet (e.g. Settings alone). */
+    fun ensureInit(context: Context) {
+        if (dir == null) init(context)
+    }
+
     fun setEnabled(context: Context, on: Boolean) {
         DebugPrefs(context).enabled = on
         if (dir == null) init(context)

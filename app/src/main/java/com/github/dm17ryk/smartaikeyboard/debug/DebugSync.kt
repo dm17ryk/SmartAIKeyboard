@@ -63,25 +63,40 @@ object DebugSync {
     private fun upload(context: Context): String {
         val prefs = DebugPrefs(context)
         val token = prefs.token.ifEmpty { return report(prefs, "No GitHub token") }
+        DebugLog.ensureInit(context)
         val files = DebugLog.closeAndList()
         if (files.isEmpty()) return report(prefs, "No new logs")
         val device = Build.MODEL.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         var sent = 0
         for (file in files) {
-            val body = JSONObject()
-                .put("message", "log ${file.name}")
-                .put("content", Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
             val code = try {
-                request("PUT", "$API/contents/logs/$device/$day/${file.name}", token, body.toString()).first
+                putFile("$API/contents/logs/$device/$day/${file.name}", token, file)
             } catch (e: IOException) {
                 Log.w(TAG, "upload failed", e)
+                return report(prefs, "Sent $sent of ${files.size} logs: ${e.message}")
+            } catch (e: org.json.JSONException) {
                 return report(prefs, "Sent $sent of ${files.size} logs: ${e.message}")
             }
             if (code == 201 || code == 200) { file.delete(); sent++ }
             else return report(prefs, "Sent $sent of ${files.size} logs: GitHub answered $code")
         }
         return report(prefs, "Sent $sent logs")
+    }
+
+    /**
+     * Stores [file] at [url]. When a file is already there (an earlier upload whose answer was lost),
+     * it is replaced with the local copy, which GitHub accepts only together with its current sha.
+     */
+    private fun putFile(url: String, token: String, file: File): Int {
+        val content = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+        val body = JSONObject().put("message", "log ${file.name}").put("content", content)
+        val code = request("PUT", url, token, body.toString()).first
+        if (code != 422) return code
+        val (getCode, existing) = request("GET", url, token)
+        if (getCode != 200) return code
+        body.put("sha", JSONObject(existing).getString("sha"))
+        return request("PUT", url, token, body.toString()).first
     }
 
     /** Installs the newest `dev-N` release when N is above the installed version. */

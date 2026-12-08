@@ -30,6 +30,9 @@ class AutocorrectSession(
     /** False in password, e-mail, URL and similar fields: type exactly what was pressed. */
     var correctionEnabled: Boolean = true
 
+    /** False in private (incognito) fields: nothing typed there is learned or remembered. */
+    var learningEnabled: Boolean = true
+
     /** Receives every decision (debug mode): an event name and its fields. */
     var trace: (event: String, fields: List<Pair<String, Any?>>) -> Unit = { _, _ -> }
 
@@ -137,7 +140,7 @@ class AutocorrectSession(
             target.deleteBefore(u.committed.length)
             target.commit(u.original)
             trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learned" to u.learnWord))
-            u.learnWord?.let { corrector()?.addUserWord(it) }
+            if (learningEnabled) u.learnWord?.let { corrector()?.addUserWord(it) }
             return
         }
         deleteOne()
