@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -13,6 +14,8 @@ import kotlin.math.roundToInt
  * one when it comes back up, both stronger for bigger keys (a space bar thuds, a letter ticks).
  */
 class KeyHaptics(context: Context) {
+
+    private val resolver = context.contentResolver
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -47,8 +50,16 @@ class KeyHaptics(context: Context) {
         if (scale > 0f) play(down = false, scale)
     }
 
+    /**
+     * The phone's own "touch vibration" switch. performHapticFeedback() obeys it by itself, but
+     * direct vibrator calls do not on every Android version, so check it here (Settings caches it).
+     */
+    private fun systemAllows(): Boolean =
+        Settings.System.getInt(resolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
+
     private fun play(down: Boolean, scale: Float) {
         val v = vibrator ?: return
+        if (!systemAllows()) return
         try {
             if (primitives && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val primitive = if (down) VibrationEffect.Composition.PRIMITIVE_CLICK else VibrationEffect.Composition.PRIMITIVE_TICK
