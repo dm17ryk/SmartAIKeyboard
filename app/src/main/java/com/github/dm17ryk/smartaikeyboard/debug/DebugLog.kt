@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 
 /** Debug-mode settings, kept apart from the keyboard style. */
 class DebugPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("debug", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** Debug mode: log keys, corrections and engine decisions, and send them to the debug repository. */
     var enabled: Boolean
@@ -37,12 +37,14 @@ class DebugPrefs(context: Context) {
         get() = prefs.getString(KEY_STATUS, "").orEmpty()
         set(v) = prefs.edit().putString(KEY_STATUS, v).apply()
 
-    private companion object {
-        const val KEY_ENABLED = "enabled"
-        const val KEY_TOKEN = "token"
-        const val KEY_LAST_UPLOAD = "last_upload"
-        const val KEY_LAST_CHECK = "last_check"
-        const val KEY_STATUS = "status"
+    companion object {
+        /** Shared-preferences file name; holds the token, so it is excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
+        const val FILE = "debug"
+        private const val KEY_ENABLED = "enabled"
+        private const val KEY_TOKEN = "token"
+        private const val KEY_LAST_UPLOAD = "last_upload"
+        private const val KEY_LAST_CHECK = "last_check"
+        private const val KEY_STATUS = "status"
     }
 }
 
@@ -53,6 +55,8 @@ class DebugPrefs(context: Context) {
  */
 object DebugLog {
     private const val TAG = "DebugLog"
+    /** Folder under filesDir for the logs; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
+    const val DIR = "debug"
     /** A file is closed and queued for upload once it grows past this size. */
     private const val MAX_FILE_BYTES = 256 * 1024
 
@@ -65,7 +69,7 @@ object DebugLog {
     private var current: File? = null // touched only on the writer thread
 
     fun init(context: Context) {
-        dir = File(context.filesDir, "debug/pending").apply { mkdirs() }
+        dir = File(File(context.filesDir, DIR), "pending").apply { mkdirs() }
         enabled = DebugPrefs(context).enabled
     }
 
