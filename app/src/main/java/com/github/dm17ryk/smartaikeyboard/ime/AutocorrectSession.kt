@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.Touch
 
 /** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
 interface TextTarget {
@@ -39,12 +40,20 @@ class AutocorrectSession(
     /** Called whenever the word being typed changes (empty string = no word). */
     var onWordChanged: (String) -> Unit = {}
 
+    /** Every word the keyboard put into the editor, for learning from what the user keeps or fixes. */
+    var onCommitted: (CommittedWord) -> Unit = {}
+
+    /** The last auto-correction was undone: [restored] is what the user had typed. */
+    var onUndone: (restored: String) -> Unit = {}
+
     private data class Undo(val committed: String, val original: String, val learnWord: String?)
 
     /** A finished word followed by exactly one space: what was typed and what ended up in the editor. */
     private data class Previous(val typed: String, val committed: String)
 
     private val word = StringBuilder()
+    /** Where each letter of [word] was touched; null for letters that came without a touch. */
+    private val touches = ArrayList<Touch?>()
     /** Up to two previous words, each followed by exactly one space, with nothing else typed since. */
     private var previousWords: List<Previous> = emptyList()
     private var undo: Undo? = null
@@ -57,6 +66,9 @@ class AutocorrectSession(
     private var spaceDue = false
 
     val currentWord: String get() = word.toString()
+
+    /** A copy of where each letter of the current word was touched (the corrector's input with it). */
+    fun currentTouches(): List<Touch?> = touches.toList()
 
     /**
      * True while the keyboard relies on the cursor staying where it left it: a backspace may still
@@ -83,7 +95,7 @@ class AutocorrectSession(
         return previousWordOf(before.substring(0, before.length - typed.length), atFieldStart)
     }
 
-    fun onLetter(text: String) {
+    fun onLetter(text: String, touch: Touch? = null) {
         undo = null
         if (spaceDue && word.isEmpty()) {
             target.commit(" ")
@@ -92,6 +104,7 @@ class AutocorrectSession(
         spaceDue = false
         if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE || it in HEBREW_MARKS } == true
         word.append(text)
+        repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
         target.setComposing(word)
         onWordChanged(currentWord)
     }
@@ -129,6 +142,7 @@ class AutocorrectSession(
         spaceDue = false
         if (word.isNotEmpty()) {
             word.setLength(word.length - 1)
+            if (touches.isNotEmpty()) touches.removeAt(touches.lastIndex)
             target.setComposing(word)
             onWordChanged(currentWord)
             return
@@ -141,6 +155,7 @@ class AutocorrectSession(
             target.commit(u.original)
             trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learned" to u.learnWord))
             if (learningEnabled) u.learnWord?.let { corrector()?.addUserWord(it) }
+            onUndone(u.original)
             return
         }
         deleteOne()
@@ -148,18 +163,34 @@ class AutocorrectSession(
 
     /** The user tapped a suggestion: it replaces the word being typed. */
     fun pick(suggestion: String) {
+        val typed = currentWord
+        val touched = touches.toList()
         word.setLength(0)
+        touches.clear()
         target.commit("$suggestion ")
         previousWords = emptyList()
         undo = null
         onWordChanged("")
+        if (correctionEnabled && typed.isNotEmpty()) {
+            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true))
+        }
     }
 
-    /** The cursor moved or the field changed: forget everything about the current word. */
+    /**
+     * The cursor moved or the field changed: forget everything about the current word. The word
+     * stays in the editor as typed, so it is reported as committed (for learning) like any other.
+     */
     fun reset() {
         spaceDue = false
-        if (word.isNotEmpty()) target.finishComposing()
+        if (word.isNotEmpty()) {
+            target.finishComposing()
+            val typed = currentWord
+            if (correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }) {
+                onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList()))
+            }
+        }
         word.setLength(0)
+        touches.clear()
         previousWords = emptyList()
         undo = null
         onWordChanged("")
@@ -176,14 +207,16 @@ class AutocorrectSession(
         // Acronyms and transliterations ("צה״ל", "צ׳רלי") are not in the dictionary: keep them as typed.
         val correctable = correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }
         val context = if (correctable) contextWord() else null
+        val touched = touches.toList()
         word.setLength(0)
+        touches.clear()
         onWordChanged("")
         val c = if (correctable) corrector() else null
         if (!correctable) previousWords = emptyList()
 
         if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
 
-        val result = c?.correct(typed, context)
+        val result = c?.correct(typed, context, touched)
         val auto = result?.autoCorrection
         val out = auto ?: typed
         trace("word", listOf(
@@ -197,6 +230,7 @@ class AutocorrectSession(
             "candidates" to result?.suggestions?.map { listOf(it.text, it.kind.name, it.score, it.cost) },
         ))
         target.commit(out + trailing)
+        if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched))
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
         previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
     }
@@ -226,6 +260,7 @@ class AutocorrectSession(
             target.deleteBefore(expected.length - typed.length)
             target.commit(merged + trailing)
             undo = Undo(merged + trailing, parts.joinToString(" ") { it.typed } + " " + typed, learnWord = null)
+            onCommitted(CommittedWord(parts.joinToString(" ") { it.typed } + " " + typed, merged, corrected = true, touches = null, replaces = n))
             previousWords = emptyList()
             return true
         }

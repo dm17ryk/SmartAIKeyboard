@@ -50,6 +50,9 @@ class KeyGeometry(letterRows: List<List<String>>) {
         return hypot(pa.x - pb.x, pa.y - pb.y)
     }
 
+    /** Centre of the key of [ch] (x, y) in key widths; null when the key is not on the layout. */
+    fun center(ch: Char): Pair<Double, Double>? = positions[ch]?.let { it.x to it.y }
+
     /** Distance from a letter key centre to the nearest point of the space bar. */
     fun spaceDistance(ch: Char): Double? {
         val p = positions[ch] ?: return null
