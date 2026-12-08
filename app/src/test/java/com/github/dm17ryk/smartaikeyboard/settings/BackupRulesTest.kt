@@ -45,7 +45,10 @@ class BackupRulesTest {
     private fun parse(name: String, dir: String = "res/xml/"): Element {
         val file = listOf("src/main/$dir$name", "app/src/main/$dir$name").map(::File).firstOrNull { it.exists() }
             ?: error("$name not found from ${File(".").absolutePath}")
-        return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) // no DTDs, no external entities
+        }
+        return factory.newDocumentBuilder().parse(file).documentElement
     }
 
     private fun Element.child(tag: String): Element = getElementsByTagName(tag).item(0) as Element
