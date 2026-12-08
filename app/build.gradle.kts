@@ -5,6 +5,9 @@ plugins {
 
 // Release signing comes from the environment (CI secrets); without it the release APK is unsigned.
 val releaseKeystore: String? = System.getenv("SIGNING_KEYSTORE_FILE")
+// Dev builds from CI (.github/workflows/dev-build.yml) are signed with the same debug key as the builds
+// already on testers' phones, so they install as updates; without it Gradle uses this machine's debug key.
+val devKeystore: String? = System.getenv("DEV_KEYSTORE_FILE")
 
 android {
     namespace = "com.github.dm17ryk.smartaikeyboard"
@@ -30,9 +33,21 @@ android {
                 keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
             }
         }
+        if (devKeystore != null) {
+            create("dev") {
+                storeFile = file(devKeystore)
+                // The Android debug keystore's standard passwords and alias, unless the environment says otherwise.
+                storePassword = System.getenv("DEV_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("DEV_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("DEV_KEY_PASSWORD") ?: "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfigs.findByName("dev")?.let { signingConfig = it }
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
