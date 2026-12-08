@@ -24,6 +24,8 @@ class SpaceSwipeController(
     private val peekProvider: () -> Triple<String, String, String>?,
     private val onSwitchLang: (Int) -> Unit,
     private val onSendSpace: () -> Unit,
+    /** Plays a gesture vibration ([HapticFeedbackConstants]); the keyboard decides whether it may. */
+    private val feedback: (View, Int) -> Unit = { v, kind -> v.performHapticFeedback(kind) },
     /** Hold, then slide: moves the cursor by this many characters (negative = left). Null turns it off. */
     private val onMoveCursor: ((Int) -> Unit)? = null,
     private val onSpaceLabelOffset: (Float) -> Unit,
@@ -48,7 +50,7 @@ class SpaceSwipeController(
     private var longTriggered = false
     private val longPressRunnable = Runnable {
         longTriggered = true
-        spaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        feedback(spaceView, HapticFeedbackConstants.LONG_PRESS)
         if (onMoveCursor != null && !swiping) {
             cursorMode = true
             cursorAnchorX = lastX
@@ -90,7 +92,7 @@ class SpaceSwipeController(
                         if (steps != 0) {
                             cursorAnchorX += steps * cursorStepPx
                             cursorMoved = true
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            feedback(v, HapticFeedbackConstants.CLOCK_TICK)
                             onMoveCursor?.invoke(steps)
                         }
                         return@setOnTouchListener true
@@ -148,7 +150,7 @@ class SpaceSwipeController(
                         }
                         if (step != 0 && !longTriggered) {
                             // Короткая вибрация на отпускании после свайпа
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            feedback(v, HapticFeedbackConstants.KEYBOARD_TAP)
                         }
                         if (step != 0) {
                             // ВАЖНО: откладываем смену языка в очередь UI, чтобы не ребилдить layout в середине dispatch'а

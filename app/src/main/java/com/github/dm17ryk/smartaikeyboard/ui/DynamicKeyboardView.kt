@@ -56,7 +56,7 @@ class DynamicKeyboardView(
     ).also { cap ->
         if (lit) lights.register(cap, palette)
         // Every key vibrates on its own press and release, by its own size.
-        cap.onPressChange = { down -> if (hapticsEnabled) haptics.key(down, cap.bounds.width()) }
+        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width()) }
     }
 
     private val haptics = KeyHaptics(context)
@@ -122,7 +122,9 @@ class DynamicKeyboardView(
 
     // ---------- Haptics ----------
     var hapticsEnabled: Boolean = true
-    private fun doHapticLong(v: View) { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    /** Whether any vibration may play: the keyboard allows it and the user's strength is above 0. */
+    private fun vibrates() = hapticsEnabled && style.hapticPct > 0
+    private fun doHapticLong(v: View) { if (vibrates()) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     // ---------- Shift ----------
     private enum class ShiftMode { OFF, ONE_SHOT, LOCKED }
@@ -456,7 +458,7 @@ class DynamicKeyboardView(
             override fun run() {
                 if (!isDown) return
                 repeated = true
-                if (hapticsEnabled) haptics.tick(); onKey(KeyEvent(special = SpecialKey.DELETE))
+                if (vibrates()) haptics.tick(); onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
         }
@@ -470,7 +472,7 @@ class DynamicKeyboardView(
                     val pulled = downX - ev.rawX
                     val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
                     if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
-                    if (now != words) { words = now; if (hapticsEnabled) haptics.tick() }
+                    if (now != words) { words = now; if (vibrates()) haptics.tick() }
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
@@ -506,6 +508,7 @@ class DynamicKeyboardView(
                 }
             },
             onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
+            feedback = { view, kind -> if (vibrates()) view.performHapticFeedback(kind) },
             onMoveCursor = if (style.spaceCursor) { steps ->
                 val key = if (steps < 0) SpecialKey.CURSOR_LEFT else SpecialKey.CURSOR_RIGHT
                 repeat(kotlin.math.abs(steps)) { onKey(KeyEvent(special = key)) }
