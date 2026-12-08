@@ -11,6 +11,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 
 /**
  * Debug mode: typing logs go to the private debug repository, and new development builds are
@@ -47,6 +48,15 @@ fun debugPage(host: SettingsHost): PageContent {
             ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
         ))
         addView(status)
+
+        addView(ctx.section("Vibration test"))
+        addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer which one feels like a good key press on this phone."))
+        val haptics = KeyHaptics(ctx)
+        KeyHaptics.Sample.entries.chunked(3).forEach { samples ->
+            addView(ctx.row(*samples.map { sample ->
+                ctx.button(sample.label) { show(haptics.test(sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}") }
+            }.toTypedArray()))
+        }
     }
     return PageContent(root)
 }

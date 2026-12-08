@@ -28,6 +28,18 @@ class KeyHapticsTest {
     }
 
     @Test
+    fun `pulses grow longer and stronger with the strength`() {
+        assertEquals(KeyHaptics.PRESS_MS, KeyHaptics.pulseMs(true, 1f))
+        assertEquals(KeyHaptics.RELEASE_MS, KeyHaptics.pulseMs(false, 1f))
+        assertEquals(KeyHaptics.MIN_MS, KeyHaptics.pulseMs(true, 0f))
+        assertTrue(KeyHaptics.pulseMs(true, 0.3f) < KeyHaptics.pulseMs(true, 0.8f))
+        assertEquals(255, KeyHaptics.amplitude(1f))
+        assertEquals(1, KeyHaptics.amplitude(0f))
+        assertEquals(255, KeyHaptics.amplitude(2f))   // never above the motor's maximum
+        assertTrue(KeyHaptics.amplitude(0.3f) < KeyHaptics.amplitude(0.8f))
+    }
+
+    @Test
     fun `release is softer than press`() {
         for (w in listOf(60, 100, 250, 500)) assertTrue(release(w, 60) < press(w, 60))
         assertTrue(release(letter) >= 0.5f)   // still felt at full strength

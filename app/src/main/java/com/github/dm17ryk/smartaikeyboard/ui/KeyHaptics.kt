@@ -10,8 +10,8 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
- * Key vibration that feels like a real switch: a firm click when the key goes down and a lighter
- * one when it comes back up, both stronger for bigger keys (a space bar thuds, a letter ticks).
+ * Key vibration that feels like a real switch: a firm pulse when the key goes down and a shorter,
+ * lighter one when it comes back up, both stronger for bigger keys (a space bar thuds, a letter ticks).
  */
 class KeyHaptics(context: Context) {
 
@@ -23,12 +23,6 @@ class KeyHaptics(context: Context) {
         @Suppress("DEPRECATION")
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }?.takeIf { it.hasVibrator() }
-
-    /** Rich, short "click"/"tick" primitives (Android 11+ on phones with a good actuator). */
-    private val primitives: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-        vibrator?.areAllPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_TICK,
-        ) == true
 
     /** 0 turns vibration off, 100 is full strength. */
     var strengthPct: Int = 60
@@ -57,30 +51,78 @@ class KeyHaptics(context: Context) {
     private fun systemAllows(): Boolean =
         Settings.System.getInt(resolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
 
+    /**
+     * A motor pulse whose length and amplitude both follow [scale]. The system "click" primitives
+     * were too soft on some phones (Samsung) even at full scale, so keys use plain pulses.
+     */
     private fun play(down: Boolean, scale: Float) {
         val v = vibrator ?: return
         if (!systemAllows()) return
+        val ms = pulseMs(down, scale)
         try {
-            if (primitives && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val primitive = if (down) VibrationEffect.Composition.PRIMITIVE_CLICK else VibrationEffect.Composition.PRIMITIVE_TICK
-                v.vibrate(VibrationEffect.startComposition().addPrimitive(primitive, scale).compose())
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val ms = if (down) PRESS_MS else RELEASE_MS
-                val amplitude = if (v.hasAmplitudeControl()) (scale * 255).roundToInt().coerceIn(1, 255) else VibrationEffect.DEFAULT_AMPLITUDE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val amplitude = if (v.hasAmplitudeControl()) amplitude(scale) else VibrationEffect.DEFAULT_AMPLITUDE
                 v.vibrate(VibrationEffect.createOneShot(ms, amplitude))
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(if (down) PRESS_MS else RELEASE_MS)
+                v.vibrate(ms)
             }
         } catch (_: SecurityException) {
             // No VIBRATE permission in this build: typing must go on silently.
         }
     }
 
+    /** Ways to vibrate, for the test buttons on the Debug page; tells which one a phone plays well. */
+    enum class Sample(val label: String) {
+        CLICK("Click"), HEAVY_CLICK("Heavy click"), THUD("Thud"),
+        PULSE_SHORT("Pulse 20 ms"), PULSE_LONG("Pulse 35 ms"), PULSE_TOUCH("Pulse as touch"),
+    }
+
+    /** Plays [sample] at full strength; returns why it could not play, or null. */
+    fun test(sample: Sample): String? {
+        val v = vibrator ?: return "This phone has no vibrator"
+        val api = Build.VERSION.SDK_INT
+        return try {
+            when (sample) {
+                Sample.CLICK -> if (api >= Build.VERSION_CODES.R) {
+                    v.vibrate(VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()); null
+                } else "Needs Android 11"
+                Sample.HEAVY_CLICK -> if (api >= Build.VERSION_CODES.Q) {
+                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)); null
+                } else "Needs Android 10"
+                Sample.THUD -> if (api >= Build.VERSION_CODES.S && v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)) {
+                    v.vibrate(VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 1f).compose()); null
+                } else "Not supported on this phone"
+                Sample.PULSE_SHORT -> pulse(v, 20L)
+                Sample.PULSE_LONG -> pulse(v, 35L)
+                Sample.PULSE_TOUCH -> if (api >= Build.VERSION_CODES.TIRAMISU) {
+                    v.vibrate(VibrationEffect.createOneShot(20L, 255), android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH)); null
+                } else "Needs Android 13"
+            }
+        } catch (_: SecurityException) {
+            "No permission to vibrate"
+        }
+    }
+
+    private fun pulse(v: Vibrator, ms: Long): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(ms, if (v.hasAmplitudeControl()) 255 else VibrationEffect.DEFAULT_AMPLITUDE)); null
+        } else "Needs Android 8"
+
     companion object {
-        /** Press and release length on phones without click primitives (a plain motor pulse). */
-        const val PRESS_MS = 20L
-        const val RELEASE_MS = 10L
+        /** Pulse length at full strength; weaker presses are shorter, down to [MIN_MS]. */
+        const val PRESS_MS = 30L
+        const val RELEASE_MS = 15L
+        const val MIN_MS = 6L
+
+        /** Pulse length for a press or release of [scale] 0..1. */
+        fun pulseMs(down: Boolean, scale: Float): Long {
+            val max = if (down) PRESS_MS else RELEASE_MS
+            return (MIN_MS + (max - MIN_MS) * scale.coerceIn(0f, 1f)).roundToInt().toLong()
+        }
+
+        /** Motor amplitude 1..255 for [scale] 0..1. */
+        fun amplitude(scale: Float): Int = (scale.coerceIn(0f, 1f) * 255).roundToInt().coerceIn(1, 255)
         /** A release is this much softer than the press, as a switch spring returning. */
         const val RELEASE_FACTOR = 0.6f
         /** Repeat and slide ticks, relative to the strength setting. */
