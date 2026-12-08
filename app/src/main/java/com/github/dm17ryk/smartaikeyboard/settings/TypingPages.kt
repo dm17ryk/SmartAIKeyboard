@@ -11,7 +11,7 @@ fun vibrationPage(host: SettingsHost): PageContent {
     val root = ctx.column {
         addView(ctx.section("Vibration"))
         addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
-        addView(ctx.note("0% turns key vibration off. Bigger keys vibrate deeper, like a real switch."))
+        addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))
         addView(ctx.switch("Vibrate on key release too", style.releaseHaptic) { host.update(host.style.copy(releaseHaptic = it)) })
         addView(ctx.note("Press the keys below to feel it."))
 

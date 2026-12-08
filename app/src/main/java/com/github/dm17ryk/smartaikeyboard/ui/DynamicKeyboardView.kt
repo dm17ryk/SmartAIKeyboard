@@ -538,9 +538,11 @@ class DynamicKeyboardView(
                 }
             },
             onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
-            // CLOCK_TICK is the cursor step; it has its own switch.
+            // Space bar gestures follow the space bar's strength; CLOCK_TICK is a cursor step, with its own switch.
             feedback = { view, kind ->
-                if (vibrates() && (kind != HapticFeedbackConstants.CLOCK_TICK || style.cursorTicks)) view.performHapticFeedback(kind)
+                if (vibrates() && style.spaceGestureVibrates(cursorStep = kind == HapticFeedbackConstants.CLOCK_TICK)) {
+                    view.performHapticFeedback(kind)
+                }
             },
             onMoveCursor = if (style.spaceCursor) { steps ->
                 val key = if (steps < 0) SpecialKey.CURSOR_LEFT else SpecialKey.CURSOR_RIGHT

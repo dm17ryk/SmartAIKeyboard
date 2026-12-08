@@ -79,6 +79,13 @@ data class KeyboardStyle(
     /** Vibration strength for a key press: the space bar may have its own. */
     fun keyHapticPct(space: Boolean): Int = if (space && spaceHapticOwn) spaceHapticPct else hapticPct
 
+    /**
+     * Whether a space bar gesture may vibrate (hold, language swipe, or a [cursorStep] while sliding the
+     * cursor). The keyboard's own switch ([hapticPct] above 0) is checked by the caller.
+     */
+    fun spaceGestureVibrates(cursorStep: Boolean): Boolean =
+        keyHapticPct(space = true) > 0 && (!cursorStep || cursorTicks)
+
     companion object {
         const val THEME = "theme"
         const val SHAPE = "shape"
