@@ -110,8 +110,18 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           # Marks it latest unless a higher dev build is already out (tools/publish_dev.sh may have
           # published one while this one was compiling): phones read only releases/latest.
-          bash tools/dev_release.sh publish "$DEBUG_REPO" "$CODE" "$apk" "$NAME" \
-            "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # No pipe here: without `shell:` the step runs `bash -e`, without pipefail.
+          out=$(bash tools/dev_release.sh publish "$DEBUG_REPO" "$CODE" "$apk" "$NAME" \
+            "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)")
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Free the number of a build that was not published
+        if: failure() && steps.version.outputs.code != ''
+        env:
+          GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: bash tools/dev_release.sh unreserve "$DEBUG_REPO" "$CODE"
 
       - name: Delete old dev releases
         if: steps.fresh.outputs.go == 'true'

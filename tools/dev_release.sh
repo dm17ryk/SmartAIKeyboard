@@ -6,9 +6,10 @@
 #   dev_release.sh reserve OWNER/REPO                       prints a new N; its tag dev-N now exists
 #   dev_release.sh publish OWNER/REPO N APK TITLE NOTES     creates release dev-N with the APK
 #   dev_release.sh prune   OWNER/REPO KEEP                  deletes all but the KEEP newest dev releases
+#   dev_release.sh unreserve OWNER/REPO N                   deletes tag dev-N if it has no release
 set -euo pipefail
 
-usage() { sed -n '2,8p' "$0" >&2; exit 2; }
+usage() { sed -n '2,9p' "$0" >&2; exit 2; }
 CMD=${1:-}; REPO=${2:-}
 [[ -n "$CMD" && -n "$REPO" ]] || usage
 
@@ -81,9 +82,21 @@ prune() {
   done
 }
 
+# After a failed build: removes the reserved tag, but never one that a release uses.
+unreserve() {
+  local code=${3:?N}
+  if gh api "repos/$REPO/releases/tags/dev-$code" --silent 2>/dev/null; then
+    echo "dev-$code has a release; tag kept"
+  elif tag_exists "$code"; then
+    gh api -X DELETE "repos/$REPO/git/refs/tags/dev-$code" --silent
+    echo "tag dev-$code deleted"
+  fi
+}
+
 case "$CMD" in
   reserve) reserve ;;
   publish) publish "$@" ;;
   prune) prune "$@" ;;
+  unreserve) unreserve "$@" ;;
   *) usage ;;
 esac
