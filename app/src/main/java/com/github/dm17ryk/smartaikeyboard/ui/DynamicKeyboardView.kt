@@ -350,7 +350,8 @@ class DynamicKeyboardView(
         } ?: tvAlt
         lights.register(cap, palette, tvMain)
         // Labels sit on the top surface of the keycap and sink with it.
-        cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy }
+        // The corner already sits on the resting face, so it moves only by the press travel.
+        cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy - cap.restingFaceOffset() }
 
         cell.addView(buttonBg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         cell.addView(tvMain, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

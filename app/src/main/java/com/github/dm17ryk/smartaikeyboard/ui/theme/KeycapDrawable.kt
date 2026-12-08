@@ -291,14 +291,31 @@ class KeycapDrawable(
     }
 
     private fun reportFace() {
+        faceOffset()?.let { onFaceMoved?.invoke(it) }
+    }
+
+    /** How far the center of the top surface is from the center of the bounds now; null without bounds. */
+    private fun faceOffset(): Float? {
         val b = bounds
-        if (b.isEmpty) return
-        if (morph) { onFaceMoved?.invoke(press * density); return }
-        if (mechanical) { mechanicalGeometry(); onFaceMoved?.invoke(face.centerY() - b.exactCenterY()); return }
+        if (b.isEmpty) return null
+        if (morph) return press * density
+        if (mechanical) { mechanicalGeometry(); return face.centerY() - b.exactCenterY() }
         val shift = depth * PRESS_TRAVEL * press
         val top = b.top + shift + inset * 0.5f
         val bottom = b.bottom - shadow - (depth - shift)
-        onFaceMoved?.invoke((top + bottom) / 2f - b.exactCenterY())
+        return (top + bottom) / 2f - b.exactCenterY()
+    }
+
+    /**
+     * What [onFaceMoved] reports while the key is up. A view already placed on the resting face
+     * (see [restingFace]) moves only by the difference, i.e. by the press travel.
+     */
+    fun restingFaceOffset(): Float {
+        val saved = press
+        press = 0f
+        val offset = faceOffset() ?: 0f
+        press = saved
+        return offset
     }
 
     override fun isStateful() = true

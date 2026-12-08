@@ -89,6 +89,8 @@ class KeyPopup(private val context: Context) {
         val built = ArrayList<List<TextView>>()
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            // Columns are counted from the screen's left edge, so the rows must not be mirrored in RTL.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(pad, pad, pad, pad)
             background = rounded(this@KeyPopup.background, 14)
         }
