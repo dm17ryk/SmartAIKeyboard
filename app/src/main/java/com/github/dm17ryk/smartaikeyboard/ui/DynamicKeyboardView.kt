@@ -55,13 +55,13 @@ class DynamicKeyboardView(
     private val lights = KeyLightAnimator()
 
     /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
-    private fun keycap(palette: KeyPalette, lit: Boolean = true, space: Boolean = false) = KeycapDrawable(
+    private fun keycap(palette: KeyPalette, lit: Boolean = true, isSpaceBar: Boolean = false) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
         KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical,
     ).also { cap ->
         if (lit) lights.register(cap, palette)
         // Every key vibrates on its own press and release, by its own size; the space bar may have its own strength.
-        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width(), style.keyHapticPct(space)) }
+        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width(), style.keyHapticPct(isSpaceBar)) }
     }
 
     private val haptics = KeyHaptics(context)
@@ -527,7 +527,7 @@ class DynamicKeyboardView(
         spaceBar = null
         spaceBar = SpaceBarView(context).also {
             it.setLanguageName(langLabel)
-            it.applyKeycap(keycap(style.theme.letter, space = true), style.theme.letter.legend, style.theme.hint, legendSp(14f))
+            it.applyKeycap(keycap(style.theme.letter, isSpaceBar = true), style.theme.letter.legend, style.theme.hint, legendSp(14f))
         }
 
         val controller = SpaceSwipeController(

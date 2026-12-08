@@ -81,7 +81,8 @@ data class KeyboardStyle(
 
     /**
      * Whether a space bar gesture may vibrate (hold, language swipe, or a [cursorStep] while sliding the
-     * cursor). The keyboard's own switch ([hapticPct] above 0) is checked by the caller.
+     * cursor): the space bar's strength is above 0 and, for a cursor step, cursor ticks are on.
+     * Whether the keyboard vibrates at all (system switch, main strength) is checked by the caller.
      */
     fun spaceGestureVibrates(cursorStep: Boolean): Boolean =
         keyHapticPct(isSpaceBar = true) > 0 && (!cursorStep || cursorTicks)
