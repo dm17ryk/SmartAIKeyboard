@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.engine
 
 import java.io.File
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +41,21 @@ class ContextEvalTest {
             assertTrue("$lang: false alarms ${r.falseAlarmPct}", r.falseAlarmPct <= MAX_FALSE_ALARM_PCT)
             assertTrue("$lang: rare-word harm ${r.harmNoContextPct} -> ${r.harmPct}",
                 r.harmPct <= r.harmNoContextPct + MAX_EXTRA_HARM_PCT)
+        }
+    }
+
+    /** Typos from a real typing session on a phone (2026-12-08) that the keyboard left alone. */
+    @Test
+    fun phoneSessionTypos() {
+        val ru = TestData.corrector("ru")
+        val cases = listOf<Triple<String?, String, String?>>(
+            Triple(null, "неного", "немного"),   // missed letter inside
+            Triple(null, "еально", "реально"),   // missed first letter
+            Triple(null, "можн", "можно"),       // missed last letter
+            Triple("не", "коччит", null),        // too far from any word to replace on its own
+        )
+        for ((prev, typed, expected) in cases) {
+            assertEquals("$prev $typed", expected, ru.correct(typed, prev).autoCorrection)
         }
     }
 

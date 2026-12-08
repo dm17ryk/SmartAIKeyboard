@@ -30,6 +30,12 @@ class AutocorrectSession(
     /** False in password, e-mail, URL and similar fields: type exactly what was pressed. */
     var correctionEnabled: Boolean = true
 
+    /** False in private (incognito) fields: nothing typed there is learned or remembered. */
+    var learningEnabled: Boolean = true
+
+    /** Receives every decision (debug mode): an event name and its fields. */
+    var trace: (event: String, fields: List<Pair<String, Any?>>) -> Unit = { _, _ -> }
+
     /** Called whenever the word being typed changes (empty string = no word). */
     var onWordChanged: (String) -> Unit = {}
 
@@ -47,6 +53,8 @@ class AutocorrectSession(
      * the word is known, so it is neither corrected nor merged.
      */
     private var attached = false
+    /** A comma (or ; ! ?) was just typed right after a word: a letter now gets a space first. */
+    private var spaceDue = false
 
     val currentWord: String get() = word.toString()
 
@@ -54,10 +62,11 @@ class AutocorrectSession(
      * True while the keyboard relies on the cursor staying where it left it: a backspace may still
      * undo the last correction, or the next word may still be merged with the previous ones.
      */
-    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty()
+    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty() || spaceDue
 
     /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
     fun onCursorMoved() {
+        spaceDue = false
         undo = null
         previousWords = emptyList()
     }
@@ -76,22 +85,40 @@ class AutocorrectSession(
 
     fun onLetter(text: String) {
         undo = null
+        if (spaceDue && word.isEmpty()) {
+            target.commit(" ")
+            trace("space_after_punct", emptyList())
+        }
+        spaceDue = false
         if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE || it in HEBREW_MARKS } == true
         word.append(text)
         target.setComposing(word)
         onWordChanged(currentWord)
     }
 
-    fun onSpace() = finishWord(" ")
+    fun onSpace() {
+        spaceDue = false
+        finishWord(" ")
+    }
 
     /** Punctuation, digits, symbols: finish the word, then insert [text]. */
     fun onSeparator(text: String) {
+        // "ли ." -> "ли.": the space the keyboard added after the word goes before the punctuation.
+        val glue = correctionEnabled && word.isEmpty() && text in CLOSING_PUNCT && previousWords.isNotEmpty() &&
+            target.textBefore(1)?.toString() == " "
+        if (glue) {
+            target.deleteBefore(1)
+            trace("punct_glue", listOf("punct" to text))
+        }
         finishWord("")
         target.commit(text)
         previousWords = emptyList()
+        val before = target.textBefore(2)?.toString()
+        spaceDue = correctionEnabled && text in SPACE_AFTER && before != null && before.length == 2 && before[0].isLetter()
     }
 
     fun onEnter(sendEnter: () -> Unit) {
+        spaceDue = false
         finishWord("")
         previousWords = emptyList()
         undo = null
@@ -99,6 +126,7 @@ class AutocorrectSession(
     }
 
     fun onBackspace(deleteOne: () -> Unit) {
+        spaceDue = false
         if (word.isNotEmpty()) {
             word.setLength(word.length - 1)
             target.setComposing(word)
@@ -111,7 +139,8 @@ class AutocorrectSession(
         if (u != null && target.textBefore(u.committed.length)?.toString() == u.committed) {
             target.deleteBefore(u.committed.length)
             target.commit(u.original)
-            u.learnWord?.let { corrector()?.addUserWord(it) }
+            trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learned" to u.learnWord))
+            if (learningEnabled) u.learnWord?.let { corrector()?.addUserWord(it) }
             return
         }
         deleteOne()
@@ -128,6 +157,7 @@ class AutocorrectSession(
 
     /** The cursor moved or the field changed: forget everything about the current word. */
     fun reset() {
+        spaceDue = false
         if (word.isNotEmpty()) target.finishComposing()
         word.setLength(0)
         previousWords = emptyList()
@@ -153,8 +183,19 @@ class AutocorrectSession(
 
         if (c != null && mergeAccidentalSpaces(c, typed, trailing)) return
 
-        val auto = c?.correct(typed, context)?.autoCorrection
+        val result = c?.correct(typed, context)
+        val auto = result?.autoCorrection
         val out = auto ?: typed
+        trace("word", listOf(
+            "typed" to typed,
+            "context" to context,
+            "committed" to out,
+            "corrected" to (auto != null),
+            "checked" to (c != null),
+            "known" to result?.typedIsKnown,
+            "typedScore" to result?.typedScore,
+            "candidates" to result?.suggestions?.map { listOf(it.text, it.kind.name, it.score, it.cost) },
+        ))
         target.commit(out + trailing)
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
         previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
@@ -180,6 +221,7 @@ class AutocorrectSession(
             )
             // Judge what was typed: "пр ивет" is "привет" even if "пр" was already corrected to "по".
             val merged = c.tryMerge(parts.map { it.typed } + typed, context) ?: continue
+            trace("merge", listOf("parts" to (parts.map { it.typed } + typed), "context" to context, "merged" to merged))
             target.setComposing("")
             target.deleteBefore(expected.length - typed.length)
             target.commit(merged + trailing)
@@ -197,6 +239,10 @@ class AutocorrectSession(
         private const val APOSTROPHE = '\''
         /** Hebrew geresh and gershayim: part of a word, like a letter. */
         const val HEBREW_MARKS = "׳״"
+        /** Punctuation that sticks to the word before it. */
+        private val CLOSING_PUNCT = setOf(".", ",", "!", "?", ";", ":", "…")
+        /** Punctuation followed by a space when a letter comes next ("a,b" -> "a, b"); not "." ("site.com"). */
+        private val SPACE_AFTER = setOf(",", ";", "!", "?")
         private const val SENTENCE_END =".!?\n"
 
         /** Last word of [text] (the text before the current word); see [contextWord]. */

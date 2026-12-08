@@ -39,11 +39,16 @@ class Corrector(
         val completionPenalty: Double = 1.5,
         val userWordLogProb: Double = -11.0,
         /** log P(the user meant a word that is not in the dictionary). */
-        val oovLogPrior: Double = 4.0,
+        val oovLogPrior: Double = 2.0,
         /** How much more likely than the out-of-dictionary reading a correction must be. */
         val oovMargin: Double = 0.0,
+        /**
+         * The furthest an unknown word may be from its replacement and still be replaced on its own;
+         * further corrections are only offered ("коччит" is not silently turned into "кричит").
+         */
+        val autoMaxCost: Double = 3.0,
         /** Cost of an intended letter that was never registered. */
-        val missCost: Double = 1.8,
+        val missCost: Double = 1.4,
         /** Cost of an extra letter with no neighbouring key to explain it. */
         val extraCost: Double = 2.2,
         /**
@@ -76,11 +81,15 @@ class Corrector(
     /** Dictionary words the user kept as typed: never replaced by a real-word correction again. */
     private val keptWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Told about every word newly added with [addUserWord], to save the user's dictionary. */
+    @Volatile var onWordLearned: (String) -> Unit = {}
+
     /** Remember a word the user insisted on (for example by undoing an auto-correction). */
     fun addUserWord(word: String) {
         val w = word.lowercase()
         if (w.isBlank()) return
-        if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
+        val added = if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
+        if (added) onWordLearned(w)
     }
 
     /** Every word passed to [addUserWord], to carry the user's choices over to a rebuilt corrector. */
@@ -145,7 +154,7 @@ class Corrector(
         val typedScore = outOfDictionaryScore(lower) +
             (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
         val auto = when {
-            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore)
+            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore, truncated = true)
             // A real word can still be a typo, but only the context can tell.
             context != null && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
@@ -159,10 +168,23 @@ class Corrector(
         return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore)
     }
 
-    private fun pickAutoCorrection(typed: String, ranked: List<Suggestion>, maxCost: Double, typedScore: Double): String? {
-        val pool = ranked.filter { it.kind == Kind.CORRECTION || it.kind == Kind.SPLIT }
+    /**
+     * [truncated]: also accept a word one letter longer than [typed] that starts with it, for an
+     * unknown word whose last letter was never registered ("можн" -> "можно").
+     */
+    private fun pickAutoCorrection(
+        typed: String,
+        ranked: List<Suggestion>,
+        maxCost: Double,
+        typedScore: Double,
+        truncated: Boolean = false,
+    ): String? {
+        val pool = ranked.filter {
+            it.kind == Kind.CORRECTION || it.kind == Kind.SPLIT ||
+                (truncated && typed.length >= MIN_TRUNCATED && it.kind == Kind.COMPLETION && it.text.length == typed.length + 1)
+        }
         val top = pool.firstOrNull() ?: return null
-        if (top.cost > maxCost) return null
+        if (top.cost > maxCost || top.cost > config.autoMaxCost) return null
         if (top.score < typedScore + config.oovMargin) return null
         if (typed.length <= 2 && top.cost > 1.2) return null
         val runnerUp = pool.getOrNull(1)
@@ -388,6 +410,8 @@ class Corrector(
         private const val TRANSPOSE_COST = 1.4
         private const val MAX_EXTRA_DEPTH = 4
         private const val UNKNOWN_WORD_SCORE = -25.0
+        /** Shortest unknown word read as a longer word missing its last letter. */
+        private const val MIN_TRUNCATED = 3
         /** Bottom-row letters sit about 1.45 key widths above the space bar. */
         private const val NEAR_SPACE = 2.0
 

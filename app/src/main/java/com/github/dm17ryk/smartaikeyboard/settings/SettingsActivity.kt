@@ -19,6 +19,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import androidx.core.content.pm.PackageInfoCompat
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.DynamicTheme
@@ -52,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DebugLog.ensureInit(this) // the keyboard service may not have started in this process yet
         style = StylePrefs.load(this)
 
         val page = LinearLayout(this).apply {
@@ -117,6 +122,8 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(switch("Capital letters on keys", style.uppercaseLegends) { update(style.copy(uppercaseLegends = it)) })
         page.addView(switch("Enlarged letter while pressing", style.keyPreview) { update(style.copy(keyPreview = it)) })
 
+        addDebugSection(page)
+
         val scroll = ScrollView(this).apply { addView(page) }
         // Android 15+ draws apps edge to edge: keep the page clear of the status and navigation bars.
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
@@ -127,6 +134,45 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(scroll)
         renderPreview()
         renderShapes()
+    }
+
+    /**
+     * Debug mode: typing logs go to the private debug repository, and new development builds are
+     * installed from it. Both need a GitHub token limited to that repository.
+     */
+    private fun addDebugSection(page: LinearLayout) {
+        val prefs = DebugPrefs(this)
+        page.addView(section("Debug"))
+        page.addView(TextView(this).apply {
+            text = "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
+                "and the text of the field when you close the keyboard, and sends it to the developer's private " +
+                "repository. Never in password fields. Updates come from the same place."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            alpha = 0.75f
+        })
+        page.addView(switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(this, it) })
+        val token = EditText(this).apply {
+            hint = "GitHub token"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.token)
+        }
+        page.addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val status = TextView(this).apply {
+            text = prefs.status
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(6), 0, 0)
+        }
+        fun show(msg: String) = runOnUiThread { status.text = msg }
+        page.addView(row(
+            button("Save token") { prefs.token = token.text.toString(); show("Token saved") },
+            button("Send logs") { show("Sending…"); DebugSync.uploadNow(this) { show(it) } },
+        ))
+        page.addView(row(
+            button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(this) { show(it) } },
+        ))
+        val version = PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+        page.addView(TextView(this).apply { text = "Build $version"; alpha = 0.6f })
+        page.addView(status)
     }
 
     override fun onStart() {
