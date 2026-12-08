@@ -35,9 +35,16 @@ class BackupRulesTest {
         assertEquals(privateData, excludes(parse("data_extraction_rules.xml").child("device-transfer")))
     }
 
-    private fun parse(name: String): Element {
-        val file = listOf("src/main/res/xml/$name", "app/src/main/res/xml/$name").map(::File).firstOrNull { it.exists() }
-            ?: error("backup rule file $name not found from ${File(".").absolutePath}")
+    @Test
+    fun `the manifest points at both rule files`() {
+        val app = parse("AndroidManifest.xml", dir = "").child("application")
+        assertEquals("@xml/backup_rules", app.getAttribute("android:fullBackupContent"))
+        assertEquals("@xml/data_extraction_rules", app.getAttribute("android:dataExtractionRules"))
+    }
+
+    private fun parse(name: String, dir: String = "res/xml/"): Element {
+        val file = listOf("src/main/$dir$name", "app/src/main/$dir$name").map(::File).firstOrNull { it.exists() }
+            ?: error("$name not found from ${File(".").absolutePath}")
         return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
     }
 
