@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -34,6 +35,7 @@ class DynamicKeyboardView(
 ) {
     // ВАЖНО: существующий порядок НЕ меняю, новые ключи ДОБАВЛЕНЫ В КОНЕЦ
     enum class SpecialKey { SHIFT, LANG, SPACE, DELETE, ENTER, LANG_PREV, LANG_NEXT,
+        CURSOR_LEFT, CURSOR_RIGHT, DELETE_WORD,
         // Новые режимные клавиши (добавлены в конец, чтобы дифф был чистым)
         MODE_NUM, MODE_SYM, MODE_ALPHA
     }
@@ -92,7 +94,29 @@ class DynamicKeyboardView(
     // ---------- Shift ----------
     private enum class ShiftMode { OFF, ONE_SHOT, LOCKED }
     private var shiftMode: ShiftMode = ShiftMode.OFF
-    private fun setShiftMode(newMode: ShiftMode) { if (shiftMode != newMode) { shiftMode = newMode; refreshLabels() } }
+    private fun setShiftMode(newMode: ShiftMode) {
+        autoShifted = false
+        if (shiftMode != newMode) { shiftMode = newMode; refreshLabels() }
+    }
+
+    private fun consumeOneShot() { if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF) }
+
+    /** Whether the current one-shot Shift was turned on by [setAutoShift], not by the user. */
+    private var autoShifted = false
+
+    /**
+     * Capitalizes the next letter at the start of a sentence. Never touches Caps Lock or a Shift
+     * the user turned on; only takes back a Shift it turned on itself.
+     */
+    fun setAutoShift(capitalize: Boolean) {
+        when {
+            capitalize && shiftMode == ShiftMode.OFF -> { setShiftMode(ShiftMode.ONE_SHOT); autoShifted = true }
+            !capitalize && autoShifted && shiftMode == ShiftMode.ONE_SHOT -> setShiftMode(ShiftMode.OFF)
+        }
+    }
+
+    /** The editor's Enter action (EditorInfo.IME_ACTION_*), shown as the Enter key's icon. */
+    var enterAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED
     private fun isShiftActive(): Boolean = shiftMode != ShiftMode.OFF
 
     /** Метка языка — теперь отображается в кастомном SpaceBarView */
@@ -235,7 +259,7 @@ class DynamicKeyboardView(
         addSpecialComa(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap, 14, style.theme.hint)
         addSpaceBar(bottom, weight = 1f, leftM = halfGap, rightM = halfGap)
         addSpecialDot(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
-        addSpecialFixedIcon(bottom, SpecialKey.ENTER, R.drawable.ic_enter_24, fixedDp = 64, leftM = halfGap, rightM = halfGap)
+        addSpecialFixedIcon(bottom, SpecialKey.ENTER, enterIcon(enterAction), fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
 
         refreshLabels()
@@ -307,12 +331,16 @@ class DynamicKeyboardView(
                     buttonBg.isPressed = false
                     handler.removeCallbacks(longPressRunnable)
                     if (longTriggered && options.isNotEmpty()) {
-                        popup.getSelected()?.let { onKey(KeyEvent(text = it)) }
+                        val picked = popup.getSelected()
                         popup.hideAll()
-                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
+                        // Shift is used up before the key goes out, so the editor's reply
+                        // (auto-capitalization) can turn it on again for the next letter.
+                        consumeOneShot()
+                        picked?.let { onKey(KeyEvent(text = it)) }
                     } else {
-                        onKey(KeyEvent(text = labelForTap()))
-                        if (shiftMode == ShiftMode.ONE_SHOT) setShiftMode(ShiftMode.OFF)
+                        val out = labelForTap()
+                        consumeOneShot()
+                        onKey(KeyEvent(text = out))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
@@ -377,20 +405,42 @@ class DynamicKeyboardView(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addDeleteColumn(row: LinearLayout, halfGap: Int) {
-        val b = iconButton(editPalette).apply { setImageResource(R.drawable.ic_backspace_24) }
+        val b = iconButton(editPalette).apply { setImageResource(R.drawable.ic_key_backspace) }
         val initialDelay = 350L; val repeatDelay = 60L
         var isDown = false
+        // Slide left on Backspace to delete whole words: one more word per WORD_STEP_DP.
+        var downX = 0f
+        var words = 0
+        // A tap deletes on release, so a slide that turns into word delete has not removed a letter first.
+        var repeated = false
+        // Set once the slide reached word delete: coming back below the threshold cancels, it never taps.
+        var slid = false
         val repeatRunnable = object : Runnable {
             override fun run() {
                 if (!isDown) return
+                repeated = true
                 doHapticTap(b); onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
         }
         b.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { b.isPressed = true; doHapticTap(b); isDown = true; onKey(KeyEvent(special = SpecialKey.DELETE)); handler.postDelayed(repeatRunnable, initialDelay) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable) }
+                MotionEvent.ACTION_DOWN -> {
+                    b.isPressed = true; doHapticTap(b); isDown = true; downX = ev.rawX; words = 0; repeated = false; slid = false
+                    handler.postDelayed(repeatRunnable, initialDelay)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val pulled = downX - ev.rawX
+                    val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
+                    if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
+                    if (now != words) { words = now; b.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                }
+                MotionEvent.ACTION_UP -> {
+                    b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
+                    if (words > 0) repeat(words) { onKey(KeyEvent(special = SpecialKey.DELETE_WORD)) }
+                    else if (!repeated && !slid) onKey(KeyEvent(special = SpecialKey.DELETE))
+                }
+                MotionEvent.ACTION_CANCEL -> { b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable) }
             }; true
         }
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = halfGap; rightMargin = halfGap }
@@ -419,6 +469,10 @@ class DynamicKeyboardView(
                 }
             },
             onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
+            onMoveCursor = if (style.spaceCursor) { steps ->
+                val key = if (steps < 0) SpecialKey.CURSOR_LEFT else SpecialKey.CURSOR_RIGHT
+                repeat(kotlin.math.abs(steps)) { onKey(KeyEvent(special = key)) }
+            } else null,
             onSpaceLabelOffset = { /* dx -> spaceBar?.offsetLabel(dx) */ },    // <-- float
             onSpaceLabelReset  = { /* spaceBar?.resetOffset() */ }
         )
@@ -563,7 +617,17 @@ class DynamicKeyboardView(
         background = keycap(palette)
         imageTintList = ColorStateList.valueOf(palette.legend)
         setPadding(dp(6), dp(6), dp(6), dp(6))
-        setImageResource(R.drawable.ic_shift_off_24)
+        setImageResource(R.drawable.ic_key_shift)
+    }
+
+    /** The Enter key's icon for the editor's action: search, send, go, next, done or a plain return. */
+    private fun enterIcon(action: Int): Int = when (action) {
+        EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_key_search
+        EditorInfo.IME_ACTION_SEND -> R.drawable.ic_key_send
+        EditorInfo.IME_ACTION_GO -> R.drawable.ic_key_go
+        EditorInfo.IME_ACTION_NEXT -> R.drawable.ic_key_next
+        EditorInfo.IME_ACTION_DONE -> R.drawable.ic_key_done
+        else -> R.drawable.ic_key_enter
     }
 
     /** A function key with a text label (mode switches such as "123"). */
@@ -583,6 +647,9 @@ class DynamicKeyboardView(
         val LEGEND_FONT: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         const val LED_ON = 0xFF3BE36B.toInt()
         const val LED_LOCK = 0xFFFFB020.toInt()
+        /** How far to slide left on Backspace before it deletes words, and how much more per word. */
+        const val WORD_START_DP = 24
+        const val WORD_STEP_DP = 28
     }
 
     // ---------- перерисовка ----------
@@ -601,9 +668,9 @@ class DynamicKeyboardView(
             ShiftMode.LOCKED -> LED_LOCK
         }
         when (shiftMode) {
-            ShiftMode.OFF -> { shiftBtn.setImageResource(R.drawable.ic_shift_off_24); shiftBtn.alpha = 0.95f }
-            ShiftMode.ONE_SHOT -> { shiftBtn.setImageResource(R.drawable.ic_shift_on_24); shiftBtn.alpha = 1.0f }
-            ShiftMode.LOCKED -> { shiftBtn.setImageResource(R.drawable.ic_capslock_24); shiftBtn.alpha = 1.0f }
+            ShiftMode.OFF -> shiftBtn.setImageResource(R.drawable.ic_key_shift)
+            ShiftMode.ONE_SHOT -> shiftBtn.setImageResource(R.drawable.ic_key_shift_on)
+            ShiftMode.LOCKED -> shiftBtn.setImageResource(R.drawable.ic_key_capslock)
         }
     }
 

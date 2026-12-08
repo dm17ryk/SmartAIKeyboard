@@ -26,6 +26,12 @@ data class KeyboardStyle(
     val lights: LightEffect = LightEffect.NONE,
     /** Brightness of the lights in percent. */
     val lightPct: Int = 80,
+    /** Start sentences with a capital letter where the field allows it. */
+    val autoCaps: Boolean = true,
+    /** Two quick spaces after a word type ". ". */
+    val doubleSpacePeriod: Boolean = true,
+    /** Hold the space bar and slide to move the cursor. */
+    val spaceCursor: Boolean = true,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -41,6 +47,9 @@ data class KeyboardStyle(
         GLOW to glowLegends.toString(),
         LIGHTS to lights.name,
         LIGHT_PCT to lightPct.toString(),
+        AUTO_CAPS to autoCaps.toString(),
+        DOUBLE_SPACE to doubleSpacePeriod.toString(),
+        SPACE_CURSOR to spaceCursor.toString(),
     )
 
     companion object {
@@ -57,6 +66,9 @@ data class KeyboardStyle(
         const val GLOW = "glow_legends"
         const val LIGHTS = "lights"
         const val LIGHT_PCT = "light_pct"
+        const val AUTO_CAPS = "auto_caps"
+        const val DOUBLE_SPACE = "double_space_period"
+        const val SPACE_CURSOR = "space_cursor"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
@@ -84,6 +96,9 @@ data class KeyboardStyle(
                 glowLegends = bool(GLOW, d.glowLegends),
                 lights = LightEffect.byName(m[LIGHTS]),
                 lightPct = int(LIGHT_PCT, LIGHT_RANGE, d.lightPct),
+                autoCaps = bool(AUTO_CAPS, d.autoCaps),
+                doubleSpacePeriod = bool(DOUBLE_SPACE, d.doubleSpacePeriod),
+                spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
             )
         }
 
