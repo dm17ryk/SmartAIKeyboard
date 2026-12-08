@@ -51,6 +51,10 @@ class LlmKeyboardService : InputMethodService() {
     // --- автокоррекция ---
     private lateinit var correctors: CorrectorRepository
     private lateinit var session: AutocorrectSession
+    private lateinit var learner: FinalEditLearner
+    /** The field's text as last read (see [takeFieldSnapshot]); null when unknown. */
+    private var fieldText: String? = null
+    private val snapshotRunnable = Runnable { takeFieldSnapshot() }
     private var strip: SuggestionStripView? = null
 
     // --- toolbar and emoji panel ---
@@ -104,6 +108,11 @@ class LlmKeyboardService : InputMethodService() {
         session.onWordChanged = { showSuggestions(it) }
         DebugLog.init(this)
         session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        learner = FinalEditLearner { currentCorrector() }
+        learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        learner.onModelChanged = { correctors.savePersonal(it) }
+        session.onCommitted = { learner.onCommitted(it) }
+        session.onUndone = { learner.onUndone(it) }
         requestCorrector()
         suggestionWorker.execute {
             val groups = try {
@@ -117,6 +126,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(snapshotRunnable)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         super.onDestroy()
@@ -128,7 +138,9 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        takeFieldSnapshot()
         logFieldText("hidden")
+        learner.finish(fieldText)
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
@@ -222,26 +234,45 @@ class LlmKeyboardService : InputMethodService() {
         session.learningEnabled = session.correctionEnabled &&
             (attribute == null || attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0)
         DebugLog.paused = !session.learningEnabled
+        learner.enabled = session.learningEnabled
+        fieldText = null
         DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        if (finishingInput) logFieldText("finish")
+        if (finishingInput) { takeFieldSnapshot(); logFieldText("finish") }
         super.onFinishInputView(finishingInput)
     }
 
-    /** Debug mode: the whole text around the cursor, to see how everything came out in the end. */
+    /** Debug mode: the whole text of the field, to see how everything came out in the end. */
     private fun logFieldText(why: String) {
         if (!DebugLog.enabled || DebugLog.paused) return
+        DebugLog.event("text", "why" to why, "app" to currentInputEditorInfo?.packageName, "text" to fieldText)
+    }
+
+    /**
+     * Reads the field's text, so the learner can compare it with what the keyboard typed. When a
+     * field with text turns empty, the message was most likely sent: its last text is final.
+     * Never in password and private fields.
+     */
+    private fun takeFieldSnapshot() {
+        mainHandler.removeCallbacks(snapshotRunnable)
+        if (!session.learningEnabled) return
         val ic = currentInputConnection ?: return
-        DebugLog.event(
-            "text", "why" to why, "app" to currentInputEditorInfo?.packageName,
-            "before" to ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0)?.toString(),
-            "after" to ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0)?.toString(),
-        )
+        val before = ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0) ?: return
+        val after = ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0) ?: ""
+        val text = before.toString() + after.toString()
+        if (text.isBlank() && !fieldText.isNullOrBlank()) {
+            logFieldText("sent")
+            learner.finish(fieldText)
+        }
+        fieldText = text
     }
 
     override fun onFinishInput() {
+        takeFieldSnapshot()
+        learner.finish(fieldText)
+        fieldText = null
         session.reset()
         super.onFinishInput()
     }
@@ -251,6 +282,9 @@ class LlmKeyboardService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Read the text shortly after the changes stop, not on every key.
+        mainHandler.removeCallbacks(snapshotRunnable)
+        mainHandler.postDelayed(snapshotRunnable, SNAPSHOT_DELAY_MS)
         // The user moved the cursor away from the word being typed: keep the word as it is.
         // Wherever the cursor went (a tap, a cursor handle, our own edit), Shift follows the new position.
         updateAutoCaps()
@@ -403,7 +437,7 @@ class LlmKeyboardService : InputMethodService() {
             null -> {
                 val out = ev.text ?: return
                 lastSpaceAt = 0L
-                sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out) else session.onSeparator(out) }
+                sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out, ev.touch) else session.onSeparator(out) }
             }
         }
         if (ev.special != SpecialKey.SHIFT) updateAutoCaps()
@@ -602,6 +636,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val EMOJI_PANEL_DP = 260
         /** How much of the field's text the debug log records. */
         private const val FIELD_TEXT_CHARS = 4000
+        /** The field is read this long after its last change. */
+        private const val SNAPSHOT_DELAY_MS = 150L
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor Backspace-slide looks at for one word. */

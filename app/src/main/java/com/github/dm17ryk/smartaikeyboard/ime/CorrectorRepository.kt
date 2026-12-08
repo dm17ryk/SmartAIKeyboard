@@ -8,6 +8,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Languages
 import com.github.dm17ryk.smartaikeyboard.engine.Lexicon
+import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -27,6 +28,8 @@ class CorrectorRepository(private val context: Context) {
     @Volatile private var corrector: Corrector? = null
     @Volatile private var requestedLang: String? = null
     private val dictDir = File(context.filesDir, "userdict")
+    /** What was learned about the user per language (see [PersonalModel]). */
+    private val personalDir = File(context.filesDir, "personal")
 
     /** Called on the main thread when a language finished loading (or failed: corrector null). */
     var onLoaded: (lang: String, corrector: Corrector?) -> Unit = { _, _ -> }
@@ -66,11 +69,39 @@ class CorrectorRepository(private val context: Context) {
         if (saved.isFile) saved.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.forEach(built::addUserWord)
         // Set after loading: only new words are appended.
         built.onWordLearned = { word -> worker.execute { appendWord(lang, word) } }
+        built.personal = loadPersonal(lang)
         Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
         return built
     }
 
     private fun userDictFile(lang: String) = File(dictDir, "$lang.txt")
+
+    private fun personalFile(lang: String) = File(personalDir, "$lang.txt")
+
+    private fun loadPersonal(lang: String): PersonalModel {
+        val file = personalFile(lang)
+        if (!file.isFile) return PersonalModel(lang)
+        return try {
+            file.bufferedReader(Charsets.UTF_8).use { PersonalModel.load(lang, it) }
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "cannot read what was learned for $lang", e)
+            PersonalModel(lang)
+        }
+    }
+
+    /** Writes [model] in the background; a half-written file never replaces the saved one. */
+    fun savePersonal(model: PersonalModel) {
+        worker.execute {
+            try {
+                personalDir.mkdirs()
+                val tmp = File(personalDir, "${model.lang}.tmp")
+                tmp.bufferedWriter(Charsets.UTF_8).use { model.save(it) }
+                if (!tmp.renameTo(personalFile(model.lang))) Log.w(TAG, "cannot replace the saved model of ${model.lang}")
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "cannot save what was learned", e)
+            }
+        }
+    }
 
     private fun appendWord(lang: String, word: String) {
         try {

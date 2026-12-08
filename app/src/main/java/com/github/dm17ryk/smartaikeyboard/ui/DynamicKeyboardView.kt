@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import com.github.dm17ryk.smartaikeyboard.engine.Touch
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -41,7 +42,8 @@ class DynamicKeyboardView(
         // Новые режимные клавиши (добавлены в конец, чтобы дифф был чистым)
         MODE_NUM, MODE_SYM, MODE_ALPHA
     }
-    data class KeyEvent(val text: String? = null, val special: SpecialKey? = null)
+    /** [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector). */
+    data class KeyEvent(val text: String? = null, val special: SpecialKey? = null, val touch: Touch? = null)
 
     /** Look and feel of the keys; takes effect on the next [buildInto]. */
     var style: KeyboardStyle = KeyboardStyle()
@@ -354,11 +356,14 @@ class DynamicKeyboardView(
             popup.showMulti(cell, options, 0)
         }
         val labelForTap = { outputFor(k.label) }
+        var touch: Touch? = null
 
         buttonBg.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     buttonBg.isPressed = true
+                    val w = buttonBg.width.toFloat()
+                    touch = if (w > 0f) Touch((ev.x - w / 2) / w, (ev.y - buttonBg.height / 2f) / w) else null
 
                     handler.removeCallbacks(hidePopupRunnable)
                     longTriggered = false; options = emptyList()
@@ -379,7 +384,7 @@ class DynamicKeyboardView(
                     } else {
                         val out = labelForTap()
                         consumeOneShot()
-                        onKey(KeyEvent(text = out))
+                        onKey(KeyEvent(text = out, touch = touch))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }

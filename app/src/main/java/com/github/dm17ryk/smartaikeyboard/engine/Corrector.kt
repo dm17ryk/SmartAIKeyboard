@@ -84,6 +84,9 @@ class Corrector(
     /** Told about every word newly added with [addUserWord], to save the user's dictionary. */
     @Volatile var onWordLearned: (String) -> Unit = {}
 
+    /** What was learned about this user (their words, typos, touches); null = defaults only. */
+    @Volatile var personal: PersonalModel? = null
+
     /** Remember a word the user insisted on (for example by undoing an auto-correction). */
     fun addUserWord(word: String) {
         val w = word.lowercase()
@@ -116,16 +119,23 @@ class Corrector(
 
     /**
      * Corrections for [typed]. [previous] is the word before it ([BigramModel.START] at the start of
-     * a sentence, null when unknown); with a context model it reranks the candidates.
+     * a sentence, null when unknown); with a context model it reranks the candidates. [touches] are
+     * where each letter's key was hit (same length as [typed]), when known.
      */
-    fun correct(typed: String, previous: String? = null): Result {
+    fun correct(typed: String, previous: String? = null, touches: List<Touch?>? = null): Result {
         val lower = typed.lowercase()
         if (lower.isEmpty()) return Result(typed, emptyList(), null, false, 0.0)
         val known = isKnown(lower)
         val context = previous?.let { bigrams?.contextId(it) }
         fun lp(id: Int): Double = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+        val me = personal
+        val prevLower = previous?.lowercase()
+        /** What the user's own habits add to a candidate. */
+        fun personalBonus(w: String): Double =
+            if (me == null) 0.0 else me.wordBonus(w) + me.pairBonus(prevLower, w) + me.fixBonus(lower, w)
 
-        val search = TrieSearch(lower)
+        val typing = Typing(lower, touches?.takeIf { it.size == lower.length })
+        val search = TrieSearch(typing)
         search.run()
         val best = HashMap<String, Suggestion>()
         fun offer(s: Suggestion) {
@@ -134,18 +144,26 @@ class Corrector(
             if (old == null || s.score > old.score) best[s.text] = s
         }
         search.corrections.forEach { (id, cost) ->
-            offer(Suggestion(lexicon.word(id), lp(id) - config.alpha * cost, cost, Kind.CORRECTION))
+            val w = lexicon.word(id)
+            offer(Suggestion(w, lp(id) - config.alpha * cost + personalBonus(w), cost, Kind.CORRECTION))
         }
         search.completions.forEach { (id, cost) ->
             val w = lexicon.word(id)
             if (w.length > lower.length) {
-                val score = lp(id) - config.alpha * cost - config.completionPenalty
+                val score = lp(id) - config.alpha * cost - config.completionPenalty + personalBonus(w)
                 offer(Suggestion(w, score, cost, Kind.COMPLETION))
             }
         }
         userWords.forEach { w ->
-            val cost = weightedCost(w, lower)
-            if (cost <= search.maxCost) offer(Suggestion(w, config.userWordLogProb - config.alpha * cost, cost, Kind.CORRECTION))
+            val cost = weightedCost(w, typing)
+            if (cost <= search.maxCost) {
+                offer(Suggestion(w, config.userWordLogProb - config.alpha * cost + personalBonus(w), cost, Kind.CORRECTION))
+            }
+        }
+        // The user's own earlier fixes of exactly this input, however far they are from it.
+        me?.fixesOf(lower)?.forEach { w ->
+            val base = lexicon.rank(w)?.let(::lp) ?: logProbOf(w) ?: return@forEach
+            offer(Suggestion(w, base - config.alpha * weightedCost(w, typing) + personalBonus(w), weightedCost(w, typing), Kind.CORRECTION))
         }
         if (!known) splits(lower).forEach(::offer)
 
@@ -153,14 +171,16 @@ class Corrector(
         // An unknown word after this context is as (un)likely as any word never seen after it.
         val typedScore = outOfDictionaryScore(lower) +
             (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
+        val boldness = me?.boldness ?: 0.0
         val auto = when {
-            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore, truncated = true)
-            // A real word can still be a typo, but only the context can tell.
-            context != null && lower !in keptWords ->
+            !known -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
+            // A real word can still be a typo, but only the context (or the user's own habit) can tell.
+            (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
                     // Swapping a correct word for its ё spelling is not a correction.
                     val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }
-                    pickAutoCorrection(lower, pool, search.maxCost, lp(id) + config.realWordMargin)
+                    val typedReal = lp(id) + personalBonus(lower)
+                    pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2)
                 }
             else -> null
         }
@@ -184,9 +204,11 @@ class Corrector(
                 (truncated && typed.length >= MIN_TRUNCATED && it.kind == Kind.COMPLETION && it.text.length == typed.length + 1)
         }
         val top = pool.firstOrNull() ?: return null
-        if (top.cost > maxCost || top.cost > config.autoMaxCost) return null
+        // A fix the user has made by hand more than once is trusted however far it is from the input.
+        val habit = (personal?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
+        if (!habit && (top.cost > maxCost || top.cost > config.autoMaxCost)) return null
         if (top.score < typedScore + config.oovMargin) return null
-        if (typed.length <= 2 && top.cost > 1.2) return null
+        if (!habit && typed.length <= 2 && top.cost > 1.2) return null
         val runnerUp = pool.getOrNull(1)
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
         return top.text
@@ -251,7 +273,7 @@ class Corrector(
      */
     private fun bestScore(word: String, context: Int? = null): Double {
         logProbOf(word)?.let { return it }
-        val search = TrieSearch(word).also { it.run() }
+        val search = TrieSearch(Typing(word, null)).also { it.run() }
         fun lp(id: Int) = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
         val bestCorrection = search.corrections.maxOfOrNull { (id, cost) -> lp(id) - config.alpha * cost }
         val unseen = context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0
@@ -292,12 +314,47 @@ class Corrector(
         return minOf(0.5 + 0.5 * d * d, MAX_SUB_COST)
     }
 
-    /** Cost of typing [typedCh] when [intended] was meant. */
+    /** Cost of typing [typedCh] when [intended] was meant, from the key centres alone. */
     private fun subCost(intended: Char, typedCh: Char): Double {
         if (intended == typedCh) return 0.0
         if (EQUIVALENT[intended] == typedCh || EQUIVALENT[typedCh] == intended) return 0.2
         val d = geometry.distance(intended, typedCh) ?: return MAX_SUB_COST
         return minOf(0.5 + 0.5 * d * d, MAX_SUB_COST)
+    }
+
+    /**
+     * What was typed: the letters, where each key was hit, and the user's habits, which together
+     * set the cost of each letter standing for another one.
+     */
+    private inner class Typing(val t: String, private val touches: List<Touch?>?) {
+        private val me = personal
+
+        /** Cost of the [j]-th typed letter (1-based) when [intended] was meant. */
+        fun sub(intended: Char, j: Int): Double {
+            val typedCh = t[j - 1]
+            if (intended == typedCh) return 0.0
+            val base = touchCost(intended, typedCh, touches?.get(j - 1)) ?: subCost(intended, typedCh)
+            return if (me == null) base else base * me.confusionFactor(intended, typedCh)
+        }
+
+        /**
+         * A touch near the edge of a key makes its neighbour on that side cheap: compares how far the
+         * touch was from where the user usually hits each of the two keys.
+         */
+        private fun touchCost(intended: Char, typedCh: Char, touch: Touch?): Double? {
+            if (touch == null || EQUIVALENT[intended] == typedCh || EQUIVALENT[typedCh] == intended) return null
+            val (ix, iy) = geometry.center(intended) ?: return null
+            val (tx, ty) = geometry.center(typedCh) ?: return null
+            val px = tx + touch.dx
+            val py = ty + touch.dy
+            val (iox, ioy) = me?.touchOffset(intended) ?: (0.0 to 0.0)
+            val (tox, toy) = me?.touchOffset(typedCh) ?: (0.0 to 0.0)
+            val toIntended = sq(px - ix - iox) + sq(py - iy - ioy)
+            val toTyped = sq(px - tx - tox) + sq(py - ty - toy)
+            return (0.5 + 0.5 * (toIntended - toTyped)).coerceIn(MIN_TOUCH_SUB_COST, MAX_SUB_COST)
+        }
+
+        private fun sq(x: Double) = x * x
     }
 
     /** Cost of an intended letter that never got typed. */
@@ -323,15 +380,16 @@ class Corrector(
         else -> minOf(2.0 + 0.35 * length, 4.6)
     }
 
-    /** Weighted edit cost of a single [word] against [typed] (used for the small user dictionary). */
-    private fun weightedCost(word: String, typed: String): Double {
+    /** Weighted edit cost of a single [word] against what was typed (user dictionary, past fixes). */
+    private fun weightedCost(word: String, typing: Typing): Double {
+        val typed = typing.t
         val extra = extraCosts(typed)
         var prev2: DoubleArray? = null
         var prev = DoubleArray(typed.length + 1)
         for (j in 1..typed.length) prev[j] = prev[j - 1] + extra[j]
         for (i in word.indices) {
             val row = DoubleArray(typed.length + 1)
-            fillRow(row, prev, prev2, word[i], word.getOrNull(i - 1), typed, extra)
+            fillRow(row, prev, prev2, word[i], word.getOrNull(i - 1), typing, extra)
             prev2 = prev; prev = row
         }
         return prev[typed.length]
@@ -339,12 +397,13 @@ class Corrector(
 
     private fun fillRow(
         row: DoubleArray, prev: DoubleArray, prev2: DoubleArray?,
-        c: Char, parent: Char?, t: String, extra: DoubleArray,
+        c: Char, parent: Char?, typing: Typing, extra: DoubleArray,
     ) {
+        val t = typing.t
         val miss = missCost(c, parent)
         row[0] = prev[0] + miss
         for (j in 1..t.length) {
-            var v = prev[j - 1] + subCost(c, t[j - 1])
+            var v = prev[j - 1] + typing.sub(c, j)
             v = minOf(v, prev[j] + miss)
             v = minOf(v, row[j - 1] + extra[j])
             if (prev2 != null && parent != null && j >= 2 && c != parent && c == t[j - 2] && parent == t[j - 1]) {
@@ -356,7 +415,8 @@ class Corrector(
 
     // ---------------------------------------------------------------- trie search
 
-    private inner class TrieSearch(private val t: String) {
+    private inner class TrieSearch(private val typing: Typing) {
+        private val t = typing.t
         val maxCost = maxCostFor(t.length)
         private val completionMaxCost = if (t.length >= 3) 1.2 else 0.0
         private val extra = extraCosts(t)
@@ -383,7 +443,7 @@ class Corrector(
             if (depth > t.length + MAX_EXTRA_DEPTH) return
             val c = lexicon.nodeChar[node]
             val cur = row(depth)
-            fillRow(cur, row(depth - 1), if (depth >= 2) row(depth - 2) else null, c, parent, t, extra)
+            fillRow(cur, row(depth - 1), if (depth >= 2) row(depth - 2) else null, c, parent, typing, extra)
             val cost = cur[t.length]
             val wordId = lexicon.wordAt[node]
             if (wordId >= 0 && cost <= maxCost) keepMin(corrections, wordId, cost)
@@ -407,6 +467,10 @@ class Corrector(
 
     companion object {
         private const val MAX_SUB_COST = 4.0
+        /** Even a touch right on the border between two keys costs a little. */
+        private const val MIN_TOUCH_SUB_COST = 0.15
+        /** Times the user must have made a fix by hand before it is applied however far it reaches. */
+        private const val TRUSTED_FIX_COUNT = 2.0
         private const val TRANSPOSE_COST = 1.4
         private const val MAX_EXTRA_DEPTH = 4
         private const val UNKNOWN_WORD_SCORE = -25.0

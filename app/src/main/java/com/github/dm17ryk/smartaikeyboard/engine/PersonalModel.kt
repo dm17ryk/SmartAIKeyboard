@@ -1,0 +1,195 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.io.BufferedReader
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+
+/** Where a key was touched, relative to its centre, in key widths (x to the right, y down). */
+data class Touch(val dx: Float, val dy: Float)
+
+/**
+ * What the keyboard has learned about its user in one language, kept on the phone:
+ * - how often they use each word and each pair of words, so corrections and suggestions prefer them;
+ * - their own typos ("тв" -> "ты") and the letters they tend to confuse;
+ * - where their finger really lands on each key;
+ * - how bold auto-correction should be for them ([boldness]).
+ *
+ * Written by the typing session (main thread), read by [Corrector] on the suggestion thread, saved
+ * as plain text lines. Counts are halved when a table grows too big, so old habits fade.
+ */
+class PersonalModel(val lang: String) {
+    private val words = ConcurrentHashMap<String, Double>()
+    private val pairs = ConcurrentHashMap<String, Double>()
+    /** "typed\tintended" -> how many times the user turned the one into the other. */
+    private val fixes = ConcurrentHashMap<String, Double>()
+    private val fixTargets = ConcurrentHashMap<String, Set<String>>()
+    /** Two chars "typed intended" -> how many times that letter was typed for this one. */
+    private val confusions = ConcurrentHashMap<String, Double>()
+    /** Per letter: [count, sum dx, sum dy] of touches on that key when it was the intended one. */
+    private val touches = ConcurrentHashMap<Char, DoubleArray>()
+
+    /** Above 0: correct more readily than the defaults; below 0: more cautiously. */
+    @Volatile var boldness: Double = 0.0
+        private set
+
+    // ---------------------------------------------------------------- reading
+
+    fun wordCount(word: String): Double = words[word] ?: 0.0
+
+    /** Score bonus of a word the user often types. */
+    fun wordBonus(word: String): Double {
+        val c = words[word] ?: return 0.0
+        return min(MAX_WORD_BONUS, WORD_WEIGHT * ln(1 + c))
+    }
+
+    /** Score bonus of [word] right after [previous], for word pairs the user often types. */
+    fun pairBonus(previous: String?, word: String): Double {
+        if (previous == null) return 0.0
+        val c = pairs[pairKey(previous, word)] ?: return 0.0
+        return min(MAX_PAIR_BONUS, PAIR_WEIGHT * ln(1 + c))
+    }
+
+    fun fixCount(typed: String, intended: String): Double = fixes[pairKey(typed, intended)] ?: 0.0
+
+    /** Words the user has turned [typed] into before. */
+    fun fixesOf(typed: String): Set<String> = fixTargets[typed].orEmpty()
+
+    /** Score bonus of reading [typed] as [intended] when the user made exactly that fix before. */
+    fun fixBonus(typed: String, intended: String): Double {
+        val c = fixCount(typed, intended)
+        if (c < 1.0) return 0.0
+        return min(MAX_FIX_BONUS, FIX_BASE + FIX_WEIGHT * ln(c))
+    }
+
+    /** Multiplier (0..1] on the cost of typing [typed] for [intended]: cheaper for the user's usual slips. */
+    fun confusionFactor(intended: Char, typed: Char): Double {
+        val c = confusions["$typed$intended"] ?: return 1.0
+        return max(MIN_CONFUSION_FACTOR, 1.0 / (1.0 + CONFUSION_WEIGHT * c))
+    }
+
+    /** Mean landing point of the user's finger on [ch], relative to the key centre; null until known. */
+    fun touchOffset(ch: Char): Pair<Double, Double>? {
+        val a = touches[ch] ?: return null
+        if (a[0] < MIN_TOUCHES) return null
+        return a[1] / a[0] to a[2] / a[0]
+    }
+
+    // ---------------------------------------------------------------- learning
+
+    /** The user ended up with [word] after [previous] (null when unknown). */
+    fun learnWord(previous: String?, word: String) {
+        if (word.isEmpty()) return
+        words.merge(word, 1.0, Double::plus)
+        if (previous != null) pairs.merge(pairKey(previous, word), 1.0, Double::plus)
+        if (words.size > MAX_WORDS) halve(words)
+        if (pairs.size > MAX_PAIRS) halve(pairs)
+    }
+
+    /** The user turned [typed] into [intended]: remember the pair and the letters confused in it. */
+    fun learnFix(typed: String, intended: String) {
+        if (typed.isEmpty() || intended.isEmpty() || typed == intended) return
+        fixes.merge(pairKey(typed, intended), 1.0, Double::plus)
+        fixTargets.merge(typed, setOf(intended)) { a, b -> a + b }
+        if (typed.length == intended.length) {
+            val diffs = typed.indices.filter { typed[it] != intended[it] }
+            if (diffs.size <= MAX_CONFUSIONS_PER_FIX) diffs.forEach { confusions.merge("${typed[it]}${intended[it]}", 1.0, Double::plus) }
+        }
+        if (fixes.size > MAX_FIXES) {
+            halve(fixes)
+            fixTargets.keys.retainAll { t -> fixTargets[t].orEmpty().any { fixes.containsKey(pairKey(t, it)) } }
+        }
+    }
+
+    /** A touch on the key of [ch] for a letter the user meant. */
+    fun learnTouch(ch: Char, touch: Touch) {
+        val old = touches[ch] ?: doubleArrayOf(0.0, 0.0, 0.0)
+        // A moving average: once there are many touches, older ones weigh less.
+        val keep = if (old[0] >= MAX_TOUCHES) (MAX_TOUCHES - 1) / old[0] else 1.0
+        touches[ch] = doubleArrayOf(old[0] * keep + 1, old[1] * keep + touch.dx, old[2] * keep + touch.dy)
+    }
+
+    /** The user undid or reverted an auto-correction. */
+    fun learnRejectedCorrection() {
+        boldness = (boldness - BOLDNESS_DOWN).coerceAtLeast(MIN_BOLDNESS)
+    }
+
+    /** The user had to fix a typo the keyboard left alone. */
+    fun learnMissedCorrection() {
+        boldness = (boldness + BOLDNESS_UP).coerceAtMost(MAX_BOLDNESS)
+    }
+
+    // ---------------------------------------------------------------- saving
+
+    fun save(out: Appendable) {
+        out.append(HEADER).append('\n')
+        out.append("b\t").append(boldness.toString()).append('\n')
+        words.forEach { (w, c) -> out.append("w\t").append(w).append('\t').append(c.toString()).append('\n') }
+        pairs.forEach { (k, c) -> out.append("p\t").append(k).append('\t').append(c.toString()).append('\n') }
+        fixes.forEach { (k, c) -> out.append("f\t").append(k).append('\t').append(c.toString()).append('\n') }
+        confusions.forEach { (k, c) -> out.append("c\t").append(k).append('\t').append(c.toString()).append('\n') }
+        touches.forEach { (ch, a) ->
+            out.append("t\t").append(ch).append('\t').append(a[0].toString()).append('\t')
+                .append(a[1].toString()).append('\t').append(a[2].toString()).append('\n')
+        }
+    }
+
+    private fun halve(map: ConcurrentHashMap<String, Double>) {
+        map.replaceAll { _, c -> c / 2 }
+        map.values.removeIf { it < MIN_KEPT_COUNT }
+    }
+
+    companion object {
+        private const val HEADER = "personal-model v1"
+        private const val WORD_WEIGHT = 0.5
+        private const val MAX_WORD_BONUS = 2.5
+        private const val PAIR_WEIGHT = 0.8
+        private const val MAX_PAIR_BONUS = 3.0
+        private const val FIX_BASE = 2.0
+        private const val FIX_WEIGHT = 1.5
+        private const val MAX_FIX_BONUS = 6.0
+        private const val CONFUSION_WEIGHT = 0.25
+        private const val MIN_CONFUSION_FACTOR = 0.4
+        private const val MAX_CONFUSIONS_PER_FIX = 2
+        private const val MIN_TOUCHES = 15.0
+        private const val MAX_TOUCHES = 400.0
+        private const val BOLDNESS_DOWN = 0.3
+        private const val BOLDNESS_UP = 0.15
+        private const val MIN_BOLDNESS = -2.0
+        private const val MAX_BOLDNESS = 1.5
+        private const val MAX_WORDS = 20_000
+        private const val MAX_PAIRS = 30_000
+        private const val MAX_FIXES = 5_000
+        private const val MIN_KEPT_COUNT = 0.5
+
+        private fun pairKey(a: String, b: String) = "$a\t$b"
+
+        /** Reads a model written by [save]; unknown or broken lines are skipped. */
+        fun load(lang: String, reader: BufferedReader): PersonalModel {
+            val m = PersonalModel(lang)
+            val first = reader.readLine() ?: return m
+            if (first != HEADER) return m
+            reader.forEachLine { line ->
+                val f = line.split('\t')
+                when (f.firstOrNull()) {
+                    "b" -> f.getOrNull(1)?.toDoubleOrNull()?.let { m.boldness = it.coerceIn(MIN_BOLDNESS, MAX_BOLDNESS) }
+                    "w" -> if (f.size == 3) f[2].toDoubleOrNull()?.let { m.words[f[1]] = it }
+                    "p" -> if (f.size == 4) f[3].toDoubleOrNull()?.let { m.pairs[pairKey(f[1], f[2])] = it }
+                    "f" -> if (f.size == 4) f[3].toDoubleOrNull()?.let {
+                        m.fixes[pairKey(f[1], f[2])] = it
+                        m.fixTargets.merge(f[1], setOf(f[2])) { a, b -> a + b }
+                    }
+                    "c" -> if (f.size == 3 && f[1].length == 2) f[2].toDoubleOrNull()?.let { m.confusions[f[1]] = it }
+                    "t" -> if (f.size == 5 && f[1].length == 1) {
+                        val n = f[2].toDoubleOrNull()
+                        val x = f[3].toDoubleOrNull()
+                        val y = f[4].toDoubleOrNull()
+                        if (n != null && x != null && y != null) m.touches[f[1][0]] = doubleArrayOf(n, x, y)
+                    }
+                }
+            }
+            return m
+        }
+    }
+}
