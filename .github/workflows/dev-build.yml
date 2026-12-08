@@ -85,11 +85,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
         run: |
-          # Minutes since 1970, like tools/publish_dev.sh, but always above every dev release already
-          # published (by CI or by the script), so two builds never share a number.
-          now=$(( $(date +%s) / 60 ))
-          top=$(gh release list -R "$DEBUG_REPO" --limit 200 --json tagName --jq "$TOP_DEV_JQ")
-          code=$(( now > top ? now : top + 1 ))
+          # Creates the tag dev-N in the debug repo; shared with tools/publish_dev.sh so the two never
+          # get the same number.
+          code=$(bash tools/reserve_dev_code.sh "$DEBUG_REPO")
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "name=dev-$code-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
@@ -119,7 +117,7 @@ jobs:
             latest=false
             echo "::warning::dev-$top was published meanwhile; dev-$CODE is not marked latest"
           fi
-          gh release create "dev-$CODE" "$apk" -R "$DEBUG_REPO" --latest="$latest" \
+          gh release create "dev-$CODE" "$apk" -R "$DEBUG_REPO" --verify-tag --latest="$latest" \
             --title "$NAME" --notes "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)"
           echo "Published dev-$CODE ($NAME), latest=$latest" >> "$GITHUB_STEP_SUMMARY"
 

@@ -5,11 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=dm17ryk/SmartAIKeyboard-debug
-# Minutes since 1970, but above every dev-N already published (CI's dev-build.yml does the same).
-NOW=$(( $(date +%s) / 60 ))
-TOP=$(gh release list -R "$REPO" --limit 200 --json tagName \
-  --jq '[.[].tagName | select(test("^dev-[0-9]+$")) | ltrimstr("dev-") | tonumber] | max // 0')
-CODE=$(( NOW > TOP ? NOW : TOP + 1 ))
+CODE=$(bash tools/reserve_dev_code.sh "$REPO")   # creates the tag dev-N; shared with CI's dev-build.yml
 SHA=$(git rev-parse --short HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 DIRTY=$(git status --porcelain --untracked-files=no | head -c1)
@@ -17,6 +13,6 @@ NAME="dev-$CODE-$SHA${DIRTY:+-dirty}"
 ./gradlew --console=plain -q assembleDebug -PversionCode="$CODE" -PversionName="$NAME"
 APK=app/build/outputs/apk/debug/app-debug.apk
 cp "$APK" "app/build/smartaikeyboard-$NAME.apk"
-gh release create "dev-$CODE" "app/build/smartaikeyboard-$NAME.apk" -R "$REPO" \
+gh release create "dev-$CODE" "app/build/smartaikeyboard-$NAME.apk" -R "$REPO" --verify-tag \
   --title "$NAME" --notes "Branch $BRANCH, commit $SHA${DIRTY:+ (with uncommitted changes)}" --latest
 echo "published dev-$CODE ($NAME)"
