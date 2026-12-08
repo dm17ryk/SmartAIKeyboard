@@ -157,7 +157,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private companion object {
         const val KEY_PAGE = "settings_page"
-        const val HOME_TITLE = "Smart AI Keyboard"
+        const val HOME_TITLE = "Typegrain"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
         const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
     }

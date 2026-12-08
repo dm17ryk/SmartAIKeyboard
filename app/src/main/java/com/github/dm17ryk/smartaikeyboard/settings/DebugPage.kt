@@ -56,7 +56,7 @@ fun aboutPage(host: SettingsHost): PageContent {
     val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
     val build = PackageInfoCompat.getLongVersionCode(info)
     val root = ctx.column {
-        addView(ctx.section("Smart AI Keyboard"))
+        addView(ctx.section("Typegrain"))
         addView(TextView(ctx).apply {
             text = "Version ${info.versionName}\nBuild $build"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)

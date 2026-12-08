@@ -1,9 +1,15 @@
-# Smart AI Keyboard
-> An Android keyboard for English, Russian and Hebrew that corrects and learns on the phone.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logos/typegrain-logo-dark-surface.svg">
+    <img src="docs/brand/logos/typegrain-logo-light-surface.svg" width="320" alt="Typegrain">
+  </picture>
+</p>
+
+# Typegrain
+> An Android keyboard that corrects and learns on the phone.
 
 [![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
-![Languages](https://img.shields.io/badge/languages-EN%20%C2%B7%20RU%20%C2%B7%20HE-blueviolet)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
 
 <p align="center">
@@ -15,12 +21,12 @@
 Typing, autocorrect and learning all run **on the phone**: no cloud service of ours and no account. What you type stays on the device unless you turn on the opt-in Debug mode for testers.
 The app is free and open source, and it is headed for Google Play.
 
-**[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)** · **[Project board](https://github.com/users/dm17ryk/projects/6)** · **[Report a bug](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose)**
+**[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)** · **[Project board](https://github.com/users/dm17ryk/projects/6)** · **[Report a bug](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose)** · **[Brand kit](docs/brand)**
 
 ## Features
 
 **Typing**
-- Autocorrect for English, Russian and Hebrew, with four levels: Off, Gentle, Normal and Strong.
+- Autocorrect with four levels: Off, Gentle, Normal and Strong. English, Russian and Hebrew are the first languages; more are on the way.
 - Corrections use the previous word as context. An accidental space inside a word is joined back.
 - **Backspace** right after a correction restores what you typed, and the keyboard remembers that word.
 - Suggestions above the keys. Swipe the space bar to change the language.
@@ -53,7 +59,7 @@ The app is free and open source, and it is headed for Google Play.
 ## Install
 1. Download the APK from [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) or build it yourself (see below). The Google Play release is [planned](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
 2. Enable it in **Settings > System > Keyboard > On-screen keyboard > Manage keyboards**.
-3. Pick **Smart AI Keyboard** with the keyboard icon in the navigation bar.
+3. Pick **Typegrain** with the keyboard icon in the navigation bar.
 
 More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
 

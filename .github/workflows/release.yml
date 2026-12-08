@@ -80,5 +80,5 @@ jobs:
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           gh release create "$TAG" "$APK" "$APK.sha256" \
-            --verify-tag --generate-notes --title "Smart AI Keyboard $TAG" \
+            --verify-tag --generate-notes --title "Typegrain $TAG" \
             ${PRERELEASE:+--prerelease}
