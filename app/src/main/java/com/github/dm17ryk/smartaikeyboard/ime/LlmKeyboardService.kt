@@ -262,9 +262,11 @@ class LlmKeyboardService : InputMethodService() {
         val before = ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0) ?: return
         val after = ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0) ?: ""
         val text = before.toString() + after.toString()
-        if (text.isBlank() && !fieldText.isNullOrBlank()) {
+        if (text.isBlank() && learner.pending > 0) {
+            // Sent (or cleared): learn from the last text seen; with none, drop the journal so it
+            // does not carry over into the next message.
             logFieldText("sent")
-            learner.finish(fieldText)
+            learner.finish(fieldText?.takeIf { it.isNotBlank() })
         }
         fieldText = text
     }
@@ -427,7 +429,11 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.CURSOR_RIGHT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_RIGHT)
             SpecialKey.DELETE_WORD -> deleteWordBefore(ic)
             SpecialKey.DELETE -> sessionEdit(ic) { session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) } }
-            SpecialKey.ENTER -> { lastSpaceAt = 0L; sessionEdit(ic) { session.onEnter { sendEnter(ic) } } }
+            SpecialKey.ENTER -> {
+                lastSpaceAt = 0L
+                // Enter may send the message and clear the field: read the final text first.
+                sessionEdit(ic) { session.onEnter { takeFieldSnapshot(); sendEnter(ic) } }
+            }
 
             // Новые спецклавиши режимов
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
@@ -511,9 +517,11 @@ class LlmKeyboardService : InputMethodService() {
             corrector == null || word.isEmpty() -> s.show(emptyList())
             else -> {
                 val context = session.contextWord() // read the editor on the main thread
+                // The same touches Space will use, so the middle suggestion is what Space commits.
+                val touches = session.currentTouches()
                 suggestionWorker.execute {
                     if (suggestionGeneration.get() != generation) return@execute
-                    val result = corrector.correct(word, context)
+                    val result = corrector.correct(word, context, touches)
                     mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result) }
                 }
             }

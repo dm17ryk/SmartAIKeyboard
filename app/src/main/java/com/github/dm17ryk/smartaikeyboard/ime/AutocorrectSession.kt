@@ -67,6 +67,9 @@ class AutocorrectSession(
 
     val currentWord: String get() = word.toString()
 
+    /** A copy of where each letter of the current word was touched (the corrector's input with it). */
+    fun currentTouches(): List<Touch?> = touches.toList()
+
     /**
      * True while the keyboard relies on the cursor staying where it left it: a backspace may still
      * undo the last correction, or the next word may still be merged with the previous ones.

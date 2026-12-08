@@ -95,13 +95,33 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
             keep(entry, finalTokens[fi], finalTokens.getOrNull(fi - 1) ?: BigramModel.START, model)
             changed += model
         }
-        for ((ti, fi) in replacements(matches, typedTokens.size, finalTokens.size)) {
+        val replaced = replacements(matches, typedTokens.size, finalTokens.size)
+        for ((ti, fi) in replaced) {
             val (token, entry) = typedTokens[ti]
             val model = entry.corrector.personal ?: continue
             if (fix(entry, token, finalTokens[fi], finalTokens.getOrNull(fi - 1) ?: BigramModel.START, model)) changed += model
         }
+        // Deleted and typed again: the typo is gone from the text, its retyped form right after it stayed.
+        val handled = matches.mapTo(HashSet()) { it.first } + replaced.map { it.first }
+        val finalOf = matches.toMap()
+        for (ti in typedTokens.indices) {
+            if (ti in handled) continue
+            val (token, entry) = typedTokens[ti]
+            val model = entry.corrector.personal ?: continue
+            val retyped = (ti + 1..minOf(ti + MAX_GAP, typedTokens.lastIndex)).firstOrNull { tj ->
+                val fi = finalOf[tj]
+                typedTokens[tj].second !== entry && fi != null && isClose(entry.word.typed.lowercase(), finalTokens[fi])
+            } ?: continue
+            val fi = finalOf.getValue(retyped)
+            // The retyped word was already counted as kept.
+            if (fix(entry, token, finalTokens[fi], previous = null, model = model)) changed += model
+        }
         changed.forEach(onModelChanged)
     }
+
+    /** Where to add a word for [entry]: the live corrector of its language, if it was rebuilt since. */
+    private fun dictionaryOf(entry: Entry): Corrector =
+        corrector()?.takeIf { it !== entry.corrector && it.personal === entry.corrector.personal } ?: entry.corrector
 
     /** A word the user kept. */
     private fun keep(entry: Entry, word: String, previous: String, model: PersonalModel) {
@@ -109,7 +129,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
         if (w.corrected || w.picked || typed != word) return
-        val c = entry.corrector
+        val c = dictionaryOf(entry)
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
             val touches = w.touches
@@ -122,14 +142,17 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         }
     }
 
-    /** The user replaced [token] (from [entry]) with [final]; returns whether anything was learned. */
-    private fun fix(entry: Entry, token: String, final: String, previous: String, model: PersonalModel): Boolean {
+    /**
+     * The user replaced [token] (from [entry]) with [final]; returns whether anything was learned.
+     * [previous] null: [final] was already counted as a kept word.
+     */
+    private fun fix(entry: Entry, token: String, final: String, previous: String?, model: PersonalModel): Boolean {
         val w = entry.word
         if (w.committed.contains(' ') || w.typed.contains(' ')) return false // splits and merges
         val typed = w.typed.lowercase()
         if (!isClose(typed, final) && !isClose(token, final)) return false // rewritten, not fixed
-        val c = entry.corrector
-        model.learnWord(previous, final)
+        val c = dictionaryOf(entry)
+        if (previous != null) model.learnWord(previous, final)
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
             model.learnRejectedCorrection()

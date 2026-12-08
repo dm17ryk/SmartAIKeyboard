@@ -78,7 +78,15 @@ class CorrectorRepository(private val context: Context) {
 
     private fun personalFile(lang: String) = File(personalDir, "$lang.txt")
 
-    private fun loadPersonal(lang: String): PersonalModel {
+    /**
+     * One model per language for the life of the keyboard: words typed before a language switch
+     * may still be learned into it after switching back, so it must not be replaced by a new copy.
+     */
+    private val personalModels = java.util.concurrent.ConcurrentHashMap<String, PersonalModel>()
+
+    private fun loadPersonal(lang: String): PersonalModel = personalModels.getOrPut(lang) { readPersonal(lang) }
+
+    private fun readPersonal(lang: String): PersonalModel {
         val file = personalFile(lang)
         if (!file.isFile) return PersonalModel(lang)
         return try {

@@ -33,6 +33,17 @@ class PersonalLearningTest {
     }
 
     @Test
+    fun `a typo deleted and typed again is learned as a fix`() {
+        commit("не")
+        commit("коччит")
+        commit("косячит") // the typo was deleted, the word typed again with this keyboard
+        learner.finish("Не косячит")
+        assertEquals(setOf("косячит"), model.fixesOf("коччит"))
+        assertTrue(model.boldness > 0)
+        assertEquals(1.0, model.wordCount("косячит"), 0.0) // counted once
+    }
+
+    @Test
     fun `one fix by hand already puts the word first among the suggestions`() {
         commit("тв")
         learner.finish("ты")
