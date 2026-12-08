@@ -137,7 +137,14 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         backToHome.isEnabled = target != null
     }
 
-    private fun setPreviewShown(shown: Boolean) {
+    /**
+     * In a short window (landscape, split screen) the keyboard would leave no room for the options:
+     * the preview is shown only when the window is tall enough for both. Resizing recreates the screen.
+     */
+    private fun previewFits(): Boolean = resources.configuration.screenHeightDp >= MIN_HEIGHT_FOR_PREVIEW_DP
+
+    private fun setPreviewShown(wanted: Boolean) {
+        val shown = wanted && previewFits()
         preview.visibility = if (shown) View.VISIBLE else View.GONE
         if (shown) previewKeyboard.resumeLights() else previewKeyboard.pauseLights()
     }
@@ -151,5 +158,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private companion object {
         const val KEY_PAGE = "settings_page"
         const val HOME_TITLE = "Smart AI Keyboard"
+        /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
+        const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
     }
 }
