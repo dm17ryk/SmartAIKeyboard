@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=dm17ryk/SmartAIKeyboard-debug
-CODE=$(( $(date +%s) / 60 ))          # minutes since 1970: always grows
+CODE=$(bash tools/dev_release.sh reserve "$REPO")   # creates the tag dev-N; shared with CI's dev-build.yml
 SHA=$(git rev-parse --short HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 DIRTY=$(git status --porcelain --untracked-files=no | head -c1)
@@ -13,6 +13,6 @@ NAME="dev-$CODE-$SHA${DIRTY:+-dirty}"
 ./gradlew --console=plain -q assembleDebug -PversionCode="$CODE" -PversionName="$NAME"
 APK=app/build/outputs/apk/debug/app-debug.apk
 cp "$APK" "app/build/smartaikeyboard-$NAME.apk"
-gh release create "dev-$CODE" "app/build/smartaikeyboard-$NAME.apk" -R "$REPO" \
-  --title "$NAME" --notes "Branch $BRANCH, commit $SHA${DIRTY:+ (with uncommitted changes)}" --latest
-echo "published dev-$CODE ($NAME)"
+# Marked latest unless a higher build (e.g. CI's) is already out.
+bash tools/dev_release.sh publish "$REPO" "$CODE" "app/build/smartaikeyboard-$NAME.apk" "$NAME" \
+  "Branch $BRANCH, commit $SHA${DIRTY:+ (with uncommitted changes)}"
