@@ -87,6 +87,15 @@ class Corrector(
     /** What was learned about this user (their words, typos, touches); null = defaults only. */
     @Volatile var personal: PersonalModel? = null
 
+    /** False: [personal] keeps learning but is not used for suggestions or corrections. */
+    @Volatile var usePersonal: Boolean = true
+
+    /** The user's autocorrect setting, added to the learned boldness: negative = gentler, positive = bolder. */
+    @Volatile var strength: Double = 0.0
+
+    /** The model that shapes suggestions now, if any. */
+    private val habits: PersonalModel? get() = personal?.takeIf { usePersonal }
+
     /** Remember a word the user insisted on (for example by undoing an auto-correction). */
     fun addUserWord(word: String) {
         val w = word.lowercase()
@@ -128,7 +137,7 @@ class Corrector(
         val known = isKnown(lower)
         val context = previous?.let { bigrams?.contextId(it) }
         fun lp(id: Int): Double = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
-        val me = personal
+        val me = habits
         val prevLower = previous?.lowercase()
         /** What the user's own habits add to a candidate. */
         fun personalBonus(w: String): Double =
@@ -171,7 +180,7 @@ class Corrector(
         // An unknown word after this context is as (un)likely as any word never seen after it.
         val typedScore = outOfDictionaryScore(lower) +
             (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
-        val boldness = me?.boldness ?: 0.0
+        val boldness = (me?.boldness ?: 0.0) + strength
         // A word only the user's dictionary has (perhaps learned on its own after being kept a few
         // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
         val disowned = known && lexicon.rank(lower) == null && me != null &&
@@ -209,7 +218,7 @@ class Corrector(
         }
         val top = pool.firstOrNull() ?: return null
         // A fix the user has made by hand more than once is trusted however far it is from the input.
-        val habit = (personal?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
+        val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
         if (!habit && (top.cost > maxCost || top.cost > config.autoMaxCost)) return null
         if (top.score < typedScore + config.oovMargin) return null
         if (!habit && typed.length <= 2 && top.cost > 1.2) return null
@@ -331,7 +340,7 @@ class Corrector(
      * set the cost of each letter standing for another one.
      */
     private inner class Typing(val t: String, private val touches: List<Touch?>?) {
-        private val me = personal
+        private val me = habits
 
         /** Cost of the [j]-th typed letter (1-based) when [intended] was meant. */
         fun sub(intended: Char, j: Int): Double {

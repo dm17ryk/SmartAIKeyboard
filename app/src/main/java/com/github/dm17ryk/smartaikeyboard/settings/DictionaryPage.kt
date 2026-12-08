@@ -51,6 +51,7 @@ private fun Context.wordList(lang: String, onChanged: () -> Unit): View {
         words.forEach { word ->
             addView(wordRow(word) {
                 UserWords.remove(filesDir, lang, word)
+                TypingPrefs(this@wordList).markDictionaryChanged()
                 onChanged()
             })
         }
@@ -83,7 +84,7 @@ private fun confirmForget(ctx: Context, onDone: () -> Unit) {
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Forget") { _, _ ->
             UserWords.forgetAll(ctx.filesDir)
-            TypingPrefs(ctx).resetRequestedAt = System.currentTimeMillis()
+            TypingPrefs(ctx).markDictionaryChanged()
             onDone()
         }
         .show()

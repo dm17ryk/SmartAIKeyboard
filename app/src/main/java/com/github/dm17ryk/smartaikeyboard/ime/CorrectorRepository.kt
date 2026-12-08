@@ -34,8 +34,48 @@ class CorrectorRepository(private val context: Context) {
     /** Called on the main thread when a language finished loading (or failed: corrector null). */
     var onLoaded: (lang: String, corrector: Corrector?) -> Unit = { _, _ -> }
 
+    /** Shifts every correction decision: negative = gentler, positive = bolder (the user's setting). */
+    @Volatile private var strength = 0.0
+    /** False: suggest from the built-in dictionary only, ignoring what was learned about the user. */
+    @Volatile private var usePersonal = true
+    /** The stamp of the last change to the saved words seen by this keyboard; null before the first look. */
+    private var dictionaryStamp: Long? = null
+
     /** The corrector for [lang] if it is ready, otherwise null (the keyboard then types plainly). */
     fun get(lang: String): Corrector? = if (loadedLang == lang) corrector else null
+
+    /** Applies the user's typing settings to the loaded corrector and to every one loaded later. */
+    fun configure(strength: Double, usePersonal: Boolean) {
+        this.strength = strength
+        this.usePersonal = usePersonal
+        corrector?.let(::applySettings)
+    }
+
+    private fun applySettings(c: Corrector) {
+        c.strength = strength
+        c.usePersonal = usePersonal
+    }
+
+    /**
+     * The settings removed saved words or forgot everything ([stamp] changed): drops the loaded
+     * corrector and the models learned so far, so the next [request] reads the files again.
+     * Returns true when something was dropped.
+     */
+    fun reloadIfChanged(stamp: Long): Boolean {
+        val seen = dictionaryStamp
+        dictionaryStamp = stamp
+        if (seen == null || seen == stamp) return false
+        corrector?.let { old ->
+            // Words still on their way to it must not bring the removed ones back.
+            old.onWordLearned = {}
+            old.personal = null
+        }
+        personalModels.clear()
+        requestedLang = null
+        loadedLang = null
+        corrector = null
+        return true
+    }
 
     fun isLoading(lang: String): Boolean = requestedLang == lang && loadedLang != lang
 
@@ -70,6 +110,7 @@ class CorrectorRepository(private val context: Context) {
         // Set after loading: only new words are appended.
         built.onWordLearned = { word -> worker.execute { appendWord(lang, word) } }
         built.personal = loadPersonal(lang)
+        applySettings(built)
         Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
         return built
     }
@@ -100,6 +141,8 @@ class CorrectorRepository(private val context: Context) {
     /** Writes [model] in the background; a half-written file never replaces the saved one. */
     fun savePersonal(model: PersonalModel) {
         worker.execute {
+            // A model dropped by [reloadIfChanged] (the user forgot it) is never written back.
+            if (personalModels[model.lang] !== model) return@execute
             try {
                 personalDir.mkdirs()
                 val tmp = File(personalDir, "${model.lang}.tmp")

@@ -46,7 +46,7 @@ fun autocorrectPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Suggestions"))
         addView(ctx.switch("Personal suggestions", prefs.personalSuggestions) { prefs.personalSuggestions = it })
-        addView(ctx.note("Suggest the words and phrases you use, learned on this phone. Off: suggestions come from the built-in dictionary only."))
+        addView(ctx.note("Use what was learned from your typing: the words and phrases you use most and the typos you usually make. Off: only the dictionary and your saved words count."))
     }
     return PageContent(root)
 }
