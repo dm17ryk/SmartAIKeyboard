@@ -12,7 +12,7 @@
   <img src="docs/images/keyboard-1.png" width="30%" alt="Hebrew, dark Graphite theme">
 </p>
 
-Typing, autocorrect and learning all run **on the phone**: no cloud and no account. What you type stays on the device unless you turn on the opt-in Debug mode for testers.
+Typing, autocorrect and learning all run **on the phone**: no cloud service of ours and no account. What you type stays on the device unless you turn on the opt-in Debug mode for testers.
 The app is free and open source, and it is headed for Google Play.
 
 **[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)** · **[Project board](https://github.com/users/dm17ryk/projects/6)** · **[Report a bug](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose)**
@@ -41,7 +41,7 @@ The app is free and open source, and it is headed for Google Play.
 - 73 themes in 13 collections, plus Material You.
 - Realistic mechanical keycaps in 15 shapes (SA, DSA, XDA, MT3, OEM, KAT and more), keyboard cases and accent modifier keys.
 - 13 backlight effects, from Breathing and Wave to Ripple and Fire.
-- Settings split into pages, with the live keyboard pinned below each one.
+- Settings split into pages; the look and feel pages keep the live keyboard pinned below.
 
 <p align="center">
   <img src="docs/images/long-press.png" width="23%" alt="The long-press grid with accented letters">

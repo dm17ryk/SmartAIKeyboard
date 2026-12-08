@@ -216,7 +216,7 @@ a dismissable tip card, **Search settings** box.
 
 Settings (`settings/`): a home page with Enable / Switch keyboard buttons and a test field, then pages
 (Themes, Keys & look, Lights, Vibration, Typing, Autocorrect & suggestions, Dictionary & learning, Debug, About),
-each with the live keyboard pinned below; Theme catalog (swatches, incl. DynamicTheme / Material-like);
+the look and feel pages with the live keyboard pinned below; Theme catalog (swatches, incl. DynamicTheme / Material-like);
 Key shape (KeyShape incl. Cylindrical, SA, DSA, XDA, Pill, Gloss, MT3, OEM, KAT, Retro, Round, Low profile,
 Studio ...); Accents (Shift/Delete accent color, Glowing spectrum letters); Lights and effects (LightEffect list
 like Starlight, Spiral, Rain, Visor, Fire ... + brightness 10-100%, default 80); Size and feel (key height
@@ -276,7 +276,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 34 | Currency key choice | yes | no | missing | S | L |
 | 35 | Taller symbols keyboard / extra symbol row | yes | no | missing | S | L |
 | 36 | Comma / period key toggles | yes | no | missing | S | L |
-| 37 | Emoji key next to space / emoji-vs-language key | yes | yes (+on enter) | have | - | M |
+| 37 | Emoji key next to space / emoji-vs-language key | yes | yes (+on enter) | have (next to 123, not the space bar) | - | M |
 | 38 | Layout choice (QWERTY/AZERTY/QWERTZ/Colemak/Dvorak) | 4+ | 6+ per lang | missing (fixed) | M | L |
 | 39 | Languages: download manager, many languages | ~120 | ~700 | partial (RU/EN/HE built-in) | L | M |
 | 40 | Multilingual typing without switching | yes | up to 5 | partial (swipe switch) | L | H |
