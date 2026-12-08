@@ -64,13 +64,22 @@ class DynamicKeyboardView(
     /** The padding each container had before a case added its frame. */
     private val basePadding = java.util.WeakHashMap<View, IntArray>()
 
+    /**
+     * Room the system navigation bar needs below the keys (set by the IME from window insets).
+     * The case frame is added on top of it, so a rebuild never pushes keys under the bar.
+     */
+    var bottomInsetPx: Int = 0
+
+    /** The case frame thickness in px for the current style. */
+    fun caseFramePx(): Int = dp(style.case.frameDp)
+
     /** Draws the case (or the plain deck) behind the keys and makes room for its frame. */
     private fun applyCase(container: LinearLayout) {
         val base = basePadding.getOrPut(container) {
-            intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight, container.paddingBottom)
+            intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight)
         }
-        val frame = dp(style.case.frameDp)
-        container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, base[3] + frame)
+        val frame = caseFramePx()
+        container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, bottomInsetPx + frame)
         if (style.case == KeyboardCase.NONE) {
             container.setBackgroundColor(style.theme.deck)
         } else {
