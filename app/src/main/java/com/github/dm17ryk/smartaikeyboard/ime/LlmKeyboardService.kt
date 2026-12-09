@@ -6,6 +6,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
@@ -18,6 +19,7 @@ import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
@@ -95,7 +97,7 @@ class LlmKeyboardService : InputMethodService() {
         languages = loadAvailableLanguages()
         val sysLang = resources.configuration.locales[0].language
         currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
-        dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
+        dyn = DynamicKeyboardView(this) { ev -> timedKey(ev) }
 
         // провайдер подписей языков для бабла на пробеле
         dyn.langPeekProvider = {
@@ -129,8 +131,10 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        MainThreadWatch.update(false)
         watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
+        mainHandler.removeCallbacks(clipExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         super.onDestroy()
@@ -139,7 +143,19 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
+    }
+
+    /**
+     * Handles a key and, in debug mode, notes one that took long enough to hold up the next touch:
+     * touches wait on the main thread while a key is handled (autocorrect, field edits).
+     */
+    private fun timedKey(ev: DynamicKeyboardView.KeyEvent) {
+        val start = SystemClock.uptimeMillis()
+        handleKeyEvent(ev)
+        val ms = SystemClock.uptimeMillis() - start
+        if (ms >= SLOW_KEY_MS) DebugLog.event("slow_key", "k" to (ev.text ?: ev.special?.name), "ms" to ms)
     }
 
     override fun onWindowHidden() {
@@ -150,7 +166,9 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
+        MainThreadWatch.update(false)
         watchClipboard(false)
+        mainHandler.removeCallbacks(clipExpiry) // onStartInputView checks again when it comes back
         super.onWindowHidden()
     }
 
@@ -182,18 +200,28 @@ class LlmKeyboardService : InputMethodService() {
     private var clipSeenAt = 0L
     private var clipSeenKey: String? = null
     private var clipWatched = false
-    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClipChip() }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClipChip(copied = true) }
+    /** Hides the chip when its copy grows too old while the keyboard stays open. */
+    private val clipExpiry = Runnable { refreshClipChip() }
 
     /** Listens for new copies only while the keyboard is on screen, so nothing is read while it is hidden. */
     private fun watchClipboard(on: Boolean) {
         if (on == clipWatched) return
         clipWatched = on
-        if (on) clipboard?.addPrimaryClipChangedListener(clipListener)
-        else clipboard?.removePrimaryClipChangedListener(clipListener)
+        if (on) {
+            clipboard?.addPrimaryClipChangedListener(clipListener)
+            refreshClipChip() // catches a copy made between onStartInputView and now
+        } else {
+            clipboard?.removePrimaryClipChangedListener(clipListener)
+        }
     }
 
-    /** Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). */
-    private fun refreshClipChip() {
+    /**
+     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). [copied] is
+     * true when the clipboard just reported a new copy, even of the same text as before.
+     */
+    private fun refreshClipChip(copied: Boolean = false) {
+        mainHandler.removeCallbacks(clipExpiry)
         val clip = try {
             clipboard?.primaryClip
         } catch (e: RuntimeException) {
@@ -206,7 +234,7 @@ class LlmKeyboardService : InputMethodService() {
             desc.timestamp
         } else {
             val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
-            if (key != null && key != clipSeenKey) { clipSeenKey = key; clipSeenAt = now }
+            if (key != null && (copied || key != clipSeenKey)) { clipSeenKey = key; clipSeenAt = now }
             clipSeenAt
         }
         // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
@@ -216,6 +244,7 @@ class LlmKeyboardService : InputMethodService() {
         val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         toolbar?.showClip(label)
+        if (label != null) mainHandler.postDelayed(clipExpiry, ClipChip.FRESH_MS - (now - copiedAt))
     }
 
     private fun pasteClip() {
@@ -717,6 +746,7 @@ class LlmKeyboardService : InputMethodService() {
         override fun finishComposing() { currentInputConnection?.finishComposingText() }
         override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
         override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
+        override fun textAfter(count: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(count, 0)
     }
 
     private fun wrapIndex(i: Int): Int {
@@ -739,6 +769,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val TAG = "LlmKeyboardService"
         /** ClipDescription.EXTRA_IS_SENSITIVE, by value: the constant itself needs Android 13. */
         private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+        /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
+        private const val SLOW_KEY_MS = 50L
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
         /** How much of the field's text the debug log records. */

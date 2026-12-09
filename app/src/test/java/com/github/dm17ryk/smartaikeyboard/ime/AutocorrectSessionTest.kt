@@ -23,6 +23,9 @@ class AutocorrectSessionTest {
         override fun finishComposing() { composingStart = -1 }
         override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
         override fun textBefore(count: Int): CharSequence = text.substring(maxOf(0, text.length - count))
+        /** Text after the cursor (the cursor is always at the end of [text]). */
+        var after = ""
+        override fun textAfter(count: Int): CharSequence = after.take(count)
 
         private fun clearComposing() {
             if (composingStart >= 0) text.setLength(composingStart)
@@ -70,6 +73,95 @@ class AutocorrectSessionTest {
     fun `a space typed before punctuation moves after it`() {
         type("не косячит ли . да")
         assertEquals("не косячит ли. да", editor.toString())
+    }
+
+    @Test
+    fun `a space typed again after backspace still moves after the punctuation`() {
+        type("привет ")
+        backspace()
+        type(" .")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `two spaces typed by hand before punctuation both go`() {
+        type("да")
+        session.reset() // the cursor moved: the keyboard forgets the word
+        type("  ,")
+        assertEquals("да,", editor.toString())
+    }
+
+    @Test
+    fun `a space after a picked suggestion moves after the punctuation`() {
+        type("прив")
+        session.pick("привет")
+        type(".")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `a space after a number or a closing mark moves after the punctuation`() {
+        editor.commit("100%")
+        type(" ,")
+        assertEquals("100%,", editor.toString())
+        editor.commit(" (да)")
+        type(" .")
+        assertEquals("100%, (да).", editor.toString())
+    }
+
+    @Test
+    fun `a space after punctuation or at the start of the field stays`() {
+        type(" .")
+        assertEquals(" .", editor.toString())
+        editor.commit("- ")
+        type(",")
+        assertEquals(" .- ,", editor.toString())
+    }
+
+    @Test
+    fun `a smiley after a space typed by hand keeps the space`() {
+        type("прив")
+        session.pick("привет")
+        session.onSeparator(":")
+        assertEquals("привет :", editor.toString())
+    }
+
+    @Test
+    fun `a colon right after a finished word takes its space`() {
+        type("итак ")
+        session.onSeparator(":")
+        assertEquals("итак:", editor.toString())
+    }
+
+    @Test
+    fun `punctuation typed in the middle of text keeps the space before the next word`() {
+        editor.commit("hello ")
+        editor.after = "world"
+        type(",")
+        assertEquals("hello ,", editor.toString())
+    }
+
+    @Test
+    fun `a space after a letter gets the auto space back after the comma`() {
+        type("да")
+        session.reset()
+        type(" ,х")
+        assertEquals("да, х", editor.toString())
+    }
+
+    @Test
+    fun `three spaces are left alone`() {
+        type("да")
+        session.reset()
+        type("   .")
+        assertEquals("да   .", editor.toString())
+    }
+
+    @Test
+    fun `no glue where correction is off`() {
+        session.correctionEnabled = false
+        type("да ,")
+        assertEquals("да ,", editor.toString())
     }
 
     @Test

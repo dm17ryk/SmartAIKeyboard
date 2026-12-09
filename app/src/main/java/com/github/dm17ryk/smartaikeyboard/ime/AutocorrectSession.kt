@@ -13,6 +13,8 @@ interface TextTarget {
     fun finishComposing()
     fun deleteBefore(count: Int)
     fun textBefore(count: Int): CharSequence?
+    /** Up to [count] characters after the cursor; null when the editor cannot tell. */
+    fun textAfter(count: Int): CharSequence? = null
 }
 
 /**
@@ -119,18 +121,39 @@ class AutocorrectSession(
 
     /** Punctuation, digits, symbols: finish the word, then insert [text]. */
     fun onSeparator(text: String) {
-        // "ли ." -> "ли.": the space the keyboard added after the word goes before the punctuation.
-        val glue = correctionEnabled && word.isEmpty() && text in CLOSING_PUNCT && previousWords.isNotEmpty() &&
-            target.textBefore(1)?.toString() == " "
-        if (glue) {
-            target.deleteBefore(1)
-            trace("punct_glue", listOf("punct" to text))
+        // "ли ." -> "ли.": the space before closing punctuation goes, whoever typed it. A colon or
+        // semicolon only takes the space the keyboard added after a word: " :)" stays a smiley.
+        // Never in the middle of text: "hello |world" must keep the space between the words.
+        val glueable = correctionEnabled && word.isEmpty() && text in CLOSING_PUNCT &&
+            (text !in SMILEY_START || previousWords.isNotEmpty()) && cursorAtTextEnd()
+        val spaces = if (glueable) spacesToGlue() else 0
+        if (spaces > 0) {
+            target.deleteBefore(spaces)
+            trace("punct_glue", listOf("punct" to text, "spaces" to spaces))
         }
         finishWord("")
         target.commit(text)
         previousWords = emptyList()
         val before = target.textBefore(2)?.toString()
         spaceDue = correctionEnabled && text in SPACE_AFTER && before != null && before.length == 2 && before[0].isLetter()
+    }
+
+    /**
+     * How many spaces (one or two) end the text after a letter, digit or closing mark ("word ",
+     * "100% ", "(да)  "), so punctuation can take their place; 0 when nothing should be glued.
+     */
+    private fun spacesToGlue(): Int {
+        val before = target.textBefore(MAX_GLUED_SPACES + 1)?.toString() ?: return 0
+        val spaces = before.takeLastWhile { it == ' ' }.length.coerceAtMost(MAX_GLUED_SPACES)
+        if (spaces == 0) return 0
+        val mark = before.getOrNull(before.length - spaces - 1) ?: return 0
+        return if (mark.isLetterOrDigit() || mark in GLUE_AFTER) spaces else 0
+    }
+
+    /** Nothing but whitespace (or nothing) after the cursor, or the editor cannot tell. */
+    private fun cursorAtTextEnd(): Boolean {
+        val after = target.textAfter(1) ?: return true
+        return after.isEmpty() || after[0].isWhitespace()
     }
 
     fun onEnter(sendEnter: () -> Unit) {
@@ -281,6 +304,11 @@ class AutocorrectSession(
         private val CLOSING_PUNCT = setOf(".", ",", "!", "?", ";", ":", "…")
         /** Punctuation followed by a space when a letter comes next ("a,b" -> "a, b"); not "." ("site.com"). */
         private val SPACE_AFTER = setOf(",", ";", "!", "?")
+        /** Closing marks that punctuation sticks to, like a letter: "(да) ." -> "(да)." */
+        private const val GLUE_AFTER = ")]}»\"'%" + HEBREW_MARKS
+        private const val MAX_GLUED_SPACES = 2
+        /** Punctuation that also starts a smiley (":)", ";)"), so a space typed before it stays. */
+        private val SMILEY_START = setOf(":", ";")
         private const val SENTENCE_END =".!?\n"
 
         /** Last word of [text] (the text before the current word); see [contextWord]. */
