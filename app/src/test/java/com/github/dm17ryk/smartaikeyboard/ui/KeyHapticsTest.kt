@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.view.HapticFeedbackConstants
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,16 @@ class KeyHapticsTest {
         assertEquals(press(letter) / 2, press(letter, 50), 1e-6f)
         assertEquals(0f, press(500, 0), 0f)
         assertEquals(0f, release(500, 0), 0f)
+    }
+
+    @Test
+    fun `only the system test samples have a system effect`() {
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, KeyHaptics.Sample.SYSTEM_TICK.feedback())
+        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, KeyHaptics.Sample.SYSTEM_KEY.feedback())
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, KeyHaptics.Sample.SYSTEM_HEAVY.feedback())
+        for (s in listOf(KeyHaptics.Sample.CLICK, KeyHaptics.Sample.HEAVY_CLICK, KeyHaptics.Sample.PULSE, KeyHaptics.Sample.PULSE_TOUCH)) {
+            assertNull(s.feedback())
+        }
     }
 
     @Test

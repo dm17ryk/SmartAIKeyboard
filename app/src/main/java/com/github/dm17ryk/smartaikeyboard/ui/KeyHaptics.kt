@@ -55,17 +55,18 @@ class KeyHaptics(context: Context) {
     }
 
     /** Ways to vibrate, for the test buttons on the Debug page: tells which ones a phone plays well. */
-    enum class Sample(val label: String, val system: Boolean = false) {
-        SYSTEM_TICK("1 System tick", true), SYSTEM_LIGHT("2 System light", true), SYSTEM_KEY("3 System key", true),
-        SYSTEM_HEAVY("4 System heavy", true), CLICK("5 Click"), HEAVY_CLICK("6 Heavy click"),
+    enum class Sample(val label: String) {
+        SYSTEM_TICK("1 System tick"), SYSTEM_LIGHT("2 System light"), SYSTEM_KEY("3 System key"),
+        SYSTEM_HEAVY("4 System heavy"), CLICK("5 Click"), HEAVY_CLICK("6 Heavy click"),
         PULSE("7 Pulse 30 ms"), PULSE_TOUCH("8 Pulse as touch");
 
-        /** The system effect of a system sample. */
-        fun feedback(): Int = when (this) {
+        /** The system effect of a system sample, or null for a sample that drives the vibrator itself. */
+        fun feedback(): Int? = when (this) {
             SYSTEM_TICK -> HapticFeedbackConstants.CLOCK_TICK
             SYSTEM_LIGHT -> KeyHaptics.LIGHT
             SYSTEM_KEY -> HapticFeedbackConstants.KEYBOARD_TAP
-            else -> HapticFeedbackConstants.LONG_PRESS
+            SYSTEM_HEAVY -> HapticFeedbackConstants.LONG_PRESS
+            CLICK, HEAVY_CLICK, PULSE, PULSE_TOUCH -> null
         }
     }
 
@@ -79,11 +80,11 @@ class KeyHaptics(context: Context) {
             view.performHapticFeedback(feedback, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING) -> null
             else -> "the system did not play it (touch vibration off, or the effect is not supported)"
         }
-        val v = vibrator ?: return if (sample.system) system(sample.feedback()) else NO_VIBRATOR
+        sample.feedback()?.let { return system(it) }
+        val v = vibrator ?: return NO_VIBRATOR
         return try {
             when (sample) {
-                Sample.SYSTEM_TICK, Sample.SYSTEM_LIGHT, Sample.SYSTEM_KEY, Sample.SYSTEM_HEAVY ->
-                    system(sample.feedback())
+                Sample.SYSTEM_TICK, Sample.SYSTEM_LIGHT, Sample.SYSTEM_KEY, Sample.SYSTEM_HEAVY -> null
                 Sample.CLICK -> predefined(v, VibrationEffect.EFFECT_CLICK)
                 Sample.HEAVY_CLICK -> predefined(v, VibrationEffect.EFFECT_HEAVY_CLICK)
                 Sample.PULSE -> pulse(v, touch = false)
@@ -103,18 +104,17 @@ class KeyHaptics(context: Context) {
     }
 
     private fun pulse(v: Vibrator, touch: Boolean): String? {
-        val api = Build.VERSION.SDK_INT
-        when {
-            touch && api < Build.VERSION_CODES.TIRAMISU -> return "needs Android 13"
-            api < Build.VERSION_CODES.O -> {
-                @Suppress("DEPRECATION")
-                v.vibrate(PULSE_MS)
-            }
-            touch -> v.vibrate(
+        if (touch) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "needs Android 13"
+            v.vibrate(
                 VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE),
                 VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH),
             )
-            else -> v.vibrate(VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(PULSE_MS)
         }
         return null
     }
@@ -122,11 +122,10 @@ class KeyHaptics(context: Context) {
     /** What the phone reports about its vibrator, shown on the Debug page. */
     fun describe(): String {
         val v = vibrator ?: return "No vibrator"
-        val api = Build.VERSION.SDK_INT
-        val amplitude = api >= Build.VERSION_CODES.O && v.hasAmplitudeControl()
-        val primitives = api >= Build.VERSION_CODES.R &&
+        val amplitude = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && v.hasAmplitudeControl()
+        val primitives = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
-        return "Android $api, ${Build.MANUFACTURER} ${Build.MODEL}; amplitude control: $amplitude; click primitive: $primitives"
+        return "Android ${Build.VERSION.SDK_INT},${Build.MANUFACTURER} ${Build.MODEL}; amplitude control: $amplitude; click primitive: $primitives"
     }
 
     companion object {
