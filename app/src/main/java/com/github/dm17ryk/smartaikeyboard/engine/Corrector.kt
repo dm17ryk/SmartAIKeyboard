@@ -165,7 +165,16 @@ class Corrector(
         val me = personal
         val request = Request(typed, previous, touches?.toList(), changes.get(), me, me?.version ?: 0L)
         // Waits for the same request if another thread is still computing it.
-        latest?.let { (r, task) -> if (r == request) return await(task) }
+        latest?.let { (r, task) ->
+            if (r == request) {
+                try {
+                    return await(task)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt() // keep the flag for the caller, and search here instead
+                    return compute(typed, previous, touches)
+                }
+            }
+        }
         val task = FutureTask { compute(typed, previous, touches) }
         latest = request to task
         task.run()
@@ -176,6 +185,8 @@ class Corrector(
         try {
             task.get()
         } catch (e: ExecutionException) {
+            // A failed search (out of memory, say) is not kept: the next request searches again.
+            if (latest?.second === task) latest = null
             throw e.cause ?: e
         }
 

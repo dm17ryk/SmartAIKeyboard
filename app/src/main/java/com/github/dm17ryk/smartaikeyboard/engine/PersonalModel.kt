@@ -87,32 +87,33 @@ class PersonalModel(val lang: String) {
     /** The user ended up with [word] after [previous] (null when unknown). */
     fun learnWord(previous: String?, word: String) {
         if (word.isEmpty()) return
-        changes.incrementAndGet()
-        words.merge(word, 1.0, Double::plus)
-        if (previous != null) pairs.merge(pairKey(previous, word), 1.0, Double::plus)
-        if (words.size > MAX_WORDS) halve(words)
-        if (pairs.size > MAX_PAIRS) halve(pairs)
+        changing {
+            words.merge(word, 1.0, Double::plus)
+            if (previous != null) pairs.merge(pairKey(previous, word), 1.0, Double::plus)
+            if (words.size > MAX_WORDS) halve(words)
+            if (pairs.size > MAX_PAIRS) halve(pairs)
+        }
     }
 
     /** The user turned [typed] into [intended]: remember the pair and the letters confused in it. */
     fun learnFix(typed: String, intended: String) {
         if (typed.isEmpty() || intended.isEmpty() || typed == intended) return
-        changes.incrementAndGet()
-        fixes.merge(pairKey(typed, intended), 1.0, Double::plus)
-        fixTargets.merge(typed, setOf(intended)) { a, b -> a + b }
-        if (typed.length == intended.length) {
-            val diffs = typed.indices.filter { typed[it] != intended[it] }
-            if (diffs.size <= MAX_CONFUSIONS_PER_FIX) diffs.forEach { confusions.merge("${typed[it]}${intended[it]}", 1.0, Double::plus) }
-        }
-        if (fixes.size > MAX_FIXES) {
-            halve(fixes)
-            fixTargets.keys.retainAll { t -> fixTargets[t].orEmpty().any { fixes.containsKey(pairKey(t, it)) } }
+        changing {
+            fixes.merge(pairKey(typed, intended), 1.0, Double::plus)
+            fixTargets.merge(typed, setOf(intended)) { a, b -> a + b }
+            if (typed.length == intended.length) {
+                val diffs = typed.indices.filter { typed[it] != intended[it] }
+                if (diffs.size <= MAX_CONFUSIONS_PER_FIX) diffs.forEach { confusions.merge("${typed[it]}${intended[it]}", 1.0, Double::plus) }
+            }
+            if (fixes.size > MAX_FIXES) {
+                halve(fixes)
+                fixTargets.keys.retainAll { t -> fixTargets[t].orEmpty().any { fixes.containsKey(pairKey(t, it)) } }
+            }
         }
     }
 
     /** A touch on the key of [ch] for a letter the user meant. */
-    fun learnTouch(ch: Char, touch: Touch) {
-        changes.incrementAndGet()
+    fun learnTouch(ch: Char, touch: Touch) = changing {
         val old = touches[ch] ?: doubleArrayOf(0.0, 0.0, 0.0)
         // A moving average: once there are many touches, older ones weigh less.
         val keep = if (old[0] >= MAX_TOUCHES) (MAX_TOUCHES - 1) / old[0] else 1.0
@@ -123,8 +124,7 @@ class PersonalModel(val lang: String) {
      * The user undid or reverted an auto-correction of [typed] to [corrected]: the keyboard becomes
      * gentler, and a learned habit of that fix is forgotten, so it does not come back on its own.
      */
-    fun learnRejectedCorrection(typed: String? = null, corrected: String? = null) {
-        changes.incrementAndGet()
+    fun learnRejectedCorrection(typed: String? = null, corrected: String? = null) = changing {
         boldness = (boldness - BOLDNESS_DOWN).coerceAtLeast(MIN_BOLDNESS)
         if (typed != null && corrected != null) forgetFix(typed, corrected)
     }
@@ -135,9 +135,20 @@ class PersonalModel(val lang: String) {
     }
 
     /** The user had to fix a typo the keyboard left alone. */
-    fun learnMissedCorrection() {
-        changes.incrementAndGet()
+    fun learnMissedCorrection() = changing {
         boldness = (boldness + BOLDNESS_UP).coerceAtMost(MAX_BOLDNESS)
+    }
+
+    /**
+     * Runs a change, then moves [version] on. A reader that sees the new version also sees the
+     * change; a result computed from the old version during the change is never reused after it.
+     */
+    private inline fun changing(change: () -> Unit) {
+        try {
+            change()
+        } finally {
+            changes.incrementAndGet()
+        }
     }
 
     // ---------------------------------------------------------------- saving
