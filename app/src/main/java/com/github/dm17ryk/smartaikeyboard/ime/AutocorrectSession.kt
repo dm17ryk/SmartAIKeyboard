@@ -242,7 +242,9 @@ class AutocorrectSession(
 
         if (c != null && autoCorrectEnabled && mergeAccidentalSpaces(c, typed, trailing)) return
 
+        val started = System.nanoTime()
         val result = c?.correct(typed, context, touched)
+        val correctMs = (System.nanoTime() - started) / NANOS_PER_MS
         val auto = result?.autoCorrection?.takeIf { autoCorrectEnabled }
         val out = auto ?: typed
         trace("word", listOf(
@@ -254,6 +256,8 @@ class AutocorrectSession(
             "known" to result?.typedIsKnown,
             "typedScore" to result?.typedScore,
             "candidates" to result?.suggestions?.map { listOf(it.text, it.kind.name, it.score, it.cost) },
+            // Time the space bar waited for the corrector (0 when the suggestions already had it).
+            "ms" to correctMs,
         ))
         target.commit(out + trailing)
         if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched))
@@ -295,6 +299,7 @@ class AutocorrectSession(
 
     companion object {
         private const val CONTEXT_CHARS = 48
+        private const val NANOS_PER_MS = 1_000_000L
         /** At most this many tokens are joined into one word. */
         private const val MAX_MERGED = 3
         private const val APOSTROPHE = '\''
