@@ -77,7 +77,7 @@ fun aboutPage(host: SettingsHost): PageContent {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextIsSelectable(true)
         })
-        addView(ctx.note("A keyboard for English, Russian and Hebrew that corrects and learns on the phone."))
+        addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
     }
     return PageContent(root)
 }
