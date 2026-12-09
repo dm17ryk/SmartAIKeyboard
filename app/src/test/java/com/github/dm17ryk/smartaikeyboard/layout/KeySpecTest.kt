@@ -33,6 +33,37 @@ class KeySpecTest {
     fun `latin letters offer their accented forms`() {
         assertTrue("ı" in Accents.of("i"))
         assertTrue("ğ" in Accents.of("G"))
-        assertTrue(Accents.of("ж").isEmpty())
+        assertTrue(Accents.of("1").isEmpty())
+    }
+
+    @Test
+    fun `russian vowels offer the stress mark first, then other cyrillic letters`() {
+        assertEquals("а́", Accents.of("а").first())
+        assertEquals("я́", Accents.of("Я").first())
+        assertEquals(listOf("о́", "ө"), Accents.of("о"))
+        assertTrue("ё" in Accents.of("е") && "є" in Accents.of("е"))
+        assertTrue("ґ" in Accents.of("г"))
+        assertTrue("җ" in Accents.of("ж"))
+        // Consonants carry no stress mark.
+        assertTrue(Accents.of("г").none { it.endsWith("́") })
+    }
+
+    @Test
+    fun `hebrew letters offer final forms, geresh and dagesh`() {
+        assertEquals("ף", Accents.of("פ").first())
+        assertTrue("פּ" in Accents.of("פ"))
+        assertTrue("צ׳" in Accents.of("צ"))
+        assertTrue("ג׳" in Accents.of("ג"))
+        assertEquals(listOf("ם"), Accents.of("מ"))
+        assertEquals(2, Accents.of("ש").size)
+    }
+
+    @Test
+    fun `every variant is a short letter, never a blank`() {
+        for (letter in "abcdefghijklmnopqrstuvwxyzабвгдеёжзийклмнопрстуфхцчшщъыьэюяאבגדהוזחטיכלמנסעפצקרשת") {
+            for (v in Accents.of(letter.toString())) {
+                assertTrue("'$letter' -> '$v'", v.isNotBlank() && v.length <= 3)
+            }
+        }
     }
 }

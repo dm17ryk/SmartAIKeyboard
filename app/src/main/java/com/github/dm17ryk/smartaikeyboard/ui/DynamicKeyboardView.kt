@@ -217,14 +217,21 @@ class DynamicKeyboardView(
         else -> toLower(text)
     }
     private fun displayAlt(alt: String): String {
-        if (!shifted()) return alt
-        val cp = alt.codePointCount(0, alt.length)
-        if (cp == 1) {
-            val ch = alt.codePointAt(0)
-            // ß has no single capital (it would become "SS"): keep such letters as they are.
-            if (Character.isLetter(ch)) return toUpper(alt).takeIf { it.codePointCount(0, it.length) == 1 } ?: alt
-        }
-        return alt
+        if (!shifted() || alt.isEmpty()) return alt
+        val ch = alt.codePointAt(0)
+        if (!Character.isLetter(ch)) return alt
+        // One letter, possibly followed by combining marks (а + stress mark): the letter takes the case,
+        // the marks stay. Longer strings (emoji, "gʹ") stay as written.
+        val baseEnd = Character.charCount(ch)
+        if (!alt.substring(baseEnd).all { isCombiningMark(it) }) return alt
+        // ß has no single capital (it would become "SS"): keep such letters as they are.
+        val upper = toUpper(alt.substring(0, baseEnd))
+        return if (upper.codePointCount(0, upper.length) == 1) upper + alt.substring(baseEnd) else alt
+    }
+
+    private fun isCombiningMark(c: Char): Boolean = when (Character.getType(c).toByte()) {
+        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
+        else -> false
     }
     private fun outputFor(base: String): String = if (shifted()) toUpper(base) else base
 

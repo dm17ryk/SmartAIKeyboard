@@ -44,7 +44,7 @@
         <key l="ד" lp="#"/>
         <key l="ג" lp="&amp;"/>
         <key l="כ" lp="*"/>
-        <key l="ע" lp="-"/>
+        <key l="ע" lp="-–—־"/>
         <key l="י" lp="+"/>
         <key l="ח" lp="="/>
         <key l="ל" lp="("/>
@@ -57,11 +57,11 @@
     <!-- Альт-символы: _ $ " : ; ' € / -->
     <row>
         <key l="ז" lp="_"/>
-        <key l="ס" lp="$"/>
-        <key l="ב" lp="&quot;"/>
+        <key l="ס" lp="$₪€"/>
+        <key l="ב" lp="&quot;„”״"/>
         <key l="ה" lp=":"/>
         <key l="נ" lp=";"/>
-        <key l="מ" lp="'"/>
+        <key l="מ" lp="'׳’"/>
         <key l="צ" lp="€"/>
         <key l="ת" lp="/"/>
         <key l="ץ" lp="?" />
