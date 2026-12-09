@@ -55,11 +55,10 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.note(haptics.describe()))
         KeyHaptics.Sample.entries.chunked(2).forEach { samples ->
             addView(ctx.row(*samples.map { sample ->
-                lateinit var button: android.view.View
-                button = ctx.button(sample.label) {
-                    show(haptics.test(button, sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}")
+                // The status line is on screen whenever a button can be tapped, so it plays the effect.
+                ctx.button(sample.label) {
+                    show(haptics.test(status, sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}")
                 }
-                button
             }.toTypedArray()))
         }
     }

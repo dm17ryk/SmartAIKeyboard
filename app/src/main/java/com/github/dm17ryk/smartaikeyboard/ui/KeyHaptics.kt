@@ -55,53 +55,68 @@ class KeyHaptics(context: Context) {
     }
 
     /** Ways to vibrate, for the test buttons on the Debug page: tells which ones a phone plays well. */
-    enum class Sample(val label: String) {
-        SYSTEM_TICK("1 System tick"), SYSTEM_LIGHT("2 System light"), SYSTEM_KEY("3 System key"),
-        SYSTEM_HEAVY("4 System heavy"), CLICK("5 Click"), HEAVY_CLICK("6 Heavy click"),
-        PULSE("7 Pulse 30 ms"), PULSE_TOUCH("8 Pulse as touch"),
+    enum class Sample(val label: String, val system: Boolean = false) {
+        SYSTEM_TICK("1 System tick", true), SYSTEM_LIGHT("2 System light", true), SYSTEM_KEY("3 System key", true),
+        SYSTEM_HEAVY("4 System heavy", true), CLICK("5 Click"), HEAVY_CLICK("6 Heavy click"),
+        PULSE("7 Pulse 30 ms"), PULSE_TOUCH("8 Pulse as touch");
+
+        /** The system effect of a system sample. */
+        fun feedback(): Int = when (this) {
+            SYSTEM_TICK -> HapticFeedbackConstants.CLOCK_TICK
+            SYSTEM_LIGHT -> KeyHaptics.LIGHT
+            SYSTEM_KEY -> HapticFeedbackConstants.KEYBOARD_TAP
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
     }
 
-    /** Plays [sample] at full strength from [view]; returns why it could not play, or null. */
+    /**
+     * Plays [sample] at full strength from [view], an attached view; returns why it could not play,
+     * or null. Like typing, the system samples follow the phone's touch vibration setting.
+     */
     fun test(view: View, sample: Sample): String? {
-        val api = Build.VERSION.SDK_INT
-        fun system(feedback: Int) =
-            if (view.performHapticFeedback(feedback, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)) null
-            else "the system did not play it (touch vibration off?)"
-        val v = vibrator
+        fun system(feedback: Int): String? = when {
+            !view.isAttachedToWindow -> "the view is not on screen"
+            view.performHapticFeedback(feedback, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING) -> null
+            else -> "the system did not play it (touch vibration off, or the effect is not supported)"
+        }
+        val v = vibrator ?: return if (sample.system) system(sample.feedback()) else NO_VIBRATOR
         return try {
             when (sample) {
-                Sample.SYSTEM_TICK -> system(HapticFeedbackConstants.CLOCK_TICK)
-                Sample.SYSTEM_LIGHT -> system(LIGHT)
-                Sample.SYSTEM_KEY -> system(HapticFeedbackConstants.KEYBOARD_TAP)
-                Sample.SYSTEM_HEAVY -> system(HapticFeedbackConstants.LONG_PRESS)
-                Sample.CLICK -> when {
-                    v == null -> NO_VIBRATOR
-                    api < Build.VERSION_CODES.Q -> "needs Android 10"
-                    else -> { v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)); null }
-                }
-                Sample.HEAVY_CLICK -> when {
-                    v == null -> NO_VIBRATOR
-                    api < Build.VERSION_CODES.Q -> "needs Android 10"
-                    else -> { v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)); null }
-                }
-                Sample.PULSE -> when {
-                    v == null -> NO_VIBRATOR
-                    api < Build.VERSION_CODES.O -> "needs Android 8"
-                    else -> { v.vibrate(VibrationEffect.createOneShot(30L, VibrationEffect.DEFAULT_AMPLITUDE)); null }
-                }
-                Sample.PULSE_TOUCH -> when {
-                    v == null -> NO_VIBRATOR
-                    api < Build.VERSION_CODES.TIRAMISU -> "needs Android 13"
-                    else -> {
-                        v.vibrate(VibrationEffect.createOneShot(30L, VibrationEffect.DEFAULT_AMPLITUDE),
-                            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-                        null
-                    }
-                }
+                Sample.SYSTEM_TICK, Sample.SYSTEM_LIGHT, Sample.SYSTEM_KEY, Sample.SYSTEM_HEAVY ->
+                    system(sample.feedback())
+                Sample.CLICK -> predefined(v, VibrationEffect.EFFECT_CLICK)
+                Sample.HEAVY_CLICK -> predefined(v, VibrationEffect.EFFECT_HEAVY_CLICK)
+                Sample.PULSE -> pulse(v, touch = false)
+                Sample.PULSE_TOUCH -> pulse(v, touch = true)
             }
         } catch (_: SecurityException) {
             "no permission to vibrate"
+        } catch (e: IllegalArgumentException) {
+            "not supported: ${e.message}"
         }
+    }
+
+    private fun predefined(v: Vibrator, effect: Int): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "needs Android 10"
+        v.vibrate(VibrationEffect.createPredefined(effect))
+        return null
+    }
+
+    private fun pulse(v: Vibrator, touch: Boolean): String? {
+        val api = Build.VERSION.SDK_INT
+        when {
+            touch && api < Build.VERSION_CODES.TIRAMISU -> return "needs Android 13"
+            api < Build.VERSION_CODES.O -> {
+                @Suppress("DEPRECATION")
+                v.vibrate(PULSE_MS)
+            }
+            touch -> v.vibrate(
+                VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH),
+            )
+            else -> v.vibrate(VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+        return null
     }
 
     /** What the phone reports about its vibrator, shown on the Debug page. */
@@ -116,6 +131,7 @@ class KeyHaptics(context: Context) {
 
     companion object {
         private const val NO_VIBRATOR = "this phone has no vibrator"
+        private const val PULSE_MS = 30L
 
         /** A light tick: the keyboard release effect where the phone has it (Android 8.1+). */
         val LIGHT: Int
