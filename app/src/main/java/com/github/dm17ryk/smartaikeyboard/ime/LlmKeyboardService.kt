@@ -5,6 +5,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
@@ -17,6 +18,7 @@ import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
@@ -94,7 +96,7 @@ class LlmKeyboardService : InputMethodService() {
         languages = loadAvailableLanguages()
         val sysLang = resources.configuration.locales[0].language
         currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
-        dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
+        dyn = DynamicKeyboardView(this) { ev -> timedKey(ev) }
 
         // провайдер подписей языков для бабла на пробеле
         dyn.langPeekProvider = {
@@ -128,6 +130,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        MainThreadWatch.update(false)
         mainHandler.removeCallbacks(snapshotRunnable)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
@@ -137,6 +140,18 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        MainThreadWatch.update(DebugLog.enabled)
+    }
+
+    /**
+     * Handles a key and, in debug mode, notes one that took long enough to hold up the next touch:
+     * touches wait on the main thread while a key is handled (autocorrect, field edits).
+     */
+    private fun timedKey(ev: DynamicKeyboardView.KeyEvent) {
+        val start = SystemClock.uptimeMillis()
+        handleKeyEvent(ev)
+        val ms = SystemClock.uptimeMillis() - start
+        if (ms >= SLOW_KEY_MS) DebugLog.event("slow_key", "k" to (ev.text ?: ev.special?.name), "ms" to ms)
     }
 
     override fun onWindowHidden() {
@@ -147,6 +162,7 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
+        MainThreadWatch.update(false)
         super.onWindowHidden()
     }
 
@@ -658,6 +674,8 @@ class LlmKeyboardService : InputMethodService() {
 
     companion object {
         private const val TAG = "LlmKeyboardService"
+        /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
+        private const val SLOW_KEY_MS = 50L
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
         /** How much of the field's text the debug log records. */
