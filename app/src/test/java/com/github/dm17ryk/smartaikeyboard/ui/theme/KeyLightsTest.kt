@@ -62,6 +62,17 @@ class KeyLightsTest {
     }
 
     @Test
+    fun `white is one steady color on every key and keeps legends readable`() {
+        val white = KeyLights.light(LightEffect.WHITE, 0f, 0f, 0)
+        assertEquals(0xFF, alpha(white))
+        assertEquals(white, KeyLights.light(LightEffect.WHITE, 0.9f, 0.7f, 99_999))
+        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) {
+            val c = ThemeColors.contrast(KeyLights.litLegend(p, white), KeyLights.litFace(p.top, white))
+            assertTrue("${t.id} contrast $c", c >= ThemeColors.MIN_CONTRAST)
+        }
+    }
+
+    @Test
     fun `ripple spreads outward from the press`() {
         val p = listOf(LightPress(0.5f, 0.5f, 0))
         val nearEarly = alpha(KeyLights.light(LightEffect.RIPPLE, 0.55f, 0.5f, 50, p))

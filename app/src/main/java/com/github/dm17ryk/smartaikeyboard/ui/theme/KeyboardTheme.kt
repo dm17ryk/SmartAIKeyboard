@@ -31,6 +31,10 @@ data class KeyboardTheme(
     val spread: Spread = Spread.ROWS,
     /** Keys are raised out of the deck by light and shadow instead of having sides. */
     val morph: Boolean = false,
+    /** Rim and wall of rimmed keycaps (see [KeyShape.rimmed]). */
+    val metal: Metal = Metal.CHROME,
+    /** Key shape, font and case the theme is designed for; null leaves the user's own. */
+    val skin: Skin? = null,
 ) {
     enum class Spread {
         /** One palette per row, repeating. */

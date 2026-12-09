@@ -48,7 +48,15 @@ data class KeyboardStyle(
     val mechanical: Boolean = false,
     /** The body drawn around the keys. */
     val case: KeyboardCase = KeyboardCase.NONE,
+    /** Font of the key legends. */
+    val font: LegendFont = LegendFont.SANS,
 ) {
+    /** This style with [theme]; a theme with a [KeyboardTheme.skin] also brings its key shape, font and case. */
+    fun withTheme(theme: KeyboardTheme): KeyboardStyle {
+        val skin = theme.skin ?: return copy(theme = theme)
+        return copy(theme = theme, shape = skin.shape, font = skin.font, case = skin.case)
+    }
+
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
         SHAPE to shape.name,
@@ -74,6 +82,7 @@ data class KeyboardStyle(
         SPACE_CURSOR to spaceCursor.toString(),
         MECHANICAL to mechanical.toString(),
         CASE to case.name,
+        FONT to font.name,
     )
 
     /** Vibration strength for a key press: the space bar may have its own. */
@@ -112,6 +121,7 @@ data class KeyboardStyle(
         const val SPACE_CURSOR = "space_cursor"
         const val MECHANICAL = "mechanical"
         const val CASE = "case"
+        const val FONT = "legend_font"
 
         val HEIGHT_RANGE = 70..140
         val LEGEND_RANGE = 70..150
@@ -151,6 +161,7 @@ data class KeyboardStyle(
                 spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
                 mechanical = bool(MECHANICAL, d.mechanical),
                 case = KeyboardCase.byName(m[CASE]),
+                font = LegendFont.byName(m[FONT]),
             )
         }
 
