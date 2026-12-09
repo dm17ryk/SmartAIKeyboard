@@ -2,20 +2,23 @@ package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.content.Context
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import kotlin.math.ln
-import kotlin.math.roundToInt
 
 /**
  * Key vibration that feels like a real switch: a firm click when the key goes down and a lighter
- * one when it comes back up, both stronger for bigger keys (a space bar thuds, a letter ticks).
+ * tick when it comes back up, both deeper for bigger keys (a space bar thuds, a letter ticks).
+ *
+ * Keys use the system haptic effects ([View.performHapticFeedback]), the same path the phone's own
+ * keyboard uses. Direct [Vibrator] calls from an app were barely felt on some phones (Samsung scales
+ * them down), so the strength setting picks between the system effects instead of a motor amplitude.
  */
 class KeyHaptics(context: Context) {
-
-    private val resolver = context.contentResolver
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -24,12 +27,8 @@ class KeyHaptics(context: Context) {
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }?.takeIf { it.hasVibrator() }
 
-    /** Rich, short "click"/"tick" primitives (Android 11+ on phones with a good actuator). */
-    private val primitives: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-        vibrator?.areAllPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_TICK,
-        ) == true
-
+    /** The view that plays the effects; it must be attached to a window. */
+    var host: View? = null
     /** 0 turns vibration off, 100 is full strength. */
     var strengthPct: Int = 60
     /** Also vibrate when the key comes back up. */
@@ -41,61 +40,138 @@ class KeyHaptics(context: Context) {
     fun key(down: Boolean, widthPx: Int, pct: Int = strengthPct) {
         if (!down && !onRelease) return
         val scale = scale(down, widthPx, letterWidthPx, pct)
-        if (scale > 0f) play(down, scale)
+        if (scale > 0f) play(feedbackFor(down, scale))
     }
 
-    /** A light tick for repeats and slide steps (Backspace repeat, cursor steps). */
+    /** A light tick for repeats and slide steps (Backspace repeat, delete by words). */
     fun tick() {
-        val scale = strengthPct / 100f * 0.5f
-        if (scale > 0f) play(down = false, scale)
+        val scale = strengthPct.coerceIn(0, 100) / 100f * TICK_FACTOR
+        if (scale > 0f) play(feedbackFor(down = false, scale))
     }
 
-    /**
-     * The phone's own "touch vibration" switch. performHapticFeedback() obeys it by itself, but
-     * direct vibrator calls do not on every Android version, so check it here (Settings caches it).
-     */
-    private fun systemAllows(): Boolean =
-        Settings.System.getInt(resolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
+    /** Plays a system effect; the phone's "touch vibration" setting still applies. */
+    private fun play(feedback: Int) {
+        host?.performHapticFeedback(feedback, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+    }
 
-    private fun play(down: Boolean, scale: Float) {
-        val v = vibrator ?: return
-        if (!systemAllows()) return
-        try {
-            if (primitives && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val primitive = if (down) VibrationEffect.Composition.PRIMITIVE_CLICK else VibrationEffect.Composition.PRIMITIVE_TICK
-                v.vibrate(VibrationEffect.startComposition().addPrimitive(primitive, scale).compose())
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val ms = if (down) PRESS_MS else RELEASE_MS
-                val amplitude = if (v.hasAmplitudeControl()) (scale * 255).roundToInt().coerceIn(1, 255) else VibrationEffect.DEFAULT_AMPLITUDE
-                v.vibrate(VibrationEffect.createOneShot(ms, amplitude))
-            } else {
-                @Suppress("DEPRECATION")
-                v.vibrate(if (down) PRESS_MS else RELEASE_MS)
-            }
-        } catch (_: SecurityException) {
-            // No VIBRATE permission in this build: typing must go on silently.
+    /** Ways to vibrate, for the test buttons on the Debug page: tells which ones a phone plays well. */
+    enum class Sample(val label: String) {
+        SYSTEM_TICK("1 System tick"), SYSTEM_LIGHT("2 System light"), SYSTEM_KEY("3 System key"),
+        SYSTEM_HEAVY("4 System heavy"), CLICK("5 Click"), HEAVY_CLICK("6 Heavy click"),
+        PULSE("7 Pulse 30 ms"), PULSE_TOUCH("8 Pulse as touch");
+
+        /** The system effect of a system sample, or null for a sample that drives the vibrator itself. */
+        fun feedback(): Int? = when (this) {
+            SYSTEM_TICK -> HapticFeedbackConstants.CLOCK_TICK
+            SYSTEM_LIGHT -> KeyHaptics.LIGHT
+            SYSTEM_KEY -> HapticFeedbackConstants.KEYBOARD_TAP
+            SYSTEM_HEAVY -> HapticFeedbackConstants.LONG_PRESS
+            CLICK, HEAVY_CLICK, PULSE, PULSE_TOUCH -> null
         }
     }
 
+    /**
+     * Plays [sample] at full strength from [view], an attached view; returns why it could not play,
+     * or null. Like typing, the system samples follow the phone's touch vibration setting.
+     */
+    fun test(view: View, sample: Sample): String? {
+        fun system(feedback: Int): String? = when {
+            !view.isAttachedToWindow -> "the view is not on screen"
+            view.performHapticFeedback(feedback, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING) -> null
+            else -> "the system did not play it (touch vibration off, or the effect is not supported)"
+        }
+        sample.feedback()?.let { return system(it) }
+        val v = vibrator ?: return NO_VIBRATOR
+        return try {
+            when (sample) {
+                Sample.SYSTEM_TICK, Sample.SYSTEM_LIGHT, Sample.SYSTEM_KEY, Sample.SYSTEM_HEAVY -> null
+                Sample.CLICK -> predefined(v, VibrationEffect.EFFECT_CLICK)
+                Sample.HEAVY_CLICK -> predefined(v, VibrationEffect.EFFECT_HEAVY_CLICK)
+                Sample.PULSE -> pulse(v, touch = false)
+                Sample.PULSE_TOUCH -> pulse(v, touch = true)
+            }
+        } catch (_: SecurityException) {
+            "no permission to vibrate"
+        } catch (e: IllegalArgumentException) {
+            "not supported: ${e.message}"
+        }
+    }
+
+    private fun predefined(v: Vibrator, effect: Int): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "needs Android 10"
+        v.vibrate(VibrationEffect.createPredefined(effect))
+        return null
+    }
+
+    private fun pulse(v: Vibrator, touch: Boolean): String? {
+        if (touch) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "needs Android 13"
+            v.vibrate(
+                VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH),
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(PULSE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(PULSE_MS)
+        }
+        return null
+    }
+
+    /** What the phone reports about its vibrator, shown on the Debug page. */
+    fun describe(): String {
+        val v = vibrator ?: return "No vibrator"
+        val amplitude = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && v.hasAmplitudeControl()
+        val primitives = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+        return "Android ${Build.VERSION.SDK_INT},${Build.MANUFACTURER} ${Build.MODEL}; amplitude control: $amplitude; click primitive: $primitives"
+    }
+
     companion object {
-        const val PRESS_MS = 14L
-        const val RELEASE_MS = 7L
-        /** A release is this much softer than the press, as a switch spring returning. */
-        const val RELEASE_FACTOR = 0.45f
+        private const val NO_VIBRATOR = "this phone has no vibrator"
+        private const val PULSE_MS = 30L
+
+        /** A light tick: the keyboard release effect where the phone has it (Android 8.1+). */
+        val LIGHT: Int
+            get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) HapticFeedbackConstants.KEYBOARD_RELEASE
+            else HapticFeedbackConstants.CLOCK_TICK
 
         /**
-         * Strength 0..1 for a key [widthPx] wide: a letter key gets [BASE]; wider keys more, up to
-         * the full [strengthPct] for the space bar (about [MAX_RATIO] letters wide).
+         * The system effect for a press or release of [scale] 0..1, from lightest to heaviest:
+         * clock tick, keyboard release, keyboard tap, long press.
+         */
+        fun feedbackFor(down: Boolean, scale: Float): Int = when {
+            scale < TICK_BELOW -> HapticFeedbackConstants.CLOCK_TICK
+            !down || scale < LIGHT_BELOW -> LIGHT
+            scale < HEAVY_FROM -> HapticFeedbackConstants.KEYBOARD_TAP
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
+
+        /** Strength steps for [feedbackFor]. */
+        const val TICK_BELOW = 0.25f
+        const val LIGHT_BELOW = 0.45f
+        const val HEAVY_FROM = 0.85f
+
+        /** A release is this much softer than the press, as a switch spring returning. */
+        const val RELEASE_FACTOR = 0.6f
+        /** Repeat and slide ticks, relative to the strength setting. */
+        const val TICK_FACTOR = 0.7f
+
+        /**
+         * Strength 0..1 for a key [widthPx] wide. A letter key gets [strengthPct] / 100, so 100% is
+         * full strength for every key. Wider keys get up to 1/[BASE] times more, so in the middle of
+         * the range the space bar (about [MAX_RATIO] letters wide) thuds deeper than a letter.
          */
         fun scale(down: Boolean, widthPx: Int, letterWidthPx: Int, strengthPct: Int): Float {
             if (strengthPct <= 0) return 0f
             val ratio = if (letterWidthPx > 0 && widthPx > 0) widthPx.toFloat() / letterWidthPx else 1f
             val size = (BASE + (1f - BASE) * (ln(ratio.coerceIn(1f, MAX_RATIO)) / ln(MAX_RATIO))).coerceIn(BASE, 1f)
-            val s = size * strengthPct.coerceIn(0, 100) / 100f
+            val s = (size / BASE * strengthPct.coerceIn(0, 100) / 100f).coerceAtMost(1f)
             return if (down) s else s * RELEASE_FACTOR
         }
 
-        private const val BASE = 0.55f
+        private const val BASE = 0.7f
         private const val MAX_RATIO = 5f
     }
 }

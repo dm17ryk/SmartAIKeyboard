@@ -12,6 +12,7 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 
 /**
  * Debug mode: typing logs go to the private debug repository, and new development builds are
@@ -48,6 +49,19 @@ fun debugPage(host: SettingsHost): PageContent {
             ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
         ))
         addView(status)
+
+        addView(ctx.section("Vibration test"))
+        addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer by number which ones you feel and which feels like a good key press."))
+        val haptics = KeyHaptics(ctx)
+        addView(ctx.note(haptics.describe()))
+        KeyHaptics.Sample.entries.chunked(2).forEach { samples ->
+            addView(ctx.row(*samples.map { sample ->
+                // The status line is on screen whenever a button can be tapped, so it plays the effect.
+                ctx.button(sample.label) {
+                    show(haptics.test(status, sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}")
+                }
+            }.toTypedArray()))
+        }
     }
     return PageContent(root)
 }
@@ -63,7 +77,7 @@ fun aboutPage(host: SettingsHost): PageContent {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextIsSelectable(true)
         })
-        addView(ctx.note("A keyboard for English, Russian and Hebrew that corrects and learns on the phone."))
+        addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
     }
     return PageContent(root)
 }
