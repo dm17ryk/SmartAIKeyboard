@@ -1,0 +1,258 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import android.content.Context
+import android.view.View
+import android.view.inputmethod.InputConnection
+import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Edit
+import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
+import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Scope
+import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
+import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
+import com.github.dm17ryk.smartaikeyboard.llm.Style
+import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
+import com.github.dm17ryk.smartaikeyboard.ui.StylePanelView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+
+/**
+ * Runs the Translate & style panel (#127, #133): reads the selection or the whole field, runs the chosen
+ * style on the on-device model, streams the answer into the panel, and puts it into the field (Insert
+ * replaces the text, Add goes after it, Undo takes the last one back). Everything runs on the phone.
+ */
+class StylePanelController(private val context: Context, private val host: Host) {
+
+    /** What the panel needs from the keyboard service. */
+    interface Host {
+        val inputConnection: InputConnection?
+        /** The selection as the editor last reported it (absolute; -1 when unknown). */
+        val selStart: Int
+        val selEnd: Int
+        /** Ends the word being typed, so the field holds plain text. */
+        fun finishWord()
+        /** Opens Settings → On-device AI (the model is not downloaded yet). */
+        fun openAiSettings()
+        fun feedback(v: View)
+        fun close()
+    }
+
+    private class Applied(val edit: Edit, val original: String, val scopeBefore: Scope)
+
+    private val model = LlmModel.GEMMA4_E4B
+    private val store by lazy { ModelStore(context) }
+    private var client: LlmClient? = null
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
+    private var target = 0
+    private var style: Style? = null
+    private var scope: Scope? = null
+    private var answer = ""
+    private var running = false
+    private var requestId = 0
+    /** Bumped for every run and stop, so the callbacks of an older run are ignored. */
+    private var generation = 0
+    private var applied: Applied? = null
+
+    val view = StylePanelView(context).also { v ->
+        v.onAbc = { host.close() }
+        v.onTarget = { i -> chooseTarget(i) }
+        v.onStyle = { i -> run(Style.entries[i]) }
+        v.onStopOrAgain = { if (running) stop("Stopped") else style?.let { run(it) } }
+        v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
+        v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
+        v.onUndo = { undo() }
+        v.feedback = { host.feedback(it) }
+        v.setStyles(Style.entries.map { it.label }, -1)
+    }
+
+    /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
+    fun open(keyboardCodes: List<String>) {
+        targets = StylePanelLogic.targets(keyboardCodes)
+        val saved = prefs.getString(KEY_TARGET, null)
+        target = targets.indexOfFirst { it.language == saved }.coerceAtLeast(0)
+        style = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) }
+        view.setTargets(targets.map { it.label }, target)
+        view.selectStyle(-1)
+        answer = ""
+        applied = null
+        host.finishWord()
+        readScope()
+        view.showStatus(
+            if (store.state(model) == ModelStore.State.Ready) "Runs on this phone. Nothing leaves it."
+            else "Download the model first: Settings → On-device AI. A style tap opens it."
+        )
+        refresh()
+    }
+
+    /** The panel is going away: stop a running style. */
+    fun close() {
+        if (running) stop(null)
+    }
+
+    fun applyTheme(theme: KeyboardTheme) = view.applyTheme(theme)
+
+    fun destroy() {
+        close()
+        client?.close()
+        client = null
+    }
+
+    private fun readScope() {
+        scope = null
+        val field = readField()
+        if (field == null) {
+            view.showAnswer("This field's text cannot be read.", hint = true)
+            return
+        }
+        when (val pick = RewriteEdit.pick(field)) {
+            is Pick.Ok -> {
+                scope = pick.scope
+                view.showAnswer(pick.scope.text, hint = true)
+            }
+            Pick.Empty -> view.showAnswer("Type or select some text, then pick a style.", hint = true)
+            Pick.TooLong -> view.showAnswer(
+                "The text is too long. Select a part of it, up to ${RewriteEdit.MAX_CHARS} characters.", hint = true,
+            )
+        }
+    }
+
+    private fun readField(): RewriteEdit.Field? {
+        val ic = host.inputConnection ?: return null
+        val start = minOf(host.selStart, host.selEnd)
+        if (start < 0) return null
+        val before = ic.getTextBeforeCursor(RewriteEdit.WINDOW, 0)?.toString() ?: return null
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(RewriteEdit.WINDOW, 0)?.toString().orEmpty()
+        return RewriteEdit.Field(before, selected, after, start, start + selected.length)
+    }
+
+    private fun chooseTarget(index: Int) {
+        target = index
+        prefs.edit().putString(KEY_TARGET, targets[index].language).apply()
+        view.selectTarget(index)
+        // A style already chosen here runs again into the new language.
+        if (running || answer.isNotEmpty()) style?.let { run(it) }
+    }
+
+    private fun run(chosen: Style) {
+        val text = scope?.text ?: return
+        if (store.state(model) != ModelStore.State.Ready) {
+            host.openAiSettings()
+            return
+        }
+        if (running) stop(null)
+        style = chosen
+        prefs.edit().putString(KEY_STYLE, chosen.name).apply()
+        view.selectStyle(Style.entries.indexOf(chosen))
+        val run = ++generation
+        answer = ""
+        running = true
+        view.showAnswer("")
+        view.showStatus("Starting…")
+        refresh()
+        val prompt = StylePrompt.prompt(model.format, chosen, targets[target].language, text)
+        val c = client ?: LlmClient(context).also { client = it }
+        requestId = c.generate(
+            store.file(model).path, NativeLlm.Device.AUTO, prompt, StylePanelLogic.maxTokens(text), TEMPERATURE,
+            object : LlmClient.Listener {
+                override fun onLoading() {
+                    if (run == generation) view.showStatus("Loading the model…")
+                }
+
+                override fun onLoaded(device: String, millis: Long) {
+                    if (run == generation) view.showStatus(onPhone(device))
+                }
+
+                override fun onPiece(text: String) {
+                    if (run != generation) return
+                    answer += text
+                    view.showAnswer(model.format.clean(answer))
+                }
+
+                override fun onDone(stats: NativeLlm.Stats?) {
+                    if (run != generation) return
+                    running = false
+                    refresh()
+                    c.status { s ->
+                        if (run != generation) return@status
+                        val seconds = stats?.let { " · %.1f s".format((it.promptMs + it.outputMs) / 1000.0) }.orEmpty()
+                        view.showStatus(onPhone(s.loadedDevice) + seconds)
+                    }
+                }
+
+                override fun onError(message: String) {
+                    if (run != generation) return
+                    running = false
+                    view.showStatus(message)
+                    refresh()
+                }
+            },
+        )
+    }
+
+    /** Stops the running style; [note] replaces the status line when given. */
+    private fun stop(note: String?) {
+        client?.cancel(requestId)
+        generation++
+        running = false
+        note?.let { view.showStatus(it) }
+        refresh()
+    }
+
+    private fun put(make: (Scope, String) -> Edit) {
+        val s = scope ?: return
+        val text = model.format.clean(answer).trim()
+        if (text.isEmpty() || running) return
+        val edit = make(s, text)
+        if (!write(edit)) return
+        applied = Applied(edit, RewriteEdit.replaced(s, edit), s)
+        // After Insert the answer is the text the next style works on; after Add the text stays.
+        if (edit.start != edit.end) scope = Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
+        view.showStatus(if (edit.start == edit.end) "Added after the text" else "Inserted")
+        refresh()
+    }
+
+    private fun undo() {
+        val last = applied ?: return
+        applied = null
+        val field = readField()
+        if (field == null || !RewriteEdit.canUndo(field, last.edit)) {
+            view.showStatus("The text has changed since, so there is nothing to undo.")
+        } else if (write(RewriteEdit.undo(last.edit, last.original))) {
+            scope = last.scopeBefore
+            view.showStatus("Undone")
+        }
+        refresh()
+    }
+
+    private fun write(edit: Edit): Boolean {
+        val ic = host.inputConnection ?: return false
+        host.finishWord()
+        ic.beginBatchEdit()
+        ic.setSelection(edit.start, edit.end)
+        ic.commitText(edit.replacement, 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    private fun refresh() = view.setActions(
+        running = running,
+        canAgain = style != null && scope != null,
+        canApply = scope != null && model.format.clean(answer).isNotBlank(),
+        canUndo = applied != null,
+    )
+
+    private fun onPhone(device: String): String {
+        val engine = StylePanelLogic.engineName(device)
+        return if (engine.isEmpty()) "On this phone" else "On this phone · $engine"
+    }
+
+    private companion object {
+        const val PREFS = "style_panel"
+        const val KEY_TARGET = "target"
+        const val KEY_STYLE = "style"
+        /** Varied enough for styles, steady enough for translation (the bake-off of #127 ran at 0.7). */
+        const val TEMPERATURE = 0.7f
+    }
+}

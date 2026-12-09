@@ -18,6 +18,7 @@ import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
+import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
@@ -69,6 +70,12 @@ class LlmKeyboardService : InputMethodService() {
     /** Loaded once off the main thread; null until then. */
     private var emojiGroups: List<EmojiGroup>? = null
     private val emojiPrefs by lazy { EmojiPrefs(this) }
+    /** Translate & style (#133); made the first time it opens. */
+    private var stylePanel: StylePanelController? = null
+    private var styleOpen = false
+    /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
+    private var selStart = -1
+    private var selEnd = -1
     /** The word the visible suggestions were computed for; null while they are outdated. */
     private var suggestionsWord: String? = null
     private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
@@ -137,6 +144,7 @@ class LlmKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(clipExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
+        stylePanel?.destroy()
         super.onDestroy()
     }
 
@@ -165,6 +173,7 @@ class LlmKeyboardService : InputMethodService() {
         learner.finish(fieldText)
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
+        closeStyle() // and stops a running style
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -174,7 +183,9 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        if (!restarting) closeEmoji()
+        if (!restarting) { closeEmoji(); closeStyle() }
+        // Text from password and private fields never goes to the model.
+        toolbar?.setAiVisible(info != null && !isPrivateField(info))
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
@@ -334,11 +345,14 @@ class LlmKeyboardService : InputMethodService() {
         strip?.applyTheme(style.theme)
         toolbar?.applyTheme(style.theme)
         emojiPanel?.applyTheme(style.theme)
+        stylePanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         session.reset()
+        selStart = attribute?.initialSelStart ?: -1
+        selEnd = attribute?.initialSelEnd ?: -1
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
         // Never learn from or record what is typed in password and private fields.
         applyTypingPrefs()
@@ -395,6 +409,8 @@ class LlmKeyboardService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = newSelStart
+        selEnd = newSelEnd
         // Read the text shortly after the changes stop, not on every key.
         mainHandler.removeCallbacks(snapshotRunnable)
         mainHandler.postDelayed(snapshotRunnable, SNAPSHOT_DELAY_MS)
@@ -447,6 +463,7 @@ class LlmKeyboardService : InputMethodService() {
         }
         toolbar = ToolbarView(this).also { t ->
             t.onEmoji = { if (emojiOpen) closeEmoji() else openEmoji() }
+            t.onAi = { if (styleOpen) closeStyle() else openStyle() }
             t.onSettings = { openSettings() }
             t.onHide = { requestHideSelf(0) }
             t.onPasteClip = { pasteClip() }
@@ -457,6 +474,8 @@ class LlmKeyboardService : InputMethodService() {
         emojiPanel?.dismiss()
         emojiPanel = null
         emojiOpen = false
+        stylePanel?.close()
+        styleOpen = false
         applyStyle(StylePrefs.load(this))
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
@@ -571,12 +590,8 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun rerender() {
-        // Building the keys replaces the emoji panel.
-        if (emojiOpen) {
-            emojiOpen = false
-            emojiPanel?.dismiss()
-            toolbar?.setEmojiActive(false)
-        }
+        // Building the keys replaces the emoji or the Translate & style panel.
+        leavePanels()
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         renderCurrentLayout(container)
     }
@@ -643,7 +658,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         // The toolbar takes the strip's place whenever there is no word to suggest for.
-        setToolbarShown(emojiOpen || !session.correctionEnabled || word.isEmpty())
+        setToolbarShown(emojiOpen || styleOpen || !session.correctionEnabled || word.isEmpty())
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         when {
             !session.correctionEnabled -> s.show(emptyList())
@@ -699,10 +714,10 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Shows the emoji panel in place of the keys, at the same height. */
     private fun openEmoji() {
-        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        if (inputRoot == null) return
+        leavePanels()
         currentInputConnection?.finishComposingText()
         session.reset()
-        val height = container.height - container.paddingTop - container.paddingBottom
         val panel = emojiPanel ?: EmojiPanelView(this, emojiPrefs).also { p ->
             p.onEmoji = { text -> commitEmoji(text) }
             p.onBackspace = { handleKeyEvent(DynamicKeyboardView.KeyEvent(special = SpecialKey.DELETE)) }
@@ -712,14 +727,82 @@ class LlmKeyboardService : InputMethodService() {
             emojiGroups?.let { p.setGroups(it) }
             emojiPanel = p
         }
-        (panel.parent as? android.view.ViewGroup)?.removeView(panel)
-        container.removeAllViews()
-        val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
-        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
+        showInPlaceOfKeys(panel)
         panel.open()
         emojiOpen = true
         toolbar?.setEmojiActive(true)
         showSuggestions(session.currentWord)
+    }
+
+    /** Puts [panel] where the keys are, at their height. */
+    private fun showInPlaceOfKeys(panel: View) {
+        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        val height = container.height - container.paddingTop - container.paddingBottom
+        (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+        container.removeAllViews()
+        val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
+        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
+    }
+
+    /** Marks the open panel as gone (the caller puts the keys or the other panel in its place). */
+    private fun leavePanels() {
+        if (emojiOpen) {
+            emojiOpen = false
+            emojiPanel?.dismiss()
+            toolbar?.setEmojiActive(false)
+        }
+        if (styleOpen) {
+            styleOpen = false
+            stylePanel?.close()
+            toolbar?.setAiActive(false)
+        }
+    }
+
+    // ------------------------------------------------------------------ Translate & style panel
+
+    /** Shows the Translate & style panel (#133) in place of the keys. */
+    private fun openStyle() {
+        val info = currentInputEditorInfo
+        if (inputRoot == null || info == null || isPrivateField(info)) return
+        leavePanels()
+        val panel = stylePanel ?: StylePanelController(this, StyleHost()).also { p ->
+            p.applyTheme(dyn.style.theme)
+            stylePanel = p
+        }
+        showInPlaceOfKeys(panel.view)
+        styleOpen = true
+        toolbar?.setAiActive(true)
+        panel.open(languages.map { it.label })
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeStyle() {
+        if (!styleOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private inner class StyleHost : StylePanelController.Host {
+        override val inputConnection get() = currentInputConnection
+        override val selStart get() = this@LlmKeyboardService.selStart
+        override val selEnd get() = this@LlmKeyboardService.selEnd
+        override fun finishWord() {
+            currentInputConnection?.finishComposingText()
+            session.reset()
+            lastSpaceAt = 0L
+        }
+        override fun openAiSettings() {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LlmKeyboardService, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.AI.name)
+                    // A settings screen left open elsewhere would come back on its own page, not this one.
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+        }
+        override fun feedback(v: View) = tapFeedback(v)
+        override fun close() = closeStyle()
     }
 
     /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */

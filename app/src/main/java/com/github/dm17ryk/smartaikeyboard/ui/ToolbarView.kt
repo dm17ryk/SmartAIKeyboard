@@ -15,13 +15,15 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The row above the keys while no word is being typed: emoji and settings buttons, the last copied
+ * The row above the keys while no word is being typed: emoji, Translate & style and settings buttons, the last copied
  * text as a chip to paste, and the hide-keyboard button. While a word is typed the suggestion strip
  * takes its place.
  */
 class ToolbarView(context: Context) : LinearLayout(context) {
 
     var onEmoji: () -> Unit = {}
+    /** Translate & style (#133). */
+    var onAi: () -> Unit = {}
     var onSettings: () -> Unit = {}
     var onHide: () -> Unit = {}
     /** Plays the tap vibration if the keyboard's vibration is on. */
@@ -31,11 +33,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     private var accent = 0xFF4FC3F7.toInt()
     private var accentIcon = 0xFF000000.toInt()
     private var emojiActive = false
+    private var aiActive = false
 
     /** The clipboard chip was tapped: paste the last copied text. */
     var onPasteClip: () -> Unit = {}
 
     private val emoji = button(R.drawable.ic_tb_emoji, "Emoji") { onEmoji() }
+    private val ai = button(R.drawable.ic_tb_ai, "Translate and style") { onAi() }
     private val settings = button(R.drawable.ic_tb_settings, "Keyboard settings") { onSettings() }
     private val hide = button(R.drawable.ic_tb_hide, "Hide keyboard") { onHide() }
 
@@ -56,6 +60,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), 0, dp(4), 0)
         addView(emoji, buttonParams())
+        addView(ai, buttonParams())
         addView(settings, buttonParams())
         addView(clip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(hide, buttonParams())
@@ -83,6 +88,17 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
+    /** Highlights the AI button while the Translate & style panel is open. */
+    fun setAiActive(active: Boolean) {
+        aiActive = active
+        refresh()
+    }
+
+    /** Hides the AI button in password and private fields: their text never goes to the model. */
+    fun setAiVisible(visible: Boolean) {
+        ai.visibility = if (visible) VISIBLE else GONE
+    }
+
     private fun refresh() {
         clip.setTextColor(iconColor)
         clip.background = InsetDrawable(
@@ -92,8 +108,8 @@ class ToolbarView(context: Context) : LinearLayout(context) {
             },
             dp(4), dp(7), dp(4), dp(7),
         )
-        for (b in listOf(emoji, settings, hide)) {
-            val on = b === emoji && emojiActive
+        for (b in listOf(emoji, ai, settings, hide)) {
+            val on = (b === emoji && emojiActive) || (b === ai && aiActive)
             b.imageTintList = ColorStateList.valueOf(if (on) accentIcon else iconColor)
             b.background = if (on) InsetDrawable(
                 GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accent) }, dp(2), dp(5), dp(2), dp(5),

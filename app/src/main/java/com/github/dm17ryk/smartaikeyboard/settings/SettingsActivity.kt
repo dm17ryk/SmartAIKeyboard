@@ -54,7 +54,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         setContentView(buildScreen())
         onBackPressedDispatcher.addCallback(this, backToHome)
         renderPreview()
-        show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE)))
+        show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE) ?: intent.getStringExtra(EXTRA_PAGE)))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -155,9 +155,11 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         previewKeyboard.buildInto(preview, KeyboardLoader.load(this, R.xml.layout_en_qwerty))
     }
 
-    private companion object {
-        const val KEY_PAGE = "settings_page"
+    companion object {
+        /** The page to open on, by [SettingsPage] name (the keyboard's panel opens On-device AI). */
+        const val EXTRA_PAGE = "page"
+        private const val KEY_PAGE = "settings_page"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
-        const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
+        private const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
     }
 }
