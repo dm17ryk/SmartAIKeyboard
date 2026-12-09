@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -131,7 +132,9 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         MainThreadWatch.update(false)
+        watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
+        mainHandler.removeCallbacks(clipExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         super.onDestroy()
@@ -141,6 +144,7 @@ class LlmKeyboardService : InputMethodService() {
         super.onWindowShown()
         dyn.resumeLights()
         MainThreadWatch.update(DebugLog.enabled)
+        watchClipboard(true)
     }
 
     /**
@@ -163,6 +167,8 @@ class LlmKeyboardService : InputMethodService() {
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
         MainThreadWatch.update(false)
+        watchClipboard(false)
+        mainHandler.removeCallbacks(clipExpiry) // onStartInputView checks again when it comes back
         super.onWindowHidden()
     }
 
@@ -179,6 +185,91 @@ class LlmKeyboardService : InputMethodService() {
         }
         lastSpaceAt = 0L
         updateAutoCaps()
+        refreshClipChip()
+    }
+
+    // ------------------------------------------------------------------ clipboard chip
+
+    private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
+    /** The text the clipboard chip pastes; null when the chip is hidden. */
+    private var clipText: CharSequence? = null
+    /**
+     * When a copy was first seen and a short key for it, for phones whose clips carry no time
+     * (before Android 8). The key is the length and the first characters, never the whole text.
+     */
+    private var clipSeenAt = 0L
+    private var clipSeenKey: String? = null
+    private var clipWatched = false
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClipChip(copied = true) }
+    /** Hides the chip when its copy grows too old while the keyboard stays open. */
+    private val clipExpiry = Runnable { refreshClipChip() }
+
+    /** Listens for new copies only while the keyboard is on screen, so nothing is read while it is hidden. */
+    private fun watchClipboard(on: Boolean) {
+        if (on == clipWatched) return
+        clipWatched = on
+        if (on) {
+            clipboard?.addPrimaryClipChangedListener(clipListener)
+            refreshClipChip() // catches a copy made between onStartInputView and now
+        } else {
+            clipboard?.removePrimaryClipChangedListener(clipListener)
+        }
+    }
+
+    /**
+     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). [copied] is
+     * true when the clipboard just reported a new copy, even of the same text as before.
+     */
+    private fun refreshClipChip(copied: Boolean = false) {
+        mainHandler.removeCallbacks(clipExpiry)
+        val clip = try {
+            clipboard?.primaryClip
+        } catch (e: RuntimeException) {
+            null // not the active keyboard (SecurityException), or a clip too big to pass over
+        }
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        val now = System.currentTimeMillis()
+        val desc = clip?.description
+        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+            desc.timestamp
+        } else {
+            val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
+            if (key != null && (copied || key != clipSeenKey)) { clipSeenKey = key; clipSeenAt = now }
+            clipSeenAt
+        }
+        // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
+        // and private fields the chip is masked too, since copies from older apps carry no such mark.
+        val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
+            currentInputEditorInfo?.let { isPrivateField(it) } == true
+        val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
+        clipText = text.takeIf { label != null }
+        toolbar?.showClip(label)
+        if (label != null) mainHandler.postDelayed(clipExpiry, ClipChip.FRESH_MS - (now - copiedAt))
+    }
+
+    private fun pasteClip() {
+        refreshClipChip() // the copy may have changed or expired since the chip was drawn
+        val text = clipText ?: return
+        val ic = currentInputConnection ?: return
+        session.reset()
+        ic.commitText(text, 1)
+        lastSpaceAt = 0L
+        DebugLog.event("clip_paste", "chars" to text.length)
+        updateAutoCaps()
+    }
+
+    /** Password fields, and fields that ask the keyboard not to learn (incognito tabs). */
+    private fun isPrivateField(info: EditorInfo): Boolean {
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+        val type = info.inputType
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
     }
 
     /** The action the Enter key performs in this editor, or IME_ACTION_NONE for a plain new line. */
@@ -358,6 +449,7 @@ class LlmKeyboardService : InputMethodService() {
             t.onEmoji = { if (emojiOpen) closeEmoji() else openEmoji() }
             t.onSettings = { openSettings() }
             t.onHide = { requestHideSelf(0) }
+            t.onPasteClip = { pasteClip() }
             t.feedback = { v -> tapFeedback(v) }
             stripFrame.addView(t, FrameLayout.LayoutParams(fill))
         }
@@ -675,6 +767,8 @@ class LlmKeyboardService : InputMethodService() {
 
     companion object {
         private const val TAG = "LlmKeyboardService"
+        /** ClipDescription.EXTRA_IS_SENSITIVE, by value: the constant itself needs Android 13. */
+        private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
         private const val SLOW_KEY_MS = 50L
         /** Emoji panel height if the keys have not been measured yet. */

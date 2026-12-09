@@ -4,16 +4,20 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The row above the keys while no word is being typed: emoji, settings and hide-keyboard buttons.
- * While a word is typed the suggestion strip takes its place.
+ * The row above the keys while no word is being typed: emoji and settings buttons, the last copied
+ * text as a chip to paste, and the hide-keyboard button. While a word is typed the suggestion strip
+ * takes its place.
  */
 class ToolbarView(context: Context) : LinearLayout(context) {
 
@@ -28,9 +32,24 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     private var accentIcon = 0xFF000000.toInt()
     private var emojiActive = false
 
+    /** The clipboard chip was tapped: paste the last copied text. */
+    var onPasteClip: () -> Unit = {}
+
     private val emoji = button(R.drawable.ic_tb_emoji, "Emoji") { onEmoji() }
     private val settings = button(R.drawable.ic_tb_settings, "Keyboard settings") { onSettings() }
     private val hide = button(R.drawable.ic_tb_hide, "Hide keyboard") { onHide() }
+
+    /** The last copied text, in the middle; one tap pastes it. Hidden when there is none. */
+    private val clip = TextView(context).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(12), 0, dp(12), 0)
+        isFocusable = false
+        visibility = INVISIBLE
+        setOnClickListener { feedback(it); onPasteClip() }
+    }
 
     init {
         orientation = HORIZONTAL
@@ -38,7 +57,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         setPadding(dp(4), 0, dp(4), 0)
         addView(emoji, buttonParams())
         addView(settings, buttonParams())
-        addView(View(context), LayoutParams(0, 1, 1f))
+        addView(clip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(hide, buttonParams())
         refresh()
     }
@@ -51,6 +70,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
+    /** Shows the clipboard chip with [label], or hides it when [label] is null. */
+    fun showClip(label: String?) {
+        clip.text = label.orEmpty()
+        clip.contentDescription = label?.let { "Paste: $it" }
+        clip.visibility = if (label == null) INVISIBLE else VISIBLE
+    }
+
     /** Highlights the emoji button while the emoji panel is open. */
     fun setEmojiActive(active: Boolean) {
         emojiActive = active
@@ -58,6 +84,14 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     }
 
     private fun refresh() {
+        clip.setTextColor(iconColor)
+        clip.background = InsetDrawable(
+            GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), accent)
+            },
+            dp(4), dp(7), dp(4), dp(7),
+        )
         for (b in listOf(emoji, settings, hide)) {
             val on = b === emoji && emojiActive
             b.imageTintList = ColorStateList.valueOf(if (on) accentIcon else iconColor)
