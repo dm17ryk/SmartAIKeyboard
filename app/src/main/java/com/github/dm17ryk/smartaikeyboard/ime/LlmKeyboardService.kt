@@ -619,7 +619,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun isWordPart(text: String): Boolean =
-        text.isNotEmpty() && text.all { it.isLetter() || it == '-' || it in AutocorrectSession.HEBREW_MARKS }
+        text.isNotEmpty() && text.all { it == '-' || AutocorrectSession.isWordChar(it) }
 
     /** Password, e-mail, URL, number and "no suggestions" fields are typed exactly as pressed. */
     private fun allowsCorrection(info: EditorInfo): Boolean {
