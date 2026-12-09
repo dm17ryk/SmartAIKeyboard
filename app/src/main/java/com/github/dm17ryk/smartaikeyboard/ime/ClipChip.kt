@@ -1,0 +1,31 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+/**
+ * The last copied text, offered as a chip in the toolbar while nothing is being typed; one tap
+ * pastes it. Pure logic, so it can be tested without Android: what the chip says, and how long a
+ * copy stays on offer.
+ */
+object ClipChip {
+    /** A copy is offered this long after it was made, then the chip goes away. */
+    const val FRESH_MS = 60L * 60 * 1000
+    /** The chip shows at most this many characters of the copied text. */
+    const val MAX_LABEL = 40
+    /** Shown instead of text the copying app marked as sensitive (a password, a code). */
+    const val HIDDEN = "••••••"
+
+    /** Whether a copy made at [copiedAt] is still offered at [now] (both in ms). */
+    fun isFresh(copiedAt: Long, now: Long): Boolean = now >= copiedAt && now - copiedAt < FRESH_MS
+
+    /**
+     * The chip's text: the copied [text] on one line, shortened to [MAX_LABEL] characters, or
+     * [HIDDEN] when it is [sensitive]; null when there is nothing worth pasting.
+     */
+    fun label(text: CharSequence?, sensitive: Boolean): String? {
+        val oneLine = text?.toString()?.trim()?.replace(WHITESPACE, " ") ?: return null
+        if (oneLine.isEmpty()) return null
+        if (sensitive) return HIDDEN
+        return if (oneLine.length <= MAX_LABEL) oneLine else oneLine.take(MAX_LABEL - 1).trimEnd() + "…"
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+}
