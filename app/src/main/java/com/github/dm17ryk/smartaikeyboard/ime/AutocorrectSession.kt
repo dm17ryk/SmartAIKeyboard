@@ -86,7 +86,7 @@ class AutocorrectSession(
      * True while the keyboard relies on the cursor staying where it left it: a backspace may still
      * undo the last correction, or the next word may still be merged with the previous ones.
      */
-    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty() || spaceDue
+    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty() || spaceDue || head != null
 
     /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
     fun onCursorMoved() {
@@ -174,8 +174,8 @@ class AutocorrectSession(
 
     fun onBackspace(deleteOne: () -> Unit) {
         spaceDue = false
-        head = null
         if (word.isNotEmpty()) {
+            // Editing the letters after an apostrophe keeps the waiting correction ("o'mm" -> "o'm").
             word.setLength(word.length - 1)
             if (touches.isNotEmpty()) touches.removeAt(touches.lastIndex)
             target.setComposing(word)
@@ -184,6 +184,7 @@ class AutocorrectSession(
         }
         val u = undo
         undo = null
+        head = null // the apostrophe or text before it is being deleted
         previousWords = emptyList()
         if (u != null && target.textBefore(u.committed.length)?.toString() == u.committed) {
             target.deleteBefore(u.committed.length)

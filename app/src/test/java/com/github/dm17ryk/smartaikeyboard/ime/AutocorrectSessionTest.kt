@@ -316,6 +316,15 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `fixing the letters after an apostrophe keeps the waiting correction`() {
+        val (editor, session) = typeEnglish("o'mm")
+        assertTrue(session.hasPendingEdit)
+        session.onBackspace { editor.deleteBefore(1) }
+        session.onSpace()
+        assertEquals("i'm ", editor.toString())
+    }
+
+    @Test
     fun `letters typed right after existing letters are not corrected on their own`() {
         val en = FakeEditor()
         val s = AutocorrectSession(en) { TestData.corrector("en") }
