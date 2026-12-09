@@ -1,5 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * Noisy-channel spelling corrector for one language.
  *
@@ -84,14 +88,20 @@ class Corrector(
     /** Told about every word newly added with [addUserWord], to save the user's dictionary. */
     @Volatile var onWordLearned: (String) -> Unit = {}
 
+    /** Grows with every change below that can change a result of [correct]. */
+    private val changes = AtomicLong()
+
     /** What was learned about this user (their words, typos, touches); null = defaults only. */
     @Volatile var personal: PersonalModel? = null
+        set(value) { field = value; changes.incrementAndGet() }
 
     /** False: [personal] keeps learning but is not used for suggestions or corrections. */
     @Volatile var usePersonal: Boolean = true
+        set(value) { field = value; changes.incrementAndGet() }
 
     /** The user's autocorrect setting, added to the learned boldness: negative = gentler, positive = bolder. */
     @Volatile var strength: Double = 0.0
+        set(value) { field = value; changes.incrementAndGet() }
 
     /** The model that shapes suggestions now, if any. */
     private val habits: PersonalModel? get() = personal?.takeIf { usePersonal }
@@ -101,8 +111,28 @@ class Corrector(
         val w = word.lowercase()
         if (w.isBlank()) return
         val added = if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
-        if (added) onWordLearned(w)
+        if (added) {
+            changes.incrementAndGet()
+            onWordLearned(w)
+        }
     }
+
+    /** Everything a result of [correct] depends on; equal requests have equal results. */
+    private data class Request(
+        val typed: String,
+        val previous: String?,
+        val touches: List<Touch?>?,
+        val changes: Long,
+        val personal: PersonalModel?,
+        val personalChanges: Long,
+    )
+
+    /**
+     * The newest [correct] call and its result, finished or still being computed. The suggestion
+     * thread computes every word as it is typed, and the space bar then asks for the same word on
+     * the main thread: it gets that result instead of searching again.
+     */
+    @Volatile private var latest: Pair<Request, FutureTask<Result>>? = null
 
     /** Every word passed to [addUserWord], to carry the user's choices over to a rebuilt corrector. */
     fun learnedWords(): List<String> = (userWords + keptWords).sorted()
@@ -132,6 +162,35 @@ class Corrector(
      * where each letter's key was hit (same length as [typed]), when known.
      */
     fun correct(typed: String, previous: String? = null, touches: List<Touch?>? = null): Result {
+        val me = personal
+        val request = Request(typed, previous, touches?.toList(), changes.get(), me, me?.version ?: 0L)
+        // Waits for the same request if another thread is still computing it.
+        latest?.let { (r, task) ->
+            if (r == request) {
+                try {
+                    return await(task)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt() // keep the flag for the caller, and search here instead
+                    return compute(typed, previous, touches)
+                }
+            }
+        }
+        val task = FutureTask { compute(typed, previous, touches) }
+        latest = request to task
+        task.run()
+        return await(task)
+    }
+
+    private fun await(task: FutureTask<Result>): Result =
+        try {
+            task.get()
+        } catch (e: ExecutionException) {
+            // A failed search (out of memory, say) is not kept: the next request searches again.
+            if (latest?.second === task) latest = null
+            throw e.cause ?: e
+        }
+
+    private fun compute(typed: String, previous: String?, touches: List<Touch?>?): Result {
         val lower = typed.lowercase()
         if (lower.isEmpty()) return Result(typed, emptyList(), null, false, 0.0)
         val known = isKnown(lower)
@@ -342,8 +401,26 @@ class Corrector(
     private inner class Typing(val t: String, private val touches: List<Touch?>?) {
         private val me = habits
 
+        /** [subRow] of the letters with small char codes (Latin, Cyrillic, Hebrew, ...). */
+        private val rowsByCode = arrayOfNulls<DoubleArray>(TABLE_CHARS)
+        private val otherRows = HashMap<Char, DoubleArray>()
+
+        /**
+         * [sub] of [intended] for every typed letter: index j (1-based) for the j-th letter. The
+         * trie search asks for the same few letters millions of times; each is worked out once.
+         */
+        fun subRow(intended: Char): DoubleArray {
+            val code = intended.code
+            if (code < TABLE_CHARS) {
+                return rowsByCode[code] ?: newSubRow(intended).also { rowsByCode[code] = it }
+            }
+            return otherRows.getOrPut(intended) { newSubRow(intended) }
+        }
+
+        private fun newSubRow(intended: Char) = DoubleArray(t.length + 1) { j -> if (j == 0) 0.0 else sub(intended, j) }
+
         /** Cost of the [j]-th typed letter (1-based) when [intended] was meant. */
-        fun sub(intended: Char, j: Int): Double {
+        private fun sub(intended: Char, j: Int): Double {
             val typedCh = t[j - 1]
             if (intended == typedCh) return 0.0
             val base = touchCost(intended, typedCh, touches?.get(j - 1)) ?: subCost(intended, typedCh)
@@ -413,10 +490,11 @@ class Corrector(
         c: Char, parent: Char?, typing: Typing, extra: DoubleArray,
     ) {
         val t = typing.t
+        val subs = typing.subRow(c)
         val miss = missCost(c, parent)
         row[0] = prev[0] + miss
         for (j in 1..t.length) {
-            var v = prev[j - 1] + typing.sub(c, j)
+            var v = prev[j - 1] + subs[j]
             v = minOf(v, prev[j] + miss)
             v = minOf(v, row[j - 1] + extra[j])
             if (prev2 != null && parent != null && j >= 2 && c != parent && c == t[j - 2] && parent == t[j - 1]) {
@@ -486,6 +564,8 @@ class Corrector(
         private const val TRUSTED_FIX_COUNT = 2.0
         private const val TRANSPOSE_COST = 1.4
         private const val MAX_EXTRA_DEPTH = 4
+        /** Letters below this char code get a slot in [Typing]'s cost table (up to the end of Hebrew). */
+        private const val TABLE_CHARS = 0x600
         private const val UNKNOWN_WORD_SCORE = -25.0
         /** Shortest unknown word read as a longer word missing its last letter. */
         private const val MIN_TRUNCATED = 3
