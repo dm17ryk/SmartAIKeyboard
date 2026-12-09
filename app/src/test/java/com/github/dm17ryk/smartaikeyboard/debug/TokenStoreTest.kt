@@ -8,8 +8,8 @@ import org.junit.Test
 
 class TokenStoreTest {
 
-    /** Stands in for the Keystore cipher; [broken] makes every call fail, [keyGone] as after a factory reset. */
-    private class FakeCipher(var broken: Boolean = false, var keyGone: Boolean = false) : SecretCipher {
+    /** Stands in for the Keystore cipher; [broken] makes every call fail, like a lost key or a passing error. */
+    private class FakeCipher(var broken: Boolean = false) : SecretCipher {
         /** Runs inside [encrypt], to change things while an encryption is under way. */
         var duringEncrypt: () -> Unit = {}
         override fun encrypt(plain: String): String? {
@@ -17,8 +17,7 @@ class TokenStoreTest {
             return if (broken) null else "sealed:" + plain.reversed()
         }
         override fun decrypt(sealed: String) =
-            if (broken || keyGone || !sealed.startsWith("sealed:")) null else sealed.removePrefix("sealed:").reversed()
-        override fun hasKey() = !keyGone
+            if (broken || !sealed.startsWith("sealed:")) null else sealed.removePrefix("sealed:").reversed()
     }
 
     private class MapSlots(val map: MutableMap<String, String> = HashMap()) : SecretSlots {
@@ -61,19 +60,20 @@ class TokenStoreTest {
     }
 
     @Test
-    fun lostKeyReadsAsEmptyAndDropsTheSealedToken() {
-        store.write("ghp_secret123456")
-        cipher.keyGone = true
-        assertEquals("", store.read())
-        assertFalse(store.isSaved())
-    }
-
-    @Test
-    fun passingFailureReadsAsEmptyButKeepsTheToken() {
+    fun undecryptableTokenReadsAsEmptyButIsKept() {
         store.write("ghp_secret123456")
         cipher.broken = true
         assertEquals("", store.read())
         assertTrue(store.isSaved())
+        cipher.broken = false // a passing error: the token is still there
+        assertEquals("ghp_secret123456", store.read())
+    }
+
+    @Test
+    fun failedSaveKeepsTheSavedToken() {
+        store.write("ghp_secret123456")
+        cipher.broken = true
+        assertFalse(store.write("ghp_new987654321"))
         cipher.broken = false
         assertEquals("ghp_secret123456", store.read())
     }
@@ -105,8 +105,11 @@ class TokenStoreTest {
 
     @Test
     fun storedFormIsParsedOnlyWhenWellFormed() {
-        assertEquals("aXY=" to "ZGF0YQ==", KeystoreCipher.parse("v1:aXY=:ZGF0YQ=="))
-        listOf("", "v1:", "v1:aXY=", "v1:aXY=:", "v1::ZGF0YQ==", "v2:aXY=:ZGF0YQ==", "v1:a:b:c").forEach {
+        assertEquals(KeystoreCipher.Sealed(2, "aXY=", "ZGF0YQ=="), KeystoreCipher.parse("v1:2:aXY=:ZGF0YQ=="))
+        listOf(
+            "", "v1:", "v1:0:aXY=", "v1:0:aXY=:", "v1:0::ZGF0YQ==", "v2:0:aXY=:ZGF0YQ==", "v1:0:a:b:c",
+            "v1:aXY=:ZGF0YQ==", "v1:-1:aXY=:ZGF0YQ==", "v1:x:aXY=:ZGF0YQ==",
+        ).forEach {
             assertNull(it, KeystoreCipher.parse(it))
         }
     }

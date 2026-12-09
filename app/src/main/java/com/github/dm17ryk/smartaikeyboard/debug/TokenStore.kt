@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import java.security.GeneralSecurityException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -12,13 +13,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Encrypts short secrets for storage. [encrypt] and [decrypt] return null when they cannot. */
+/** Encrypts short secrets for storage. Both calls return null when they cannot. */
 interface SecretCipher {
     fun encrypt(plain: String): String?
     fun decrypt(sealed: String): String?
-
-    /** False only when the key is verifiably gone (not on a passing Keystore error). */
-    fun hasKey(): Boolean
 }
 
 /** Where [TokenStore] keeps its values: the debug preferences on the phone, a map in tests. */
@@ -33,8 +31,9 @@ interface SecretSlots {
  * The debug GitHub token, kept encrypted (#104).
  *
  * A plain token saved by an older build is encrypted on first read, and the plain copy is removed.
- * If the key is gone (factory reset, restore to another phone), the sealed token is dropped and
- * reads as empty, so Settings asks for it again. Damaged data also reads as empty.
+ * A token that cannot be decrypted (key gone after a factory reset, damaged data, or a passing
+ * Keystore error) reads as empty, so Settings asks for it again. It is never deleted on its own:
+ * a passing error looks the same as a lost key, and the next save replaces it anyway.
  */
 class TokenStore(private val slots: SecretSlots, private val cipher: SecretCipher) {
 
@@ -42,16 +41,13 @@ class TokenStore(private val slots: SecretSlots, private val cipher: SecretCiphe
     fun isSaved(): Boolean = slots.get(KEY_SEALED) != null || !slots.get(KEY_PLAIN).isNullOrBlank()
 
     /**
-     * Reading may migrate or drop the stored value, so it shares one lock with [write]: a save
-     * made while an old plain token is being encrypted is never overwritten by that old token.
+     * Reading may migrate the stored value, so it shares one lock with [write]: a save made while
+     * an old plain token is being encrypted is never overwritten by that old token.
      */
     fun read(): String = synchronized(LOCK) {
         val sealed = slots.get(KEY_SEALED)
         if (sealed != null) {
-            cipher.decrypt(sealed) ?: run {
-                if (!cipher.hasKey()) slots.put(mapOf(KEY_SEALED to null))
-                ""
-            }
+            cipher.decrypt(sealed).orEmpty()
         } else {
             val plain = slots.get(KEY_PLAIN)?.trim().orEmpty()
             // If encryption fails now, the plain copy stays usable and the next read tries again.
@@ -60,7 +56,7 @@ class TokenStore(private val slots: SecretSlots, private val cipher: SecretCiphe
         }
     }
 
-    /** Saves [token] encrypted, or removes it when blank. False if it could not be encrypted; nothing is saved then. */
+    /** Saves [token] encrypted, or removes it when blank. False if it could not be encrypted; nothing changes then. */
     fun write(token: String): Boolean = synchronized(LOCK) {
         val value = token.trim()
         val sealed = if (value.isEmpty()) null else cipher.encrypt(value) ?: return@synchronized false
@@ -85,67 +81,75 @@ class TokenStore(private val slots: SecretSlots, private val cipher: SecretCiphe
 }
 
 /**
- * AES-GCM with a key in the Android Keystore that cannot be exported (hardware-backed where the
- * phone has it). Stored form: `v1:<iv>:<ciphertext>`, both Base64.
+ * AES-GCM with keys in the Android Keystore that cannot be exported (hardware-backed where the
+ * phone has it). Keys come in generations, `<alias>.<n>`; the stored form names the generation
+ * that sealed it: `v1:<n>:<iv>:<ciphertext>`, IV and ciphertext in Base64.
  */
 class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
 
     /**
-     * A key that exists but cannot be used (damaged, invalidated, left half-restored) is replaced
-     * once. Any other failure may pass, so the key, and the token sealed with it, are kept.
+     * Seals with the newest key, made on first use. A key that cannot be used (damaged,
+     * invalidated, half-restored, or only failing for a moment: the Keystore reports these the
+     * same way) is never deleted on the spot; the next generation seals instead. Only once that
+     * succeeds are the other generations deleted, because the token they sealed is being replaced.
      */
     override fun encrypt(plain: String): String? = attempt("encrypt") {
-        try {
-            seal(plain)
-        } catch (e: InvalidKeyException) {
-            replaceKeyAndSeal(plain, e)
-        } catch (e: UnrecoverableKeyException) {
-            replaceKeyAndSeal(plain, e)
+        synchronized(LOCK) {
+            val store = keyStore()
+            val newest = generations(store).maxOrNull() ?: 0
+            var used = newest
+            val sealed = try {
+                seal(store, plain, newest)
+            } catch (e: GeneralSecurityException) {
+                if (e !is InvalidKeyException && e !is UnrecoverableKeyException) throw e
+                Log.w(TAG, "Token key not usable (${e.javaClass.simpleName}); sealing with a new key")
+                used = newest + 1
+                seal(store, plain, used)
+            }
+            dropOtherKeys(store, keep = used)
+            sealed
         }
     }
 
-    private fun replaceKeyAndSeal(plain: String, cause: Exception): String {
-        Log.w(TAG, "Token key unusable, replacing it: ${cause.javaClass.simpleName}")
-        deleteKey()
-        return seal(plain)
-    }
-
     override fun decrypt(sealed: String): String? = attempt("decrypt") {
-        val (iv, data) = parse(sealed) ?: return@attempt null
-        val key = key(create = false) ?: return@attempt null
+        val (generation, iv, data) = parse(sealed) ?: return@attempt null
+        val key = synchronized(LOCK) { keyStore().getKey(aliasOf(generation), null) as? SecretKey } ?: return@attempt null
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, decode(iv)))
         String(cipher.doFinal(decode(data)), Charsets.UTF_8)
     }
 
-    override fun hasKey(): Boolean =
-        try {
-            synchronized(LOCK) { keyStore().containsAlias(alias) }
-        } catch (e: Exception) {
-            Log.w(TAG, "Token key check failed: ${e.javaClass.simpleName}")
-            true // unknown: keep the saved token
-        }
-
-    private fun seal(plain: String): String {
+    private fun seal(store: KeyStore, plain: String, generation: Int): String {
+        val key = (store.getKey(aliasOf(generation), null) as? SecretKey) ?: newKey(aliasOf(generation))
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val data = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return PREFIX + encode(cipher.iv) + SEPARATOR + encode(data)
+        return PREFIX + generation + SEPARATOR + encode(cipher.iv) + SEPARATOR + encode(data)
     }
 
-    /** One lock for all instances, so two threads never create two keys under the same alias. */
-    private fun key(create: Boolean): SecretKey? = synchronized(LOCK) {
-        (keyStore().getKey(alias, null) as? SecretKey) ?: if (!create) null else {
-            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(KEY_BITS)
-                .build()
-            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply { init(spec) }.generateKey()
+    private fun newKey(name: String): SecretKey {
+        val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(KEY_BITS)
+            .build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply { init(spec) }.generateKey()
+    }
+
+    /** Best effort: a key left behind only takes a little space, and the next save tries again. */
+    private fun dropOtherKeys(store: KeyStore, keep: Int) =
+        try {
+            generations(store).filter { it != keep }.forEach { store.deleteEntry(aliasOf(it)) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Old token keys not deleted: ${e.javaClass.simpleName}")
         }
-    }
 
-    private fun deleteKey() = synchronized(LOCK) { keyStore().deleteEntry(alias) }
+    private fun generations(store: KeyStore): List<Int> =
+        store.aliases().toList().mapNotNull { name ->
+            if (name.startsWith("$alias.")) name.substring(alias.length + 1).toIntOrNull() else null
+        }
+
+    private fun aliasOf(generation: Int) = "$alias.$generation"
 
     private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
@@ -164,7 +168,11 @@ class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun decode(text: String) = Base64.decode(text, Base64.NO_WRAP)
 
+    /** The parts of a stored value: key generation, Base64 IV, Base64 ciphertext. */
+    internal data class Sealed(val generation: Int, val iv: String, val data: String)
+
     companion object {
+        /** One lock for all instances, so two threads never make or delete keys at the same time. */
         private val LOCK = Any()
         private const val ALIAS = "debug_token"
         private const val PROVIDER = "AndroidKeyStore"
@@ -175,11 +183,16 @@ class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
         private const val SEPARATOR = ":"
         private const val TAG = "TokenStore"
 
-        /** Splits a stored value into its Base64 IV and ciphertext; null if it is not in the `v1` form. */
-        internal fun parse(sealed: String): Pair<String, String>? {
+        /** Splits a stored value into its parts; null if it is not in the `v1` form. */
+        internal fun parse(sealed: String): Sealed? {
             if (!sealed.startsWith(PREFIX)) return null
             val parts = sealed.removePrefix(PREFIX).split(SEPARATOR)
-            return if (parts.size == 2 && parts.all { it.isNotEmpty() }) parts[0] to parts[1] else null
+            val generation = parts.firstOrNull()?.toIntOrNull()
+            return if (parts.size == 3 && generation != null && generation >= 0 && parts[1].isNotEmpty() && parts[2].isNotEmpty()) {
+                Sealed(generation, parts[1], parts[2])
+            } else {
+                null
+            }
         }
     }
 }
