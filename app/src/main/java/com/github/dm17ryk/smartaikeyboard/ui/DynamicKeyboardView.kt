@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.layout.Accents
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
@@ -321,10 +322,56 @@ class DynamicKeyboardView(
         addSpecialDot(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, enterIcon(enterAction), fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
+        fillGaps(container)
 
         refreshLabels()
         container.post { lights.start() }
     }
+
+    /**
+     * Hands the gaps between keys to the keys: every key of every row is wrapped in a [GapFrame]
+     * that covers half the gap on each side and half the gap to the rows above and below. The
+     * margins become the frames' padding, so the keys keep their size, place and look.
+     */
+    private fun fillGaps(container: LinearLayout) {
+        val rows = (0 until container.childCount).mapNotNull { container.getChildAt(it) as? LinearLayout }
+        val gapAbove = rows.map { (it.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0 }
+        rows.forEachIndexed { j, row ->
+            val top = gapAbove[j] - gapAbove[j] / 2
+            val bottom = (gapAbove.getOrNull(j + 1) ?: 0) / 2
+            (row.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.topMargin = 0
+                if (lp.height > 0) lp.height += top + bottom
+                row.layoutParams = lp
+            }
+            val keys = (0 until row.childCount).map { row.getChildAt(it) }
+            row.removeAllViews()
+            keys.forEach { key -> row.addView(wrapInGap(key, top, bottom)) }
+        }
+    }
+
+    private fun wrapInGap(key: View, top: Int, bottom: Int): View {
+        val lp = key.layoutParams as LinearLayout.LayoutParams
+        val left = lp.leftMargin
+        val right = lp.rightMargin
+        val frame = GapFrame(context, key, left, top, right, bottom) { dx, dy ->
+            DebugLog.event("gap", "dx" to (dx / density).toInt(), "dy" to (dy / density).toInt())
+        }
+        val inner = FrameLayout.LayoutParams(
+            if (lp.width == 0) ViewGroup.LayoutParams.MATCH_PARENT else lp.width,
+            lp.height,
+            Gravity.CENTER,
+        )
+        frame.addView(key, inner)
+        frame.layoutParams = LinearLayout.LayoutParams(
+            if (lp.width > 0) lp.width + left + right else lp.width,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            lp.weight,
+        )
+        return frame
+    }
+
+    private val density get() = context.resources.displayMetrics.density
 
     // ---------- буквы ----------
     @SuppressLint("ClickableViewAccessibility")
