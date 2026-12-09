@@ -8,11 +8,17 @@ import org.junit.Test
 
 class TokenStoreTest {
 
-    /** Stands in for the Keystore cipher; [broken] makes every call fail, like a lost key. */
-    private class FakeCipher(var broken: Boolean = false) : SecretCipher {
-        override fun encrypt(plain: String) = if (broken) null else "sealed:" + plain.reversed()
+    /** Stands in for the Keystore cipher; [broken] makes every call fail, [keyGone] as after a factory reset. */
+    private class FakeCipher(var broken: Boolean = false, var keyGone: Boolean = false) : SecretCipher {
+        /** Runs inside [encrypt], to change things while an encryption is under way. */
+        var duringEncrypt: () -> Unit = {}
+        override fun encrypt(plain: String): String? {
+            duringEncrypt()
+            return if (broken) null else "sealed:" + plain.reversed()
+        }
         override fun decrypt(sealed: String) =
-            if (broken || !sealed.startsWith("sealed:")) null else sealed.removePrefix("sealed:").reversed()
+            if (broken || keyGone || !sealed.startsWith("sealed:")) null else sealed.removePrefix("sealed:").reversed()
+        override fun hasKey() = !keyGone
     }
 
     private class MapSlots(val map: MutableMap<String, String> = HashMap()) : SecretSlots {
@@ -55,10 +61,49 @@ class TokenStoreTest {
     }
 
     @Test
-    fun lostKeyReadsAsEmpty() {
+    fun lostKeyReadsAsEmptyAndDropsTheSealedToken() {
+        store.write("ghp_secret123456")
+        cipher.keyGone = true
+        assertEquals("", store.read())
+        assertFalse(store.isSaved())
+    }
+
+    @Test
+    fun passingFailureReadsAsEmptyButKeepsTheToken() {
         store.write("ghp_secret123456")
         cipher.broken = true
         assertEquals("", store.read())
+        assertTrue(store.isSaved())
+        cipher.broken = false
+        assertEquals("ghp_secret123456", store.read())
+    }
+
+    @Test
+    fun damagedDataReadsAsEmpty() {
+        slots.map[TokenStore.KEY_SEALED] = "garbage"
+        assertEquals("", store.read())
+    }
+
+    @Test
+    fun saveDuringMigrationIsNotOverwrittenByTheOldToken() {
+        slots.map[TokenStore.KEY_PLAIN] = "ghp_legacy123456"
+        val saver = Thread { TokenStore(slots, FakeCipher()).write("ghp_new987654321") }
+        cipher.duringEncrypt = {
+            cipher.duringEncrypt = {}
+            saver.start()
+            saver.join(SAVER_WAIT_MS) // with the lock, the save waits for this migration instead
+        }
+        store.read()
+        saver.join()
+        assertEquals("ghp_new987654321", store.read())
+    }
+
+    @Test
+    fun storedFormIsParsedOnlyWhenWellFormed() {
+        assertEquals("aXY=" to "ZGF0YQ==", KeystoreCipher.parse("v1:aXY=:ZGF0YQ=="))
+        listOf("", "v1:", "v1:aXY=", "v1:aXY=:", "v1::ZGF0YQ==", "v2:aXY=:ZGF0YQ==", "v1:a:b:c").forEach {
+            assertNull(it, KeystoreCipher.parse(it))
+        }
     }
 
     @Test
@@ -84,5 +129,9 @@ class TokenStoreTest {
     fun maskShowsOnlyTheLastFourCharactersOfALongToken() {
         assertEquals("••••3456", TokenStore.masked("ghp_secret123456"))
         assertEquals("••••", TokenStore.masked("short"))
+    }
+
+    private companion object {
+        const val SAVER_WAIT_MS = 300L
     }
 }

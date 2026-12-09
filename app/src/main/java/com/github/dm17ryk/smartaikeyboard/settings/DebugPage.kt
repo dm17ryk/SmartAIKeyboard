@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
+import java.util.concurrent.Executors
 
 /**
  * Debug mode: typing logs go to the private debug repository, and new development builds are
@@ -25,9 +26,11 @@ fun debugPage(host: SettingsHost): PageContent {
     // The field is never filled with the saved token: its hint shows only the last characters.
     fun tokenHint(saved: String) = if (saved.isEmpty()) "GitHub token" else "Saved ${TokenStore.masked(saved)}; type a new one to replace it"
     val token = EditText(ctx).apply {
-        hint = tokenHint(prefs.token)
+        hint = tokenHint("")
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
+    // Keystore calls can take a noticeable time, so they run off the main thread, one at a time.
+    tokenWork.execute { prefs.token.let { saved -> ctx.runOnUiThread { token.hint = tokenHint(saved) } } }
     val status = TextView(ctx).apply {
         text = prefs.status
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -46,17 +49,25 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.row(
             ctx.button("Save token") {
                 val typed = token.text.toString().trim()
-                when {
-                    typed.isEmpty() -> show("Type a token first")
-                    prefs.saveToken(typed) -> { token.text.clear(); token.hint = tokenHint(typed); show("Token saved") }
-                    else -> show("Could not save the token on this phone")
+                if (typed.isEmpty()) {
+                    show("Type a token first")
+                } else {
+                    token.text.clear()
+                    tokenWork.execute {
+                        val saved = prefs.saveToken(typed)
+                        ctx.runOnUiThread {
+                            if (saved) token.hint = tokenHint(typed) else token.setText(typed)
+                            status.text = if (saved) "Token saved" else "Could not save the token on this phone"
+                        }
+                    }
                 }
             },
             ctx.button("Delete token") {
-                prefs.saveToken("")
                 token.text.clear()
-                token.hint = tokenHint("")
-                show("Token deleted")
+                tokenWork.execute {
+                    prefs.saveToken("")
+                    ctx.runOnUiThread { token.hint = tokenHint(""); status.text = "Token deleted" }
+                }
             },
         ))
         addView(ctx.row(
@@ -80,6 +91,9 @@ fun debugPage(host: SettingsHost): PageContent {
     }
     return PageContent(root)
 }
+
+/** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
+private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token") }
 
 fun aboutPage(host: SettingsHost): PageContent {
     val ctx = host.activity
