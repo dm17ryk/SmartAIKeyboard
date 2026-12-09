@@ -73,6 +73,56 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `a space typed again after backspace still moves after the punctuation`() {
+        type("привет ")
+        backspace()
+        type(" .")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `two spaces typed by hand before punctuation both go`() {
+        type("да")
+        session.reset() // the cursor moved: the keyboard forgets the word
+        type("  ,")
+        assertEquals("да,", editor.toString())
+    }
+
+    @Test
+    fun `a space after a picked suggestion moves after the punctuation`() {
+        type("прив")
+        session.pick("привет")
+        type(".")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `a space after a number or a closing mark moves after the punctuation`() {
+        editor.commit("100%")
+        type(" ,")
+        assertEquals("100%,", editor.toString())
+        editor.commit(" (да)")
+        type(" .")
+        assertEquals("100%, (да).", editor.toString())
+    }
+
+    @Test
+    fun `a space after punctuation or at the start of the field stays`() {
+        type(" .")
+        assertEquals(" .", editor.toString())
+        editor.commit("- ")
+        type(",")
+        assertEquals(" .- ,", editor.toString())
+    }
+
+    @Test
+    fun `no glue where correction is off`() {
+        session.correctionEnabled = false
+        type("да ,")
+        assertEquals("да ,", editor.toString())
+    }
+
+    @Test
     fun `a letter right after a comma gets a space first`() {
         type("клавиатура,насколько")
         assertEquals("клавиатура, насколько", editor.toString())
