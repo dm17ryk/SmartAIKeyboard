@@ -12,6 +12,8 @@ enum class Surface {
     CONVEX,
     /** Glossy: a bright highlight over the upper half. */
     GLOSS,
+    /** A glass dome over the legend: a curved reflection near the top and a darker edge all round. */
+    GLASS,
 }
 
 /**
@@ -26,6 +28,11 @@ enum class KeyShape(
     /** How far the top surface is inset from the left and right edges of the key. */
     val insetDp: Float,
     val surface: Surface,
+    /**
+     * A typewriter key: a round cap (a pill on wide keys) in a metal rim, standing on a metal wall
+     * [depthDp] high, with the key light glowing on the plate around it. The metal is the theme's.
+     */
+    val rimmed: Boolean = false,
 ) {
     FLAT("Flat", 0.16f, 0f, 0f, Surface.FLAT),
     CHICLET("Chiclet", 0.12f, 2f, 0f, Surface.FLAT),
@@ -41,7 +48,9 @@ enum class KeyShape(
     RETRO("Retro", 0.08f, 6f, 3f, Surface.CYLINDRICAL),
     ROUND("Round", 0.5f, 4f, 2.5f, Surface.SPHERICAL),
     LOW("Low profile", 0.14f, 1.5f, 0.5f, Surface.CONVEX),
-    STUDIO("Studio", 0.3f, 3.5f, 2f, Surface.CONVEX);
+    STUDIO("Studio", 0.3f, 3.5f, 2f, Surface.CONVEX),
+    TYPEWRITER("Typewriter", 0.5f, 6f, 0f, Surface.CONVEX, rimmed = true),
+    ANTIQUE("Antique", 0.5f, 5f, 0f, Surface.GLASS, rimmed = true);
 
     companion object {
         fun byName(name: String?): KeyShape = entries.firstOrNull { it.name == name } ?: CYLINDRICAL

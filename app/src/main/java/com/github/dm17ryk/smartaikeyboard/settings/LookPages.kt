@@ -16,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
@@ -50,7 +51,7 @@ private fun Context.gallery(themes: List<KeyboardTheme>, host: SettingsHost, swa
                     setPadding(dp(2), dp(4), 0, 0)
                 })
                 contentDescription = theme.name
-                setOnClickListener { host.update(host.style.copy(theme = theme)) }
+                setOnClickListener { host.update(host.style.withTheme(theme)) }
             }
             strip.addView(card, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(10) })
         }
@@ -81,6 +82,8 @@ fun keysPage(host: SettingsHost): PageContent {
         addView(ctx.slider("Key spring", KeyboardStyle.SPRING_RANGE, style.springPct, "%") { host.update(host.style.copy(springPct = it)) })
 
         addView(ctx.section("Legends"))
+        addView(ctx.subheading("Font"))
+        addView(ctx.choiceRow(LegendFont.entries.map { it.title }, style.font.ordinal) { host.update(host.style.copy(font = LegendFont.entries[it])) })
         addView(ctx.switch("Symbols in the corner of keys", style.showHints) { host.update(host.style.copy(showHints = it)) })
         addView(ctx.switch("Capital letters on keys", style.uppercaseLegends) { host.update(host.style.copy(uppercaseLegends = it)) })
     }
@@ -107,7 +110,7 @@ private fun Context.shapeCard(shape: KeyShape, style: KeyboardStyle, host: Setti
         gravity = Gravity.CENTER
         setTextColor(p.legend)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-        background = KeycapDrawable(p, shape, t.dark, density, KeyboardStyle.releaseMs(style.springPct), t.morph, style.mechanical)
+        background = KeycapDrawable(p, shape, t.dark, density, KeyboardStyle.releaseMs(style.springPct), t.morph, style.mechanical, t.metal)
         isClickable = false
     }
     val keys = LinearLayout(this).apply {

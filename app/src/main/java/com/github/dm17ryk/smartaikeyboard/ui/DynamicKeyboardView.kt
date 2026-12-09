@@ -31,6 +31,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 import java.util.Locale
 
@@ -64,7 +65,7 @@ class DynamicKeyboardView(
     /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
     private fun keycap(palette: KeyPalette, lit: Boolean = true, isSpaceBar: Boolean = false) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
-        KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical,
+        KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical, style.theme.metal,
     ).also { cap ->
         if (lit) lights.register(cap, palette)
         // Every key vibrates on its own press and release, by its own size; the space bar may have its own strength.
@@ -396,18 +397,20 @@ class DynamicKeyboardView(
         val cell = FrameLayout(context)
         val tvMain = TextView(context).apply {
             setTextColor(palette.legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
-            typeface = LEGEND_FONT; text = k.label; gravity = Gravity.CENTER
+            typeface = legendFont(); text = k.label; gravity = Gravity.CENTER
             includeFontPadding = false
         }
-        val tvAlt = altHint?.takeIf { style.showHints }?.let {
+        // A round typewriter cap has no free corner: like the real ones, it carries the letter only.
+        val corners = !style.shape.rimmed
+        val tvAlt = altHint?.takeIf { style.showHints && corners }?.let {
             TextView(context).apply {
                 setTextColor(style.theme.hintFor(palette)); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(10f))
-                typeface = LEGEND_FONT; text = it
+                typeface = legendFont(); text = it
                 includeFontPadding = false
             }
         }
         // A small icon in the corner instead of a symbol (the microphone on the comma).
-        val corner: View? = cornerIcon?.let { res ->
+        val corner: View? = cornerIcon?.takeIf { corners }?.let { res ->
             ImageView(context).apply {
                 setImageResource(res)
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -749,7 +752,7 @@ class DynamicKeyboardView(
         text = label
         setTextColor(style.theme.function.legend)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(14f))
-        typeface = LEGEND_FONT
+        typeface = legendFont()
         isAllCaps = false
         stateListAnimator = null
         minWidth = 0; minimumWidth = 0
@@ -757,8 +760,12 @@ class DynamicKeyboardView(
         background = keycap(style.theme.function)
     }
 
+    private fun legendFont(): Typeface = LEGEND_FONTS.getValue(style.font)
+
     private companion object {
-        val LEGEND_FONT: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val LEGEND_FONTS: Map<LegendFont, Typeface> = LegendFont.entries.associateWith {
+            Typeface.create(it.family, if (it.bold) Typeface.BOLD else Typeface.NORMAL)
+        }
         const val LED_ON = 0xFF3BE36B.toInt()
         const val LED_LOCK = 0xFFFFB020.toInt()
         /** How far to slide left on Backspace before it deletes words, and how much more per word. */

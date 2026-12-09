@@ -68,6 +68,28 @@ class KeyboardThemeTest {
             mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false,
             spaceHapticOwn = true, spaceHapticPct = 15, cursorTicks = false, deleteTicks = false)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+        val vintage = style.copy(shape = KeyShape.ANTIQUE, case = KeyboardCase.WOOD, font = LegendFont.TYPEWRITER, lights = LightEffect.WHITE)
+        assertEquals(vintage, KeyboardStyle.fromMap(vintage.toMap()))
+    }
+
+    @Test
+    fun `a theme with a skin brings its keys, font and case, other themes keep the user's`() {
+        val mine = KeyboardStyle(shape = KeyShape.SA, font = LegendFont.SERIF, case = KeyboardCase.PLATE)
+        val walnut = Themes.byId("walnut_brass")
+        val skinned = mine.withTheme(walnut)
+        assertEquals(walnut, skinned.theme)
+        assertEquals(KeyShape.ANTIQUE, skinned.shape)
+        assertEquals(LegendFont.TYPEWRITER, skinned.font)
+        assertEquals(KeyboardCase.WOOD, skinned.case)
+        assertEquals(mine.copy(theme = Themes.SAGE), mine.withTheme(Themes.SAGE))
+    }
+
+    @Test
+    fun `vintage themes use rimmed keys and an unknown font falls back`() {
+        val vintage = Themes.ALL.filter { it.collection == "Vintage" }
+        assertTrue(vintage.size >= 6)
+        for (t in vintage) assertTrue(t.id, t.skin?.shape?.rimmed == true)
+        assertEquals(LegendFont.SANS, KeyboardStyle.fromMap(mapOf(KeyboardStyle.FONT to "COMIC")).font)
     }
 
     @Test

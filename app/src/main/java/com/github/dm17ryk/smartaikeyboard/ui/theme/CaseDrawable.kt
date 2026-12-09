@@ -4,10 +4,12 @@ import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import kotlin.math.sin
 
 /** The body around the keys, like the case of a desktop mechanical keyboard. */
 enum class KeyboardCase(val title: String) {
@@ -18,10 +20,12 @@ enum class KeyboardCase(val title: String) {
     /** A brushed metal frame around a dark plate. */
     ALUMINIUM("Aluminium"),
     /** A soft molded frame with rounded corners. */
-    PLASTIC("Plastic");
+    PLASTIC("Plastic"),
+    /** A wooden board with the keys standing right on it, like an old typewriter. */
+    WOOD("Wood");
 
     /** Padding between the edge of the case and the keys, in dp. */
-    val frameDp: Int get() = when (this) { NONE -> 0; PLATE -> 6; ALUMINIUM -> 10; PLASTIC -> 9 }
+    val frameDp: Int get() = when (this) { NONE -> 0; PLATE -> 6; ALUMINIUM -> 10; PLASTIC -> 9; WOOD -> 8 }
 
     companion object {
         fun byName(name: String?): KeyboardCase = entries.firstOrNull { it.name == name } ?: NONE
@@ -48,6 +52,7 @@ class CaseDrawable(
         paint.shader = null
         paint.color = ThemeColors.darken(deck, 0.35f)
         canvas.drawRect(b, paint)
+        if (case == KeyboardCase.WOOD) { drawWood(canvas); return }
 
         // Frame: lit from above, darker toward the front edge.
         rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
@@ -81,6 +86,55 @@ class CaseDrawable(
         paint.shader = null
     }
 
+    private val grain = Path()
+
+    /** A walnut board: wavy grain along the keyboard, lit from above, with a darker front edge. */
+    private fun drawWood(canvas: Canvas) {
+        val b = bounds
+        val corner = WOOD_CORNER_DP * density
+        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        paint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, WOOD_LIGHT, WOOD_DARK, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, corner, corner, paint)
+        paint.shader = null
+
+        canvas.save()
+        canvas.clipRect(rect)
+        paint.style = Paint.Style.STROKE
+        val step = 6f * density
+        var y0 = rect.top
+        var i = 0
+        while (y0 < rect.bottom) {
+            // Stable pseudo-random look per line: the same grain on every draw.
+            val k = ((i * 2654435761L) ushr 9).toInt() and 0xFFFF
+            val amp = (0.6f + (k and 0xF) / 6f) * density
+            val phase = (k ushr 4 and 0xFF) / 40f
+            val period = (38f + (k ushr 12) * 4f) * density
+            grain.reset()
+            var x = rect.left
+            grain.moveTo(x, y0)
+            while (x <= rect.right + step) {
+                x += step
+                grain.lineTo(x, y0 + amp * sin(x / period + phase) + amp * 0.5f * sin(x / (period * 0.37f) + phase * 2f))
+            }
+            paint.strokeWidth = (0.5f + (k and 0x3) * 0.35f) * density
+            paint.color = if (k and 0x10 == 0) (0x10 + k % 0x20) shl 24 else ((0x06 + k % 0x0C) shl 24) or 0xFFE0B0
+            canvas.drawPath(grain, paint)
+            y0 += (1.4f + (k and 0x7) * 0.35f) * density
+            i++
+        }
+        canvas.restore()
+
+        // Highlight along the top edge, a shadow along the front.
+        paint.strokeWidth = density
+        paint.color = 0x40FFE6C8
+        rect.inset(density * 0.5f, density * 0.5f)
+        canvas.drawRoundRect(rect, corner, corner, paint)
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(0f, rect.bottom - 6 * density, 0f, rect.bottom, 0x00000000, 0x55000000, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, corner, corner, paint)
+        paint.shader = null
+    }
+
     /** Fine horizontal streaks of brushed metal, the same on every draw (no random state). */
     private fun drawBrushing(canvas: Canvas, corner: Float) {
         val b = bounds
@@ -100,4 +154,10 @@ class CaseDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.OPAQUE
+
+    private companion object {
+        const val WOOD_LIGHT = 0xFF7C4C2B.toInt()
+        const val WOOD_DARK = 0xFF4B2C18.toInt()
+        const val WOOD_CORNER_DP = 10f
+    }
 }

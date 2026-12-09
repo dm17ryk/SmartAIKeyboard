@@ -42,6 +42,8 @@ class KeycapDrawable(
      * a long keystroke and a small bounce when the switch springs back.
      */
     private val mechanical: Boolean = false,
+    /** Rim and wall of a [KeyShape.rimmed] keycap. */
+    private val metal: Metal = Metal.CHROME,
 ) : Drawable() {
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
@@ -84,6 +86,7 @@ class KeycapDrawable(
         val b = bounds
         if (b.isEmpty) return
         if (morph) { drawMorph(canvas); return }
+        if (shape.rimmed) { drawTypewriter(canvas); return }
         if (mechanical) { drawMechanical(canvas); return }
         val shift = depth * PRESS_TRAVEL * press
         val skirtBottom = b.bottom - shadow
@@ -125,6 +128,8 @@ class KeycapDrawable(
             val b = bounds
             val m = MORPH_MARGIN_DP * density
             face.set(b.left + m, b.top + m, b.right - m, b.bottom - m) // as drawMorph draws it
+        } else if (shape.rimmed) {
+            typewriterGeometry()
         } else if (mechanical) {
             mechanicalGeometry()
         } else {
@@ -132,7 +137,115 @@ class KeycapDrawable(
             face.set(b.left + inset, b.top + inset * 0.5f, b.right - inset, b.bottom - shadow - depth)
         }
         out.set(face)
+        if (shape.rimmed) {
+            // A round face: keep to the rectangle whose corners touch the curve, so a corner hint stays on it.
+            val k = face.height() / 2f * (1f - SQRT_HALF)
+            out.inset(k, k)
+        }
         press = saved
+    }
+
+    private val cap = RectF()
+    /** Where the metal wall of a rimmed key meets the plate. */
+    private var foot = 0f
+    private val metalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var wallShader: Shader? = null
+    private var wallKey: Any? = null
+    private var rimShader: Shader? = null
+    private var rimKey: Any? = null
+
+    /** Lays out [cap] (the outside of the rim), [face] (the top inside the rim) and [foot] for the current press. */
+    private fun typewriterGeometry() {
+        val b = bounds
+        val m = TYPE_MARGIN_DP * density
+        val width = b.width() - 2 * m
+        // Round on keys taller than wide; wide keys keep the full height and become pills.
+        val d = min(width, b.height() - 2 * m - depth - SHADOW_DP * density).coerceAtLeast(density)
+        val top = b.exactCenterY() - (d + depth) / 2f
+        val sink = depth * TYPE_TRAVEL * press.coerceAtLeast(-0.3f)
+        cap.set(b.exactCenterX() - width / 2f, top + sink, b.exactCenterX() + width / 2f, top + sink + d)
+        foot = top + d + depth
+        val rim = max(RIM_MIN_DP * density, d * RIM_SHARE)
+        face.set(cap)
+        face.inset(rim, rim)
+    }
+
+    /**
+     * A typewriter key: the key light glowing on the plate around the foot, a shadow, the metal wall,
+     * the metal rim and the face inside it.
+     */
+    private fun drawTypewriter(canvas: Canvas) {
+        typewriterGeometry()
+        val p = press.coerceIn(0f, 1f)
+        val r = cap.height() / 2f
+        drawHalo(canvas, r)
+
+        fill.shader = null
+        fill.color = ColorUtils.setAlphaComponent(0xFF000000.toInt(), ((if (darkTheme) 0x88 else 0x44) * (1f - p * 0.4f)).toInt())
+        rect.set(cap.left + density, cap.centerY(), cap.right - density, foot + SHADOW_DP * density)
+        canvas.drawRoundRect(rect, r, r, fill)
+
+        // The wall: a cylinder lit from the upper left, so the shine runs down its left third.
+        rect.set(cap.left, cap.centerY(), cap.right, foot)
+        val wKey = cap.left to cap.width()
+        if (wKey != wallKey) {
+            wallKey = wKey
+            // Three stops at most: gradients with more stops crashed the Android emulator's renderer
+            // when the keyboard started (cold) with these keys.
+            wallShader = LinearGradient(cap.left, 0f, cap.right, 0f,
+                intArrayOf(metal.dark, metal.light, metal.dark), floatArrayOf(0f, 0.34f, 1f), Shader.TileMode.CLAMP)
+        }
+        metalPaint.shader = wallShader
+        canvas.drawRoundRect(rect, r, r, metalPaint)
+
+        // The rim: polished metal catching the light on its upper-left edge.
+        val rKey = Triple(cap.left, cap.top, cap.width())
+        if (rKey != rimKey) {
+            rimKey = rKey
+            rimShader = LinearGradient(cap.left, cap.top, cap.left + r, cap.bottom,
+                intArrayOf(metal.light, metal.mid, metal.dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        }
+        metalPaint.shader = rimShader
+        canvas.drawRoundRect(cap, r, r, metalPaint)
+
+        val fr = radius(face)
+        fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * p)
+        canvas.drawRoundRect(face, fr, fr, fill)
+        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, fr, fr, shade) }
+        if (shape.surface == Surface.GLOSS) drawGloss(canvas, fr)
+        if (shape.surface == Surface.GLASS) drawGlass(canvas)
+        lip.strokeWidth = density
+        lip.color = ColorUtils.setAlphaComponent(metal.dark, 0x99)
+        canvas.drawRoundRect(face, fr, fr, lip)
+        drawLight(canvas, fr)
+        drawLed(canvas)
+    }
+
+    /** The key light spilling onto the plate around the foot of a rimmed key. */
+    private fun drawHalo(canvas: Canvas, r: Float) {
+        val a = light ushr 24
+        if (a == 0) return
+        val rgb = light and 0x00FFFFFF
+        val cx = cap.centerX()
+        val cy = (cap.centerY() + foot) / 2f
+        val reach = r * HALO_REACH
+        canvas.save()
+        // A round glow stretched to the key's width, so pills get an oval one.
+        canvas.scale((cap.width() / 2f + r * (HALO_REACH - 1f)) / reach, 1f, cx, cy)
+        glow.shader = RadialGradient(cx, cy, reach,
+            intArrayOf(rgb or ((a * 0.8f).toInt() shl 24), rgb or ((a * 0.35f).toInt() shl 24), rgb),
+            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, reach, glow)
+        canvas.restore()
+    }
+
+    /** A reflection on a glass dome: a soft bright crescent across the upper part of the face. */
+    private fun drawGlass(canvas: Canvas) {
+        val w = face.width(); val h = face.height()
+        rect.set(face.left + w * 0.16f, face.top + h * 0.07f, face.right - w * 0.16f, face.top + h * 0.45f)
+        fill.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, 0x99FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        canvas.drawOval(rect, fill)
+        fill.shader = null
     }
 
     /** Wall height of a mechanical keycap: taller than the flat style so the body reads as 3D. */
@@ -272,6 +385,9 @@ class KeycapDrawable(
         val light = 0x33FFFFFF
         return when (shape.surface) {
             Surface.FLAT, Surface.GLOSS -> null
+            Surface.GLASS ->
+                RadialGradient(face.centerX(), face.centerY(), max(face.width(), face.height()) * 0.55f,
+                    intArrayOf(clear, clear, dark), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
             Surface.CYLINDRICAL ->
                 LinearGradient(0f, face.top, 0f, face.bottom, intArrayOf(dark, clear, clear), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
             Surface.SPHERICAL ->
@@ -303,6 +419,7 @@ class KeycapDrawable(
         val b = bounds
         if (b.isEmpty) return null
         if (morph) return press * density
+        if (shape.rimmed) { typewriterGeometry(); return face.centerY() - b.exactCenterY() }
         if (mechanical) { mechanicalGeometry(); return face.centerY() - b.exactCenterY() }
         val shift = depth * PRESS_TRAVEL * press
         val top = b.top + shift + inset * 0.5f
@@ -375,5 +492,15 @@ class KeycapDrawable(
         const val BOUNCE_STRETCH = 1.8f
         const val MORPH_LAYERS = 4
         const val MORPH_ALPHA = 0x28
+        /** Gap around a rimmed key inside its cell. */
+        const val TYPE_MARGIN_DP = 1f
+        /** Share of the wall height a rimmed key travels down when pressed. */
+        const val TYPE_TRAVEL = 0.7f
+        const val RIM_MIN_DP = 1.5f
+        /** Rim width as a share of the cap height. */
+        const val RIM_SHARE = 0.085f
+        /** How far the light around a rimmed key reaches, in cap radii from its center. */
+        const val HALO_REACH = 1.45f
+        const val SQRT_HALF = 0.70710677f
     }
 }
