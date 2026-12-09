@@ -3,6 +3,8 @@ package com.github.dm17ryk.smartaikeyboard.llm
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import java.io.File
+import java.io.IOException
 
 /**
  * The native engine (native/llm: llama.cpp on the Hexagon NPU, OpenCL GPU or CPU). Used only in the
@@ -32,16 +34,41 @@ object NativeLlm {
 
     private const val TAG = "TypegrainLlm"
 
+    /**
+     * CPU features the libraries are compiled for (native/llm/build.sh: -march=armv8.7a+fp16+dotprod+i8mm),
+     * as /proc/cpuinfo names them. A core without them would die with SIGILL, which no catch can stop,
+     * so such phones are told the model is unavailable instead. Every phone with a supported NPU
+     * (Hexagon v73 and newer) has them.
+     */
+    internal val REQUIRED_CPU_FEATURES = setOf("fphp", "asimdhp", "asimddp", "atomics", "i8mm", "bf16")
+
+    /** True when every core listed in [cpuinfo] (the text of /proc/cpuinfo) has [REQUIRED_CPU_FEATURES]. */
+    internal fun cpuSupported(cpuinfo: String): Boolean {
+        val cores = cpuinfo.lines()
+            .filter { it.startsWith("Features") }
+            .map { it.substringAfter(':').trim().split(Regex("\\s+")).toSet() }
+        return cores.isNotEmpty() && cores.all { it.containsAll(REQUIRED_CPU_FEATURES) }
+    }
+
+    private fun readCpuinfo(): String = try {
+        File("/proc/cpuinfo").readText()
+    } catch (e: IOException) {
+        Log.w(TAG, "Could not read /proc/cpuinfo", e)
+        ""
+    }
+
     @Volatile private var loaded: Boolean? = null
 
     /**
      * Loads the libraries once. False on phones that cannot run them: not arm64, older than Android 14
-     * (the libraries target API 34) or a build without them (an emulator).
+     * (the libraries target API 34), a CPU without the features they are built for, or a build without
+     * them (an emulator).
      */
     @Synchronized
     fun ensureLoaded(context: Context): Boolean {
         loaded?.let { return it }
-        val ok = Build.VERSION.SDK_INT >= 34 && Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a") && try {
+        val ok = Build.VERSION.SDK_INT >= 34 && Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a") &&
+            cpuSupported(readCpuinfo()) && try {
             System.loadLibrary("typegrain_llm")
             nativeInit(context.applicationInfo.nativeLibraryDir)
             true

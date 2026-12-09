@@ -72,4 +72,21 @@ class LlmPromptTest {
         assertEquals(64, model.sha256.length)
         assertEquals(model, LlmModel.byId(model.id))
     }
+
+    @Test
+    fun `a CPU with the features the libraries are built for is supported`() {
+        // The Galaxy S26 Ultra's features line, trimmed.
+        val core = "Features\t: fp asimd evtstrm aes atomics fphp asimdhp cpuid asimdrdm asimddp sve i8mm bf16 rng"
+        assertTrue(NativeLlm.cpuSupported("processor\t: 0\n$core\n\nprocessor\t: 1\n$core\n"))
+    }
+
+    @Test
+    fun `an older ARM64 CPU without i8mm is not supported, nor is one core without it`() {
+        // A Cortex-A76 class core: dot product and fp16, but no i8mm or bf16.
+        val old = "Features\t: fp asimd evtstrm aes atomics fphp asimdhp cpuid asimdrdm asimddp"
+        val new = "Features\t: fp asimd atomics fphp asimdhp asimddp i8mm bf16"
+        assertFalse(NativeLlm.cpuSupported("$old\n"))
+        assertFalse(NativeLlm.cpuSupported("$new\n$old\n"))
+        assertFalse(NativeLlm.cpuSupported(""))
+    }
 }
