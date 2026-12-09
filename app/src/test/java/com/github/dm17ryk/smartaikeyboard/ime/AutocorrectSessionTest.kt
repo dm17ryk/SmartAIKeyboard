@@ -216,6 +216,28 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `a long-press letter with a stress mark or dagesh stays inside the word, kept as typed`() {
+        val ru = TestData.corrector("ru")
+        val russian = AutocorrectSession(editor) { ru }
+        for (part in listOf("з", "а́", "м", "о", "к")) russian.onLetter(part)
+        russian.onSpace()
+        val he = TestData.corrector("he")
+        val hebrew = AutocorrectSession(editor) { he }
+        for (part in listOf("ש", "בּ", "ת")) hebrew.onLetter(part)
+        hebrew.onSpace()
+        assertEquals("за́мок שבּת ", editor.toString())
+    }
+
+    @Test
+    fun `stress and dagesh marks are word characters`() {
+        assertTrue(AutocorrectSession.isWordChar('́'))
+        assertTrue(AutocorrectSession.isWordChar('ּ'))
+        assertTrue(AutocorrectSession.isWordChar('׳'))
+        assertFalse(AutocorrectSession.isWordChar(','))
+        assertEquals(listOf("за́мок"), FinalEditLearner.tokens("За́мок."))
+    }
+
+    @Test
     fun `backspace without a pending correction deletes one character`() {
         type("да ")
         backspace()

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import com.github.dm17ryk.smartaikeyboard.layout.Accents
 
 /** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
 interface TextTarget {
@@ -115,7 +116,7 @@ class AutocorrectSession(
             trace("space_after_punct", emptyList())
         }
         spaceDue = false
-        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it in APOSTROPHES || it in HEBREW_MARKS } == true
+        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { isWordChar(it) || it in APOSTROPHES } == true
         word.append(text)
         repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
         target.setComposing(word)
@@ -143,7 +144,7 @@ class AutocorrectSession(
         target.commit(text)
         previousWords = emptyList()
         val before = target.textBefore(2)?.toString()
-        spaceDue = correctionEnabled && text in SPACE_AFTER && before != null && before.length == 2 && before[0].isLetter()
+        spaceDue = correctionEnabled && text in SPACE_AFTER && before != null && before.length == 2 && isWordChar(before[0])
     }
 
     /**
@@ -155,7 +156,7 @@ class AutocorrectSession(
         val spaces = before.takeLastWhile { it == ' ' }.length.coerceAtMost(MAX_GLUED_SPACES)
         if (spaces == 0) return 0
         val mark = before.getOrNull(before.length - spaces - 1) ?: return 0
-        return if (mark.isLetterOrDigit() || mark in GLUE_AFTER) spaces else 0
+        return if (mark.isLetterOrDigit() || isMark(mark) || mark in GLUE_AFTER) spaces else 0
     }
 
     /** Nothing but whitespace (or nothing) after the cursor, or the editor cannot tell. */
@@ -222,7 +223,7 @@ class AutocorrectSession(
         if (word.isNotEmpty()) {
             target.finishComposing()
             val typed = currentWord
-            if (correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }) {
+            if (correctionEnabled && !attached && typed.none(::isMark)) {
                 onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList()))
             }
         }
@@ -251,8 +252,9 @@ class AutocorrectSession(
         }
         val typed = currentWord
         if (pending != null && attached && finishContraction(pending, typed, trailing)) return
-        // Acronyms and transliterations ("צה״ל", "צ׳רלי") are not in the dictionary: keep them as typed.
-        val correctable = correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }
+        // Acronyms and transliterations ("צה״ל", "צ׳רלי") and letters chosen with a stress mark or
+        // dagesh ("за́мок", "בּ") are not in the dictionary: keep them as typed.
+        val correctable = correctionEnabled && !attached && typed.none(::isMark)
         val context = if (correctable) contextWord() else null
         val touched = touches.toList()
         word.setLength(0)
@@ -355,6 +357,12 @@ class AutocorrectSession(
         private const val CONTRACTION_END_MAX = 2
         /** Hebrew geresh and gershayim: part of a word, like a letter. */
         const val HEBREW_MARKS = "׳״"
+
+        /** A mark inside a word: geresh, gershayim, or a combining mark (stress mark, dagesh). */
+        internal fun isMark(c: Char): Boolean = c in HEBREW_MARKS || Accents.isCombiningMark(c)
+
+        /** A character that belongs to a word: a letter or a mark inside a word ([isMark]). */
+        internal fun isWordChar(c: Char): Boolean = c.isLetter() || isMark(c)
         /** Punctuation that sticks to the word before it. */
         private val CLOSING_PUNCT = setOf(".", ",", "!", "?", ";", ":", "…")
         /** Punctuation followed by a space when a letter comes next ("a,b" -> "a, b"); not "." ("site.com"). */

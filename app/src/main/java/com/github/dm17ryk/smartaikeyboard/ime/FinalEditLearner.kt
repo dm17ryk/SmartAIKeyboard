@@ -189,8 +189,11 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         /** An unknown word kept as typed this many times becomes one of the user's words. */
         const val AUTO_LEARN_COUNT = 3.0
 
-        /** Letters and Hebrew marks; an apostrophe splits words, as it does while typing ("it's" = "it" + "s"). */
-        private val WORD = Regex("[\\p{L}${AutocorrectSession.HEBREW_MARKS}]+")
+        /**
+         * Letters and the marks inside words (geresh, stress mark, dagesh); an apostrophe splits
+         * words, as it does while typing ("it's" = "it" + "s").
+         */
+        private val WORD = Regex("[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+")
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
 

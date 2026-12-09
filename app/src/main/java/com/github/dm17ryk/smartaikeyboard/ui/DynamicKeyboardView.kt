@@ -224,16 +224,12 @@ class DynamicKeyboardView(
         // One letter, possibly followed by combining marks (а + stress mark): the letter takes the case,
         // the marks stay. Longer strings (emoji, "gʹ") stay as written.
         val baseEnd = Character.charCount(ch)
-        if (!alt.substring(baseEnd).all { isCombiningMark(it) }) return alt
+        if (!alt.substring(baseEnd).all(Accents::isCombiningMark)) return alt
         // ß has no single capital (it would become "SS"): keep such letters as they are.
         val upper = toUpper(alt.substring(0, baseEnd))
         return if (upper.codePointCount(0, upper.length) == 1) upper + alt.substring(baseEnd) else alt
     }
 
-    private fun isCombiningMark(c: Char): Boolean = when (Character.getType(c).toByte()) {
-        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
-        else -> false
-    }
     private fun outputFor(base: String): String = if (shifted()) toUpper(base) else base
 
     // ---------- UI build ----------
