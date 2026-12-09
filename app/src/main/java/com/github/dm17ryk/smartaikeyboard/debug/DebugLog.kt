@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.debug
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,10 +20,16 @@ class DebugPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_ENABLED, false)
         set(v) = prefs.edit().putBoolean(KEY_ENABLED, v).apply()
 
-    /** GitHub token with access to the debug repository only (logs up, new builds down). */
-    var token: String
-        get() = prefs.getString(KEY_TOKEN, "").orEmpty()
-        set(v) = prefs.edit().putString(KEY_TOKEN, v.trim()).apply()
+    private val tokenStore = TokenStore(PrefsSlots(prefs), KeystoreCipher())
+
+    /** GitHub token with access to the debug repository only (logs up, new builds down); kept encrypted. */
+    val token: String get() = tokenStore.read()
+
+    /** Whether a token is saved; does not decrypt it, so it is cheap on the main thread. */
+    val hasToken: Boolean get() = tokenStore.isSaved()
+
+    /** Saves the token encrypted, or deletes it when blank; false if it could not be encrypted or stored. Off the main thread only. */
+    fun saveToken(value: String): Boolean = tokenStore.write(value)
 
     var lastUploadAt: Long
         get() = prefs.getLong(KEY_LAST_UPLOAD, 0L)
@@ -41,10 +48,20 @@ class DebugPrefs(context: Context) {
         /** Shared-preferences file name; holds the token, so it is excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
         const val FILE = "debug"
         private const val KEY_ENABLED = "enabled"
-        private const val KEY_TOKEN = "token"
         private const val KEY_LAST_UPLOAD = "last_upload"
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_STATUS = "status"
+    }
+}
+
+private class PrefsSlots(private val prefs: SharedPreferences) : SecretSlots {
+    override fun get(key: String): String? = prefs.getString(key, null)
+
+    /** commit(), not apply(): old token keys are deleted right after, so the new value must be on disk first. Never on the main thread. */
+    override fun put(values: Map<String, String?>): Boolean {
+        val editor = prefs.edit()
+        values.forEach { (key, value) -> if (value == null) editor.remove(key) else editor.putString(key, value) }
+        return editor.commit()
     }
 }
 

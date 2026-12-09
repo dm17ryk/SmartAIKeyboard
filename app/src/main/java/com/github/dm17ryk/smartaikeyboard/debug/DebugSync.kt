@@ -37,7 +37,7 @@ object DebugSync {
     fun onKeyboardHidden(context: Context) {
         val app = context.applicationContext
         val prefs = DebugPrefs(app)
-        if (prefs.token.isEmpty()) return
+        if (!prefs.hasToken) return
         val now = System.currentTimeMillis()
         if (prefs.enabled && now - prefs.lastUploadAt > UPLOAD_EVERY_MS) {
             prefs.lastUploadAt = now
@@ -59,10 +59,14 @@ object DebugSync {
         worker.execute { done(checkUpdate(app)) }
     }
 
+    /** Why there is no token to use: none saved, or a saved one that cannot be decrypted. */
+    private fun noToken(prefs: DebugPrefs) =
+        if (prefs.hasToken) "The saved token cannot be read; type it again in Settings" else "No GitHub token"
+
     /** Sends every finished log file; a file is deleted only after GitHub stored it. */
     private fun upload(context: Context): String {
         val prefs = DebugPrefs(context)
-        val token = prefs.token.ifEmpty { return report(prefs, "No GitHub token") }
+        val token = prefs.token.ifEmpty { return report(prefs, noToken(prefs)) }
         DebugLog.ensureInit(context)
         val files = DebugLog.closeAndList()
         if (files.isEmpty()) return report(prefs, "No new logs")
@@ -102,7 +106,7 @@ object DebugSync {
     /** Installs the newest `dev-N` release when N is above the installed version. */
     private fun checkUpdate(context: Context): String {
         val prefs = DebugPrefs(context)
-        val token = prefs.token.ifEmpty { return report(prefs, "No GitHub token") }
+        val token = prefs.token.ifEmpty { return report(prefs, noToken(prefs)) }
         return try {
             val (code, text) = request("GET", "$API/releases/latest", token)
             if (code != 200) return report(prefs, "Update check: GitHub answered $code")
