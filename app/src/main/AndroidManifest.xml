@@ -48,6 +48,18 @@
             android:name="com.github.dm17ryk.smartaikeyboard.debug.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- The on-device language model runs in its own process: it takes gigabytes, and a GPU or NPU
+             driver fault must not take the keyboard down (#131). -->
+        <service
+            android:name="com.github.dm17ryk.smartaikeyboard.llm.LlmService"
+            android:exported="false"
+            android:process=":llm" />
+
+        <!-- Vendor libraries the model's NPU (FastRPC) and GPU (OpenCL) backends open; optional, so
+             phones without them still install and run the keyboard. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
     </application>
 
 </manifest>

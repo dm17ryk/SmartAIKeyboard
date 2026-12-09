@@ -16,6 +16,7 @@ enum class SettingsPage(val glyph: String, val title: String, val description: S
     TYPING("✍️", "Typing", "Capitals, double-space period, cursor control, key preview", true),
     AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),
     DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
+    AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
     ABOUT("ℹ️", "About", "Version and build", false);
 
@@ -44,6 +45,7 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.TYPING -> typingPage(host)
     SettingsPage.AUTOCORRECT -> autocorrectPage(host)
     SettingsPage.DICTIONARY -> dictionaryPage(host)
+    SettingsPage.AI -> aiPage(host)
     SettingsPage.DEBUG -> debugPage(host)
     SettingsPage.ABOUT -> aboutPage(host)
 }
