@@ -17,6 +17,7 @@ object ThemeCatalog {
         deck: Long, letter: Long, function: Long, accent: Long,
         letterLegend: Long? = null, functionLegend: Long? = null, accentLegend: Long? = null,
         letters: List<KeyPalette> = emptyList(), spread: Spread = Spread.ROWS, morph: Boolean = false,
+        metal: Metal = Metal.CHROME, skin: Skin? = null,
     ): KeyboardTheme {
         val deckColor = rgb(deck)
         val l = key(rgb(letter), letterLegend?.let(::rgb))
@@ -31,6 +32,7 @@ object ThemeCatalog {
             stripText = ThemeColors.legendOn(deckColor),
             popup = popup, popupText = ThemeColors.legendOn(popup),
             collection = collection, letters = letters, spread = spread, morph = morph,
+            metal = metal, skin = skin,
         )
     }
 
@@ -152,6 +154,30 @@ object ThemeCatalog {
             letters = tops(0xF7F3EA, 0xF7F3EA, 0xF2C230, 0xF7F3EA)),
     )
 
+    private val TYPEWRITER_KEYS = Skin(KeyShape.TYPEWRITER, LegendFont.SANS, KeyboardCase.NONE)
+
+    /** Round typewriter keys in metal rims; picking one also picks its key shape, font and case. */
+    private val VINTAGE = listOf(
+        theme("mint_rose_gold", "Mint & Rose Gold", "Vintage", 0xCFE5D8, 0xE6F4EB, 0xBCDCC9, 0xCF9580,
+            metal = Metal.ROSE_GOLD, skin = TYPEWRITER_KEYS),
+        theme("blush_silver", "Blush & Silver", "Vintage", 0xF0D2D6, 0xFBE8EA, 0xE9C0C6, 0x8E959E,
+            metal = Metal.CHROME, skin = TYPEWRITER_KEYS),
+        theme("lavender_copper", "Lavender & Copper", "Vintage", 0xD8CEEA, 0xEEE8F7, 0xCABDE3, 0xB5683A,
+            metal = Metal.COPPER, skin = TYPEWRITER_KEYS),
+        theme("peach_gold", "Peach & Gold", "Vintage", 0xF5D8C3, 0xFCEDE1, 0xF0C8AC, 0xB08A2E,
+            metal = Metal.GOLD, skin = TYPEWRITER_KEYS),
+        theme("olive_copper", "Olive & Copper", "Vintage", 0x4C5634, 0x76834F, 0x5C683F, 0xB5683A,
+            metal = Metal.COPPER, skin = TYPEWRITER_KEYS),
+        theme("noir_chrome", "Noir & Chrome", "Vintage", 0x0B0B0D, 0x18181C, 0x121215, 0xB4BAC1,
+            metal = Metal.CHROME, skin = TYPEWRITER_KEYS),
+        theme("walnut_brass", "Walnut & Brass", "Vintage", 0x4B2C18, 0xF1E8D4, 0xE3D6BB, 0x8E2B22,
+            letterLegend = 0x1F1A14, functionLegend = 0x1F1A14,
+            metal = Metal.BRASS, skin = Skin(KeyShape.ANTIQUE, LegendFont.TYPEWRITER, KeyboardCase.WOOD)),
+        theme("ink_nickel", "Ink & Nickel", "Vintage", 0x151515, 0x0E0E0E, 0x0E0E0E, 0xA8323A,
+            letterLegend = 0xF3EBDD, functionLegend = 0xF3EBDD,
+            metal = Metal.CHROME, skin = Skin(KeyShape.ANTIQUE, LegendFont.SERIF, KeyboardCase.NONE)),
+    )
+
     private val MINIMAL = listOf(
         theme("snow", "Snow", "Minimalist", 0xFFFFFF, 0xFFFFFF, 0xF1F1F1, 0x111111),
         theme("ink", "Ink", "Minimalist", 0x000000, 0x0D0D0D, 0x000000, 0xFFFFFF),
@@ -180,5 +206,5 @@ object ThemeCatalog {
     )
 
     val ALL: List<KeyboardTheme> =
-        SIGNATURE + MONOCOLOR + MULTICOLOR + GRADIENT + PASTEL + MORPH + CLASSICS + MINIMAL + NATURE + FRUITS + GAMER + PRIDE
+        SIGNATURE + MONOCOLOR + MULTICOLOR + GRADIENT + PASTEL + MORPH + CLASSICS + VINTAGE + MINIMAL + NATURE + FRUITS + GAMER + PRIDE
 }

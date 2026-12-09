@@ -15,6 +15,7 @@ import kotlin.math.sin
 enum class LightEffect(val title: String, val animated: Boolean, val reactive: Boolean = false) {
     NONE("Normal", false),
     STATIC("Static", false),
+    WHITE("White", false),
     BREATHING("Breathing", true),
     WAVE("Wave", true),
     WATERFALL("Waterfall", true),
@@ -46,6 +47,8 @@ object KeyLights {
     private const val ASPECT = 2.4f
     private const val TAU = (2 * PI).toFloat()
     private const val OPAQUE = 0xFF000000.toInt()
+    /** One plain backlight color, slightly warm like an incandescent bulb, at full intensity. */
+    private const val WARM_WHITE = 0xFFFFF1DC.toInt()
     /**
      * How strongly the light tints the face around the legend. The key draws the light from the
      * bottom at 75% fading to none; the legend sits in the middle, under about a quarter of it.
@@ -56,6 +59,7 @@ object KeyLights {
     fun light(effect: LightEffect, x: Float, y: Float, t: Long, presses: List<LightPress> = emptyList()): Int = when (effect) {
         LightEffect.NONE -> 0
         LightEffect.STATIC -> color(360f * x, 1f)
+        LightEffect.WHITE -> WARM_WHITE
         LightEffect.BREATHING -> color(cycle(t, 9000) * 360f, 0.2f + 0.8f * wave(cycle(t, 3200)))
         LightEffect.WAVE -> color(360f * (x - cycle(t, 3000)), 1f)
         LightEffect.WATERFALL -> color(360f * (y * 0.6f - cycle(t, 2600)), 1f)
