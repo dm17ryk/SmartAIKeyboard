@@ -21,9 +21,9 @@ class ModelStore(context: Context) {
     }
 
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("llm_models", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val downloads = app.getSystemService(DownloadManager::class.java)
-    private val dir = File(app.getExternalFilesDir(null) ?: app.filesDir, "models")
+    private val dir = File(app.getExternalFilesDir(null) ?: app.filesDir, DIR)
 
     fun file(model: LlmModel) = File(dir, model.fileName)
 
@@ -99,6 +99,14 @@ class ModelStore(context: Context) {
     private fun verifiedKey(model: LlmModel) = "verified_${model.id}"
 
     companion object {
+        /**
+         * The models folder (external files, or internal files when there is no external storage) and
+         * the prefs with download ids and checks. Both stay out of backup and device transfer: a model is
+         * gigabytes, far over the backup quota, and the ids mean nothing on another phone.
+         */
+        const val DIR = "models"
+        const val PREFS = "llm_models"
+
         /** Room left for the phone after the model, so a download never fills it to the last byte. */
         private const val SPARE_BYTES = 1L shl 30
 

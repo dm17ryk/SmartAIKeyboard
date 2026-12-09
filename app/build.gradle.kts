@@ -84,7 +84,7 @@ android {
 // the pinned zip and checks its SHA-256; -PllmNativeZip=<path> uses a local build instead (same check
 // unless it is a new build: then pass -PllmNativeSha256=<its hash>).
 val llmVersion = rootProject.file("native/llm/VERSION").readText().trim()
-val llmZipName = "typegrain-llm-$llmVersion-arm64-v8a.zip"
+val llmZipName = "typegrain-llm-$llmVersion.zip"
 val llmZipUrl = "https://github.com/dm17ryk/SmartAIKeyboard/releases/download/native-llm-$llmVersion/$llmZipName"
 val llmSha256 = (findProperty("llmNativeSha256") as String?)
     ?: rootProject.file("native/llm/release.sha256").readText().trim().substringBefore(' ')

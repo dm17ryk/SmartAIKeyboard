@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Builds the on-device language model libraries for arm64-v8a: llama.cpp at the commit in
 # LLAMA_CPP_COMMIT with its Hexagon (NPU), OpenCL (GPU) and CPU backends, plus the JNI bridge.
+# Every other ABI gets only an empty stub (noabi.c), so the APK still installs there.
 # Runs on Linux (or WSL) with Docker, inside Qualcomm's public toolchain image (Android NDK + Hexagon SDK).
 #
 # Output in $OUT (default native/llm/out):
-#   typegrain-llm-<version>-arm64-v8a.zip   the libraries the app packages (lib/arm64-v8a/*.so)
-#   typegrain-llm-<version>-arm64-v8a.zip.sha256
-#   tg_cli                                   the same engine as a command line tool, for adb tests
+#   typegrain-llm-<version>.zip      the libraries the app packages (lib/<abi>/*.so)
+#   typegrain-llm-<version>.zip.sha256
+#   tg_cli                           the same engine as a command line tool, for adb tests
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +16,7 @@ VERSION=${VERSION:-$(cat "$HERE/VERSION" | tr -d '[:space:]')}
 IMAGE=ghcr.io/snapdragon-toolchain/arm64-android:v0.8
 WORK=${WORK:-$HOME/.cache/typegrain-llm}
 OUT=${OUT:-$HERE/out}
-NAME=typegrain-llm-$VERSION-arm64-v8a
+NAME=typegrain-llm-$VERSION
 
 mkdir -p "$WORK" "$OUT"
 if [ ! -d "$WORK/llama.cpp/.git" ]; then
@@ -26,7 +27,7 @@ git -C "$WORK/llama.cpp" checkout --quiet --detach "$COMMIT"
 
 rm -rf "$WORK/src" "$WORK/dist"
 mkdir -p "$WORK/src"
-cp "$HERE"/CMakeLists.txt "$HERE"/*.cpp "$HERE"/*.h "$WORK/src/"
+cp "$HERE"/CMakeLists.txt "$HERE"/*.cpp "$HERE"/*.h "$HERE"/noabi.c "$WORK/src/"
 
 # The same settings as llama.cpp's arm64-android-snapdragon-release preset.
 docker run --rm -u "$(id -u):$(id -g)" -v "$WORK:/w" -w /w --platform linux/amd64 "$IMAGE" bash -euo pipefail -c '
@@ -53,11 +54,18 @@ for lib in /w/prefix/lib/*.so; do
     esac
 done
 "$STRIP" --strip-unneeded -o /w/dist/tg_cli /w/prefix/bin/tg_cli
+CLANG=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
+for target in armeabi-v7a:armv7a-linux-androideabi24 x86:i686-linux-android24 x86_64:x86_64-linux-android24; do
+    abi=${target%%:*}
+    mkdir -p /w/dist/lib/$abi
+    "$CLANG" --target=${target#*:} -shared -nostdlib -Wl,-z,max-page-size=16384 \
+        -o /w/dist/lib/$abi/libtypegrain_noabi.so /w/src/noabi.c
+done
 '
 
 (cd "$WORK/dist" && rm -f "$OUT/$NAME.zip" && zip -q -r "$OUT/$NAME.zip" lib)
 cp "$WORK/dist/tg_cli" "$OUT/tg_cli"
 (cd "$OUT" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
 echo "llama.cpp $COMMIT"
-ls -la "$WORK/dist/lib/arm64-v8a"
+ls -laR "$WORK/dist/lib"
 cat "$OUT/$NAME.zip.sha256"

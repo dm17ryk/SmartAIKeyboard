@@ -42,6 +42,6 @@ jobs:
           v=${{ steps.version.outputs.version }}
           gh release create "native-llm-$v" --prerelease --title "Native LLM libraries $v" \
             --notes "On-device model engine for the app build (native/llm). llama.cpp $(cat native/llm/LLAMA_CPP_COMMIT). Not an app release." \
-            "out/typegrain-llm-$v-arm64-v8a.zip" "out/typegrain-llm-$v-arm64-v8a.zip.sha256" out/tg_cli
+            "out/typegrain-llm-$v.zip" "out/typegrain-llm-$v.zip.sha256" out/tg_cli
           echo "Commit this to native/llm/release.sha256:"
-          cat "out/typegrain-llm-$v-arm64-v8a.zip.sha256"
+          cat "out/typegrain-llm-$v.zip.sha256"
