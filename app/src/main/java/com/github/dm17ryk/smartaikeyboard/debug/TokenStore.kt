@@ -4,7 +4,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -88,9 +90,25 @@ class TokenStore(private val slots: SecretSlots, private val cipher: SecretCiphe
  */
 class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
 
-    /** A key that exists but cannot be used (damaged, or left half-restored) is replaced once. */
-    override fun encrypt(plain: String): String? =
-        attempt("encrypt") { seal(plain) } ?: attempt("replace key") { deleteKey(); seal(plain) }
+    /**
+     * A key that exists but cannot be used (damaged, invalidated, left half-restored) is replaced
+     * once. Any other failure may pass, so the key, and the token sealed with it, are kept.
+     */
+    override fun encrypt(plain: String): String? = attempt("encrypt") {
+        try {
+            seal(plain)
+        } catch (e: InvalidKeyException) {
+            replaceKeyAndSeal(plain, e)
+        } catch (e: UnrecoverableKeyException) {
+            replaceKeyAndSeal(plain, e)
+        }
+    }
+
+    private fun replaceKeyAndSeal(plain: String, cause: Exception): String {
+        Log.w(TAG, "Token key unusable, replacing it: ${cause.javaClass.simpleName}")
+        deleteKey()
+        return seal(plain)
+    }
 
     override fun decrypt(sealed: String): String? = attempt("decrypt") {
         val (iv, data) = parse(sealed) ?: return@attempt null

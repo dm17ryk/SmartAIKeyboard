@@ -30,7 +30,12 @@ fun debugPage(host: SettingsHost): PageContent {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
     // Keystore calls can take a noticeable time, so they run off the main thread, one at a time.
-    tokenWork.execute { prefs.token.let { saved -> ctx.runOnUiThread { token.hint = tokenHint(saved) } } }
+    tokenWork.execute {
+        val saved = prefs.token
+        // Saved but unreadable (damaged, or a passing Keystore error): say so instead of looking empty.
+        val hint = if (saved.isEmpty() && prefs.hasToken) "The saved token cannot be read; type it again" else tokenHint(saved)
+        ctx.runOnUiThread { token.hint = hint }
+    }
     val status = TextView(ctx).apply {
         text = prefs.status
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -93,7 +98,7 @@ fun debugPage(host: SettingsHost): PageContent {
 }
 
 /** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
-private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token") }
+private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token").apply { isDaemon = true } }
 
 fun aboutPage(host: SettingsHost): PageContent {
     val ctx = host.activity

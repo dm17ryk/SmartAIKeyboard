@@ -91,10 +91,15 @@ class TokenStoreTest {
         cipher.duringEncrypt = {
             cipher.duringEncrypt = {}
             saver.start()
-            saver.join(SAVER_WAIT_MS) // with the lock, the save waits for this migration instead
+            // With the lock, the save blocks until this migration is done; without it, it finishes first.
+            val deadline = System.nanoTime() + WAIT_NS
+            while (saver.state != Thread.State.BLOCKED && saver.state != Thread.State.TERMINATED &&
+                System.nanoTime() < deadline
+            ) Thread.yield()
         }
         store.read()
-        saver.join()
+        saver.join(JOIN_MS)
+        assertFalse("the save never finished", saver.isAlive)
         assertEquals("ghp_new987654321", store.read())
     }
 
@@ -132,6 +137,7 @@ class TokenStoreTest {
     }
 
     private companion object {
-        const val SAVER_WAIT_MS = 300L
+        const val WAIT_NS = 5_000_000_000L
+        const val JOIN_MS = 5_000L
     }
 }
