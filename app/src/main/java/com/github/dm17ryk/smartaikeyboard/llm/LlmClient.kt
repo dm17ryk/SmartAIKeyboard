@@ -1,0 +1,150 @@
+package com.github.dm17ryk.smartaikeyboard.llm
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+
+/**
+ * Talks to LlmService in the ":llm" process. Callbacks arrive on the main thread. Requests sent before
+ * the service is connected wait for it. If the model process dies (a driver fault, a memory kill), the
+ * running request ends with an error and the next one starts the process again.
+ */
+class LlmClient(context: Context) {
+    /** What the phone can run: whether the libraries loaded, and the devices they found (NPU HTP0, GPU…). */
+    data class Status(val available: Boolean, val devices: List<String>, val loadedDevice: String)
+
+    /** One request's progress. Every request ends with exactly one of onDone or onError. */
+    interface Listener {
+        fun onLoading() {}
+        fun onLoaded(device: String, millis: Long) {}
+        fun onPiece(text: String) {}
+        fun onDone(stats: NativeLlm.Stats?) {}
+        fun onError(message: String) {}
+    }
+
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val replies = Messenger(Handler(Looper.getMainLooper()) { onReply(it); true })
+    private val listeners = HashMap<Int, Listener>()
+    private val statusCallbacks = HashMap<Int, (Status) -> Unit>()
+    private val pending = ArrayList<Message>()
+    private var service: Messenger? = null
+    private var bound = false
+    private var nextId = 1
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            service = Messenger(binder)
+            pending.forEach { sendNow(it) }
+            pending.clear()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            failAll("The model stopped (the phone may have run out of memory). Try again.")
+        }
+    }
+
+    fun status(callback: (Status) -> Unit) {
+        val id = nextId++
+        statusCallbacks[id] = callback
+        send(Message.obtain(null, LlmProtocol.STATUS, id, 0))
+    }
+
+    /** Starts an answer to a formatted prompt; returns the request id for cancel(). */
+    fun generate(
+        modelPath: String, device: NativeLlm.Device, prompt: String, maxTokens: Int, temperature: Float, listener: Listener,
+    ): Int {
+        val id = nextId++
+        listeners[id] = listener
+        send(Message.obtain(null, LlmProtocol.GENERATE, id, 0).apply {
+            data = Bundle().apply {
+                putString(LlmProtocol.KEY_MODEL_PATH, modelPath)
+                putInt(LlmProtocol.KEY_DEVICE_CHOICE, device.ordinal)
+                putString(LlmProtocol.KEY_PROMPT, prompt)
+                putInt(LlmProtocol.KEY_MAX_TOKENS, maxTokens)
+                putFloat(LlmProtocol.KEY_TEMPERATURE, temperature)
+            }
+        })
+        return id
+    }
+
+    fun cancel(id: Int) {
+        if (listeners.containsKey(id)) send(Message.obtain(null, LlmProtocol.CANCEL, id, 0))
+    }
+
+    /** Frees the model's memory now instead of after the idle timeout. */
+    fun unload() = send(Message.obtain(null, LlmProtocol.UNLOAD, 0, 0))
+
+    fun close() {
+        listeners.clear()
+        statusCallbacks.clear()
+        pending.clear()
+        if (bound) app.unbindService(connection)
+        bound = false
+        service = null
+    }
+
+    private fun send(msg: Message) {
+        msg.replyTo = replies
+        if (service != null) {
+            sendNow(msg)
+            return
+        }
+        pending.add(msg)
+        if (!bound) bound = app.bindService(Intent(app, LlmService::class.java), connection, Context.BIND_AUTO_CREATE)
+        if (!bound) main.post { failAll("The model service could not start.") }
+    }
+
+    private fun sendNow(msg: Message) {
+        try {
+            service?.send(msg)
+        } catch (e: RemoteException) {
+            failAll("The model stopped. Try again.")
+        }
+    }
+
+    private fun onReply(msg: Message) {
+        val id = msg.arg1
+        val data = msg.data
+        if (msg.what == LlmProtocol.STATUS_REPLY) {
+            statusCallbacks.remove(id)?.invoke(Status(
+                data.getBoolean(LlmProtocol.KEY_AVAILABLE),
+                data.getString(LlmProtocol.KEY_DEVICES).orEmpty().lines().filter { it.isNotBlank() },
+                data.getString(LlmProtocol.KEY_DEVICE).orEmpty(),
+            ))
+            return
+        }
+        val listener = listeners[id] ?: return
+        when (msg.what) {
+            LlmProtocol.LOADING -> listener.onLoading()
+            LlmProtocol.LOADED -> listener.onLoaded(data.getString(LlmProtocol.KEY_DEVICE).orEmpty(), data.getLong(LlmProtocol.KEY_MILLIS))
+            LlmProtocol.PIECE -> listener.onPiece(data.getString(LlmProtocol.KEY_TEXT).orEmpty())
+            LlmProtocol.DONE -> {
+                listeners.remove(id)
+                listener.onDone(NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()))
+            }
+            LlmProtocol.ERROR -> {
+                listeners.remove(id)
+                listener.onError(data.getString(LlmProtocol.KEY_TEXT).orEmpty().ifBlank { "The model failed." })
+            }
+        }
+    }
+
+    private fun failAll(message: String) {
+        val waiting = listeners.values.toList()
+        listeners.clear()
+        waiting.forEach { it.onError(message) }
+        val statuses = statusCallbacks.values.toList()
+        statusCallbacks.clear()
+        statuses.forEach { it(Status(false, emptyList(), "")) }
+    }
+}

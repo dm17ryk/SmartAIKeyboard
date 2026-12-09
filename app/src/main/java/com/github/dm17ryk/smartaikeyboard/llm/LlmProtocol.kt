@@ -1,0 +1,30 @@
+package com.github.dm17ryk.smartaikeyboard.llm
+
+/** Messages between LlmClient and LlmService. arg1 carries the request id, which every reply repeats. */
+internal object LlmProtocol {
+    // Client to service.
+    const val STATUS = 1
+    const val GENERATE = 2
+    const val CANCEL = 3
+    const val UNLOAD = 4
+
+    // Service to client.
+    const val STATUS_REPLY = 10
+    const val LOADING = 11
+    const val LOADED = 12
+    const val PIECE = 13
+    const val DONE = 14
+    const val ERROR = 15
+
+    const val KEY_AVAILABLE = "available"
+    const val KEY_DEVICES = "devices"
+    const val KEY_DEVICE = "device"
+    const val KEY_DEVICE_CHOICE = "deviceChoice"
+    const val KEY_MODEL_PATH = "modelPath"
+    const val KEY_PROMPT = "prompt"
+    const val KEY_MAX_TOKENS = "maxTokens"
+    const val KEY_TEMPERATURE = "temperature"
+    const val KEY_TEXT = "text"
+    const val KEY_STATS = "stats"
+    const val KEY_MILLIS = "millis"
+}

@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.w3c.dom.Element
@@ -18,6 +19,10 @@ class BackupRulesTest {
         "file:${UserWords.PERSONAL_DIR}",
         "file:${DebugLog.DIR}",
         "sharedpref:${DebugPrefs.FILE}.xml",
+        // The on-device model: gigabytes, far over the backup quota.
+        "external:${ModelStore.DIR}",
+        "file:${ModelStore.DIR}",
+        "sharedpref:${ModelStore.PREFS}.xml",
     )
 
     @Test
