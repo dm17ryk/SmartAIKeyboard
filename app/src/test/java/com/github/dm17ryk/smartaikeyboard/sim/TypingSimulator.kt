@@ -94,7 +94,10 @@ internal object TypingSimulator {
 
     fun words(text: String): List<String> = text.split(' ', '\n').filter { it.isNotEmpty() }
 
-    /** An editor with the cursor at the end and an optional composing region, like InputConnection. */
+    /**
+     * An editor with the cursor at the end and an optional composing region, like InputConnection.
+     * [textAfter] keeps the interface default (null), which the session reads as "cursor at the end".
+     */
     private class SimEditor : TextTarget {
         private val text = StringBuilder()
         private var composingStart = -1

@@ -48,13 +48,16 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
         return press(x, y)
     }
 
-    /** Touch points for a press of the space bar, aimed somewhere around its middle. */
+    /**
+     * Touch points for a press of the space bar, aimed somewhere around its middle. It is never
+     * registered twice: the app turns two quick spaces into ". ", which is not a typing slip.
+     */
     fun pressSpace(): List<Pair<Double, Double>> {
         val (x, y) = keyboard.space
-        return press(x + (rnd.nextDouble() * 2 - 1) * SPACE_AIM, y)
+        return press(x + (rnd.nextDouble() * 2 - 1) * SPACE_AIM, y, canDouble = false)
     }
 
-    private fun press(tx: Double, ty: Double): List<Pair<Double, Double>> {
+    private fun press(tx: Double, ty: Double, canDouble: Boolean = true): List<Pair<Double, Double>> {
         val side = if (profile.twoThumbs && tx >= keyboard.width / 2) 1 else 0
         val from = previous[side]
         previous[side] = tx to ty
@@ -69,7 +72,7 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
         }
         val spread = profile.aim + profile.travel * min(travel, TypistProfile.MAX_TRAVEL)
         val point = (tx + biasX + gauss() * spread) to (ty + biasY + profile.low + gauss() * spread * VERTICAL_SPREAD)
-        return if (rnd.nextDouble() < profile.double) listOf(point, point) else listOf(point)
+        return if (rnd.nextDouble() < profile.double && canDouble) listOf(point, point) else listOf(point)
     }
 
     /** Standard normal sample (Box-Muller). */

@@ -12,7 +12,10 @@ import kotlin.math.floor
 internal class SimKeyboard(letterRows: List<List<String>>) {
 
     sealed interface Hit {
-        /** A letter key, with where on it the finger landed (key widths from its centre). */
+        /**
+         * A letter key, with where on it the finger landed: the offset from its centre in widths of
+         * that key, as DynamicKeyboardView reports it.
+         */
         data class Key(val ch: Char, val touch: Touch) : Hit
         data object Space : Hit
         /** Shift, Delete, the digit row or a key beside the space bar: no letter, no space. */
@@ -34,7 +37,7 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
     }
 
     /** Centre of the space bar. */
-    val space: Pair<Double, Double> = width / 2 to rows.size * ROW_HEIGHT
+    val space: Pair<Double, Double> = width / 2 to rows.size * ROW_HEIGHT + SPACE_ROW_EXTRA
 
     fun center(ch: Char): Pair<Double, Double>? = centers[ch.lowercaseChar()]
 
@@ -42,12 +45,14 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
         val r = floor(y / ROW_HEIGHT + 0.5).toInt()
         return when {
             r < 0 -> Hit.Off
+            // The space row is the bottom edge of the keyboard: a press that overshoots down still lands on it.
             r >= rows.size -> if (x >= width * SPACE_START && x <= width * SPACE_END) Hit.Space else Hit.Off
             else -> {
-                val i = floor((x - left(r)) / keyWidth(r)).toInt()
+                val keyWidth = keyWidth(r)
+                val i = floor((x - left(r)) / keyWidth).toInt()
                 val ch = rows[r].getOrNull(i) ?: return Hit.Off
                 val (cx, cy) = centers.getValue(ch)
-                Hit.Key(ch, Touch((x - cx).toFloat(), (y - cy).toFloat()))
+                Hit.Key(ch, Touch(((x - cx) / keyWidth).toFloat(), ((y - cy) / keyWidth).toFloat()))
             }
         }
     }
@@ -62,5 +67,6 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
         const val EDGE_KEYS_WIDTH = 1.5
         const val SPACE_START = 0.27
         const val SPACE_END = 0.73
+        const val SPACE_ROW_EXTRA = 0.1
     }
 }
