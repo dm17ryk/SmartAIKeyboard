@@ -654,6 +654,7 @@ class LlmKeyboardService : InputMethodService() {
         override fun finishComposing() { currentInputConnection?.finishComposingText() }
         override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
         override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
+        override fun textAfter(count: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(count, 0)
     }
 
     private fun wrapIndex(i: Int): Int {
