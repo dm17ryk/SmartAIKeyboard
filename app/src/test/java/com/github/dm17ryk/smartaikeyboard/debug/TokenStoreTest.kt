@@ -18,12 +18,20 @@ class TokenStoreTest {
         }
         override fun decrypt(sealed: String) =
             if (broken || !sealed.startsWith("sealed:")) null else sealed.removePrefix("sealed:").reversed()
+
+        /** Each [keepOnly] call, in order. */
+        val kept = ArrayList<String?>()
+        override fun keepOnly(sealed: String?) { kept += sealed }
     }
 
-    private class MapSlots(val map: MutableMap<String, String> = HashMap()) : SecretSlots {
+    /** [failing] makes writes fail, like a full disk. */
+    private class MapSlots(val map: MutableMap<String, String> = HashMap(), var failing: Boolean = false) : SecretSlots {
         override fun get(key: String) = map[key]
-        override fun put(values: Map<String, String?>) =
+        override fun put(values: Map<String, String?>): Boolean {
+            if (failing) return false
             values.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }
+            return true
+        }
     }
 
     private val slots = MapSlots()
@@ -76,6 +84,28 @@ class TokenStoreTest {
         assertFalse(store.write("ghp_new987654321"))
         cipher.broken = false
         assertEquals("ghp_secret123456", store.read())
+    }
+
+    @Test
+    fun oldKeysGoOnlyAfterTheNewValueIsStored() {
+        store.write("ghp_secret123456")
+        assertEquals(listOf(slots.map[TokenStore.KEY_SEALED]), cipher.kept)
+        store.write("")
+        assertEquals(null, cipher.kept.last())
+        slots.failing = true
+        assertFalse(store.write("ghp_new987654321"))
+        assertEquals(2, cipher.kept.size) // nothing stored, so no key is dropped
+    }
+
+    @Test
+    fun migrationDropsOldKeysOnlyOnceStored() {
+        slots.map[TokenStore.KEY_PLAIN] = "ghp_legacy123456"
+        slots.failing = true
+        assertEquals("ghp_legacy123456", store.read())
+        assertTrue(cipher.kept.isEmpty())
+        slots.failing = false
+        store.read()
+        assertEquals(listOf(slots.map[TokenStore.KEY_SEALED]), cipher.kept)
     }
 
     @Test

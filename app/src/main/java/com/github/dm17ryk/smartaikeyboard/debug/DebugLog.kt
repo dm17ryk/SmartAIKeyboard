@@ -57,10 +57,11 @@ class DebugPrefs(context: Context) {
 private class PrefsSlots(private val prefs: SharedPreferences) : SecretSlots {
     override fun get(key: String): String? = prefs.getString(key, null)
 
-    override fun put(values: Map<String, String?>) {
+    /** commit(), not apply(): old token keys are deleted right after, so the new value must be on disk first. Never on the main thread. */
+    override fun put(values: Map<String, String?>): Boolean {
         val editor = prefs.edit()
         values.forEach { (key, value) -> if (value == null) editor.remove(key) else editor.putString(key, value) }
-        editor.apply()
+        return editor.commit()
     }
 }
 

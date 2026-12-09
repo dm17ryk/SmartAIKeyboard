@@ -13,18 +13,24 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Encrypts short secrets for storage. Both calls return null when they cannot. */
+/** Encrypts short secrets for storage. [encrypt] and [decrypt] return null when they cannot. */
 interface SecretCipher {
     fun encrypt(plain: String): String?
     fun decrypt(sealed: String): String?
+
+    /**
+     * Called once [sealed] is safely stored (null: the secret was deleted): drops what is no longer
+     * needed to read it, such as older keys. Best effort.
+     */
+    fun keepOnly(sealed: String?)
 }
 
 /** Where [TokenStore] keeps its values: the debug preferences on the phone, a map in tests. */
 interface SecretSlots {
     fun get(key: String): String?
 
-    /** Writes all [values] together; a null value removes its key. */
-    fun put(values: Map<String, String?>)
+    /** Writes all [values] together and durably; a null value removes its key. False if the write failed. */
+    fun put(values: Map<String, String?>): Boolean
 }
 
 /**
@@ -51,17 +57,23 @@ class TokenStore(private val slots: SecretSlots, private val cipher: SecretCiphe
         } else {
             val plain = slots.get(KEY_PLAIN)?.trim().orEmpty()
             // If encryption fails now, the plain copy stays usable and the next read tries again.
-            if (plain.isNotEmpty()) cipher.encrypt(plain)?.let { slots.put(mapOf(KEY_SEALED to it, KEY_PLAIN to null)) }
+            if (plain.isNotEmpty()) cipher.encrypt(plain)?.let { store(it) }
             plain
         }
     }
 
-    /** Saves [token] encrypted, or removes it when blank. False if it could not be encrypted; nothing changes then. */
+    /** Saves [token] encrypted, or removes it when blank. False if it could not be encrypted or stored. */
     fun write(token: String): Boolean = synchronized(LOCK) {
         val value = token.trim()
         val sealed = if (value.isEmpty()) null else cipher.encrypt(value) ?: return@synchronized false
-        slots.put(mapOf(KEY_SEALED to sealed, KEY_PLAIN to null))
-        true
+        store(sealed)
+    }
+
+    /** Old keys go only after the new value is on disk, so no crash in between can strand the saved token. */
+    private fun store(sealed: String?): Boolean {
+        val stored = slots.put(mapOf(KEY_SEALED to sealed, KEY_PLAIN to null))
+        if (stored) cipher.keepOnly(sealed)
+        return stored
     }
 
     companion object {
@@ -90,26 +102,44 @@ class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
     /**
      * Seals with the newest key, made on first use. A key that cannot be used (damaged,
      * invalidated, half-restored, or only failing for a moment: the Keystore reports these the
-     * same way) is never deleted on the spot; the next generation seals instead. Only once that
-     * succeeds are the other generations deleted, because the token they sealed is being replaced.
+     * same way) is never deleted here; the next generation seals instead. Older generations go in
+     * [keepOnly], once the new value is stored.
      */
     override fun encrypt(plain: String): String? = attempt("encrypt") {
         synchronized(LOCK) {
             val store = keyStore()
-            val newest = generations(store).maxOrNull() ?: 0
-            var used = newest
-            val sealed = try {
+            val newest = newestGeneration(store)
+            try {
                 seal(store, plain, newest)
             } catch (e: GeneralSecurityException) {
                 if (e !is InvalidKeyException && e !is UnrecoverableKeyException) throw e
                 Log.w(TAG, "Token key not usable (${e.javaClass.simpleName}); sealing with a new key")
-                used = newest + 1
-                seal(store, plain, used)
+                seal(store, plain, newest + 1)
             }
-            dropOtherKeys(store, keep = used)
-            sealed
         }
     }
+
+    /** Deletes every key generation except the one [sealed] names; all of them when it is null. */
+    override fun keepOnly(sealed: String?) {
+        val keep = sealed?.let { parse(it)?.generation ?: return } // unknown form: delete nothing
+        try {
+            synchronized(LOCK) {
+                val store = keyStore()
+                generations(store).filter { it != keep }.forEach { store.deleteEntry(aliasOf(it)) }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Old token keys not deleted: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Some phones fail to list Keystore entries; generation 0 still works there. */
+    private fun newestGeneration(store: KeyStore): Int =
+        try {
+            generations(store).maxOrNull() ?: 0
+        } catch (e: Exception) {
+            Log.w(TAG, "Token keys not listed: ${e.javaClass.simpleName}")
+            0
+        }
 
     override fun decrypt(sealed: String): String? = attempt("decrypt") {
         val (generation, iv, data) = parse(sealed) ?: return@attempt null
@@ -135,14 +165,6 @@ class KeystoreCipher(private val alias: String = ALIAS) : SecretCipher {
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply { init(spec) }.generateKey()
     }
-
-    /** Best effort: a key left behind only takes a little space, and the next save tries again. */
-    private fun dropOtherKeys(store: KeyStore, keep: Int) =
-        try {
-            generations(store).filter { it != keep }.forEach { store.deleteEntry(aliasOf(it)) }
-        } catch (e: Exception) {
-            Log.w(TAG, "Old token keys not deleted: ${e.javaClass.simpleName}")
-        }
 
     private fun generations(store: KeyStore): List<Int> =
         store.aliases().toList().mapNotNull { name ->

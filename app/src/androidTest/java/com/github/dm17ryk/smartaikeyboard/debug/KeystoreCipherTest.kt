@@ -55,19 +55,47 @@ class KeystoreCipherTest {
     @Test
     fun unusableKeyIsReplacedByTheNextGenerationAfterASuccessfulSeal() {
         // An AES key that does not allow GCM: Cipher.init rejects it with InvalidKeyException.
-        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder("$ALIAS.0", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
-                    .build(),
-            )
-        }.generateKey()
+        makeKey("$ALIAS.0", KeyProperties.BLOCK_MODE_CBC, KeyProperties.ENCRYPTION_PADDING_PKCS7)
         val sealed = cipher.encrypt(TOKEN)!!
         assertEquals(1, KeystoreCipher.parse(sealed)!!.generation)
         assertEquals(TOKEN, cipher.decrypt(sealed))
+        assertEquals(listOf("$ALIAS.0", "$ALIAS.1"), testKeys()) // nothing deleted before the value is stored
+        cipher.keepOnly(sealed)
         assertEquals(listOf("$ALIAS.1"), testKeys())
         assertTrue(cipher.encrypt(TOKEN)!!.startsWith("v1:1:"))
+    }
+
+    @Test
+    fun savedTokenStillDecryptsWhileANewerKeyExists() {
+        val saved = cipher.encrypt(TOKEN)!! // generation 0
+        makeKey("$ALIAS.1", KeyProperties.BLOCK_MODE_GCM, KeyProperties.ENCRYPTION_PADDING_NONE) // e.g. left by a failed save
+        assertEquals(TOKEN, cipher.decrypt(saved))
+        val replacement = cipher.encrypt("ghp_otherToken0123456789")!!
+        assertEquals(1, KeystoreCipher.parse(replacement)!!.generation)
+        assertEquals(TOKEN, cipher.decrypt(saved)) // its key stays until the replacement is stored
+        cipher.keepOnly(replacement)
+        assertNull(cipher.decrypt(saved))
+        assertEquals(listOf("$ALIAS.1"), testKeys())
+    }
+
+    @Test
+    fun keepOnlyNullDeletesEveryKeyAndAnUnknownFormDeletesNone() {
+        cipher.encrypt(TOKEN)!!
+        cipher.keepOnly("garbage")
+        assertEquals(listOf("$ALIAS.0"), testKeys())
+        cipher.keepOnly(null)
+        assertTrue(testKeys().isEmpty())
+    }
+
+    private fun makeKey(name: String, blockMode: String, padding: String) {
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(blockMode)
+                    .setEncryptionPaddings(padding)
+                    .build(),
+            )
+        }.generateKey()
     }
 
     private companion object {
