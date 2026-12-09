@@ -528,9 +528,16 @@ class LlmKeyboardService : InputMethodService() {
         }
     }
 
+    /** A touch coordinate to 3 decimals, enough for the log. */
+    private fun roundTouch(v: Float): Double = Math.round(v * 1000.0) / 1000.0
+
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         val ic = currentInputConnection ?: return
-        DebugLog.event("key", "k" to (ev.text ?: ev.special?.name), "mode" to mode.name)
+        DebugLog.event(
+            "key", "k" to (ev.text ?: ev.special?.name), "mode" to mode.name,
+            // Where the key was hit (key widths from its centre) and how long it was held: for the typing simulator (#98).
+            "dx" to ev.touch?.dx?.let(::roundTouch), "dy" to ev.touch?.dy?.let(::roundTouch), "hold" to ev.holdMs,
+        )
         when (ev.special) {
             SpecialKey.SHIFT -> Unit
             SpecialKey.LANG,

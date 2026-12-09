@@ -62,7 +62,7 @@ More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/
 
 ## Privacy
 There is no account, no analytics and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. Learned words and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
-The only network use is the opt-in **Debug mode** for testers, which is off by default. With a tester's GitHub token saved, it uploads typing logs, including keys and field text. The check for dev builds runs whenever a token is saved, even with Debug mode off; delete the token to stop all network use.
+The only network use is the opt-in **Debug mode** for testers, which is off by default. With a tester's GitHub token saved, it uploads typing logs, including keys, where on each key it was touched, and field text. The check for dev builds runs whenever a token is saved, even with Debug mode off; delete the token to stop all network use.
 See [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy).
 
 ## Build

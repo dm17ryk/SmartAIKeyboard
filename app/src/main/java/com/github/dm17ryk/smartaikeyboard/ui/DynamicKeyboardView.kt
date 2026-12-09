@@ -47,7 +47,13 @@ class DynamicKeyboardView(
         EMOJI,
     }
     /** [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector). */
-    data class KeyEvent(val text: String? = null, val special: SpecialKey? = null, val touch: Touch? = null)
+    /** [touch]: where a letter key was hit; [holdMs]: how long it was held, from down to up (debug log). */
+    data class KeyEvent(
+        val text: String? = null,
+        val special: SpecialKey? = null,
+        val touch: Touch? = null,
+        val holdMs: Long? = null,
+    )
 
     /** Look and feel of the keys; takes effect on the next [buildInto]. */
     var style: KeyboardStyle = KeyboardStyle()
@@ -465,7 +471,7 @@ class DynamicKeyboardView(
                     } else {
                         val out = labelForTap()
                         consumeOneShot()
-                        onKey(KeyEvent(text = out, touch = touch))
+                        onKey(KeyEvent(text = out, touch = touch, holdMs = ev.eventTime - ev.downTime))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
