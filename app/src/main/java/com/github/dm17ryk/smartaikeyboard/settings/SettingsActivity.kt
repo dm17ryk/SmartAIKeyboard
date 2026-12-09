@@ -130,7 +130,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         scroll.post { scroll.scrollTo(0, if (target == null) homeScrollY else 0) }
 
         back.visibility = if (target == null) View.GONE else View.VISIBLE
-        heading.text = target?.title ?: HOME_TITLE
+        heading.text = target?.title ?: getString(R.string.app_name)
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (target == null) 26f else 22f)
         heading.setPadding(if (target == null) dp(12) else 0, 0, 0, 0)
         setPreviewShown(target?.preview == true)
@@ -157,7 +157,6 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private companion object {
         const val KEY_PAGE = "settings_page"
-        const val HOME_TITLE = "Smart AI Keyboard"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
         const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
     }
