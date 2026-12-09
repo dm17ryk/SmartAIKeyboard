@@ -70,8 +70,11 @@ fun debugPage(host: SettingsHost): PageContent {
             ctx.button("Delete token") {
                 token.text.clear()
                 tokenWork.execute {
-                    prefs.saveToken("")
-                    ctx.runOnUiThread { token.hint = tokenHint(""); status.text = "Token deleted" }
+                    val deleted = prefs.saveToken("")
+                    ctx.runOnUiThread {
+                        if (deleted) token.hint = tokenHint("")
+                        status.text = if (deleted) "Token deleted" else "Could not delete the token"
+                    }
                 }
             },
         ))
