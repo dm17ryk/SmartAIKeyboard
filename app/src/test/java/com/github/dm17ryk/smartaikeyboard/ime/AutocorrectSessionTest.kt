@@ -282,6 +282,39 @@ class AutocorrectSessionTest {
         assertEquals("didn't he know ", en.toString())
     }
 
+    private val english by lazy { TestData.corrector("en") }
+
+    private fun typeEnglish(s: String): Pair<FakeEditor, AutocorrectSession> {
+        val en = FakeEditor()
+        val session = AutocorrectSession(en) { english }
+        for (ch in s) when (ch) {
+            ' ' -> session.onSpace()
+            '\'', '’', '.', ',' -> session.onSeparator(ch.toString())
+            else -> session.onLetter(ch.toString())
+        }
+        return en to session
+    }
+
+    @Test
+    fun `a word before an apostrophe is kept when a whole word follows`() {
+        assertEquals("nine o'clock, y'all ", typeEnglish("nine o'clock, y'all ").first.toString())
+    }
+
+    @Test
+    fun `a word before an apostrophe is corrected when a contraction ending follows`() {
+        assertEquals("i'm here ", typeEnglish("o'm here ").first.toString())
+        assertEquals("i’ve ", typeEnglish("o’ve ").first.toString())
+        assertEquals("the dogs' ", typeEnglish("the dpgs' ").first.toString())
+    }
+
+    @Test
+    fun `backspace right after a contraction correction restores what was typed`() {
+        val (editor, session) = typeEnglish("o'm ")
+        assertEquals("i'm ", editor.toString())
+        session.onBackspace { editor.deleteBefore(1) }
+        assertEquals("o'm", editor.toString())
+    }
+
     @Test
     fun `letters typed right after existing letters are not corrected on their own`() {
         val en = FakeEditor()

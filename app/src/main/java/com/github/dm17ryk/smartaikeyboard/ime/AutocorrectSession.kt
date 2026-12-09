@@ -62,6 +62,13 @@ class AutocorrectSession(
     /** Up to two previous words, each followed by exactly one space, with nothing else typed since. */
     private var previousWords: List<Previous> = emptyList()
     private var undo: Undo? = null
+
+    /**
+     * A word finished by an apostrophe, whose correction waits for the rest of the word: "o'm" is
+     * "i'm", but "o'clock" and "y'all" are words of their own (see [finishContraction]).
+     */
+    private class Head(val typed: String, val corrected: String, val apostrophe: String)
+    private var head: Head? = null
     /**
      * The word being typed continues letters already in the editor ("an" + "ything"): only part of
      * the word is known, so it is neither corrected nor merged.
@@ -85,6 +92,7 @@ class AutocorrectSession(
     fun onCursorMoved() {
         spaceDue = false
         undo = null
+        head = null
         previousWords = emptyList()
     }
 
@@ -107,7 +115,7 @@ class AutocorrectSession(
             trace("space_after_punct", emptyList())
         }
         spaceDue = false
-        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it == APOSTROPHE || it in HEBREW_MARKS } == true
+        if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { it.isLetter() || it in APOSTROPHES || it in HEBREW_MARKS } == true
         word.append(text)
         repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
         target.setComposing(word)
@@ -131,7 +139,7 @@ class AutocorrectSession(
             target.deleteBefore(spaces)
             trace("punct_glue", listOf("punct" to text, "spaces" to spaces))
         }
-        finishWord("")
+        finishWord("", apostrophe = text.takeIf { it.length == 1 && it[0] in APOSTROPHES })
         target.commit(text)
         previousWords = emptyList()
         val before = target.textBefore(2)?.toString()
@@ -166,6 +174,7 @@ class AutocorrectSession(
 
     fun onBackspace(deleteOne: () -> Unit) {
         spaceDue = false
+        head = null
         if (word.isNotEmpty()) {
             word.setLength(word.length - 1)
             if (touches.isNotEmpty()) touches.removeAt(touches.lastIndex)
@@ -196,6 +205,7 @@ class AutocorrectSession(
         target.commit("$suggestion ")
         previousWords = emptyList()
         undo = null
+        head = null
         onWordChanged("")
         if (correctionEnabled && typed.isNotEmpty()) {
             onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true))
@@ -219,17 +229,27 @@ class AutocorrectSession(
         touches.clear()
         previousWords = emptyList()
         undo = null
+        head = null
         onWordChanged("")
     }
 
-    private fun finishWord(trailing: String) {
+    /**
+     * Finishes the word being typed and commits it with [trailing]. [apostrophe]: the word ends at
+     * this apostrophe, so its correction waits for what follows ([head]).
+     */
+    private fun finishWord(trailing: String, apostrophe: String? = null) {
+        val pending = head
+        head = null
         if (word.isEmpty()) {
+            // "dpgs' " -> "dogs' ": nothing after the apostrophe.
+            if (pending != null && finishContraction(pending, "", trailing)) return
             if (trailing.isNotEmpty()) target.commit(trailing)
             previousWords = emptyList()
             undo = null
             return
         }
         val typed = currentWord
+        if (pending != null && attached && finishContraction(pending, typed, trailing)) return
         // Acronyms and transliterations ("צה״ל", "צ׳רלי") are not in the dictionary: keep them as typed.
         val correctable = correctionEnabled && !attached && typed.none { it in HEBREW_MARKS }
         val context = if (correctable) contextWord() else null
@@ -245,7 +265,9 @@ class AutocorrectSession(
         val started = System.nanoTime()
         val result = c?.correct(typed, context, touched)
         val correctMs = (System.nanoTime() - started) / NANOS_PER_MS
-        val auto = result?.autoCorrection?.takeIf { autoCorrectEnabled }
+        val suggested = result?.autoCorrection?.takeIf { autoCorrectEnabled }
+        if (apostrophe != null && suggested != null) head = Head(typed, suggested, apostrophe)
+        val auto = suggested?.takeIf { apostrophe == null }
         val out = auto ?: typed
         trace("word", listOf(
             "typed" to typed,
@@ -263,6 +285,30 @@ class AutocorrectSession(
         if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched))
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
         previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
+    }
+
+    /**
+     * The word after an apostrophe is finished: when it is a contraction ending ("m", "ve", "ll") or
+     * nothing ("dogs'"), the word before the apostrophe gets its waiting correction ("o'm" -> "i'm").
+     * A longer [rest] is a word of its own ("o'clock"), and both parts stay as typed.
+     */
+    private fun finishContraction(head: Head, rest: String, trailing: String): Boolean {
+        if (rest.length > CONTRACTION_END_MAX) return false
+        val typed = head.typed + head.apostrophe + rest
+        if (target.textBefore(typed.length)?.toString() != typed) return false
+        val fixed = head.corrected + head.apostrophe + rest
+        word.setLength(0)
+        touches.clear()
+        onWordChanged("")
+        target.setComposing("")
+        target.deleteBefore(head.typed.length + head.apostrophe.length)
+        target.commit(fixed + trailing)
+        trace("contraction", listOf("typed" to typed, "committed" to fixed))
+        // Replaces the head's journal entry, which recorded it as typed.
+        onCommitted(CommittedWord(head.typed, head.corrected, corrected = true, touches = null, replaces = 1))
+        undo = Undo(fixed + trailing, typed, learnWord = head.typed)
+        previousWords = emptyList()
+        return true
     }
 
     /**
@@ -302,7 +348,10 @@ class AutocorrectSession(
         private const val NANOS_PER_MS = 1_000_000L
         /** At most this many tokens are joined into one word. */
         private const val MAX_MERGED = 3
-        private const val APOSTROPHE = '\''
+        /** The typewriter apostrophe and the typographic one. */
+        private const val APOSTROPHES = "'’"
+        /** The longest contraction ending: "m", "s", "t", "d", "re", "ve", "ll". */
+        private const val CONTRACTION_END_MAX = 2
         /** Hebrew geresh and gershayim: part of a word, like a letter. */
         const val HEBREW_MARKS = "׳״"
         /** Punctuation that sticks to the word before it. */
