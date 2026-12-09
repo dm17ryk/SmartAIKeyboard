@@ -37,7 +37,7 @@ object DebugSync {
     fun onKeyboardHidden(context: Context) {
         val app = context.applicationContext
         val prefs = DebugPrefs(app)
-        if (prefs.token.isEmpty()) return
+        if (!prefs.hasToken) return
         val now = System.currentTimeMillis()
         if (prefs.enabled && now - prefs.lastUploadAt > UPLOAD_EVERY_MS) {
             prefs.lastUploadAt = now

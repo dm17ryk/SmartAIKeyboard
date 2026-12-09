@@ -12,6 +12,7 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 
 /**
@@ -21,10 +22,11 @@ import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 fun debugPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val prefs = DebugPrefs(ctx)
+    // The field is never filled with the saved token: its hint shows only the last characters.
+    fun tokenHint(saved: String) = if (saved.isEmpty()) "GitHub token" else "Saved ${TokenStore.masked(saved)}; type a new one to replace it"
     val token = EditText(ctx).apply {
-        hint = "GitHub token"
+        hint = tokenHint(prefs.token)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        setText(prefs.token)
     }
     val status = TextView(ctx).apply {
         text = prefs.status
@@ -42,10 +44,23 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.row(
-            ctx.button("Save token") { prefs.token = token.text.toString(); show("Token saved") },
-            ctx.button("Send logs") { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } },
+            ctx.button("Save token") {
+                val typed = token.text.toString().trim()
+                when {
+                    typed.isEmpty() -> show("Type a token first")
+                    prefs.saveToken(typed) -> { token.text.clear(); token.hint = tokenHint(typed); show("Token saved") }
+                    else -> show("Could not save the token on this phone")
+                }
+            },
+            ctx.button("Delete token") {
+                prefs.saveToken("")
+                token.text.clear()
+                token.hint = tokenHint("")
+                show("Token deleted")
+            },
         ))
         addView(ctx.row(
+            ctx.button("Send logs") { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } },
             ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
         ))
         addView(status)
