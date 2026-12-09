@@ -93,6 +93,24 @@ class KeyboardThemeTest {
     }
 
     @Test
+    fun `every vintage skin is saved and loaded whole`() {
+        val vintage = Themes.ALL.filter { it.collection == "Vintage" }
+        for (t in vintage) {
+            val style = KeyboardStyle().withTheme(t)
+            assertEquals(t.id, style, KeyboardStyle.fromMap(style.toMap()))
+        }
+        // The metal of the rim tells the vintage themes apart: not one shared look.
+        assertTrue(vintage.map { it.metal }.toSet().size >= 4)
+    }
+
+    @Test
+    fun `a shape or case from a newer version falls back`() {
+        val style = KeyboardStyle.fromMap(mapOf(KeyboardStyle.SHAPE to "BUBBLE", KeyboardStyle.CASE to "MARBLE"))
+        assertEquals(KeyboardStyle().shape, style.shape)
+        assertEquals(KeyboardStyle().case, style.case)
+    }
+
+    @Test
     fun `the space bar follows the key strength unless it has its own`() {
         val keys = KeyboardStyle(hapticPct = 40, spaceHapticPct = 90)
         assertEquals(40, keys.keyHapticPct(isSpaceBar = false))

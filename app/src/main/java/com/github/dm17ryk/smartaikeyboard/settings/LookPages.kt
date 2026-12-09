@@ -62,12 +62,26 @@ fun keysPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val style = host.style
     val shapeGrid = ctx.column()
+    // Typewriter and Antique caps have a look of their own and carry the letter only: these two
+    // switches do nothing on them, so they are greyed out with a note while such a shape is chosen.
+    val mechanicalSwitch = ctx.switch("Realistic mechanical keycaps", style.mechanical) { host.update(host.style.copy(mechanical = it)) }
+    val mechanicalNote = ctx.note("Round keys have their own look; this applies to the other shapes.")
+    val hintsSwitch = ctx.switch("Symbols in the corner of keys", style.showHints) { host.update(host.style.copy(showHints = it)) }
+    val hintsNote = ctx.note("Round keys show the letter only; the symbol is still on a long press.")
+    fun showRoundCaps(s: KeyboardStyle) {
+        val round = s.shape.rimmed
+        mechanicalSwitch.isEnabled = !round
+        hintsSwitch.isEnabled = !round
+        mechanicalNote.visibility = if (round) View.VISIBLE else View.GONE
+        hintsNote.visibility = if (round) View.VISIBLE else View.GONE
+    }
     val root = ctx.column {
         addView(ctx.section("Key shape"))
         addView(shapeGrid)
 
         addView(ctx.section("Realism"))
-        addView(ctx.switch("Realistic mechanical keycaps", style.mechanical) { host.update(host.style.copy(mechanical = it)) })
+        addView(mechanicalSwitch)
+        addView(mechanicalNote)
         addView(ctx.subheading("Keyboard case"))
         addView(ctx.choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { host.update(host.style.copy(case = KeyboardCase.entries[it])) })
 
@@ -84,7 +98,8 @@ fun keysPage(host: SettingsHost): PageContent {
         addView(ctx.section("Legends"))
         addView(ctx.subheading("Font"))
         addView(ctx.choiceRow(LegendFont.entries.map { it.title }, style.font.ordinal) { host.update(host.style.copy(font = LegendFont.entries[it])) })
-        addView(ctx.switch("Symbols in the corner of keys", style.showHints) { host.update(host.style.copy(showHints = it)) })
+        addView(hintsSwitch)
+        addView(hintsNote)
         addView(ctx.switch("Capital letters on keys", style.uppercaseLegends) { host.update(host.style.copy(uppercaseLegends = it)) })
     }
     fun renderShapes(s: KeyboardStyle) {
@@ -92,11 +107,13 @@ fun keysPage(host: SettingsHost): PageContent {
         shapeGrid.addView(ctx.twoColumns(KeyShape.entries.map { ctx.shapeCard(it, s, host) }))
     }
     renderShapes(style)
+    showRoundCaps(style)
     var drawn = style
     return PageContent(root) { s ->
         // The cards are drawn in the theme, shape and keycap style: redraw only when those change.
         val changed = s.theme != drawn.theme || s.shape != drawn.shape || s.accentKeys != drawn.accentKeys || s.mechanical != drawn.mechanical
         if (changed) renderShapes(s)
+        showRoundCaps(s)
         drawn = s
     }
 }

@@ -98,7 +98,10 @@ class CaseDrawable(
         paint.shader = null
 
         canvas.save()
-        canvas.clipRect(rect)
+        // Clip to the rounded board, so the grain does not spill into its corners.
+        grain.reset()
+        grain.addRoundRect(rect, corner, corner, Path.Direction.CW)
+        canvas.clipPath(grain)
         paint.style = Paint.Style.STROKE
         val step = 6f * density
         var y0 = rect.top

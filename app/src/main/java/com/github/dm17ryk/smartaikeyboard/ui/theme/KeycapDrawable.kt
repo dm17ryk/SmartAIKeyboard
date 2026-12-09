@@ -5,6 +5,7 @@ import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -16,6 +17,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -76,7 +78,15 @@ class KeycapDrawable(
     private val body = RectF()
     private val bodyPath = Path()
     private val wallShape = Path()
-    private var shaderKey: Any? = null
+
+    // The face overlay (see surfaceShader), built for one face size and moved with the press by a matrix.
+    private var surface: Shader? = null
+    private var surfaceLeft = Float.NaN
+    private var surfaceW = 0f
+    private var surfaceH = 0f
+    private var surfaceTop = 0f
+    private val surfaceBase = Matrix()
+    private val surfaceMatrix = Matrix()
 
     private val depth get() = shape.depthDp * density
     private val inset get() = shape.insetDp * density
@@ -150,9 +160,17 @@ class KeycapDrawable(
     private var foot = 0f
     private val metalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var wallShader: Shader? = null
-    private var wallKey: Any? = null
+    private var wallLeft = Float.NaN
+    private var wallW = 0f
     private var rimShader: Shader? = null
-    private var rimKey: Any? = null
+    private var rimLeft = Float.NaN
+    private var rimW = 0f
+    private var rimH = 0f
+    /** Where the cap's top was when [rimShader] was built: the shader follows the press by a matrix. */
+    private var rimTop = 0f
+    private val rimMatrix = Matrix()
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var haloRgb = -1
 
     /** Lays out [cap] (the outside of the rim), [face] (the top inside the rim) and [foot] for the current press. */
     private fun typewriterGeometry() {
@@ -165,7 +183,8 @@ class KeycapDrawable(
         val sink = depth * TYPE_TRAVEL * press.coerceAtLeast(-0.3f)
         cap.set(b.exactCenterX() - width / 2f, top + sink, b.exactCenterX() + width / 2f, top + sink + d)
         foot = top + d + depth
-        val rim = max(RIM_MIN_DP * density, d * RIM_SHARE)
+        // At most 30% of the cap, so a very small key (e.g. while the keyboard collapses) keeps a face.
+        val rim = min(max(RIM_MIN_DP * density, d * RIM_SHARE), d * 0.3f)
         face.set(cap)
         face.inset(rim, rim)
     }
@@ -182,14 +201,16 @@ class KeycapDrawable(
 
         fill.shader = null
         fill.color = ColorUtils.setAlphaComponent(0xFF000000.toInt(), ((if (darkTheme) 0x88 else 0x44) * (1f - p * 0.4f)).toInt())
-        rect.set(cap.left + density, cap.centerY(), cap.right - density, foot + SHADOW_DP * density)
+        // The shadow and the wall start at the cap's top, so they are at least as tall as the cap and
+        // their bottom corners are the same half circle as the cap's (a shorter rect would get its radii scaled down).
+        rect.set(cap.left + density, cap.top, cap.right - density, foot + SHADOW_DP * density)
         canvas.drawRoundRect(rect, r, r, fill)
 
         // The wall: a cylinder lit from the upper left, so the shine runs down its left third.
-        rect.set(cap.left, cap.centerY(), cap.right, foot)
-        val wKey = cap.left to cap.width()
-        if (wKey != wallKey) {
-            wallKey = wKey
+        rect.set(cap.left, cap.top, cap.right, foot)
+        if (moved(cap.left, wallLeft) || moved(cap.width(), wallW)) {
+            wallLeft = cap.left
+            wallW = cap.width()
             // Three stops at most: gradients with more stops crashed the Android emulator's renderer
             // when the keyboard started (cold) with these keys.
             wallShader = LinearGradient(cap.left, 0f, cap.right, 0f,
@@ -199,13 +220,18 @@ class KeycapDrawable(
         canvas.drawRoundRect(rect, r, r, metalPaint)
 
         // The rim: polished metal catching the light on its upper-left edge.
-        val rKey = Triple(cap.left, cap.top, cap.width())
-        if (rKey != rimKey) {
-            rimKey = rKey
-            rimShader = LinearGradient(cap.left, cap.top, cap.left + r, cap.bottom,
-                intArrayOf(metal.light, metal.mid, metal.dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        }
-        metalPaint.shader = rimShader
+        val rim = rimShader.takeUnless { moved(cap.left, rimLeft) || moved(cap.width(), rimW) || moved(cap.height(), rimH) }
+            ?: LinearGradient(cap.left, cap.top, cap.left + r, cap.bottom,
+                intArrayOf(metal.light, metal.mid, metal.dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).also {
+                rimShader = it
+                rimLeft = cap.left
+                rimW = cap.width()
+                rimH = cap.height()
+                rimTop = cap.top
+            }
+        rimMatrix.setTranslate(0f, cap.top - rimTop)
+        rim.setLocalMatrix(rimMatrix)
+        metalPaint.shader = rim
         canvas.drawRoundRect(cap, r, r, metalPaint)
 
         val fr = radius(face)
@@ -226,16 +252,27 @@ class KeycapDrawable(
         val a = light ushr 24
         if (a == 0) return
         val rgb = light and 0x00FFFFFF
+        if (rgb != haloRgb) {
+            // A unit circle at full strength, built once per colour; the paint's alpha carries the intensity
+            // and the canvas scales it to the key on each draw.
+            haloRgb = rgb
+            haloPaint.shader = RadialGradient(0f, 0f, 1f,
+                intArrayOf(rgb or (0xCC shl 24), rgb or (0x59 shl 24), rgb),
+                floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        }
+        haloPaint.alpha = a
+        val b = bounds
         val cx = cap.centerX()
         val cy = (cap.centerY() + foot) / 2f
-        val reach = r * HALO_REACH
+        // A glow stretched to the key's width (pills get an oval one), kept inside the key's own cell:
+        // past it, the keyboard would cut the glow off in a straight line.
+        val rx = min(cap.width() / 2f + r * (HALO_REACH - 1f), min(cx - b.left, b.right - cx))
+        val ry = min(r * HALO_REACH, min(cy - b.top, b.bottom - cy))
+        if (rx <= 0f || ry <= 0f) return
         canvas.save()
-        // A round glow stretched to the key's width, so pills get an oval one.
-        canvas.scale((cap.width() / 2f + r * (HALO_REACH - 1f)) / reach, 1f, cx, cy)
-        glow.shader = RadialGradient(cx, cy, reach,
-            intArrayOf(rgb or ((a * 0.8f).toInt() shl 24), rgb or ((a * 0.35f).toInt() shl 24), rgb),
-            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, reach, glow)
+        canvas.translate(cx, cy)
+        canvas.scale(rx, ry)
+        canvas.drawCircle(0f, 0f, 1f, haloPaint)
         canvas.restore()
     }
 
@@ -367,7 +404,6 @@ class KeycapDrawable(
             shade.shader = LinearGradient(face.left, face.top, face.centerX(), face.centerY(),
                 ColorUtils.setAlphaComponent(palette.side, (0x60 * press).toInt()), 0, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(face, r, r, shade)
-            shaderKey = null
         }
         drawLight(canvas, r)
         drawLed(canvas)
@@ -375,19 +411,41 @@ class KeycapDrawable(
 
     private fun radius(r: RectF) = shape.cornerRatio * min(r.width(), r.height())
 
-    /** A translucent overlay over the face, cached per face size. */
+    /**
+     * A translucent overlay over the face. It is built once per face size; a press only moves the face,
+     * so the shader follows it with a translation instead of being rebuilt on every frame.
+     */
     private fun surfaceShader(): Shader? {
-        val key = Triple(face.width().toInt(), face.height().toInt(), face.top.toInt())
-        if (key == shaderKey) return shade.shader
-        shaderKey = key
+        if (moved(face.left, surfaceLeft) || moved(face.width(), surfaceW) || moved(face.height(), surfaceH)) {
+            surfaceLeft = face.left
+            surfaceW = face.width()
+            surfaceH = face.height()
+            surfaceTop = face.top
+            surfaceBase.reset()
+            surface = buildSurface()
+        }
+        val s = surface ?: return null
+        surfaceMatrix.set(surfaceBase)
+        surfaceMatrix.postTranslate(0f, face.top - surfaceTop)
+        s.setLocalMatrix(surfaceMatrix)
+        return s
+    }
+
+    /** True when a cached size no longer fits: more than half a pixel off (rounding during a press is not a change), or never set (NaN). */
+    private fun moved(now: Float, cached: Float) = !(abs(now - cached) < 0.5f)
+
+    private fun buildSurface(): Shader? {
         val dark = ColorUtils.setAlphaComponent(palette.side, 0x50)
         val clear = ColorUtils.setAlphaComponent(palette.top, 0)
         val light = 0x33FFFFFF
         return when (shape.surface) {
             Surface.FLAT, Surface.GLOSS -> null
-            Surface.GLASS ->
-                RadialGradient(face.centerX(), face.centerY(), max(face.width(), face.height()) * 0.55f,
+            Surface.GLASS -> {
+                // An ellipse fitted to the face, so a pill-shaped dome darkens all round its edge.
+                surfaceBase.setScale(1f, face.height() / face.width(), face.centerX(), face.centerY())
+                RadialGradient(face.centerX(), face.centerY(), face.width() * 0.55f,
                     intArrayOf(clear, clear, dark), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+            }
             Surface.CYLINDRICAL ->
                 LinearGradient(0f, face.top, 0f, face.bottom, intArrayOf(dark, clear, clear), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
             Surface.SPHERICAL ->
@@ -395,7 +453,7 @@ class KeycapDrawable(
                     intArrayOf(dark, clear), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
             Surface.CONVEX ->
                 LinearGradient(0f, face.top, 0f, face.bottom, intArrayOf(light, clear, dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        }.also { shade.shader = it }
+        }
     }
 
     private fun drawGloss(canvas: Canvas, r: Float) {
@@ -406,7 +464,9 @@ class KeycapDrawable(
     }
 
     override fun onBoundsChange(bounds: android.graphics.Rect) {
-        shaderKey = null
+        surfaceLeft = Float.NaN
+        wallLeft = Float.NaN
+        rimLeft = Float.NaN
         reportFace()
     }
 
@@ -464,7 +524,6 @@ class KeycapDrawable(
             }
             addUpdateListener {
                 press = it.animatedValue as Float
-                shaderKey = null
                 reportFace()
                 invalidateSelf()
             }
