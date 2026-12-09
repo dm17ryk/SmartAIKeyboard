@@ -444,10 +444,14 @@ class DynamicKeyboardView(
         }
         val labelForTap = { outputFor(k.label) }
         var touch: Touch? = null
+        // When this key went down. Not MotionEvent.downTime: with two fingers on two keys, the
+        // second key's events keep the downTime of the whole gesture, the first finger's press.
+        var pressedAt = 0L
 
         buttonBg.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    pressedAt = ev.eventTime
                     buttonBg.isPressed = true
                     val w = buttonBg.width.toFloat()
                     touch = if (w > 0f) Touch((ev.x - w / 2) / w, (ev.y - buttonBg.height / 2f) / w) else null
@@ -471,7 +475,7 @@ class DynamicKeyboardView(
                     } else {
                         val out = labelForTap()
                         consumeOneShot()
-                        onKey(KeyEvent(text = out, touch = touch, holdMs = ev.eventTime - ev.downTime))
+                        onKey(KeyEvent(text = out, touch = touch, holdMs = ev.eventTime - pressedAt))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
