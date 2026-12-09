@@ -130,6 +130,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        MainThreadWatch.update(false)
         mainHandler.removeCallbacks(snapshotRunnable)
         suggestionWorker.shutdownNow()
         correctors.shutdown()

@@ -58,6 +58,12 @@ class GapFrame(
         return handled || action != MotionEvent.ACTION_DOWN
     }
 
+    /** A keyboard rebuilt mid-press: the next press starts clean. */
+    override fun onDetachedFromWindow() {
+        forwarding = false
+        super.onDetachedFromWindow()
+    }
+
     companion object {
         /** How far [pos] must move to land on the key spanning [start] until [end] (0 when it is on it). */
         fun shift(pos: Float, start: Int, end: Int): Float = when {
