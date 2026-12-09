@@ -28,7 +28,7 @@ class DebugPrefs(context: Context) {
     /** Whether a token is saved; does not decrypt it, so it is cheap on the main thread. */
     val hasToken: Boolean get() = tokenStore.isSaved()
 
-    /** Saves the token encrypted, or deletes it when blank; false if it could not be encrypted. */
+    /** Saves the token encrypted, or deletes it when blank; false if it could not be encrypted or stored. Off the main thread only. */
     fun saveToken(value: String): Boolean = tokenStore.write(value)
 
     var lastUploadAt: Long
