@@ -56,13 +56,13 @@ class DynamicKeyboardView(
     private val lights = KeyLightAnimator()
 
     /** A keycap; unless [lit] is false it is registered for lights here (letters register with their label). */
-    private fun keycap(palette: KeyPalette, lit: Boolean = true) = KeycapDrawable(
+    private fun keycap(palette: KeyPalette, lit: Boolean = true, isSpaceBar: Boolean = false) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
         KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical,
     ).also { cap ->
         if (lit) lights.register(cap, palette)
-        // Every key vibrates on its own press and release, by its own size.
-        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width()) }
+        // Every key vibrates on its own press and release, by its own size; the space bar may have its own strength.
+        cap.onPressChange = { down -> if (vibrates()) haptics.key(down, cap.bounds.width(), style.keyHapticPct(isSpaceBar)) }
     }
 
     private val haptics = KeyHaptics(context)
@@ -535,7 +535,8 @@ class DynamicKeyboardView(
             override fun run() {
                 if (!isDown) return
                 repeated = true
-                if (vibrates()) haptics.tick(); onKey(KeyEvent(special = SpecialKey.DELETE))
+                if (vibrates() && style.deleteTicks) haptics.tick()
+                onKey(KeyEvent(special = SpecialKey.DELETE))
                 handler.postDelayed(this, repeatDelay)
             }
         }
@@ -549,7 +550,10 @@ class DynamicKeyboardView(
                     val pulled = downX - ev.rawX
                     val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
                     if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
-                    if (now != words) { words = now; if (vibrates()) haptics.tick() }
+                    if (now != words) {
+                        words = now
+                        if (vibrates() && style.deleteTicks) haptics.tick()
+                    }
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
@@ -570,7 +574,7 @@ class DynamicKeyboardView(
         spaceBar = null
         spaceBar = SpaceBarView(context).also {
             it.setLanguageName(langLabel)
-            it.applyKeycap(keycap(style.theme.letter), style.theme.letter.legend, style.theme.hint, legendSp(14f))
+            it.applyKeycap(keycap(style.theme.letter, isSpaceBar = true), style.theme.letter.legend, style.theme.hint, legendSp(14f))
         }
 
         val controller = SpaceSwipeController(
@@ -585,7 +589,12 @@ class DynamicKeyboardView(
                 }
             },
             onSendSpace = { onKey(KeyEvent(special = SpecialKey.SPACE)) },
-            feedback = { view, kind -> if (vibrates()) view.performHapticFeedback(kind) },
+            // Space bar gestures follow the space bar's strength; CLOCK_TICK is a cursor step, with its own switch.
+            feedback = { view, kind ->
+                if (vibrates() && style.spaceGestureVibrates(cursorStep = kind == HapticFeedbackConstants.CLOCK_TICK)) {
+                    view.performHapticFeedback(kind)
+                }
+            },
             onMoveCursor = if (style.spaceCursor) { steps ->
                 val key = if (steps < 0) SpecialKey.CURSOR_LEFT else SpecialKey.CURSOR_RIGHT
                 repeat(kotlin.math.abs(steps)) { onKey(KeyEvent(special = key)) }

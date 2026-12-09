@@ -4,6 +4,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,8 +65,50 @@ class KeyboardThemeTest {
             gapDp = 6, uppercaseLegends = true, showHints = false, keyPreview = false,
             accentKeys = true, glowLegends = true, lights = LightEffect.RIPPLE, lightPct = 55,
             autoCaps = false, doubleSpacePeriod = false, spaceCursor = false,
-            mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false)
+            mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false,
+            spaceHapticOwn = true, spaceHapticPct = 15, cursorTicks = false, deleteTicks = false)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+    }
+
+    @Test
+    fun `the space bar follows the key strength unless it has its own`() {
+        val keys = KeyboardStyle(hapticPct = 40, spaceHapticPct = 90)
+        assertEquals(40, keys.keyHapticPct(isSpaceBar = false))
+        assertEquals(40, keys.keyHapticPct(isSpaceBar = true))
+        val own = keys.copy(spaceHapticOwn = true)
+        assertEquals(40, own.keyHapticPct(isSpaceBar = false))
+        assertEquals(90, own.keyHapticPct(isSpaceBar = true))
+        assertEquals(0, own.copy(spaceHapticPct = 0).keyHapticPct(isSpaceBar = true))
+    }
+
+    @Test
+    fun `settings saved before the vibration options load with the old behaviour`() {
+        assertEquals(KeyboardStyle(), KeyboardStyle.fromMap(emptyMap()))
+        // What an older version saved: its own vibration settings, none of the new keys.
+        val loaded = KeyboardStyle.fromMap(mapOf(KeyboardStyle.HAPTIC to "35", KeyboardStyle.RELEASE_HAPTIC to "false"))
+        assertEquals(35, loaded.hapticPct)
+        assertEquals(false, loaded.releaseHaptic)
+        assertEquals(35, loaded.keyHapticPct(isSpaceBar = true))
+        assertEquals(false, loaded.spaceHapticOwn)
+        assertEquals(true, loaded.cursorTicks)
+        assertEquals(true, loaded.deleteTicks)
+    }
+
+    @Test
+    fun `space bar strength is clamped`() {
+        assertEquals(KeyboardStyle.HAPTIC_RANGE.last, KeyboardStyle.fromMap(mapOf(KeyboardStyle.SPACE_HAPTIC_PCT to "250")).spaceHapticPct)
+    }
+
+    @Test
+    fun `space bar gestures follow the space bar strength and the cursor switch`() {
+        val s = KeyboardStyle(hapticPct = 60)
+        assertTrue(s.spaceGestureVibrates(cursorStep = false))
+        assertTrue(s.spaceGestureVibrates(cursorStep = true))
+        assertFalse(s.copy(cursorTicks = false).spaceGestureVibrates(cursorStep = true))
+        assertTrue(s.copy(cursorTicks = false).spaceGestureVibrates(cursorStep = false))
+        val silentSpace = s.copy(spaceHapticOwn = true, spaceHapticPct = 0)
+        assertFalse(silentSpace.spaceGestureVibrates(cursorStep = false))
+        assertFalse(silentSpace.spaceGestureVibrates(cursorStep = true))
     }
 
     @Test
