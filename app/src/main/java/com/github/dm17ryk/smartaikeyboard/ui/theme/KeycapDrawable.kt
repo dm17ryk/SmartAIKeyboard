@@ -131,7 +131,7 @@ class KeycapDrawable(
      * The top surface of the key at rest, in the drawable's bounds: where legends and corner hints
      * belong so they never stick out over the edge of the keycap.
      */
-    fun restingFace(out: RectF) {
+    fun restingFace(out: RectF, keepToCurve: Boolean = true) {
         val saved = press
         press = 0f
         if (morph) {
@@ -147,9 +147,11 @@ class KeycapDrawable(
             face.set(b.left + inset, b.top + inset * 0.5f, b.right - inset, b.bottom - shadow - depth)
         }
         out.set(face)
-        if (shape.rimmed) {
-            // A round face: keep to the rectangle whose corners touch the curve, so a corner hint stays on it.
-            val k = face.height() / 2f * (1f - SQRT_HALF)
+        if (keepToCurve) {
+            // Rounded corners: keep to the rectangle whose corners touch the curve (the point at 45 degrees),
+            // so a corner hint stays on the key. On a pill or round key the rectangle's own corner is outside it.
+            val r = if (shape.rimmed) face.height() / 2f else radius(face)
+            val k = r * (1f - SQRT_HALF)
             out.inset(k, k)
         }
         press = saved

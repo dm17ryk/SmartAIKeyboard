@@ -52,6 +52,12 @@ enum class KeyShape(
     TYPEWRITER("Typewriter", 0.5f, 6f, 0f, Surface.CONVEX, rimmed = true),
     ANTIQUE("Antique", 0.5f, 5f, 0f, Surface.GLASS, rimmed = true);
 
+    /**
+     * Fully rounded ends (Pill, Round): no corner has room for a hint next to the letter,
+     * so the hint sits at the top, in the middle.
+     */
+    val hintOnTop: Boolean get() = !rimmed && cornerRatio >= 0.4f
+
     companion object {
         fun byName(name: String?): KeyShape = entries.firstOrNull { it.name == name } ?: CYLINDRICAL
     }

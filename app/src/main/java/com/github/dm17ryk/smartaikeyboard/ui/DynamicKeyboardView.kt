@@ -702,16 +702,26 @@ class DynamicKeyboardView(
 
     private val faceRect = android.graphics.RectF()
 
-    /** Puts a corner hint just inside the top-right of the keycap's face (a key [w] x [h] px). */
+    /**
+     * Puts a hint just inside the top-right of the keycap's face (a key [w] x [h] px), where the corner's
+     * curve allows; on fully rounded keys (see [KeyShape.hintOnTop]) at the top, in the middle.
+     */
     private fun placeInCorner(view: View, cap: KeycapDrawable, w: Int, h: Int) {
+        val onTop = style.shape.hintOnTop
         val b = cap.bounds
         val saved = android.graphics.Rect(b)
         b.set(0, 0, w, h) // a drawable gets its bounds only when drawn: measure the face for this size
-        cap.restingFace(faceRect)
+        cap.restingFace(faceRect, keepToCurve = !onTop)
         b.set(saved)
         val lp = view.layoutParams as FrameLayout.LayoutParams
         lp.topMargin = faceRect.top.toInt() + dp(CORNER_GAP_DP)
-        lp.rightMargin = (w - faceRect.right).toInt() + dp(CORNER_GAP_DP + 1)
+        if (onTop) {
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            lp.rightMargin = 0
+        } else {
+            lp.gravity = Gravity.TOP or Gravity.END
+            lp.rightMargin = (w - faceRect.right).toInt() + dp(CORNER_GAP_DP + 1)
+        }
         view.layoutParams = lp
     }
 
