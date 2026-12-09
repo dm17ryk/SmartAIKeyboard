@@ -12,6 +12,8 @@ object ClipChip {
     const val MAX_LABEL = 40
     /** Shown instead of text the copying app marked as sensitive (a password, a code). */
     const val HIDDEN = "••••••"
+    /** Only this many characters of a copy are looked at, so a huge copy costs no time on the main thread. */
+    const val SCAN_CHARS = 200
 
     /** Whether a copy made at [copiedAt] is still offered at [now] (both in ms). */
     fun isFresh(copiedAt: Long, now: Long): Boolean = now >= copiedAt && now - copiedAt < FRESH_MS
@@ -21,10 +23,15 @@ object ClipChip {
      * [HIDDEN] when it is [sensitive]; null when there is nothing worth pasting.
      */
     fun label(text: CharSequence?, sensitive: Boolean): String? {
-        val oneLine = text?.toString()?.trim()?.replace(WHITESPACE, " ") ?: return null
-        if (oneLine.isEmpty()) return null
+        if (text == null) return null
+        val head = text.subSequence(0, minOf(text.length, SCAN_CHARS)).toString()
+        val oneLine = head.trim().replace(WHITESPACE, " ")
+        if (oneLine.isEmpty()) return null // a copy of only spaces, or one that starts with 200 of them
         if (sensitive) return HIDDEN
-        return if (oneLine.length <= MAX_LABEL) oneLine else oneLine.take(MAX_LABEL - 1).trimEnd() + "…"
+        if (oneLine.length <= MAX_LABEL && head.length == text.length) return oneLine
+        var cut = minOf(oneLine.length, MAX_LABEL - 1)
+        if (cut > 0 && oneLine[cut - 1].isHighSurrogate()) cut-- // never split an emoji in half
+        return oneLine.take(cut).trimEnd() + "…"
     }
 
     private val WHITESPACE = Regex("\\s+")

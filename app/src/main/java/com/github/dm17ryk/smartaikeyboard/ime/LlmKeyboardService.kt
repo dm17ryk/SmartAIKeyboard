@@ -117,7 +117,6 @@ class LlmKeyboardService : InputMethodService() {
         session.onCommitted = { learner.onCommitted(it) }
         session.onUndone = { learner.onUndone(it) }
         requestCorrector()
-        clipboard?.addPrimaryClipChangedListener(clipListener)
         suggestionWorker.execute {
             val groups = try {
                 EmojiCatalog.load(this)
@@ -130,7 +129,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        clipboard?.removePrimaryClipChangedListener(clipListener)
+        watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
@@ -140,6 +139,7 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        watchClipboard(true)
     }
 
     override fun onWindowHidden() {
@@ -150,6 +150,7 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         dyn.pauseLights()
+        watchClipboard(false)
         super.onWindowHidden()
     }
 
@@ -174,41 +175,72 @@ class LlmKeyboardService : InputMethodService() {
     private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
     /** The text the clipboard chip pastes; null when the chip is hidden. */
     private var clipText: CharSequence? = null
-    /** When a copy was first seen, for phones whose clips carry no time (before Android 8). */
+    /**
+     * When a copy was first seen and a short key for it, for phones whose clips carry no time
+     * (before Android 8). The key is the length and the first characters, never the whole text.
+     */
     private var clipSeenAt = 0L
-    private var clipSeen: CharSequence? = null
+    private var clipSeenKey: String? = null
+    private var clipWatched = false
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClipChip() }
+
+    /** Listens for new copies only while the keyboard is on screen, so nothing is read while it is hidden. */
+    private fun watchClipboard(on: Boolean) {
+        if (on == clipWatched) return
+        clipWatched = on
+        if (on) clipboard?.addPrimaryClipChangedListener(clipListener)
+        else clipboard?.removePrimaryClipChangedListener(clipListener)
+    }
 
     /** Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). */
     private fun refreshClipChip() {
         val clip = try {
             clipboard?.primaryClip
-        } catch (e: SecurityException) {
-            null // not the active keyboard: no access
+        } catch (e: RuntimeException) {
+            null // not the active keyboard (SecurityException), or a clip too big to pass over
         }
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
         val now = System.currentTimeMillis()
-        if (text != null && text.toString() != clipSeen?.toString()) {
-            clipSeen = text
-            clipSeenAt = now
-        }
         val desc = clip?.description
-        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) desc.timestamp else clipSeenAt
-        // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators.
-        val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true
+        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+            desc.timestamp
+        } else {
+            val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
+            if (key != null && key != clipSeenKey) { clipSeenKey = key; clipSeenAt = now }
+            clipSeenAt
+        }
+        // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
+        // and private fields the chip is masked too, since copies from older apps carry no such mark.
+        val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
+            currentInputEditorInfo?.let { isPrivateField(it) } == true
         val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         toolbar?.showClip(label)
     }
 
     private fun pasteClip() {
+        refreshClipChip() // the copy may have changed or expired since the chip was drawn
         val text = clipText ?: return
-        refreshClipChip() // it may have expired since it was shown
-        if (clipText == null) return
+        val ic = currentInputConnection ?: return
         session.reset()
-        currentInputConnection?.commitText(text, 1)
+        ic.commitText(text, 1)
+        lastSpaceAt = 0L
         DebugLog.event("clip_paste", "chars" to text.length)
         updateAutoCaps()
+    }
+
+    /** Password fields, and fields that ask the keyboard not to learn (incognito tabs). */
+    private fun isPrivateField(info: EditorInfo): Boolean {
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+        val type = info.inputType
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
     }
 
     /** The action the Enter key performs in this editor, or IME_ACTION_NONE for a plain new line. */
