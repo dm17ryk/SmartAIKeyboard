@@ -201,9 +201,16 @@ class DynamicKeyboardView(
     private val locale: Locale = Locale.getDefault()
     private fun toUpper(s: String) = s.uppercase(locale)
     private fun toLower(s: String) = s.lowercase(locale)
-    private fun displayMain(text: String): String = if (isShiftActive() || style.uppercaseLegends) toUpper(text) else toLower(text)
+    /** Whether the shown page has letter case; symbol pages keep π, θ and µ as written. */
+    private var cased = true
+    private fun shifted(): Boolean = cased && isShiftActive()
+    private fun displayMain(text: String): String = when {
+        !cased -> text
+        shifted() || style.uppercaseLegends -> toUpper(text)
+        else -> toLower(text)
+    }
     private fun displayAlt(alt: String): String {
-        if (!isShiftActive()) return alt
+        if (!shifted()) return alt
         val cp = alt.codePointCount(0, alt.length)
         if (cp == 1) {
             val ch = alt.codePointAt(0)
@@ -212,7 +219,7 @@ class DynamicKeyboardView(
         }
         return alt
     }
-    private fun outputFor(base: String): String = if (isShiftActive()) toUpper(base) else base
+    private fun outputFor(base: String): String = if (shifted()) toUpper(base) else base
 
     // ---------- UI build ----------
     private var spaceBar: SpaceBarView? = null
@@ -228,6 +235,7 @@ class DynamicKeyboardView(
         specialTextButtons.clear()
         specialIconButtons.clear()
         spaceBar = null
+        cased = spec.cased
 
         applyCase(container)
         lights.reset(container)
