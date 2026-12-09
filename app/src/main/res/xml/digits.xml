@@ -1,15 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<keyboard name="Numbers">
+<!--
+  The first symbol page ("123"). Long press offers the related characters: digit forms, every
+  currency, dashes, quotes for every language. The corners stay clean (hint="false"); the pages
+  are busy enough without them. A value that starts with "@" or "?" is read as a resource
+  reference: write "\@" or "\?" instead.
+-->
+<keyboard name="Numbers" cased="false">
     <row>
-        <key l="1" lp="1 ¹ ½ ⅓ ¼ ⅛ ⅕" hint="false"/><key l="2" lp="2 ² ⅔ ⅖" hint="false"/><key l="3" lp="3 ³ ¾ ⅜ ⅗" hint="false"/><key l="4" lp="4 ⁴ ⅘" hint="false"/><key l="5" lp="5 ⁵ ⅚ ⅝" hint="false"/>
-        <key l="6" lp="6 ⁶" hint="false"/><key l="7" lp="7 ⁷ ⅞" hint="false"/><key l="8" lp="8 ⁸ ∞" hint="false"/><key l="9" lp="9 ⁹" hint="false"/><key l="0" lp="0 ⁰ ∅ ⁿ" hint="false"/>
+        <key l="1" lp="1 ¹ ₁ ½ ⅓ ¼ ⅕ ⅙ ⅛ ⅐ ⅑ ⅒ ①" hint="false"/>
+        <key l="2" lp="2 ² ₂ ⅔ ⅖ ②" hint="false"/>
+        <key l="3" lp="3 ³ ₃ ¾ ⅗ ⅜ ③" hint="false"/>
+        <key l="4" lp="4 ⁴ ₄ ⅘ ④" hint="false"/>
+        <key l="5" lp="5 ⁵ ₅ ⅚ ⅝ ⑤" hint="false"/>
+        <key l="6" lp="6 ⁶ ₆ ⑥" hint="false"/>
+        <key l="7" lp="7 ⁷ ₇ ⅞ ⑦" hint="false"/>
+        <key l="8" lp="8 ⁸ ₈ ∞ ⑧" hint="false"/>
+        <key l="9" lp="9 ⁹ ₉ ⑨" hint="false"/>
+        <key l="0" lp="0 ⁰ ₀ ⁿ ∅ ⓪" hint="false"/>
     </row>
     <row>
-        <key l="@"/><key l="#"/><key l="$" lp="€£¥₹"/><key l="&amp;"/>
-        <key l="_"/><key l="-"/><key l="("/><key l=")"/><key l="="/>
+        <key l="@" hint="false"/>
+        <key l="#" lp="# № ♯" hint="false"/>
+        <key l="$" lp="$ € £ ¥ ₽ ₪ ₹ ₩ ₺ ₴ ₸ ₱ ₿ ¢ ¤" hint="false"/>
+        <key l="_" lp="_ ‾ ‗" hint="false"/>
+        <key l="&amp;" lp="&amp; § ¶" hint="false"/>
+        <key l="-" lp="- – — − · ‐" hint="false"/>
+        <key l="+" lp="+ ± ∓ ⁺ ₊" hint="false"/>
+        <key l="(" lp="( [ { &lt; ⟨ ⁽ ₍" hint="false"/>
+        <key l=")" lp=") ] } &gt; ⟩ ⁾ ₎" hint="false"/>
+        <key l="/" lp="/ \\ | ⁄ ÷" hint="false"/>
     </row>
     <row>
-        <key l="." lp="…"/><key l=","/><key l=":" lp=";"/><key l="%"/>
-        <key l="'"/><key l="&quot;"/><key l="/"/><key l="!"/><key l="?"/>
+        <key l="*" lp="* † ‡ ★ ⁎ ×" hint="false"/>
+        <key l="&quot;" lp="&quot; “ ” „ ‟ « » ״" hint="false"/>
+        <key l="'" lp="' ‘ ’ ‚ ‛ ‹ › ´ ׳" hint="false"/>
+        <key l=":" lp=": ; … ⁝" hint="false"/>
+        <key l=";" lp="; :" hint="false"/>
+        <key l="!" lp="! ¡ ‼ ⁉" hint="false"/>
+        <key l="?" lp="\? ¿ ⁇ ⁈ ‽" hint="false"/>
+        <key l="%" lp="% ‰ ‱ ℅" hint="false"/>
     </row>
 </keyboard>
