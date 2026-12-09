@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.view.View
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
 // Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
@@ -10,9 +11,26 @@ fun vibrationPage(host: SettingsHost): PageContent {
     val root = ctx.column {
         addView(ctx.section("Vibration"))
         addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
-        addView(ctx.note("0% turns key vibration off. Bigger keys vibrate deeper, like a real switch."))
+        addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))
         addView(ctx.switch("Vibrate on key release too", style.releaseHaptic) { host.update(host.style.copy(releaseHaptic = it)) })
         addView(ctx.note("Press the keys below to feel it."))
+
+        addView(ctx.section("Space bar"))
+        val spaceSlider = ctx.slider("Space bar vibration", KeyboardStyle.HAPTIC_RANGE, style.spaceHapticPct, "%") {
+            host.update(host.style.copy(spaceHapticPct = it))
+        }.apply { visibility = if (style.spaceHapticOwn) View.VISIBLE else View.GONE }
+        addView(ctx.switch("Own strength for the space bar", style.spaceHapticOwn) {
+            spaceSlider.visibility = if (it) View.VISIBLE else View.GONE
+            host.update(host.style.copy(spaceHapticOwn = it))
+        })
+        addView(spaceSlider)
+        addView(ctx.note("Off: the space bar follows the key vibration above. 0% keeps the space bar silent."))
+
+        addView(ctx.section("Ticks"))
+        addView(ctx.switch("Tick while moving the cursor", style.cursorTicks) { host.update(host.style.copy(cursorTicks = it)) })
+        addView(ctx.note("Hold the space bar and slide: a light tick for each letter the cursor moves."))
+        addView(ctx.switch("Tick while deleting", style.deleteTicks) { host.update(host.style.copy(deleteTicks = it)) })
+        addView(ctx.note("Hold Delete, or slide left on it to delete words."))
     }
     return PageContent(root)
 }
