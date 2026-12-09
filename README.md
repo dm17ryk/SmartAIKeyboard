@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logos/typegrain-logo-dark-surface.svg">
-    <img src="docs/brand/logos/typegrain-logo-light-surface.svg" width="320" alt="Typegrain">
-  </picture>
+  <img src="docs/brand/social/typegrain-social-preview.png" width="100%" alt="Typegrain: autocorrect that learns on your phone">
 </p>
 
 # Typegrain
