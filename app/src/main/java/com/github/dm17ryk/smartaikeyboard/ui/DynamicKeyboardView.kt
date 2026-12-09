@@ -206,7 +206,7 @@ class DynamicKeyboardView(
     private fun shifted(): Boolean = cased && isShiftActive()
     private fun displayMain(text: String): String = when {
         !cased -> text
-        isShiftActive() || style.uppercaseLegends -> toUpper(text)
+        shifted() || style.uppercaseLegends -> toUpper(text)
         else -> toLower(text)
     }
     private fun displayAlt(alt: String): String {
