@@ -96,7 +96,11 @@ class TypingSimulatorTest {
         assertEquals(listOf("a", "big", "red", "dog"), TypingSimulator.align(ref, listOf("a", "big", "red", "dog")))
         assertEquals(listOf("a", "bgi", "red", "dog"), TypingSimulator.align(ref, listOf("a", "bgi", "red", "dog")))
         assertEquals(listOf("a", null, "red", "dog"), TypingSimulator.align(ref, listOf("a", "red", "dog")))
-        assertEquals(listOf("a", "big", "red", "dog"), TypingSimulator.align(ref, listOf("a", "big", "re", "d", "red", "dog")))
+        // Extra words stay with the word before them, so the result is not counted as right.
+        assertEquals(listOf("a", "big re d", "red", "dog"), TypingSimulator.align(ref, listOf("a", "big", "re", "d", "red", "dog")))
+        assertEquals(listOf("be a"), TypingSimulator.align(listOf("be"), listOf("be", "a")))
+        assertEquals(listOf("so be"), TypingSimulator.align(listOf("be"), listOf("so", "be")))
+        assertEquals(listOf("so a", "big"), TypingSimulator.align(listOf("a", "big"), listOf("so", "a", "big")))
     }
 
     private fun run(lang: String, profile: TypistProfile): Tally {

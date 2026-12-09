@@ -67,8 +67,12 @@ internal object TypingSimulator {
     }
 
     /**
-     * For each word of [reference], the word of [output] it lines up with in a word-level
-     * edit-distance alignment, or null when it was dropped.
+     * For each word of [reference], what [output] has in its place in a word-level edit-distance
+     * alignment: the word it lines up with, plus any extra output words inserted right after it
+     * (or before it, for the first word), joined by spaces. Null when it was dropped and nothing
+     * stands in its place.
+     *
+     * Extra words are kept so that a wrong split ("be" -> "be a") does not count as right.
      */
     fun align(reference: List<String>, output: List<String>): List<String?> {
         val n = reference.size
@@ -78,18 +82,24 @@ internal object TypingSimulator {
             val same = if (reference[i - 1] == output[j - 1]) 0 else 1
             d[i][j] = minOf(d[i - 1][j - 1] + same, d[i - 1][j] + 1, d[i][j - 1] + 1)
         }
-        val aligned = arrayOfNulls<String>(n)
+        val matched = arrayOfNulls<String>(n)
+        val extra = Array(n) { ArrayDeque<String>() }
+        val leading = ArrayDeque<String>()
         var i = n
         var j = m
-        while (i > 0 && j > 0) {
-            val same = if (reference[i - 1] == output[j - 1]) 0 else 1
-            when (d[i][j]) {
-                d[i - 1][j - 1] + same -> { aligned[i - 1] = output[j - 1]; i--; j-- }
-                d[i - 1][j] + 1 -> i--
-                else -> j--
+        while (j > 0) {
+            val same = if (i > 0 && reference[i - 1] == output[j - 1]) 0 else 1
+            when {
+                i == 0 -> { leading.addFirst(output[j - 1]); j-- }
+                d[i][j] == d[i - 1][j - 1] + same -> { matched[i - 1] = output[j - 1]; i--; j-- }
+                d[i][j] == d[i - 1][j] + 1 -> i--
+                else -> { extra[i - 1].addFirst(output[j - 1]); j-- }
             }
         }
-        return aligned.toList()
+        return List(n) { k ->
+            val before = if (k == 0) leading else emptyList()
+            (before + listOfNotNull(matched[k]) + extra[k]).joinToString(" ").ifEmpty { null }
+        }
     }
 
     fun words(text: String): List<String> = text.split(' ', '\n').filter { it.isNotEmpty() }
