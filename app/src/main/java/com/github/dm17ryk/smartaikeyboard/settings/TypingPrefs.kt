@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 
 /** How boldly the keyboard replaces what was typed. */
@@ -54,6 +55,16 @@ class TypingPrefs(context: Context) {
         get() = prefs.getString(KEY_FIXED_LANGUAGE, null)
         set(v) = prefs.edit().putString(KEY_FIXED_LANGUAGE, v).apply()
 
+    /** Keep a history of copied texts for the clipboard panel (#22). */
+    var clipboardHistory: Boolean
+        get() = prefs.getBoolean(KEY_CLIPBOARD, true)
+        set(v) = prefs.edit().putBoolean(KEY_CLIPBOARD, v).apply()
+
+    /** How long an unpinned copy stays in the clipboard history. */
+    var clipboardKeep: ClipKeep
+        get() = ClipKeep.byName(prefs.getString(KEY_CLIPBOARD_KEEP, null))
+        set(v) = prefs.edit().putString(KEY_CLIPBOARD_KEEP, v.name).apply()
+
     /**
      * When the saved words last changed in the settings (a word removed, everything forgotten;
      * epoch ms, 0 = never). The keyboard drops what it holds in memory and reloads when it changes.
@@ -73,5 +84,7 @@ class TypingPrefs(context: Context) {
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
         const val KEY_START_LANGUAGE = "start_language"
         const val KEY_FIXED_LANGUAGE = "fixed_language"
+        const val KEY_CLIPBOARD = "clipboard_history"
+        const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
     }
 }

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
+import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,6 +27,8 @@ class BackupRulesTest {
         "sharedpref:${ModelStore.PREFS}.xml",
         // Which apps the user types in, with the language used in each (#147).
         "sharedpref:${AppLanguages.FILE}.xml",
+        // Copied texts (#22).
+        "file:${ClipStore.DIR}",
     )
 
     @Test

@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
@@ -78,6 +79,9 @@ class LlmKeyboardService : InputMethodService() {
     /** Every tool as a tile (#24); made the first time it opens. */
     private var toolsPanel: ToolsPanelView? = null
     private var toolsOpen = false
+    /** The clipboard history (#22); made the first time it opens. */
+    private var clipPanel: ClipboardPanelView? = null
+    private var clipOpen = false
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
     /** False in password and private fields: their text never goes to the model. */
@@ -186,6 +190,7 @@ class LlmKeyboardService : InputMethodService() {
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
         closeTools()
+        closeClipboard()
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -199,7 +204,7 @@ class LlmKeyboardService : InputMethodService() {
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard() }
         if (!restarting || noAi) closeStyle()
         toolbar?.setAiVisible(!noAi)
         if (toolsOpen) refreshToolsPanel()
@@ -281,6 +286,8 @@ class LlmKeyboardService : InputMethodService() {
         // and private fields the chip is masked too, since copies from older apps carry no such mark.
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
             currentInputEditorInfo?.let { isPrivateField(it) } == true
+        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one.
+        if (text != null && !sensitive) recordClip(text, copiedAt)
         val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         toolbar?.showClip(label)
@@ -376,6 +383,7 @@ class LlmKeyboardService : InputMethodService() {
         emojiPanel?.applyTheme(style.theme)
         stylePanel?.applyTheme(style.theme)
         toolsPanel?.applyTheme(style.theme)
+        clipPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -515,6 +523,8 @@ class LlmKeyboardService : InputMethodService() {
         styleOpen = false
         toolsPanel = null
         toolsOpen = false
+        clipPanel = null
+        clipOpen = false
         applyStyle(StylePrefs.load(this))
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
@@ -818,7 +828,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         // The toolbar takes the strip's place whenever there is no word to suggest for.
-        setToolbarShown(emojiOpen || styleOpen || toolsOpen || !session.correctionEnabled || word.isEmpty())
+        setToolbarShown(emojiOpen || styleOpen || toolsOpen || clipOpen || !session.correctionEnabled || word.isEmpty())
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
@@ -937,6 +947,7 @@ class LlmKeyboardService : InputMethodService() {
             stylePanel?.close()
         }
         toolsOpen = false
+        clipOpen = false
         markActive()
     }
 
@@ -945,6 +956,7 @@ class LlmKeyboardService : InputMethodService() {
         val tool = when {
             emojiOpen -> Tool.EMOJI
             styleOpen -> Tool.STYLE
+            clipOpen -> Tool.CLIPBOARD
             else -> null
         }
         toolbar?.setActive(tool, toolsOpen)
@@ -1005,6 +1017,7 @@ class LlmKeyboardService : InputMethodService() {
         when (tool) {
             Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
             Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
+            Tool.CLIPBOARD -> if (clipOpen) closeClipboard() else openClipboard()
             Tool.SETTINGS -> openSettings()
             Tool.LANGUAGE -> {
                 // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
@@ -1012,6 +1025,76 @@ class LlmKeyboardService : InputMethodService() {
                 showSuggestions(session.currentWord)
             }
         }
+    }
+
+    // ------------------------------------------------------------------ clipboard panel (#22)
+
+    /** Keeps a copy in the history, when the history is on; the open panel shows it at once. */
+    private fun recordClip(text: CharSequence, copiedAt: Long) {
+        if (!typingPrefs.clipboardHistory || text.length > ClipHistory.MAX_CHARS) return
+        if (ClipStore.record(this, text.toString(), copiedAt) && clipOpen) refreshClipPanel()
+    }
+
+    /** Shows the copied texts as cards in place of the keys. */
+    private fun openClipboard() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = clipPanel ?: ClipboardPanelView(this).also { p ->
+            p.onPaste = { item -> pasteFromHistory(item) }
+            p.onPin = { item -> changeClips { ClipHistory.togglePin(it, item.text) } }
+            p.onDelete = { item -> changeClips { ClipHistory.delete(it, item.text) } }
+            p.onClear = {
+                changeClips { ClipHistory.clear(it) }
+                p.showNote("Cleared. Pinned cards stay.")
+            }
+            p.onAbc = { closeClipboard() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            clipPanel = p
+        }
+        panel.showNote(ClipboardPanelView.HOW_TO)
+        showInPlaceOfKeys(panel)
+        clipOpen = true
+        refreshClipChip() // a copy made while the keyboard was away joins the history now
+        refreshClipPanel()
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeClipboard() {
+        if (!clipOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun changeClips(change: (List<ClipItem>) -> List<ClipItem>) {
+        ClipStore.update(this, change)
+        refreshClipPanel()
+    }
+
+    /** The cards: pinned ones first, then the copies that have not expired, newest first. */
+    private fun refreshClipPanel() {
+        val panel = clipPanel ?: return
+        if (!typingPrefs.clipboardHistory) {
+            panel.setItems(emptyList(), ClipboardPanelView.OFF)
+            return
+        }
+        val keep = typingPrefs.clipboardKeep.ms
+        val now = System.currentTimeMillis()
+        ClipStore.prune(this, now, keep) // expired copies leave the phone, not only the panel
+        panel.setItems(ClipHistory.visible(ClipStore.items(this), now, keep), ClipboardPanelView.EMPTY)
+    }
+
+    /** A tap on a card: its text goes into the field; the panel stays open for more. */
+    private fun pasteFromHistory(item: ClipItem) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        ic.commitText(item.text, 1)
+        lastSpaceAt = 0L
+        DebugLog.event("clip_history_paste", "chars" to item.text.length, "pinned" to item.pinned)
+        updateAutoCaps()
     }
 
     // ------------------------------------------------------------------ Translate & style panel

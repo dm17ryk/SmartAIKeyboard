@@ -3,6 +3,8 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
+import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
@@ -49,8 +51,29 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Hold space and slide to move the cursor", style.spaceCursor) { host.update(host.style.copy(spaceCursor = it)) })
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
         addStartLanguage(ctx)
+        addClipboard(ctx)
     }
     return PageContent(root)
+}
+
+/** The clipboard history (#22): on or off, and how long unpinned copies stay. */
+private fun LinearLayout.addClipboard(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val keeps = ClipKeep.entries
+    val keepRow = ctx.choiceRow(keeps.map { it.title }, prefs.clipboardKeep.ordinal) { i -> prefs.clipboardKeep = keeps[i] }
+        .apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
+    addView(ctx.section("Clipboard"))
+    addView(ctx.switch("Keep a clipboard history", prefs.clipboardHistory) { on ->
+        prefs.clipboardHistory = on
+        keepRow.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) ClipStore.forget(ctx) // turning it off erases what was kept, pinned items too
+    })
+    addView(keepRow)
+    addView(ctx.note(
+        "Copied texts show in the Clipboard tool for the time chosen above; pinned ones stay until you remove them. " +
+            "The history stays on the phone and is left out of backups. Copies marked as sensitive, such as passwords " +
+            "from a password manager, are never kept."
+    ))
 }
 
 /** Which language the keyboard opens in (#147): each app's own, the last used, or always one. */

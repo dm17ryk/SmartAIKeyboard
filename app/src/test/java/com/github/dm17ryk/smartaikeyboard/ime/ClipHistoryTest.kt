@@ -1,0 +1,99 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClipHistoryTest {
+    private val hour = 60L * 60 * 1000
+
+    @Test
+    fun `new copies come first`() {
+        val items = ClipHistory.add(ClipHistory.add(emptyList(), "one", 1000), "two", 2000)
+        assertEquals(listOf("two", "one"), ClipHistory.visible(items, 3000, hour).map { it.text })
+    }
+
+    @Test
+    fun `copying the same text again moves it to the top and keeps its pin`() {
+        var items = ClipHistory.add(emptyList(), "one", 1000)
+        items = ClipHistory.togglePin(items, "one")
+        items = ClipHistory.add(items, "two", 2000)
+        items = ClipHistory.add(items, "one", 3000)
+        assertEquals(2, items.size)
+        val one = items.first { it.text == "one" }
+        assertEquals(3000L, one.at)
+        assertTrue(one.pinned)
+    }
+
+    @Test
+    fun `blank and very long copies are not kept`() {
+        assertEquals(emptyList<ClipItem>(), ClipHistory.add(emptyList(), "  \n ", 1000))
+        val long = "x".repeat(ClipHistory.MAX_CHARS + 1)
+        assertEquals(emptyList<ClipItem>(), ClipHistory.add(emptyList(), long, 1000))
+    }
+
+    @Test
+    fun `pinned items stay at the top and never expire`() {
+        var items = ClipHistory.add(emptyList(), "old pinned", 0)
+        items = ClipHistory.togglePin(items, "old pinned")
+        items = ClipHistory.add(items, "old", 0)
+        items = ClipHistory.add(items, "new", 5 * hour)
+        val shown = ClipHistory.visible(items, 5 * hour + 1, hour).map { it.text }
+        assertEquals(listOf("old pinned", "new"), shown)
+    }
+
+    @Test
+    fun `unpinning puts an item back among the others by its time`() {
+        var items = ClipHistory.add(emptyList(), "a", 1000)
+        items = ClipHistory.add(items, "b", 2000)
+        items = ClipHistory.togglePin(items, "a")
+        assertEquals(listOf("a", "b"), ClipHistory.visible(items, 3000, hour).map { it.text })
+        items = ClipHistory.togglePin(items, "a")
+        assertEquals(listOf("b", "a"), ClipHistory.visible(items, 3000, hour).map { it.text })
+    }
+
+    @Test
+    fun `delete removes one item, clear removes all but the pinned`() {
+        var items = ClipHistory.add(emptyList(), "a", 1000)
+        items = ClipHistory.add(items, "b", 2000)
+        items = ClipHistory.add(items, "c", 3000)
+        items = ClipHistory.togglePin(items, "a")
+        assertEquals(listOf("a", "c"), ClipHistory.visible(ClipHistory.delete(items, "b"), 4000, hour).map { it.text })
+        assertEquals(listOf("a"), ClipHistory.clear(items).map { it.text })
+    }
+
+    @Test
+    fun `only the newest unpinned items are kept`() {
+        var items = emptyList<ClipItem>()
+        for (i in 0..ClipHistory.MAX_UNPINNED) items = ClipHistory.add(items, "t$i", i.toLong())
+        assertEquals(ClipHistory.MAX_UNPINNED, items.size)
+        assertTrue(items.none { it.text == "t0" })
+    }
+
+    @Test
+    fun `prune drops expired unpinned items`() {
+        var items = ClipHistory.add(emptyList(), "old", 0)
+        items = ClipHistory.add(items, "new", 2 * hour)
+        assertEquals(listOf("new"), ClipHistory.prune(items, 2 * hour + 1, hour).map { it.text })
+    }
+
+    @Test
+    fun `items survive saving with new lines, tabs and backslashes`() {
+        var items = ClipHistory.add(emptyList(), "line 1\nline 2\ttab \\ slash\r\n", 1000)
+        items = ClipHistory.add(items, "plain", 2000)
+        items = ClipHistory.togglePin(items, "plain")
+        assertEquals(items, ClipHistory.decode(ClipHistory.encode(items)))
+    }
+
+    @Test
+    fun `damaged lines are skipped when reading`() {
+        val text = "garbage\n1000\t1\tkept\nx\t0\tbad time\n"
+        assertEquals(listOf(ClipItem("kept", 1000, pinned = true)), ClipHistory.decode(text))
+    }
+
+    @Test
+    fun `keep times parse from their names`() {
+        assertEquals(ClipKeep.DEFAULT, ClipKeep.byName(null))
+        assertEquals(ClipKeep.HOURS_6, ClipKeep.byName("HOURS_6"))
+    }
+}

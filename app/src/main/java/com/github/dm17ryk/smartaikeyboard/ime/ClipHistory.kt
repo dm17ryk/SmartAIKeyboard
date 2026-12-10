@@ -1,0 +1,108 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+/** One copied text in the clipboard history (#22): when it was copied (epoch ms) and whether it is pinned. */
+data class ClipItem(val text: String, val at: Long, val pinned: Boolean = false)
+
+/** How long an unpinned copy stays in the clipboard history. Pinned copies stay until removed. */
+enum class ClipKeep(val title: String, val ms: Long) {
+    MIN_15("15 min", 15L * 60 * 1000),
+    HOUR_1("1 hour", 60L * 60 * 1000),
+    HOURS_6("6 hours", 6L * 60 * 60 * 1000);
+
+    companion object {
+        val DEFAULT = HOUR_1
+        fun byName(name: String?): ClipKeep = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
+/**
+ * The clipboard history's rules, pure so they can be tested: a list of [ClipItem]s in, a new list out.
+ * A text is kept once; copying it again moves it to the top. Pinned items stay at the top and never
+ * expire; the others expire after the chosen [ClipKeep] time, and only the newest [MAX_UNPINNED] are kept.
+ */
+object ClipHistory {
+    /** Unpinned copies kept at most; the oldest go first. */
+    const val MAX_UNPINNED = 30
+    /** Longer copies are left out of the history (the toolbar chip still offers them). */
+    const val MAX_CHARS = 20_000
+
+    fun add(items: List<ClipItem>, text: String, at: Long): List<ClipItem> {
+        if (text.isBlank() || text.length > MAX_CHARS) return items
+        val old = items.firstOrNull { it.text == text }
+        val rest = items.filter { it.text != text }
+        val added = listOf(ClipItem(text, at, old?.pinned == true)) + rest
+        val unpinned = added.filter { !it.pinned }.sortedByDescending { it.at }
+        if (unpinned.size <= MAX_UNPINNED) return added
+        val dropped = unpinned.drop(MAX_UNPINNED).toSet()
+        return added.filter { it !in dropped }
+    }
+
+    fun togglePin(items: List<ClipItem>, text: String): List<ClipItem> =
+        items.map { if (it.text == text) it.copy(pinned = !it.pinned) else it }
+
+    fun delete(items: List<ClipItem>, text: String): List<ClipItem> = items.filter { it.text != text }
+
+    /** The Clear button: everything that is not pinned goes. */
+    fun clear(items: List<ClipItem>): List<ClipItem> = items.filter { it.pinned }
+
+    /** Drops the unpinned items older than [keepMs] at [now]. */
+    fun prune(items: List<ClipItem>, now: Long, keepMs: Long): List<ClipItem> =
+        items.filter { it.pinned || now - it.at < keepMs }
+
+    /** What the panel shows: pinned items first, then the rest that have not expired, newest first in each. */
+    fun visible(items: List<ClipItem>, now: Long, keepMs: Long): List<ClipItem> {
+        val kept = prune(items, now, keepMs)
+        return kept.filter { it.pinned }.sortedByDescending { it.at } +
+            kept.filter { !it.pinned }.sortedByDescending { it.at }
+    }
+
+    /** One item per line: time, pin (1 or 0) and the text, separated by tabs; the text is escaped. */
+    fun encode(items: List<ClipItem>): String = buildString {
+        for (item in items) {
+            append(item.at).append('\t').append(if (item.pinned) '1' else '0').append('\t')
+            append(escape(item.text)).append('\n')
+        }
+    }
+
+    /** Reads what [encode] wrote; damaged lines are skipped. */
+    fun decode(saved: String): List<ClipItem> = saved.split('\n').mapNotNull { line ->
+        val parts = line.split('\t', limit = 3)
+        if (parts.size != 3) return@mapNotNull null
+        val at = parts[0].toLongOrNull() ?: return@mapNotNull null
+        val pinned = when (parts[1]) {
+            "1" -> true
+            "0" -> false
+            else -> return@mapNotNull null
+        }
+        ClipItem(unescape(parts[2]), at, pinned)
+    }
+
+    private fun escape(text: String): String = buildString(text.length) {
+        for (c in text) when (c) {
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> append(c)
+        }
+    }
+
+    private fun unescape(text: String): String = buildString(text.length) {
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '\\' && i + 1 < text.length) {
+                when (text[i + 1]) {
+                    'n' -> append('\n')
+                    'r' -> append('\r')
+                    't' -> append('\t')
+                    else -> append(text[i + 1])
+                }
+                i += 2
+            } else {
+                append(c)
+                i++
+            }
+        }
+    }
+}
