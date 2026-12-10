@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
 import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Backlight
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyLights
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
@@ -13,7 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.LightPress
 /**
  * Runs the key lights: every frame (about 30 per second) it asks [KeyLights] for the light under
  * each key and hands it to the key's [KeycapDrawable]; letter legends take on the light while staying
- * readable. It runs only while the keyboard is shown and the effect moves or a press still glows.
+ * readable, and stay dimmed when the backlight is down. It runs only while the keyboard is shown and the effect moves or a press still glows.
  */
 class KeyLightAnimator {
 
@@ -25,6 +26,8 @@ class KeyLightAnimator {
     var effect: LightEffect = LightEffect.NONE
     /** 0..1 scale of every light. */
     var brightness = 0.8f
+    /** The legend backlight (#161), applied to lit legends too; registered palettes hold the theme's own legend. */
+    var backlightPct = Backlight.NEUTRAL
 
     private var root: View? = null
     private val keys = mutableListOf<Lit>()
@@ -106,7 +109,7 @@ class KeyLightAnimator {
             val a = ((raw ushr 24) * brightness).toInt()
             val light = if (a == 0) 0 else (raw and 0x00FFFFFF) or (a shl 24)
             k.cap.light = light
-            k.label?.setTextColor(KeyLights.litLegend(k.palette, light))
+            k.label?.setTextColor(KeyLights.backlitLegend(k.palette, light, backlightPct))
         }
     }
 
@@ -130,7 +133,7 @@ class KeyLightAnimator {
     private fun clearLights() {
         for (k in keys) {
             k.cap.light = 0
-            k.label?.setTextColor(k.palette.legend)
+            k.label?.setTextColor(KeyLights.backlitLegend(k.palette, 0, backlightPct))
         }
     }
 

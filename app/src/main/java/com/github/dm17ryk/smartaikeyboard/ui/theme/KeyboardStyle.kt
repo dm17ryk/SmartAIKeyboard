@@ -60,6 +60,8 @@ data class KeyboardStyle(
     val widthPct: Int = 100,
     /** The keycaps snap onto bare switches when the keyboard opens (#49). */
     val entrance: Boolean = true,
+    /** How the keys are lit besides the effects: the legend backlight and more (#161). */
+    val lighting: LightingStyle = LightingStyle(),
 ) {
     /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */
     val shapeAdjustable: Boolean get() = !shape.rimmed
@@ -121,7 +123,7 @@ data class KeyboardStyle(
         DEPTH to depthPct.toString(),
         WIDTH to widthPct.toString(),
         ENTRANCE to entrance.toString(),
-    )
+    ) + lighting.toMap()
 
     /** Vibration strength for a key press: the space bar may have its own. */
     fun keyHapticPct(isSpaceBar: Boolean): Int = if (isSpaceBar && spaceHapticOwn) spaceHapticPct else hapticPct
@@ -219,6 +221,7 @@ data class KeyboardStyle(
                 depthPct = ownOr(DEPTH, DEPTH_RANGE),
                 widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
                 entrance = bool(ENTRANCE, d.entrance),
+                lighting = LightingStyle.fromMap(m),
             )
         }
 
