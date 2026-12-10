@@ -23,6 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Source
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.TypingEnd
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Use
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Why
+import com.github.dm17ryk.smartaikeyboard.translate.TranslatePrefs
 import com.github.dm17ryk.smartaikeyboard.translate.Translator
 import com.github.dm17ryk.smartaikeyboard.ui.TranslateInputBar
 import com.github.dm17ryk.smartaikeyboard.ui.TranslatePanelView
@@ -675,11 +676,11 @@ class TranslatePanelController(private val context: Context, private val host: H
         const val NO_RUN = -1
         /** The most languages the search line offers; Done shows them all. */
         const val MAX_MATCHES = 12
-        const val PREFS = "translate_panel"
+        const val PREFS = TranslatePrefs.NAME
         const val KEY_PAIR = "pair"
         const val KEY_RECENT = "recent"
         const val KEY_ENGINE = "engine"
-        const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_WIFI_ONLY = TranslatePrefs.KEY_WIFI_ONLY
         /** A magnifying glass: Detect. */
         const val DETECT_ICON = "🔍"
     }
