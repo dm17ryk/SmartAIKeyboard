@@ -55,6 +55,26 @@ class BackdropTest {
     }
 
     @Test
+    fun `background keys are plain glass, so the colors checked for contrast are the ones drawn`() {
+        // The keycap draws no shading or gloss over a glass face (KeyPalette.glass), whatever the
+        // key shape: the face and layered colors the contrast tests check are the final composite.
+        val themes = Backdrop.BUILT_IN.map(BackdropKeys::forBackdrop) +
+            listOf(0, 50, 85).map { BackdropKeys.forPhoto(0xFF808080.toInt(), it) }
+        for (t in themes) {
+            assertTrue("${t.id} letters", t.letter.glass)
+            assertTrue("${t.id} letters by position", t.letterAt(2, 0.5f).glass)
+            assertTrue("${t.id} function keys", t.function.glass)
+        }
+        // A gloss over the glass would have broken that: 45% white on the top half of the face.
+        val gloss = 0x73 / 255f
+        val dark = BackdropKeys.forBackdrop(Backdrop.EBONY)
+        val face = BackdropKeys.over(dark.letter.top or (0xFF shl 24), (dark.letter.top ushr 24) / 255f, 0xFF000000.toInt())
+        assertTrue(ThemeColors.contrast(dark.hint, BackdropKeys.over(0xFFFFFFFF.toInt(), gloss, face)) < ThemeColors.MIN_CONTRAST)
+        // Solid themes keep their shape's shading and gloss.
+        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) assertFalse("${t.id}", p.glass)
+    }
+
+    @Test
     fun `the keys let the background show through`() {
         for (b in Backdrop.BUILT_IN) {
             val alpha = (BackdropKeys.forBackdrop(b).letter.top ushr 24) / 255f

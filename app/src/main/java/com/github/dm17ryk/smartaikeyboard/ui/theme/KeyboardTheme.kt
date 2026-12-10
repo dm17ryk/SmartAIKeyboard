@@ -1,7 +1,13 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
-/** Colors of one kind of key: the top surface, the side (skirt) under it and the legend. */
-data class KeyPalette(val top: Int, val side: Int, val legend: Int) {
+/**
+ * Colors of one kind of key: the top surface, the side (skirt) under it and the legend.
+ *
+ * [glass] marks the see-through keys of a background (#163). Their legends are made readable on the
+ * glass over the background alone, so the keycap draws no shading or gloss over their face: a bright
+ * gloss or a dark rim on top could take that contrast away.
+ */
+data class KeyPalette(val top: Int, val side: Int, val legend: Int, val glass: Boolean = false) {
     /**
      * The face of a rimmed key (see [KeyShape.rimmed]), [darken] of the way toward the side (a press):
      * always solid. That face lies on the key's metal rim, not on the background, so the see-through

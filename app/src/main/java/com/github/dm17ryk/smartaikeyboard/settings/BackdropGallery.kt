@@ -9,6 +9,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Backdrop
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropGroup
@@ -163,7 +166,8 @@ internal class BackdropGallery(private val host: SettingsHost) {
     private fun renderPhotoControls(s: KeyboardStyle) {
         val version = BackdropPhoto.version(ctx)
         if (version == controlsFor) {
-            frame?.show(s.photoZoomPct, s.photoXPct, s.photoYPct)
+            // Key height, gaps and case change the keyboard's shape: the frame follows them too.
+            frame?.show(s.photoZoomPct, s.photoXPct, s.photoYPct, keyboardAspect(s))
             sliders[ZOOM]?.setSlider(s.photoZoomPct)
             sliders[DIM]?.setSlider(s.photoDimPct)
             sliders[BLUR]?.setSlider(s.photoBlurPct)
@@ -214,12 +218,15 @@ internal class BackdropGallery(private val host: SettingsHost) {
     }
 
     /**
-     * Width over height of the keyboard on this phone, about: the frame only shows which part of
-     * the photo the keys cover.
+     * Width over height of the area the keyboard draws the photo on (the keys, not the suggestion
+     * strip), from the style as the keyboard lays itself out, so the frame matches what it crops.
      */
     private fun keyboardAspect(s: KeyboardStyle): Float {
         val dm = ctx.resources.displayMetrics
-        return dm.widthPixels / (KEYBOARD_HEIGHT_DP * dm.density * s.heightPct / 100f)
+        // The keyboard keeps room for the navigation bar under its keys, and its background covers it.
+        val nav = ViewCompat.getRootWindowInsets(ctx.window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.density, nav)
     }
 
     /**
@@ -251,8 +258,6 @@ internal class BackdropGallery(private val host: SettingsHost) {
 
     private companion object {
         const val CARD_HEIGHT_DP = 92
-        /** About the height of the keys and the strip above them at 100% key height. */
-        const val KEYBOARD_HEIGHT_DP = 250
         /** The photo in the frame view: enough for a sharp picture across the screen. */
         const val FRAME_PHOTO_SIDE = 900
         const val ZOOM = "zoom"

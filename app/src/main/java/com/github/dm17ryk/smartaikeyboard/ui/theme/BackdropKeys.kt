@@ -116,13 +116,14 @@ object BackdropKeys {
     fun build(id: String, name: String, range: Range, accent: Int): KeyboardTheme {
         val g = bestGlass(range)
         val lightLegends = ThemeColors.luminance(g.legend) > 0.5
-        val letter = KeyPalette(withAlpha(g.top, g.alpha), withAlpha(g.side, g.alpha), g.legend)
+        // Glass: the keycap adds no shading or gloss, so what is checked here is what is drawn.
+        val letter = KeyPalette(withAlpha(g.top, g.alpha), withAlpha(g.side, g.alpha), g.legend, glass = true)
         // Function keys: the same glass a little thicker and deeper, so they stand apart from letters.
         val fnTop = if (lightLegends) ThemeColors.darken(g.top, 0.25f) else ThemeColors.mix(g.top, range.mean, 0.2f)
         val fnAlpha = (g.alpha + 0.15f).coerceAtMost(1f)
         val fnLegend = if (ThemeColors.contrast(g.legend, over(fnTop, fnAlpha, g.worst)) >= TARGET) g.legend
             else ThemeColors.legendOn(fnTop, g.legend)
-        val function = KeyPalette(withAlpha(fnTop, fnAlpha), withAlpha(ThemeColors.darken(fnTop, 0.3f), fnAlpha), fnLegend)
+        val function = KeyPalette(withAlpha(fnTop, fnAlpha), withAlpha(ThemeColors.darken(fnTop, 0.3f), fnAlpha), fnLegend, glass = true)
         val enter = ThemeColors.key(accent or BLACK)
         val popup = over(g.top, maxOf(g.alpha, 0.92f), range.mean)
         return KeyboardTheme(
