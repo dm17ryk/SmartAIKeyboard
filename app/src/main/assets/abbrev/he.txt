@@ -1,0 +1,28 @@
+# Known Hebrew abbreviations, one written form per line (see engine/Abbreviations.kt).
+# Hebrew has no capitals: an abbreviation is written with gershayim (״) before its last letter.
+# Typing it without the mark ("צהל") puts in the written form ("צה״ל") when the word ends,
+# also after an attached prefix ("בצהל" -> "בצה״ל").
+# " ?" marks a form that is also an ordinary word (עו״ד and עוד "more"): it is only suggested.
+
+צה״ל
+ארה״ב
+בע״מ
+מנכ״ל
+סמנכ״ל
+רמטכ״ל
+יו״ר
+ת״ז
+שב״כ
+מד״א
+תנ״ך
+ע״י
+אח״כ
+דו״ח ?
+עו״ד ?
+רו״ח ?
+חו״ל ?
+או״ם ?
+בי״ס ?
+ד״ר ?
+ת״א ?
+ז״ל ?

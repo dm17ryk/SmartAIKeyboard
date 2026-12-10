@@ -33,6 +33,7 @@ object Languages {
         config: Corrector.Config = Corrector.Config(),
         charModel: CharModel = CharModel.train(lexicon.words()),
         bigrams: BigramModel? = null,
+        abbreviations: Abbreviations = Abbreviations.EMPTY,
     ): Corrector = Corrector(
         lexicon = lexicon,
         geometry = KeyGeometry(letterRows),
@@ -41,5 +42,6 @@ object Languages {
         wordPrefixes = wordPrefixes(lang),
         isPlausibleSpelling = { isPlausibleSpelling(lang, it) },
         bigrams = bigrams,
+        abbreviations = abbreviations,
     )
 }

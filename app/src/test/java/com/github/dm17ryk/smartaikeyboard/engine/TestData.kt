@@ -42,10 +42,20 @@ object TestData {
             .use { BigramModel.load(it, lexicon(lang)) }
     }
 
-    fun corrector(lang: String, config: Corrector.Config = Corrector.Config(), withContext: Boolean = true): Corrector =
+    /** The app's abbreviation list of [lang] (assets/abbrev). */
+    fun abbreviations(lang: String): Abbreviations =
+        File(moduleDir, "src/main/assets/abbrev/$lang.txt").bufferedReader(Charsets.UTF_8).use { Abbreviations.load(it) }
+
+    fun corrector(
+        lang: String,
+        config: Corrector.Config = Corrector.Config(),
+        withContext: Boolean = true,
+        withAbbreviations: Boolean = false,
+    ): Corrector =
         Languages.buildCorrector(
             lang, lexicon(lang), letterRows(lang), config,
             charModels.getOrPut(lang) { CharModel.train(lexicon(lang).words()) },
             if (withContext) bigrams(lang) else null,
+            if (withAbbreviations) abbreviations(lang) else Abbreviations.EMPTY,
         )
 }
