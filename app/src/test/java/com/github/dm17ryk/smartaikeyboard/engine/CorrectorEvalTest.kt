@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.engine
 
 import java.io.File
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.github.dm17ryk.smartaikeyboard.engine.Typos.Op
@@ -58,16 +59,21 @@ class CorrectorEvalTest {
 
     /**
      * The same typos and rare words, each typed right after a word in another script (#195): an
-     * English word after a Russian one, a Russian or Hebrew word after an English one. There a
-     * correction needs [Corrector.Config.otherScriptLead], so fewer typos are fixed and fewer rare
-     * words changed; the report shows both.
+     * English word after a Russian one, a Russian or Hebrew word after an English one. An English
+     * correction there needs [Corrector.Config.otherScriptLead], so fewer typos are fixed and fewer
+     * rare words changed; the report shows both. A Russian or Hebrew word after an English term is
+     * an ordinary word of the text: its results must equal those with no word before.
      */
     @Test
     fun `after a word in another script`() {
-        val reports = OTHER_SCRIPT_BEFORE.map { (lang, previous) -> evaluate(lang, Corrector.Config(), verbose = true, previous = previous) }
-        for (r in reports) {
-            assertTrue("${r.lang}: fixed ${r.fixedPct}", r.fixedPct >= MIN_FIXED_OTHER_SCRIPT_PCT)
-            assertTrue("${r.lang}: harm ${r.harmPct}", r.harmPct <= MAX_HARM_OTHER_SCRIPT_PCT)
+        for ((lang, previous) in OTHER_SCRIPT_BEFORE) {
+            val r = evaluate(lang, Corrector.Config(), verbose = true, previous = previous)
+            if (lang == "en") {
+                assertTrue("${r.lang}: fixed ${r.fixedPct}", r.fixedPct >= MIN_FIXED_OTHER_SCRIPT_PCT)
+                assertTrue("${r.lang}: harm ${r.harmPct}", r.harmPct <= MAX_HARM_OTHER_SCRIPT_PCT)
+            } else {
+                assertEquals(evaluate(lang, Corrector.Config(), verbose = false), r)
+            }
         }
     }
 
@@ -157,9 +163,9 @@ class CorrectorEvalTest {
         // Regression guards, a few points around the tuned baseline (alpha 3, oov prior 4).
         const val MIN_FIXED_PCT = 45.0
         const val MAX_HARM_PCT = 20.0
-        // After a word in another script fewer typos are fixed by design (2026-12-10: en 52%, ru 65%,
-        // he 33%) and far fewer rare words changed (en 6.0%, ru 4.4%, he 2.6%).
-        const val MIN_FIXED_OTHER_SCRIPT_PCT = 25.0
+        // After a word in another script fewer English typos are fixed by design (2026-12-10: 52%)
+        // and far fewer rare words changed (6.0%).
+        const val MIN_FIXED_OTHER_SCRIPT_PCT = 40.0
         const val MAX_HARM_OTHER_SCRIPT_PCT = 10.0
         /** A word in another script for each language's typos to follow. */
         val OTHER_SCRIPT_BEFORE = listOf("en" to "про", "ru" to "about", "he" to "about")

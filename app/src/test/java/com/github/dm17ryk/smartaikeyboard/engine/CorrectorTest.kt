@@ -159,17 +159,25 @@ class CorrectorTest {
     }
 
     @Test
-    fun `the script of the word before is compared with the typed word`() {
-        assertTrue(Corrector.isOtherScript("про", "gpt"))
-        assertTrue(Corrector.isOtherScript("gpt", "про"))
-        assertTrue(Corrector.isOtherScript("שלום", "hi"))
-        assertTrue(Corrector.isOtherScript("Привет", "API"))
-        assertEquals(false, Corrector.isOtherScript("the", "gpt"))
-        assertEquals(false, Corrector.isOtherScript(BigramModel.START, "gpt"))
-        assertEquals(false, Corrector.isOtherScript(BigramModel.START, "привет"))
-        assertEquals(false, Corrector.isOtherScript(BigramModel.START, "שלום"))
-        assertEquals(false, Corrector.isOtherScript(null, "gpt"))
-        assertEquals(false, Corrector.isOtherScript("про", "123"))
+    fun `a russian word after an english term is corrected as usual`() {
+        // "вышел gpt 3 ...": the Russian word after the term is an ordinary word of the text.
+        assertEquals("привет", ru.correct("привкт", "gpt").autoCorrection)
+        assertEquals("пожалуйста", ru.correct("пожлуйста", "api").autoCorrection)
+    }
+
+    @Test
+    fun `only a latin word after another script counts as a script switch`() {
+        assertTrue(Corrector.isLatinAfterOtherScript("про", "gpt"))
+        assertTrue(Corrector.isLatinAfterOtherScript("שלום", "hi"))
+        assertTrue(Corrector.isLatinAfterOtherScript("Привет", "API"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("gpt", "про"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("hi", "שלום"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("the", "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(BigramModel.START, "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(BigramModel.START, "привет"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(null, "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("про", "123"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("123", "gpt"))
     }
 
     @Test

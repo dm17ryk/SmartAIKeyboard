@@ -77,12 +77,14 @@ class Corrector(
         val longWordLead: Double = 5.0,
         /**
          * Score lead over the next different candidate and over keeping the typed word that a
-         * correction needs when the word before is written in another script ("про gpt": Cyrillic,
-         * then Latin). Switching layouts for one word usually means a name or a term the dictionary
-         * may lack, not a typo (#195), so only a clear correction replaces it; the rest are offered.
-         * In the evals (CorrectorEvalTest, after a word in another script) 3 halves the rare words
-         * changed (en 14.1% -> 6.0%) and cuts wrong corrections to 0.6%, while 52% of English typos
-         * are still fixed (75% with no switch); 2 keeps 61% but changes 7.8%, 5 only 34%.
+         * correction of a Latin word needs when the word before is written in another script ("про
+         * gpt": Cyrillic, then Latin). A Latin word inside Russian or Hebrew text is usually a name
+         * or a term the dictionary may lack, not a typo (#195), so only a clear correction replaces
+         * it; the rest are offered. The other way round ("gpt вышел") the word is an ordinary word
+         * of the text and is corrected as usual. In the evals (CorrectorEvalTest, after a word in
+         * another script) 3 halves the rare words changed (en 14.1% -> 6.0%) and cuts wrong
+         * corrections to 0.6%, while 52% of English typos are still fixed (75% with no switch);
+         * 2 keeps 61% but changes 7.8%, 5 only 34%.
          */
         val otherScriptLead: Double = 3.0,
         /** Cost of an intended letter that was never registered. */
@@ -328,7 +330,7 @@ class Corrector(
         // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
-        val afterOtherScript = isOtherScript(previous, lower)
+        val afterOtherScript = isLatinAfterOtherScript(previous, lower)
         val auto = when {
             hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> hyphenated
             // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
@@ -399,7 +401,7 @@ class Corrector(
     /**
      * [truncated]: also accept a word one letter longer than [typed] that starts with it, for an
      * unknown word whose last letter was never registered ("можн" -> "можно").
-     * [afterOtherScript]: the word before is in another script; the correction needs
+     * [afterOtherScript]: a Latin word after a word in another script; the correction needs
      * [Config.otherScriptLead].
      */
     private fun pickAutoCorrection(
@@ -782,15 +784,14 @@ class Corrector(
         private fun spellingKey(word: String): String = word.lowercase().replace('ё', 'е')
 
         /**
-         * Whether [previous], the word before [typed], is written in another script: "про gpt"
-         * (Cyrillic, then Latin), "שלום hi". False at a sentence start ([BigramModel.START], whose
-         * "s" is no word) and when either has no letters.
+         * Whether [typed] is a Latin word after a word in another script: "про gpt" (Cyrillic, then
+         * Latin), "שלום hi". Not the other way round ("gpt вышел": a word of the text itself). False
+         * at a sentence start ([BigramModel.START], whose "s" is no word) and without letters.
          */
-        internal fun isOtherScript(previous: String?, typed: String): Boolean {
-            if (previous == BigramModel.START) return false
+        internal fun isLatinAfterOtherScript(previous: String?, typed: String): Boolean {
+            if (previous == BigramModel.START || scriptOf(typed) != Character.UnicodeScript.LATIN) return false
             val before = previous?.let(::scriptOf) ?: return false
-            val now = scriptOf(typed) ?: return false
-            return before != now
+            return before != Character.UnicodeScript.LATIN
         }
 
         /** The script of the first letter of [word] (Latin, Cyrillic, Hebrew, ...); null without letters. */
