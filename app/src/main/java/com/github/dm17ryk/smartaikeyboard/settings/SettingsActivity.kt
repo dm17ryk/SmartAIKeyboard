@@ -69,6 +69,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun onStop() {
         previewKeyboard.pauseLights()
+        previewKeyboard.finishEntrance()
         super.onStop()
     }
 
@@ -162,7 +163,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun setPreviewShown(wanted: Boolean) {
         val shown = wanted && previewFits()
         preview.visibility = if (shown) View.VISIBLE else View.GONE
-        if (shown) previewKeyboard.resumeLights() else previewKeyboard.pauseLights()
+        if (shown) {
+            previewKeyboard.resumeLights()
+        } else {
+            previewKeyboard.pauseLights()
+            previewKeyboard.finishEntrance() // a hidden keyboard plays no row snaps
+        }
     }
 
     private fun renderPreview() {
