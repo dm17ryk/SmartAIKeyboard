@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The phone pad (#146): digits and the dialer's * and #. "+" has its own key, with the separators
+  people write in numbers on its long press; 0 also offers "+" on a long press, as on a dialer.
+-->
+<keyboard name="Phone pad" cased="false">
+    <row>
+        <key l="1" hint="false"/>
+        <key l="2" hint="false"/>
+        <key l="3" hint="false"/>
+        <key l="" special="delete"/>
+    </row>
+    <row>
+        <key l="4" hint="false"/>
+        <key l="5" hint="false"/>
+        <key l="6" hint="false"/>
+        <key l="+" lp="+ - ( ) / . ,"/>
+    </row>
+    <row>
+        <key l="7" hint="false"/>
+        <key l="8" hint="false"/>
+        <key l="9" hint="false"/>
+        <key l="" special="enter"/>
+    </row>
+    <row>
+        <key l="ABC" special="abc"/>
+        <key l="*" lp="* ;" hint="false"/>
+        <key l="0" lp="0 +"/>
+        <key l="#" hint="false"/>
+    </row>
+</keyboard>

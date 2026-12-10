@@ -1,0 +1,279 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
+import com.github.dm17ryk.smartaikeyboard.engine.Touch
+
+/** A word the keyboard put into the editor. */
+data class CommittedWord(
+    /** What the user typed (several tokens joined by spaces for a merge). */
+    val typed: String,
+    /** What went into the editor. */
+    val committed: String,
+    /** The keyboard replaced [typed] on its own. */
+    val corrected: Boolean,
+    /** Where each letter of [typed] was touched, when known. */
+    val touches: List<Touch?>?,
+    /** The user chose [committed] from the suggestions. */
+    val picked: Boolean = false,
+    /** How many earlier words this one replaces (a merge of words split by accidental spaces). */
+    val replaces: Int = 0,
+)
+
+/**
+ * Learns from what the user finally sends. The keyboard keeps a journal of the words it put into
+ * the editor; when the text is final (the message was sent, the field closed) the journal is
+ * compared with the text, word by word:
+ * - words that stayed count as the user's words and word pairs, and their letters teach where the
+ *   user's finger lands on each key;
+ * - a word the user changed by hand to a close one is a typo of theirs ("тв" -> "ты"): remembered,
+ *   and it also tells whether auto-correction should have acted (bolder) or should not have (gentler);
+ * - an unknown word kept as typed several times joins the user's dictionary.
+ * Pure Kotlin: the service feeds it the field text; tests feed it strings.
+ */
+class FinalEditLearner(private val corrector: () -> Corrector?) {
+
+    /** False in private fields: nothing is journaled or learned. */
+    var enabled: Boolean = true
+        set(value) { field = value; if (!value) journal.clear() }
+
+    /** Receives what was learned (debug mode): an event name and its fields. */
+    var trace: (event: String, fields: List<Pair<String, Any?>>) -> Unit = { _, _ -> }
+
+    /** Called with each model that changed, to save it. */
+    var onModelChanged: (PersonalModel) -> Unit = {}
+
+    /**
+     * A journaled word with the model of its language. Only the model is kept, not the corrector:
+     * a corrector holds a whole dictionary, and a language switch builds a new one.
+     */
+    private class Entry(val word: CommittedWord, val model: PersonalModel)
+
+    private val journal = ArrayList<Entry>()
+
+    val pending: Int get() = journal.size
+
+    fun onCommitted(w: CommittedWord) {
+        if (!enabled) return
+        val model = corrector()?.personal ?: return
+        repeat(minOf(w.replaces, journal.size)) { journal.removeAt(journal.lastIndex) }
+        journal += Entry(w, model)
+        if (w.picked && w.typed.lowercase() != w.committed.lowercase() && !w.committed.contains(' ')) {
+            model.learnFix(w.typed.lowercase(), w.committed.lowercase())
+        }
+        if (journal.size > MAX_JOURNAL) journal.removeAt(0)
+    }
+
+    /** The last auto-correction was undone right away: the editor now has what was typed. */
+    fun onUndone(restored: String) {
+        if (!enabled) return
+        val last = journal.removeLastOrNull() ?: return
+        last.model.learnRejectedCorrection(last.word.typed.lowercase(), last.word.committed.lowercase())
+        restored.split(' ').filter { it.isNotEmpty() }.forEach { token ->
+            journal += Entry(CommittedWord(token, token, corrected = false, touches = null), last.model)
+        }
+        trace("learn_undo", listOf("restored" to restored))
+    }
+
+    /**
+     * The text is final: learn from how it differs from the journal, then forget the journal.
+     * [finalText] null means it could not be read; the journal is dropped without learning.
+     */
+    fun finish(finalText: String?) {
+        if (journal.isEmpty()) return
+        val entries = journal.toList()
+        journal.clear()
+        if (!enabled || finalText == null) return
+        val changed = LinkedHashSet<PersonalModel>()
+
+        val typedTokens = ArrayList<Pair<String, Entry>>() // (committed token, its entry)
+        for (e in entries) tokens(e.word.committed).forEach { typedTokens += it to e }
+        val finalWithContext = tokensWithContext(finalText, last = MAX_FINAL_TOKENS)
+        val finalTokens = finalWithContext.map { it.first }
+        if (typedTokens.isEmpty() || finalTokens.isEmpty()) return
+        /** The context the keyboard asks the corrector with when this word is typed. */
+        fun previousOf(fi: Int): String? = finalWithContext[fi].second
+
+        val matches = align(typedTokens.map { it.first }, finalTokens)
+        for ((ti, fi) in matches) {
+            val entry = typedTokens[ti].second
+            val model = entry.model
+            keep(entry, finalTokens[fi], previousOf(fi), model)
+            changed += model
+        }
+        val replaced = replacements(matches, typedTokens.size, finalTokens.size)
+        for ((ti, fi) in replaced) {
+            val (token, entry) = typedTokens[ti]
+            val model = entry.model
+            if (fix(entry, token, finalTokens[fi], previousOf(fi), model, learnPair = true)) changed += model
+        }
+        // Deleted and typed again: the typo is gone from the text, its retyped form right after it stayed.
+        val handled = matches.mapTo(HashSet()) { it.first } + replaced.map { it.first }
+        val finalOf = matches.toMap()
+        for (ti in typedTokens.indices) {
+            if (ti in handled) continue
+            val (token, entry) = typedTokens[ti]
+            val model = entry.model
+            val typed = entry.word.typed.lowercase()
+            val retyped = (ti + 1..minOf(ti + MAX_GAP, typedTokens.lastIndex)).firstOrNull { tj ->
+                val fi = finalOf[tj] ?: return@firstOrNull false
+                val final = finalTokens[fi]
+                // A typo fixed by retyping, or a correction reverted by typing the original again.
+                typedTokens[tj].second !== entry && (isClose(typed, final) || (entry.word.corrected && final == typed))
+            } ?: continue
+            val fi = finalOf.getValue(retyped)
+            // The retyped word was already counted as kept.
+            if (fix(entry, token, finalTokens[fi], previous = null, model = model, learnPair = false)) changed += model
+        }
+        changed.forEach(onModelChanged)
+    }
+
+    /**
+     * The dictionary of [entry]'s language: the live corrector, when it is of that language (each
+     * language has one model). Null after a switch to another language: words are then not added.
+     */
+    private fun dictionaryOf(entry: Entry): Corrector? = corrector()?.takeIf { it.personal === entry.model }
+
+    /** A word the user kept. */
+    private fun keep(entry: Entry, word: String, previous: String?, model: PersonalModel) {
+        val w = entry.word
+        model.learnWord(previous, word)
+        val typed = w.typed.lowercase()
+        if (w.corrected || w.picked || typed != word) return
+        val c = dictionaryOf(entry) ?: return
+        if (c.isKnown(word)) {
+            // The letters landed where the user meant them: learn their touch points.
+            val touches = w.touches
+            if (touches != null && touches.size == word.length) {
+                word.forEachIndexed { i, ch -> touches[i]?.let { model.learnTouch(ch, it) } }
+            }
+        } else if (model.wordCount(word) >= AUTO_LEARN_COUNT) {
+            c.addUserWord(word)
+            trace("learn_word", listOf("word" to word, "count" to model.wordCount(word)))
+        }
+    }
+
+    /**
+     * The user replaced [token] (from [entry]) with [final]; returns whether anything was learned.
+     * [learnPair] false: [final] was already counted as a kept word.
+     */
+    private fun fix(entry: Entry, token: String, final: String, previous: String?, model: PersonalModel, learnPair: Boolean): Boolean {
+        val w = entry.word
+        if (w.committed.contains(' ') || w.typed.contains(' ')) return false // splits and merges
+        val typed = w.typed.lowercase()
+        if (!isClose(typed, final) && !isClose(token, final)) return false // rewritten, not fixed
+        val c = dictionaryOf(entry)
+        if (learnPair) model.learnWord(previous, final)
+        if (w.corrected && final == typed) {
+            // Reverted the keyboard's correction: the typed word was right.
+            model.learnRejectedCorrection(typed, token)
+            c?.addUserWord(final)
+            trace("learn_revert", listOf("typed" to typed, "corrected" to token))
+        } else {
+            model.learnFix(typed, final)
+            // The keyboard left a typo alone: it should have been bolder.
+            if (!w.corrected && !w.picked) model.learnMissedCorrection()
+            if (c != null && !c.isKnown(final)) c.addUserWord(final)
+            trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected))
+        }
+        return true
+    }
+
+    companion object {
+        private const val MAX_JOURNAL = 300
+        private const val MAX_FINAL_TOKENS = 600
+        private const val MAX_GAP = 3
+        /** How far back the word before a token is looked for (longer words count as cut off). */
+        private const val CONTEXT_WINDOW = 64
+        /** An unknown word kept as typed this many times becomes one of the user's words. */
+        const val AUTO_LEARN_COUNT = 3.0
+
+        /**
+         * Letters and the marks inside words (geresh, stress mark, dagesh); an apostrophe splits
+         * words, as it does while typing ("it's" = "it" + "s").
+         */
+        private val WORD = Regex("[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+")
+
+        internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
+
+        /**
+         * The words of [text], each with the context the keyboard would have passed to the corrector
+         * when it was typed: [BigramModel.START] after a sentence end, null after a comma or a symbol.
+         */
+        internal fun tokensWithContext(text: String, last: Int = Int.MAX_VALUE): List<Pair<String, String?>> =
+            WORD.findAll(text).toList().takeLast(last).map { m ->
+                val from = maxOf(0, m.range.first - CONTEXT_WINDOW)
+                val previous = AutocorrectSession.previousWordOf(text.substring(from, m.range.first), atFieldStart = from == 0)
+                m.value.lowercase() to previous?.let { if (it == BigramModel.START) it else it.lowercase() }
+            }
+
+        /** Longest common subsequence of the two token lists: pairs of matching indexes, in order. */
+        internal fun align(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
+            val n = a.size
+            val m = b.size
+            val dp = Array(n + 1) { IntArray(m + 1) }
+            for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+                dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1 else maxOf(dp[i + 1][j], dp[i][j + 1])
+            }
+            val out = ArrayList<Pair<Int, Int>>()
+            var i = 0
+            var j = 0
+            while (i < n && j < m) {
+                when {
+                    a[i] == b[j] -> { out += i to j; i++; j++ }
+                    dp[i + 1][j] >= dp[i][j + 1] -> i++
+                    else -> j++
+                }
+            }
+            return out
+        }
+
+        /**
+         * Typed tokens and final tokens that sit in the same gap between matches, the same number on
+         * both sides: each typed token was replaced by the final token at the same place in the gap.
+         * Before the first match, older text may precede the typed words, so only the final tokens
+         * right before the match count.
+         */
+        internal fun replacements(matches: List<Pair<Int, Int>>, typedCount: Int, finalCount: Int): List<Pair<Int, Int>> {
+            val out = ArrayList<Pair<Int, Int>>()
+            val anchors = listOf(-1 to -1) + matches + listOf(typedCount to finalCount)
+            for (k in 0 until anchors.size - 1) {
+                val (ta, fa) = anchors[k]
+                val (tb, fb) = anchors[k + 1]
+                val typedGap = tb - ta - 1
+                if (typedGap <= 0 || typedGap > MAX_GAP) continue
+                val finalGap = fb - fa - 1
+                when {
+                    finalGap == typedGap -> for (x in 0 until typedGap) out += (ta + 1 + x) to (fa + 1 + x)
+                    k == 0 && finalGap > typedGap -> for (x in 0 until typedGap) out += (ta + 1 + x) to (fb - typedGap + x)
+                }
+            }
+            return out
+        }
+
+        /** Close enough to be the same word with a typo: 1 edit for short words, 2 or 3 for longer ones. */
+        internal fun isClose(a: String, b: String): Boolean {
+            val limit = when (maxOf(a.length, b.length)) {
+                in 0..3 -> 1
+                in 4..7 -> 2
+                else -> 3
+            }
+            return a != b && editDistance(a, b) <= limit
+        }
+
+        /** Optimal-string-alignment distance (insert, delete, substitute, swap neighbours). */
+        internal fun editDistance(a: String, b: String): Int {
+            val d = Array(a.length + 1) { IntArray(b.length + 1) }
+            for (i in 0..a.length) d[i][0] = i
+            for (j in 0..b.length) d[0][j] = j
+            for (i in 1..a.length) for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var v = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = minOf(v, d[i - 2][j - 2] + 1)
+                d[i][j] = v
+            }
+            return d[a.length][b.length]
+        }
+    }
+}

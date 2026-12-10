@@ -4,146 +4,194 @@ import android.content.Context
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.View.MeasureSpec
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.ceil
 
 /**
- * Единый стиль пузыря:
- * - "таблетка" с горизонтальным рядом вариантов (даже если вариант один)
- * - позиционирование: ровно над нажатой клавишей
- * - размеры: по измеренному контенту, с ограничением по ширине экрана
- * - отключён клиппинг, чтобы ничего не обрезалось у краёв IME окна
+ * The bubbles above a key: the preview of a tapped key, and the grid of alternatives shown on a
+ * long press. The grid grows upwards from the key, its first row right above it, with the first
+ * option over the key itself; sliding the finger in any direction picks an option.
  */
 class KeyPopup(private val context: Context) {
 
-    // ---- общие утилиты ----
     private fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
 
-    private fun bubbleBg(): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(8).toFloat()
-        setColor(0xFF333333.toInt())
+    private var background = 0xFF333333.toInt()
+    private var textColor = 0xFFFFFFFF.toInt()
+    private var selectedColor = 0xFF3D7BFF.toInt()
+
+    /** Colors of the bubble, its text and the picked option (from the keyboard theme). */
+    fun setColors(background: Int, text: Int, selected: Int = selectedColor) {
+        this.background = background
+        textColor = text
+        selectedColor = selected
     }
 
-    private fun buildRow(options: List<String>, selectedIdx: Int): Pair<LinearLayout, List<TextView>> {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = bubbleBg()
-        }
-        val items = options.mapIndexed { i, s ->
-            TextView(context).apply {
-                text = s
-                textSize = 26f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(0xFFFFFFFF.toInt())
-                val padH = dp(12); val padV = dp(10)
-                setPadding(padH, padV, padH, padV)
-                alpha = if (i == selectedIdx) 1f else 0.65f
-            }.also { row.addView(it) }
-        }
-        return row to items
+    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        setColor(color)
     }
 
-    private fun calcPopupSize(anchor: View, content: View): Pair<Int, Int> {
-        // замеряем контент без ограничений
-        content.measure(
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        )
-        val screen = Rect().also { anchor.getWindowVisibleDisplayFrame(it) }
-        val maxW = screen.width() - dp(16)
-        val w = min(max(content.measuredWidth, anchor.width), maxW)
-        val h = (anchor.height * 1.6f).toInt().coerceAtLeast(anchor.height)
-        return w to h
-    }
-
-    private fun showAboveAnchor(pw: PopupWindow, anchor: View, w: Int, h: Int) {
-        val xOff = (anchor.width - w) / 2
-        val yOff = -(anchor.height + h)
-        pw.showAsDropDown(anchor, xOff, yOff)
-    }
-
-    // ---- состояние ----
+    // ---- state ----
     private var popup: PopupWindow? = null
-    private var rowView: LinearLayout? = null
-    private var itemViews: List<TextView> = emptyList()
+    private var grid: LinearLayout? = null
+    /** Option views by grid position: rows[0] is the row right above the key. */
+    private var rows: List<List<TextView>> = emptyList()
+    /** Option views in the order the options were given. */
+    private var cells: List<TextView> = emptyList()
     private var selectedIndex = 0
 
-    // ---- API ----
-
-    /** Short tap preview — тот же формат, что и long-press: одна "плитка" */
+    /** Preview of a tapped key: one tile above it. */
     fun showSingle(anchor: View, text: String) {
         hideAll()
-        selectedIndex = 0
-        val (row, items) = buildRow(listOf(text), selectedIndex)
-        rowView = row
-        itemViews = items
-
-        val (w, h) = calcPopupSize(anchor, row)
-        val pw = PopupWindow(row, w, h, false).apply {
-            isClippingEnabled = false
-            isOutsideTouchable = false
-            elevation = dp(4).toFloat()
+        val tile = optionView(text, selected = false).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f) }
+        val box = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(this@KeyPopup.background, 10)
+            addView(tile)
         }
-        popup = pw
-        showAboveAnchor(pw, anchor, w, h)
+        box.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+        val w = maxOf(box.measuredWidth, anchor.width)
+        val h = maxOf(box.measuredHeight, (anchor.height * 1.3f).toInt())
+        show(box, anchor, w, h, xOff = (anchor.width - w) / 2)
     }
 
-    /** Если нужно — обновить текст одиночного превью (оставит формат прежним) */
-    /*fun updateSingle(text: String) {
-        if (itemViews.size == 1) itemViews[0].text = text
-    }*/
-
-    /** Long-press: полоса вариантов (если список пуст — показываем "один" из базового символа) */
-    fun showMulti(anchor: View, optionsIn: List<String>, initialIndex: Int = 0) {
+    /**
+     * Long press: the [options] in a grid of up to [maxColumns] per row. Option 0 starts picked
+     * and sits over the key, so releasing without moving types it.
+     */
+    fun showMulti(anchor: View, options: List<String>, maxColumns: Int = MAX_COLUMNS) {
         hideAll()
-        val options = if (optionsIn.isEmpty()) listOf("") else optionsIn
-        selectedIndex = initialIndex.coerceIn(0, options.lastIndex)
+        val opts = options.ifEmpty { listOf("") }
+        val columns = minOf(maxColumns, opts.size)
+        val rowCount = ceil(opts.size / columns.toDouble()).toInt()
+        val cellH = maxOf(dp(MIN_CELL_DP), (anchor.height * 0.95f).toInt())
 
-        val (row, items) = buildRow(options, selectedIndex)
-        rowView = row
-        itemViews = items
+        // Option 0 goes in the column nearest the key, with the grid kept on screen.
+        val screen = Rect().also { anchor.getWindowVisibleDisplayFrame(it) }
+        val loc = IntArray(2).also { anchor.getLocationOnScreen(it) }
+        val keyCenter = loc[0] + anchor.width / 2
+        val pad = dp(PAD_DP)
+        val cellW = popupCellWidth(anchor.width, dp(MIN_CELL_DP), screen.width() - 2 * dp(4) - 2 * pad, columns)
+        val gridW = columns * cellW + 2 * pad
+        val minLeft = screen.left + dp(4)
+        val left = (keyCenter - cellW / 2 - pad).coerceIn(minLeft, maxOf(minLeft, screen.right - dp(4) - gridW))
+        val firstColumn = ((keyCenter - left - pad) / cellW).coerceIn(0, columns - 1)
 
-        val (w, h) = calcPopupSize(anchor, row)
-        val pw = PopupWindow(row, w, h, false).apply {
-            isClippingEnabled = false
-            isOutsideTouchable = false
-            elevation = dp(4).toFloat()
+        selectedIndex = 0
+        val built = ArrayList<List<TextView>>()
+        val layout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            // Columns are counted from the screen's left edge, so the rows must not be mirrored in RTL.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(pad, pad, pad, pad)
+            background = rounded(this@KeyPopup.background, 14)
         }
-        popup = pw
-        showAboveAnchor(pw, anchor, w, h)
+        for (r in 0 until rowCount) {
+            val rowOptions = opts.subList(r * columns, minOf(opts.size, (r + 1) * columns))
+            val rowView = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val views = ArrayList<TextView>()
+            // Each row starts at the key's column and wraps around, so option 0 is over the key.
+            for (position in 0 until columns) {
+                val text = rowOptions.getOrNull((position - firstColumn).mod(columns))
+                val v = optionView(text.orEmpty(), selected = false)
+                if (text == null) v.visibility = View.INVISIBLE
+                rowView.addView(v, LinearLayout.LayoutParams(cellW, cellH))
+                views += v
+            }
+            built += views
+            layout.addView(rowView, 0) // later rows go above the earlier ones
+        }
+        cells = opts.indices.map { i -> built[i / columns][(i % columns + firstColumn) % columns] }
+        rows = built
+        grid = layout
+        show(layout, anchor, gridW, rowCount * cellH + 2 * pad, xOff = left - loc[0])
+        cells.firstOrNull()?.let(::highlight)
     }
 
-    /** дергать из ACTION_MOVE при long-press: подсветит ближайший айтем и вернёт индекс */
-    fun selectByTouchX(anchor: View, rawX: Float): Int {
-        val row = rowView ?: return selectedIndex
-        val loc = IntArray(2); row.getLocationOnScreen(loc)
-        val xLocal = (rawX - loc[0]).coerceIn(0f, row.width.toFloat())
-
-        var best = selectedIndex
-        var bestDist = Float.MAX_VALUE
-        itemViews.forEachIndexed { idx, tv ->
-            val cx = tv.left + tv.width / 2f
-            val d = kotlin.math.abs(cx - xLocal)
-            if (d < bestDist) { bestDist = d; best = idx }
+    /** Called on every move during a long press: picks the option under the finger (clamped to the grid). */
+    fun selectByTouch(rawX: Float, rawY: Float): Int {
+        val g = grid ?: return selectedIndex
+        val loc = IntArray(2).also { g.getLocationOnScreen(it) }
+        val x = rawX - loc[0]
+        val y = rawY - loc[1]
+        // The finger usually starts below the grid, on the key: that is the first row.
+        val rowIndex = rows.indices.minByOrNull { r -> distance(y, rowSpan(r)) } ?: return selectedIndex
+        val best = rows[rowIndex].filter { it.visibility == View.VISIBLE }
+            .minByOrNull { v -> kotlin.math.abs(x - ((v.parent as View).left + v.left + v.width / 2f)) }
+            ?: return selectedIndex
+        val index = cells.indexOf(best)
+        if (index >= 0 && index != selectedIndex) {
+            selectedIndex = index
+            highlight(best)
         }
-        itemViews.forEachIndexed { idx, tv -> tv.alpha = if (idx == best) 1f else 0.65f }
-        selectedIndex = best
-        return best
+        return selectedIndex
     }
 
-    fun getSelected(): String? = itemViews.getOrNull(selectedIndex)?.text?.toString()
+    fun getSelected(): String? = cells.getOrNull(selectedIndex)?.text?.toString()
 
     fun hideAll() {
         popup?.dismiss(); popup = null
-        rowView = null; itemViews = emptyList()
+        grid = null; rows = emptyList(); cells = emptyList()
+    }
+
+    // ---- helpers ----
+
+    private fun rowSpan(r: Int): ClosedFloatingPointRange<Float> {
+        val rowView = rows[r].first().parent as View
+        return rowView.top.toFloat()..rowView.bottom.toFloat()
+    }
+
+    private fun distance(y: Float, span: ClosedFloatingPointRange<Float>): Float = when {
+        y < span.start -> span.start - y
+        y > span.endInclusive -> y - span.endInclusive
+        else -> 0f
+    }
+
+    private fun highlight(selected: TextView) {
+        cells.forEach { v -> v.background = if (v === selected) rounded(selectedColor, 10) else null }
+    }
+
+    private fun optionView(text: String, selected: Boolean) = TextView(context).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(textColor)
+        includeFontPadding = false
+        maxLines = 1
+        if (selected) background = rounded(selectedColor, 10)
+    }
+
+    private fun show(content: View, anchor: View, w: Int, h: Int, xOff: Int) {
+        val pw = PopupWindow(content, w, h, false).apply {
+            isClippingEnabled = false
+            isOutsideTouchable = false
+            isTouchable = false
+            elevation = dp(4).toFloat()
+        }
+        popup = pw
+        pw.showAsDropDown(anchor, xOff, -(anchor.height + h))
+    }
+
+    private companion object {
+        const val MAX_COLUMNS = 5
+        const val MIN_CELL_DP = 36
+        const val PAD_DP = 6
     }
 }
+
+/**
+ * The width of one cell in the long-press grid: as wide as the key (at least [minCell]), but narrow
+ * enough for [columns] cells to fit in [available] pixels. Wide keys, such as the digit pad's, would
+ * otherwise push the last columns off the screen.
+ */
+internal fun popupCellWidth(keyWidth: Int, minCell: Int, available: Int, columns: Int): Int =
+    minOf(maxOf(minCell, keyWidth), maxOf(1, available / maxOf(1, columns)))

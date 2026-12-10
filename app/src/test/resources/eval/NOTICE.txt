@@ -1,0 +1,4 @@
+sentences_{en,ru,he}.txt: held-out evaluation sentences from Tatoeba (https://tatoeba.org/),
+licensed under Creative Commons Attribution 2.0 France (CC BY 2.0 FR).
+Every 50th sentence by id; these sentences were not counted into the word pair files in
+app/src/main/assets/dict/*.bigrams.txt.

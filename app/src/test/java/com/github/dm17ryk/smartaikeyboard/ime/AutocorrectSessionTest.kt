@@ -1,0 +1,394 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AutocorrectSessionTest {
+
+    /** Editor with a cursor at the end and an optional composing region, like InputConnection. */
+    private class FakeEditor : TextTarget {
+        val text = StringBuilder()
+        private var composingStart = -1
+
+        override fun setComposing(text: CharSequence) {
+            clearComposing()
+            composingStart = this.text.length
+            this.text.append(text)
+            if (text.isEmpty()) composingStart = -1
+        }
+        override fun commit(text: CharSequence) { clearComposing(); this.text.append(text) }
+        override fun finishComposing() { composingStart = -1 }
+        override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+        override fun textBefore(count: Int): CharSequence = text.substring(maxOf(0, text.length - count))
+        /** Text after the cursor (the cursor is always at the end of [text]). */
+        var after = ""
+        override fun textAfter(count: Int): CharSequence = after.take(count)
+
+        private fun clearComposing() {
+            if (composingStart >= 0) text.setLength(composingStart)
+            composingStart = -1
+        }
+        override fun toString() = text.toString()
+    }
+
+    private val editor = FakeEditor()
+    private val ru = TestData.corrector("ru")
+    private val session = AutocorrectSession(editor) { ru }
+
+    private fun type(s: String) {
+        for (ch in s) when (ch) {
+            ' ' -> session.onSpace()
+            ',', '.', '!', '?' -> session.onSeparator(ch.toString())
+            else -> session.onLetter(ch.toString())
+        }
+    }
+    private fun backspace() = session.onBackspace { editor.deleteBefore(1) }
+
+    @Test
+    fun `letters are composed and a known word is committed as typed`() {
+        type("привет")
+        assertEquals("привет", editor.toString())
+        assertEquals("привет", session.currentWord)
+        type(" ")
+        assertEquals("привет ", editor.toString())
+        assertEquals("", session.currentWord)
+    }
+
+    @Test
+    fun `space auto-corrects a typo`() {
+        type("привкт как дела ")
+        assertEquals("привет как дела ", editor.toString())
+    }
+
+    @Test
+    fun `punctuation finishes and corrects the word`() {
+        type("привкт, пожлуйста.")
+        assertEquals("привет, пожалуйста.", editor.toString())
+    }
+
+    @Test
+    fun `a space typed before punctuation moves after it`() {
+        type("не косячит ли . да")
+        assertEquals("не косячит ли. да", editor.toString())
+    }
+
+    @Test
+    fun `a space typed again after backspace still moves after the punctuation`() {
+        type("привет ")
+        backspace()
+        type(" .")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `two spaces typed by hand before punctuation both go`() {
+        type("да")
+        session.reset() // the cursor moved: the keyboard forgets the word
+        type("  ,")
+        assertEquals("да,", editor.toString())
+    }
+
+    @Test
+    fun `a space after a picked suggestion moves after the punctuation`() {
+        type("прив")
+        session.pick("привет")
+        type(".")
+        assertEquals("привет.", editor.toString())
+    }
+
+    @Test
+    fun `a space after a number or a closing mark moves after the punctuation`() {
+        editor.commit("100%")
+        type(" ,")
+        assertEquals("100%,", editor.toString())
+        editor.commit(" (да)")
+        type(" .")
+        assertEquals("100%, (да).", editor.toString())
+    }
+
+    @Test
+    fun `a space after punctuation or at the start of the field stays`() {
+        type(" .")
+        assertEquals(" .", editor.toString())
+        editor.commit("- ")
+        type(",")
+        assertEquals(" .- ,", editor.toString())
+    }
+
+    @Test
+    fun `a smiley after a space typed by hand keeps the space`() {
+        type("прив")
+        session.pick("привет")
+        session.onSeparator(":")
+        assertEquals("привет :", editor.toString())
+    }
+
+    @Test
+    fun `a colon right after a finished word takes its space`() {
+        type("итак ")
+        session.onSeparator(":")
+        assertEquals("итак:", editor.toString())
+    }
+
+    @Test
+    fun `punctuation typed in the middle of text keeps the space before the next word`() {
+        editor.commit("hello ")
+        editor.after = "world"
+        type(",")
+        assertEquals("hello ,", editor.toString())
+    }
+
+    @Test
+    fun `a space after a letter gets the auto space back after the comma`() {
+        type("да")
+        session.reset()
+        type(" ,х")
+        assertEquals("да, х", editor.toString())
+    }
+
+    @Test
+    fun `three spaces are left alone`() {
+        type("да")
+        session.reset()
+        type("   .")
+        assertEquals("да   .", editor.toString())
+    }
+
+    @Test
+    fun `no glue where correction is off`() {
+        session.correctionEnabled = false
+        type("да ,")
+        assertEquals("да ,", editor.toString())
+    }
+
+    @Test
+    fun `a letter right after a comma gets a space first`() {
+        type("клавиатура,насколько")
+        assertEquals("клавиатура, насколько", editor.toString())
+    }
+
+    @Test
+    fun `a period between letters stays glued`() {
+        type("site.com")
+        assertEquals("site.com", editor.toString())
+    }
+
+    @Test
+    fun `backspace right after a correction restores the typed word and learns it`() {
+        type("привкт ")
+        assertEquals("привет ", editor.toString())
+        backspace()
+        assertEquals("привкт", editor.toString())
+        assertTrue(ru.isKnown("привкт"))
+        type(" привкт ")
+        assertEquals("привкт привкт ", editor.toString())
+    }
+
+    @Test
+    fun `undo in a private field restores the word without learning it`() {
+        session.learningEnabled = false
+        type("спасибл ")
+        assertEquals("спасибо ", editor.toString())
+        backspace()
+        assertEquals("спасибл", editor.toString())
+        assertFalse(ru.isKnown("спасибл"))
+    }
+
+    @Test
+    fun `a cursor move forgets the pending undo`() {
+        type("привкт ")
+        assertTrue(session.hasPendingEdit)
+        session.onCursorMoved()
+        assertFalse(session.hasPendingEdit)
+        backspace()
+        assertEquals("привет", editor.toString())
+    }
+
+    @Test
+    fun `hebrew words with geresh or gershayim are kept as typed`() {
+        val he = TestData.corrector("he")
+        val hebrew = AutocorrectSession(editor) { he }
+        for (ch in "צה״ל צ׳רלי ") if (ch == ' ') hebrew.onSpace() else hebrew.onLetter(ch.toString())
+        assertEquals("צה״ל צ׳רלי ", editor.toString())
+    }
+
+    @Test
+    fun `a long-press letter with a stress mark or dagesh stays inside the word, kept as typed`() {
+        val ru = TestData.corrector("ru")
+        val russian = AutocorrectSession(editor) { ru }
+        for (part in listOf("з", "а́", "м", "о", "к")) russian.onLetter(part)
+        russian.onSpace()
+        val he = TestData.corrector("he")
+        val hebrew = AutocorrectSession(editor) { he }
+        for (part in listOf("ש", "בּ", "ת")) hebrew.onLetter(part)
+        hebrew.onSpace()
+        assertEquals("за́мок שבּת ", editor.toString())
+    }
+
+    @Test
+    fun `stress and dagesh marks are word characters`() {
+        assertTrue(AutocorrectSession.isWordChar('́'))
+        assertTrue(AutocorrectSession.isWordChar('ּ'))
+        assertTrue(AutocorrectSession.isWordChar('׳'))
+        assertFalse(AutocorrectSession.isWordChar(','))
+        assertEquals(listOf("за́мок"), FinalEditLearner.tokens("За́мок."))
+    }
+
+    @Test
+    fun `backspace without a pending correction deletes one character`() {
+        type("да ")
+        backspace()
+        assertEquals("да", editor.toString())
+        backspace()
+        assertEquals("д", editor.toString())
+    }
+
+    @Test
+    fun `backspace while typing edits the composing word`() {
+        type("прив")
+        backspace()
+        assertEquals("при", editor.toString())
+        assertEquals("при", session.currentWord)
+    }
+
+    @Test
+    fun `an accidental space inside a word is merged and can be undone`() {
+        type("пр ивет ")
+        assertEquals("привет ", editor.toString())
+        backspace()
+        assertEquals("пр ивет", editor.toString())
+    }
+
+    @Test
+    fun `space pressed instead of a letter above it is undone`() {
+        type("бол шое спаси о по ню ")
+        assertEquals("большое спасибо помню ", editor.toString())
+    }
+
+    @Test
+    fun `a split word is joined in the middle of a sentence too`() {
+        type("привет бол шое спаси о ")
+        assertEquals("привет большое спасибо ", editor.toString())
+    }
+
+    @Test
+    fun `two accidental spaces in one word are undone`() {
+        type("при в ет ")
+        assertEquals("привет ", editor.toString())
+    }
+
+    @Test
+    fun `context decides when both halves are words`() {
+        type("мне на до идти ")
+        assertEquals("мне надо идти ", editor.toString())
+    }
+
+    @Test
+    fun `real two-word phrases are not joined`() {
+        type("и так ясно, так же как дела ")
+        assertEquals("и так ясно, так же как дела ", editor.toString())
+    }
+
+    @Test
+    fun `a word glued to an apostrophe is not merged with the next one`() {
+        val en = FakeEditor()
+        val s = AutocorrectSession(en) { TestData.corrector("en") }
+        for (ch in "didn't he know ") when (ch) {
+            ' ' -> s.onSpace()
+            '\'' -> s.onSeparator("'")
+            else -> s.onLetter(ch.toString())
+        }
+        assertEquals("didn't he know ", en.toString())
+    }
+
+    private val english by lazy { TestData.corrector("en") }
+
+    private fun typeEnglish(s: String): Pair<FakeEditor, AutocorrectSession> {
+        val en = FakeEditor()
+        val session = AutocorrectSession(en) { english }
+        for (ch in s) when (ch) {
+            ' ' -> session.onSpace()
+            '\'', '’', '.', ',' -> session.onSeparator(ch.toString())
+            else -> session.onLetter(ch.toString())
+        }
+        return en to session
+    }
+
+    @Test
+    fun `a word before an apostrophe is kept when a whole word follows`() {
+        assertEquals("nine o'clock, y'all ", typeEnglish("nine o'clock, y'all ").first.toString())
+    }
+
+    @Test
+    fun `a word before an apostrophe is corrected when a contraction ending follows`() {
+        assertEquals("i'm here ", typeEnglish("o'm here ").first.toString())
+        assertEquals("i’ve ", typeEnglish("o’ve ").first.toString())
+        assertEquals("the dogs' ", typeEnglish("the dpgs' ").first.toString())
+    }
+
+    @Test
+    fun `backspace right after a contraction correction restores what was typed`() {
+        val (editor, session) = typeEnglish("o'm ")
+        assertEquals("i'm ", editor.toString())
+        session.onBackspace { editor.deleteBefore(1) }
+        assertEquals("o'm", editor.toString())
+    }
+
+    @Test
+    fun `fixing the letters after an apostrophe keeps the waiting correction`() {
+        val (editor, session) = typeEnglish("o'mm")
+        assertTrue(session.hasPendingEdit)
+        session.onBackspace { editor.deleteBefore(1) }
+        session.onSpace()
+        assertEquals("i'm ", editor.toString())
+    }
+
+    @Test
+    fun `letters typed right after existing letters are not corrected on their own`() {
+        val en = FakeEditor()
+        val s = AutocorrectSession(en) { TestData.corrector("en") }
+        for (ch in "an ") if (ch == ' ') s.onSpace() else s.onLetter(ch.toString())
+        s.onBackspace { en.deleteBefore(1) }
+        for (ch in "ything ") if (ch == ' ') s.onSpace() else s.onLetter(ch.toString())
+        assertEquals("anything ", en.toString())
+    }
+
+    @Test
+    fun `nothing is corrected when correction is disabled`() {
+        session.correctionEnabled = false
+        type("привкт пр ивет ")
+        assertEquals("привкт пр ивет ", editor.toString())
+    }
+
+    @Test
+    fun `the previous word is read from the editor`() {
+        val start = com.github.dm17ryk.smartaikeyboard.engine.BigramModel.START
+        assertEquals(start, AutocorrectSession.previousWordOf("", atFieldStart = true))
+        assertEquals(start, AutocorrectSession.previousWordOf("Привет. ", atFieldStart = true))
+        assertEquals(start, AutocorrectSession.previousWordOf("ок!\n", atFieldStart = true))
+        assertEquals("всем", AutocorrectSession.previousWordOf("привет всем ", atFieldStart = true))
+        assertEquals("всем", AutocorrectSession.previousWordOf("всем ", atFieldStart = true))
+        assertEquals(null, AutocorrectSession.previousWordOf("всем ", atFieldStart = false)) // may be cut off
+        assertEquals(null, AutocorrectSession.previousWordOf("в 12 ", atFieldStart = true))
+        assertEquals(null, AutocorrectSession.previousWordOf("   ", atFieldStart = false))
+    }
+
+    @Test
+    fun `the session passes the previous word to the corrector`() {
+        type("всем прив")
+        assertEquals("всем", session.contextWord())
+        session.reset()
+        type(". Прив")
+        assertEquals(com.github.dm17ryk.smartaikeyboard.engine.BigramModel.START, session.contextWord())
+    }
+
+    @Test
+    fun `a picked suggestion replaces the word being typed`() {
+        type("спаси")
+        session.pick("спасибо")
+        assertEquals("спасибо ", editor.toString())
+    }
+}

@@ -1,0 +1,39 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class ToolsTest {
+
+    @Test
+    fun `nothing saved gives the default bar, without the emoji button`() {
+        assertEquals(Tools.DEFAULT_PINNED, Tools.parse(null))
+        assertFalse(Tool.EMOJI in Tools.DEFAULT_PINNED)
+    }
+
+    @Test
+    fun `saved pins keep their order and drop unknown and repeated names`() {
+        assertEquals(listOf(Tool.SETTINGS, Tool.STYLE), Tools.parse("SETTINGS, STYLE,GONE,SETTINGS"))
+        assertEquals(emptyList<Tool>(), Tools.parse(""))
+    }
+
+    @Test
+    fun `no more than the bar holds is ever loaded`() {
+        val all = Tools.format(Tool.entries + Tool.entries)
+        assertEquals(minOf(Tools.MAX_PINNED, Tool.entries.size), Tools.parse(all).size)
+    }
+
+    @Test
+    fun `format and parse round-trip`() {
+        val pins = listOf(Tool.LANGUAGE, Tool.EMOJI)
+        assertEquals(pins, Tools.parse(Tools.format(pins)))
+    }
+
+    @Test
+    fun `toggle pins at the end and unpins`() {
+        val pins = listOf(Tool.STYLE)
+        assertEquals(listOf(Tool.STYLE, Tool.EMOJI), Tools.toggle(pins, Tool.EMOJI))
+        assertEquals(emptyList<Tool>(), Tools.toggle(pins, Tool.STYLE))
+    }
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The digit pad for number fields (#146). Four keys a row; a key with "special" is a function key
+  (delete, space, enter, abc) instead of a character. The dot offers the comma on a long press,
+  for languages that write decimals with a comma.
+-->
+<keyboard name="Number pad" cased="false">
+    <row>
+        <key l="1" hint="false"/>
+        <key l="2" hint="false"/>
+        <key l="3" hint="false"/>
+        <key l="" special="delete"/>
+    </row>
+    <row>
+        <key l="4" hint="false"/>
+        <key l="5" hint="false"/>
+        <key l="6" hint="false"/>
+        <key l="-" lp="- +" hint="false"/>
+    </row>
+    <row>
+        <key l="7" hint="false"/>
+        <key l="8" hint="false"/>
+        <key l="9" hint="false"/>
+        <key l="" special="enter"/>
+    </row>
+    <row>
+        <key l="ABC" special="abc"/>
+        <key l="0" hint="false"/>
+        <key l="." lp=". ,"/>
+        <key l="" special="space"/>
+    </row>
+</keyboard>

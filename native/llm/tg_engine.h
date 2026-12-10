@@ -1,0 +1,63 @@
+// On-device language model engine: llama.cpp on the Hexagon NPU, the GPU (OpenCL) or the CPU.
+// Plain C++ so the JNI bridge (tg_jni.cpp) and the adb test tool (tg_cli.cpp) share it.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace tg {
+
+// Where the model runs. AUTO tries the NPU, then the GPU, then the CPU.
+enum class Device { AUTO, NPU, GPU, CPU };
+
+struct LoadOptions {
+    std::string model_path;
+    Device device = Device::AUTO;
+    int n_ctx = 2048;
+    int n_threads = 4;
+};
+
+struct GenerateOptions {
+    /** The most the answer may take; less when the prompt leaves less room in the context. */
+    int max_tokens = 256;
+    float temperature = 0.7f;
+    float top_p = 0.95f;
+    uint32_t seed = 0;
+};
+
+struct Stats {
+    int prompt_tokens = 0;
+    int generated_tokens = 0;
+    double prompt_ms = 0;
+    double generate_ms = 0;
+};
+
+class Engine;
+
+// Called with each complete UTF-8 piece of the answer. Return false to stop early.
+using PieceCallback = std::function<bool(const std::string & piece)>;
+
+// One line per backend device: "name<TAB>description".
+std::string list_devices();
+
+// Loads the model on the first device that works. Returns nullptr and sets error on failure.
+Engine * load(const LoadOptions & options, std::string & error);
+
+// The device the model was loaded on: "NPU", "GPU" or "CPU", plus the backend name, e.g. "NPU HTP0".
+std::string used_device(const Engine * engine);
+
+// Generates an answer to an already formatted prompt (the chat format is the caller's job).
+// Returns false and sets error on failure; a cancel is not a failure.
+bool generate(Engine * engine, const std::string & prompt, const GenerateOptions & options,
+              const PieceCallback & on_piece, Stats & stats, std::string & error);
+
+// Asks a running generate() to stop as soon as possible. Safe from any thread.
+void cancel(Engine * engine);
+
+void release(Engine * engine);
+
+// Length of the longest prefix of text that ends on a complete UTF-8 character.
+size_t complete_utf8_prefix(const std::string & text);
+
+}  // namespace tg

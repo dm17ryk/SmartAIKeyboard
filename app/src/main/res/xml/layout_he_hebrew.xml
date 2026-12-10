@@ -8,16 +8,16 @@
 
     <!-- Ряд цифр (фиксированный) -->
     <row>
-        <key l="1"/>
-        <key l="2"/>
-        <key l="3"/>
-        <key l="4"/>
-        <key l="5"/>
-        <key l="6"/>
-        <key l="7"/>
-        <key l="8"/>
-        <key l="9"/>
-        <key l="0"/>
+        <key l="1" lp="1 ¹ ½ ⅓ ¼ ⅛ ⅕" hint="false"/>
+        <key l="2" lp="2 ² ⅔ ⅖" hint="false"/>
+        <key l="3" lp="3 ³ ¾ ⅜ ⅗" hint="false"/>
+        <key l="4" lp="4 ⁴ ⅘" hint="false"/>
+        <key l="5" lp="5 ⁵ ⅚ ⅝" hint="false"/>
+        <key l="6" lp="6 ⁶" hint="false"/>
+        <key l="7" lp="7 ⁷ ⅞" hint="false"/>
+        <key l="8" lp="8 ⁸ ∞" hint="false"/>
+        <key l="9" lp="9 ⁹" hint="false"/>
+        <key l="0" lp="0 ⁰ ∅ ⁿ" hint="false"/>
     </row>
 
     <!-- Верхний буквенный ряд -->
@@ -44,7 +44,7 @@
         <key l="ד" lp="#"/>
         <key l="ג" lp="&amp;"/>
         <key l="כ" lp="*"/>
-        <key l="ע" lp="-"/>
+        <key l="ע" lp="-–—־"/>
         <key l="י" lp="+"/>
         <key l="ח" lp="="/>
         <key l="ל" lp="("/>
@@ -57,11 +57,11 @@
     <!-- Альт-символы: _ $ " : ; ' € / -->
     <row>
         <key l="ז" lp="_"/>
-        <key l="ס" lp="$"/>
-        <key l="ב" lp="&quot;"/>
+        <key l="ס" lp="$₪€"/>
+        <key l="ב" lp="&quot;„”״"/>
         <key l="ה" lp=":"/>
         <key l="נ" lp=";"/>
-        <key l="מ" lp="'"/>
+        <key l="מ" lp="'׳’"/>
         <key l="צ" lp="€"/>
         <key l="ת" lp="/"/>
         <key l="ץ" lp="?" />

@@ -1,0 +1,82 @@
+# Known English abbreviations, one written form per line (see engine/Abbreviations.kt).
+# Typing one in lowercase ("usa") puts in its written form ("USA") when the word ends.
+# " ?" marks a form that is also an ordinary word ("us", "it"): it is only suggested.
+
+# Places and organisations
+USA
+UK
+EU
+UN
+UAE
+NYC
+NASA
+FBI
+CIA
+NSA
+NATO
+BBC
+CNN
+NBA
+NFL
+NHL
+MLB
+FIFA
+UEFA
+UNESCO
+UNICEF
+IBM
+BMW
+NGO
+WHO ?
+US ?
+LA ?
+
+# Technology
+AI
+API
+URL
+HTML
+CSS
+PDF
+USB
+GPS
+CPU
+GPU
+SSD
+SMS
+FAQ
+VPN
+DVD
+TV
+PC
+IT ?
+OS ?
+IP ?
+RAM ?
+ID ?
+
+# Work, people, everyday
+CEO
+CFO
+CTO
+COO ?
+HR ?
+MBA
+PhD
+CV
+VIP
+FYI
+ASAP
+DIY
+ETA
+ATM
+GDP
+DNA
+RNA
+HIV
+UFO
+LGBT
+IQ
+AM ?
+PM ?
+AIDS ?

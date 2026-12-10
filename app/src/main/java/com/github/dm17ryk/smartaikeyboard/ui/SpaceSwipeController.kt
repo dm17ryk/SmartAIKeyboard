@@ -24,11 +24,21 @@ class SpaceSwipeController(
     private val peekProvider: () -> Triple<String, String, String>?,
     private val onSwitchLang: (Int) -> Unit,
     private val onSendSpace: () -> Unit,
+    /** Plays a gesture vibration ([HapticFeedbackConstants]); the keyboard decides whether it may. */
+    private val feedback: (View, Int) -> Unit = { v, kind -> v.performHapticFeedback(kind) },
+    /** Hold, then slide: moves the cursor by this many characters (negative = left). Null turns it off. */
+    private val onMoveCursor: ((Int) -> Unit)? = null,
     private val onSpaceLabelOffset: (Float) -> Unit,
     private val onSpaceLabelReset: () -> Unit,
     private val startSwipeThresholdPx: Int = dp(spaceView, 6f),
     private val switchThresholdPx: Int = dp(spaceView, 48f),
+    private val cursorStepPx: Int = dp(spaceView, 11f),
 ) {
+    /** Set when the hold turned into cursor control; the slide then moves the cursor, not the language. */
+    private var cursorMode = false
+    private var cursorAnchorX = 0f
+    private var cursorMoved = false
+    private var lastX = 0f
     private var downX = 0f
     private var downY = 0f
     private var totalDx = 0f
@@ -40,7 +50,11 @@ class SpaceSwipeController(
     private var longTriggered = false
     private val longPressRunnable = Runnable {
         longTriggered = true
-        spaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        feedback(spaceView, HapticFeedbackConstants.LONG_PRESS)
+        if (onMoveCursor != null && !swiping) {
+            cursorMode = true
+            cursorAnchorX = lastX
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -49,13 +63,17 @@ class SpaceSwipeController(
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     finished = false
+                    v.isPressed = true // sinks the keycap
                     downX = e.rawX
                     downY = e.rawY
+                    lastX = e.rawX
+                    cursorMode = false
+                    cursorMoved = false
                     totalDx = 0f
                     swiping = false
                     // Сброс флага и вибрация при коротком нажатии
                     longTriggered = false
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    // The press vibration comes from the keycap (KeyHaptics).
                     // Запуск таймера для вибрации долгого нажатия
                     spaceView.postDelayed(longPressRunnable, longPressDelay)
                     // ВАЖНО: на DOWN бабл НЕ показываем
@@ -67,6 +85,18 @@ class SpaceSwipeController(
 
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
+                    lastX = e.rawX
+
+                    if (cursorMode) {
+                        val steps = ((e.rawX - cursorAnchorX) / cursorStepPx).toInt()
+                        if (steps != 0) {
+                            cursorAnchorX += steps * cursorStepPx
+                            cursorMoved = true
+                            feedback(v, HapticFeedbackConstants.CLOCK_TICK)
+                            onMoveCursor?.invoke(steps)
+                        }
+                        return@setOnTouchListener true
+                    }
 
                     // Решаем, это "наш" горизонтальный свайп?
                     if (!swiping && abs(dx) > abs(dy) && abs(dx) >= startSwipeThresholdPx) {
@@ -100,6 +130,7 @@ class SpaceSwipeController(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
                     if (finished) return@setOnTouchListener true
                     finished = true
                     // Отменяем отложенную вибрацию (если ещё не сработала)
@@ -108,7 +139,10 @@ class SpaceSwipeController(
                     if (langBubble.isShowing) langBubble.dismiss()
                     try { onSpaceLabelReset() } catch (_: Throwable) { /* no-op */ }
 
-                    if (swiping) {
+                    if (cursorMode) {
+                        // A hold without sliding is still a space.
+                        if (!cursorMoved && e.actionMasked == MotionEvent.ACTION_UP) onSendSpace()
+                    } else if (swiping) {
                         val step = when {
                             totalDx >= switchThresholdPx -> -1   // вправо => prev
                             totalDx <= -switchThresholdPx -> +1  // влево => next
@@ -116,7 +150,7 @@ class SpaceSwipeController(
                         }
                         if (step != 0 && !longTriggered) {
                             // Короткая вибрация на отпускании после свайпа
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            feedback(v, HapticFeedbackConstants.KEYBOARD_TAP)
                         }
                         if (step != 0) {
                             // ВАЖНО: откладываем смену языка в очередь UI, чтобы не ребилдить layout в середине dispatch'а

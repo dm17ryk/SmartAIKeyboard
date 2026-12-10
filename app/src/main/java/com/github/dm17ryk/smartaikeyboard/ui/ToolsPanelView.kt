@@ -1,0 +1,159 @@
+package com.github.dm17ryk.smartaikeyboard.ui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Space
+import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.ime.Tool
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+
+/**
+ * The tools panel (#24), shown in place of the keys by the toolbar's grid button: every tool as a tile.
+ * A tap uses the tool; touch and hold pins it to the toolbar or takes it off. Pinned tiles have an
+ * accent outline. ABC goes back to the keys.
+ */
+class ToolsPanelView(context: Context) : LinearLayout(context) {
+
+    var onTool: (Tool) -> Unit = {}
+    var onPin: (Tool) -> Unit = {}
+    var onAbc: () -> Unit = {}
+    /** Plays the tap vibration if the keyboard's vibration is on. */
+    var feedback: (View) -> Unit = {}
+
+    private var textColor = 0xFFE0E0E0.toInt()
+    private var hintColor = 0xFF9E9E9E.toInt()
+    private var accent = 0xFF4FC3F7.toInt()
+    private var tileColor = 0x22FFFFFF
+
+    private var tools = emptyList<Tool>()
+    private var pinned = emptyList<Tool>()
+
+    private val grid = LinearLayout(context).apply {
+        orientation = VERTICAL
+        setPadding(dp(6), dp(4), dp(6), dp(4))
+    }
+    private val note = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(12), 0, dp(12), 0)
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val abc = TextView(context).apply {
+        text = "ABC"
+        contentDescription = "Back to letters"
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        isFocusable = false
+        setOnClickListener { feedback(it); onAbc() }
+    }
+
+    init {
+        orientation = VERTICAL
+        val scroll = ScrollView(context).apply {
+            overScrollMode = OVER_SCROLL_NEVER
+            addView(grid, ViewGroup.LayoutParams(MATCH, WRAP))
+        }
+        addView(scroll, LayoutParams(MATCH, 0, 1f))
+        val bar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(abc, LayoutParams(dp(56), MATCH))
+            addView(note, LayoutParams(0, MATCH, 1f))
+        }
+        addView(bar, LayoutParams(MATCH, dp(BAR_DP)))
+        showNote(HOW_TO)
+    }
+
+    /** Shows [tools] as tiles; the [pinned] ones are outlined. */
+    fun setTools(tools: List<Tool>, pinned: List<Tool>) {
+        this.tools = tools
+        this.pinned = pinned
+        rebuild()
+    }
+
+    /** A short line under the tiles: how pinning works, or what just happened. */
+    fun showNote(text: String) {
+        note.text = text
+    }
+
+    fun applyTheme(theme: KeyboardTheme) {
+        setBackgroundColor(theme.deck)
+        textColor = theme.stripText
+        hintColor = theme.hint
+        accent = theme.accent.top
+        tileColor = (textColor and 0x00FFFFFF) or 0x1A000000
+        abc.setTextColor(textColor)
+        note.setTextColor(hintColor)
+        rebuild()
+    }
+
+    /**
+     * Lays the tiles out in rows of [COLUMNS] equal shares of the panel's own width (not the screen's:
+     * the keyboard's padding and case take some of it). A short last row is filled with empty shares,
+     * so every tile keeps the same size.
+     */
+    private fun rebuild() {
+        grid.removeAllViews()
+        for (row in tools.chunked(COLUMNS)) {
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (tool in row) line.addView(tile(tool), LayoutParams(0, dp(TILE_DP), 1f))
+            repeat(COLUMNS - row.size) { line.addView(Space(context), LayoutParams(0, dp(TILE_DP), 1f)) }
+            grid.addView(line, LayoutParams(MATCH, WRAP))
+        }
+    }
+
+    private fun tile(tool: Tool) = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER
+        contentDescription = tool.label
+        isFocusable = false
+        val on = tool in pinned
+        background = InsetDrawable(
+            GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(tileColor)
+                if (on) setStroke(dp(2), accent)
+            },
+            dp(4),
+        )
+        addView(ImageView(context).apply {
+            setImageResource(tool.icon)
+            imageTintList = ColorStateList.valueOf(textColor)
+        }, LayoutParams(dp(28), dp(28)))
+        addView(TextView(context).apply {
+            text = tool.label
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(textColor)
+            setPadding(dp(4), dp(4), dp(4), 0)
+        }, LayoutParams(MATCH, WRAP))
+        setOnClickListener { feedback(it); onTool(tool) }
+        setOnLongClickListener { feedback(it); onPin(tool); true }
+    }
+
+    private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+
+    companion object {
+        const val HOW_TO = "Tap a tool to use it. Touch and hold to pin it to the bar or take it off."
+        private const val COLUMNS = 4
+        private const val TILE_DP = 84
+        private const val BAR_DP = 44
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+}

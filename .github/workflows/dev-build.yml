@@ -1,0 +1,136 @@
+name: Dev build
+
+# After every merge to master, publish a development APK to the private debug repository as release
+# dev-<versionCode>. Phones in Debug mode with a token saved install it on their own (DebugSync).
+# Same job as tools/publish_dev.sh, which stays for builds from a local branch.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Builds publish one after another, never in parallel. A running build is never cancelled; a build still
+# waiting is replaced by a newer merge's. That is on purpose: the newer commit contains the older one,
+# and phones only ever install the newest build anyway.
+concurrency:
+  group: dev-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEBUG_REPO: dm17ryk/SmartAIKeyboard-debug
+  # Older dev releases beyond this many are deleted.
+  KEEP_RELEASES: 30
+
+jobs:
+  publish:
+    name: Publish dev APK
+    # A manual run on another branch must not publish that branch to testers' phones.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Secrets
+        id: secrets
+        env:
+          DEV_KEYSTORE_BASE64: ${{ secrets.DEV_KEYSTORE_BASE64 }}
+          DEBUG_REPO_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+        run: |
+          missing=""
+          [[ -n "$DEV_KEYSTORE_BASE64" ]] || missing+=" DEV_KEYSTORE_BASE64"
+          [[ -n "$DEBUG_REPO_TOKEN" ]] || missing+=" DEBUG_REPO_TOKEN"
+          if [[ -n "$missing" ]]; then
+            echo "::warning::No dev build published: secret(s)$missing not set (see the wiki page Debug mode and dev builds)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077 # the keystore is readable by this user only; the last step deletes it
+          echo "$DEV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dev.keystore"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Still the newest commit
+        id: fresh
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A re-run of an older run would publish old code under a new, higher number.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Skipped: master is now at $head; its own run publishes that build"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.fresh.outputs.go == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        if: steps.fresh.outputs.go == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.fresh.outputs.go == 'true'
+
+      - name: Version
+        id: version
+        if: steps.fresh.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+        run: |
+          # Creates the tag dev-N in the debug repo; shared with tools/publish_dev.sh so the two never
+          # get the same number.
+          code=$(bash tools/dev_release.sh reserve "$DEBUG_REPO")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=dev-$code-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Dev APK
+        if: steps.fresh.outputs.go == 'true'
+        env:
+          DEV_KEYSTORE_FILE: ${{ runner.temp }}/dev.keystore
+        run: >
+          ./gradlew --console=plain :app:assembleDebug
+          -PversionCode=${{ steps.version.outputs.code }}
+          -PversionName=${{ steps.version.outputs.name }}
+
+      - name: Publish
+        if: steps.fresh.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+          CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          apk="Typegrain-$NAME.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          # Marks it latest unless a higher dev build is already out (tools/publish_dev.sh may have
+          # published one while this one was compiling): phones read only releases/latest.
+          # No pipe here: without `shell:` the step runs `bash -e`, without pipefail.
+          out=$(bash tools/dev_release.sh publish "$DEBUG_REPO" "$CODE" "$apk" "$NAME" \
+            "master, commit $GITHUB_SHA (CI run $GITHUB_RUN_ID)")
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Free the number of a build that was not published
+        if: (failure() || cancelled()) && steps.version.outputs.code != ''
+        env:
+          GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: bash tools/dev_release.sh unreserve "$DEBUG_REPO" "$CODE"
+
+      - name: Delete old dev releases
+        if: steps.fresh.outputs.go == 'true'
+        continue-on-error: true # the APK is already out; the next run retries the cleanup
+        env:
+          GH_TOKEN: ${{ secrets.DEBUG_REPO_TOKEN }}
+        run: |
+          bash tools/dev_release.sh prune "$DEBUG_REPO" "$KEEP_RELEASES"
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dev.keystore"
