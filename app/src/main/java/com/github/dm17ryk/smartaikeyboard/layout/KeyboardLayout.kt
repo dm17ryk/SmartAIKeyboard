@@ -12,6 +12,11 @@ data class KeySpec(
     val label: String,
     val longPress: String? = null,
     val hint: Boolean = true,
+    /**
+     * A function key in place of a character, on pages that place their own function keys (the
+     * digit pads, #146): "delete", "space", "enter" or "abc". Null for a key that types [label].
+     */
+    val special: String? = null,
 ) {
     /** The long-press alternatives in order (empty when there are none). */
     val options: List<String> get() = parseOptions(longPress)
@@ -74,7 +79,8 @@ object KeyboardLoader {
                             val l  = parser.getAttributeValue(null, "l") ?: ""
                             val lp = parser.getAttributeValue(null, "lp")
                             val hint = parser.getAttributeValue(null, "hint") != "false"
-                            currentRow?.add(KeySpec(label = l, longPress = lp, hint = hint))
+                            val special = parser.getAttributeValue(null, "special")
+                            currentRow?.add(KeySpec(label = l, longPress = lp, hint = hint, special = special))
                         }
                     }
                 }
