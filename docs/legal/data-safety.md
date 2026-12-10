@@ -1,0 +1,132 @@
+# Google Play Data safety: draft answers
+
+> **Draft, to be reviewed by a lawyer before release.**
+
+These are draft answers for the **Data safety** form in Play Console (App content > Data safety). Each answer points to an item in the [data inventory](data-inventory.md) (N = network, S = storage). The answers must match the [privacy policy](privacy-policy.md). Google checks that they do.
+
+Sources read on 2026-12-10:
+- Play Console Help, [Provide information for Google Play's Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469);
+- Play Policy Center, [User Data](https://support.google.com/googleplay/android-developer/answer/10144311);
+- Google, [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) and [ML Kit Terms & Privacy](https://developers.google.com/ml-kit/terms).
+
+Google's help page is the reference. Re-read it before submitting, because the form changes.
+
+## The rules that decide the answers
+
+Summarised from Google's Data safety help page:
+
+- **Collected** means sent off the user's device by the app. Data that is only processed on the device is not collected and is not declared.
+- **Shared** means passed to a third party. A transfer the user starts and expects (for example, the user chooses to post something) is not counted as sharing. Neither is a transfer to a service provider that works on the developer's instructions.
+- **Libraries count.** What an SDK in the app collects or shares must be declared as if the app did it. That includes ML Kit.
+- **Every app fills in the form,** even one that collects nothing, and every app needs a privacy policy.
+
+## Which build the answers are for
+
+The answers depend on two open decisions (see [inventory § 5](data-inventory.md#5-findings-to-act-on-before-release)):
+
+| Build | Debug mode and dev updates | ML Kit Translate | Result |
+|---|---|---|---|
+| **A (recommended)** | Removed from the Play build | Included | Collects two data types, through ML Kit only |
+| B | Removed | Not included | Collects nothing |
+| C | Kept | Included | Collects typing data as well. Needs a prominent disclosure with consent. **Not recommended.** |
+
+The main answers below are for **build A**. The sections after them list what changes for B and C.
+
+## Answers for build A
+
+### Section 1: Data collection and security
+
+| Question | Answer | Why |
+|---|---|---|
+| Does your app collect or share any of the required user data types? | **Yes** | ML Kit sends Google an installation identifier and diagnostics (N3). Nothing else leaves the phone as user data. |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** | Google says ML Kit uses HTTPS (N3). All of the app's own connections are HTTPS (N1, N2). |
+| Do you provide a way for users to request that their data is deleted? | **No** | We hold no user data. The ML Kit data is held by Google, and the app cannot delete it. The app has no accounts, so Play's account-deletion URL rule does not apply. What the app keeps on the phone can be deleted in the app (S1-S17), but the form asks about collected data. `[Lawyer: confirm "No" over a "Yes" that points users to Google.]` |
+
+### Section 2: Data types
+
+Declare only these two:
+
+| Category > type | Collected | Shared | Processed ephemerally | Required or optional | Purposes | Why |
+|---|---|---|---|---|---|---|
+| **Device or other IDs** | Yes | No | No | **Optional** (only after the user opens Translate) | **Analytics** | ML Kit sends a per-installation identifier, and Translate uses Firebase installations (N3). Google's definition of this type names the Firebase installation ID as an example. |
+| **App info and performance > Diagnostics** | Yes | No | No | **Optional** | **Analytics** | ML Kit sends performance metrics, error codes, API configuration, event types, device model and OS version, and the languages used (N3). Google says this is "used for diagnostics and usage analytics". |
+
+**Why "Shared: No"?** The app sends nothing to Google; the ML Kit library inside it does. Google's disclosure says ML Kit "does not transfer this data to third-parties", and Google receives it as the SDK provider. The ML Kit Terms say Google uses the metrics to maintain and improve ML Kit. `[Lawyer: decide whether that makes Google a third party that receives the data. If so, mark both types as Shared, purpose Analytics.]`
+
+**Optional, not required:** the keyboard works fully without Translate. ML Kit starts only when the user first opens the Translate panel (`MlKitStart.kt`).
+
+### Declared as not collected, and why
+
+| Data | Why it is not declared |
+|---|---|
+| Typed text, words, corrections, personal model, per-app languages (S1-S4) | Processed and stored only on the phone. |
+| Clipboard history (S5, S6) | Only on the phone, and left out of backup. |
+| Text given to the on-device AI or to ML Kit translation (S10, N2) | Processed on the phone. Google says ML Kit does not send input or output to Google. |
+| Background photo (S13) | Only on the phone. The app gets only the one photo the user picks, through Android's photo picker. |
+| Crash reports (S14, N6) | Kept on the phone. The app never sends them. A user who taps Report posts them to GitHub from their own browser and account, which is a transfer the user starts and expects. |
+| AI model download (N1) | A file download that the user starts. No user data is sent; Hugging Face sees only what any web server sees. |
+| Translation pack download (N2) | A download that the user starts. The ML Kit metrics around it are declared above. |
+| Fonts (N5) | Google Play services, another app on the phone, fetches them. Our app sends it only a font name. |
+| Settings in Android backup (S7, S8) | The system backs them up into the user's own Google account. The developer has no access. |
+
+### Security practices and other sections
+
+- **Independent security review (MASA):** optional; not planned.
+- **Families policy badge:** not applicable. The app is not aimed at children. The target audience in Play Console should be 13+ or 18+ `[decide]`.
+- **Store listing preview:** check that it shows "Data isn't shared with third parties" and "Data is encrypted in transit". With build A, "No data collected" is **not** possible.
+
+## Build B: without ML Kit
+
+- Section 1: **"Does your app collect or share any of the required user data types?" No.** The other questions then do not appear.
+- The listing shows "No data collected" and "No data shared".
+- Remove ML Kit sections 2 and 3 from the privacy policy, but keep the model and font downloads.
+
+## Build C: Debug mode kept (not recommended)
+
+All of build A, plus the following for the Debug mode upload (N7). Each item is collected, not shared (it goes to the developer's own repository), optional, purpose **App functionality** and **Analytics** (finding bugs):
+
+| Category > type | Why |
+|---|---|
+| Messages > Other in-app messages | Field text when the keyboard closes can be chat content (N7). |
+| App activity > Other user-generated content | Field text and typed words (N7). |
+| App activity > App interactions | Keys, touch positions and durations, suggestion picks (N7). |
+| App activity > Other actions, or Installed apps `[lawyer: choose]` | The package name of the app being typed in (N7). |
+| App info and performance > Crash logs | Crash reports in Debug mode (`[crash-reports]` N7). |
+| App info and performance > Diagnostics | Slow-key and stall timings (N7). |
+
+Build C also needs:
+- a **prominent disclosure and consent** screen before Debug mode starts (see below);
+- the self-update must go in any case (see below).
+
+## Prominent disclosure
+
+Under Play's User Data policy, the app must show an in-app disclosure and ask for consent when it collects or uses data in a way users would not reasonably expect. The disclosure must:
+
+- appear in the app's normal use, not only in the privacy policy, the store description or a settings menu;
+- say what data is collected and how it is used or shared;
+- come right before an explicit consent action. Navigating away does not count as consent, and collection may start only after consent.
+
+| Feature | Disclosure needed? | Reasoning |
+|---|---|---|
+| Typing, autocorrect, learning (S1-S4) | No | On the phone only; it is what a keyboard is expected to do. |
+| Clipboard history (S5) | No (nothing leaves the phone) | **Recommended anyway:** a one-time note the first time the Clipboard panel opens, because the history is on by default. |
+| AI model download (N1) | No | The user taps Download, and the size and source are shown. Showing "from Hugging Face" next to the button is recommended. |
+| Translation packs (N2) | No | The user taps Download. |
+| **ML Kit metrics (N3)** | **Recommended** | Users may not expect usage data to go to Google when they open a translation panel on a "nothing leaves the phone" keyboard. Today the only notice is a note in Settings > On-device AI (`TranslatePacksSection.kt:48`), which a user may never see. **Recommendation:** when the Translate panel first opens, before `MlKitStart` runs, show a short notice with **Start** and **Not now**. Start ML Kit only after Start. Suggested text, in the form Google suggests ("[This app] collects/transmits [data] to enable [feature], [in what scenario]"): *"Translate uses Google ML Kit. Your text is translated on this phone and is not sent. When Translate starts, ML Kit sends Google technical data, such as your phone model, the app version, an installation ID and the languages you use, to keep the feature working. Start Translate?"* |
+| Fonts (N5) | No | The user picks a font; Play services fetches it. |
+| Crash report (N6) | No | The user taps Report and sees everything before posting it. |
+| Debug mode upload (N7) | **Yes, if it stays in the Play build** | Keystrokes and field text leaving the phone are far outside what users expect from a keyboard. It would need a full-screen disclosure with an explicit "I agree" before Debug mode turns on. The current note on the Debug page is not enough. |
+| Dev-build self-update (N8) | Not a disclosure question | Play's policy does not allow an app from Google Play to update itself outside Play, and `REQUEST_INSTALL_PACKAGES` is a restricted permission. **Remove the updater and both permissions from the Play build.** |
+
+## Privacy policy: Play requirements checklist
+
+From the User Data policy:
+
+- [ ] A privacy policy link in Play Console (App content > Privacy policy).
+- [ ] A privacy policy link **inside the app** (Settings > About and the Help & feedback page: #172).
+- [ ] At a public, active URL that is not geofenced, not a PDF, and not editable by visitors. Options: GitHub Pages for `docs/legal/`, or the GitHub file view of `privacy-policy.md` on `master` (public, read-only for visitors). `[DECISION: which URL.]`
+- [ ] Clearly titled as a privacy policy. Names the app (Typegrain) and the developer name shown on the Play listing.
+- [ ] Says who the developer is and how to contact them about privacy. `[DECISION: contact channel; GitHub issues are public.]`
+- [ ] Lists the data accessed, collected, used and shared, and with whom (ML Kit to Google; downloads from Hugging Face, Google and Google Play services; crash reports posted by the user to GitHub).
+- [ ] Describes secure handling, retention and deletion (private storage, HTTPS, clipboard expiry, delete buttons, uninstall).
+- [ ] Matches these Data safety answers.
