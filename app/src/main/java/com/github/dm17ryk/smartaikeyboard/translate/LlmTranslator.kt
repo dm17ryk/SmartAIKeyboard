@@ -1,0 +1,111 @@
+package com.github.dm17ryk.smartaikeyboard.translate
+
+import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.ime.StylePanelLogic
+import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
+import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
+import com.github.dm17ryk.smartaikeyboard.llm.Style
+import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
+import java.util.Locale
+
+/**
+ * Translation on the on-device AI model (#149), for languages ML Kit has no pack for, or when the user
+ * picks the AI model. It uses the same prompt as a plain translation in the Translate & style panel, and
+ * the same heat limits (#148): a warm phone gets a slower, shorter run, a hot one none.
+ */
+class LlmTranslator(private val context: Context) : Translator {
+    private val model = LlmModel.GEMMA4_E4B
+    private val store by lazy { ModelStore(context) }
+    private val thermal = ThermalWatch(context)
+    private var client: LlmClient? = null
+    private var requestId = 0
+    private var generation = 0
+
+    /** Whether the model is downloaded and checked. */
+    fun ready() = store.state(model) == ModelStore.State.Ready
+
+    override fun translate(from: String?, to: String, text: String, listener: Translator.Listener) {
+        cancel()
+        val heat = thermal.status()
+        val limits = ThermalPolicy.limits(heat, StylePanelLogic.maxTokens(text))
+        DebugLog.event(
+            "llm_run", "tool" to "translate", "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
+            "threads" to limits.threads, "maxTokens" to limits.maxTokens,
+        )
+        if (!limits.allowed) {
+            listener.onError(ThermalPolicy.HOT_MESSAGE)
+            return
+        }
+        val run = ++generation
+        val target = Locale.forLanguageTag(to).getDisplayLanguage(Locale.ENGLISH)
+        val prompt = StylePrompt.prompt(model.format, Style.FIX, target, text)
+        val c = client ?: LlmClient(context).also { client = it }
+        var answer = ""
+        var device = ""
+        listener.onStatus("Starting the AI model…")
+        requestId = c.generate(
+            store.file(model).path, NativeLlm.Device.AUTO, prompt, limits.maxTokens, TEMPERATURE,
+            object : LlmClient.Listener {
+                override fun onLoading() {
+                    if (run == generation) listener.onStatus("Loading the AI model…")
+                }
+
+                override fun onLoaded(loaded: String, millis: Long) {
+                    device = loaded
+                    if (run == generation) listener.onStatus(note(loaded, slowed = false))
+                }
+
+                override fun onPiece(text: String) {
+                    if (run != generation) return
+                    answer += text
+                    listener.onPiece(model.format.clean(answer))
+                }
+
+                override fun onDone(stats: NativeLlm.Stats?) {
+                    if (run == generation) listener.onDone(model.format.clean(answer).trim(), note(device, limits.slowed))
+                }
+
+                override fun onError(message: String) {
+                    if (run == generation) listener.onError(message)
+                }
+            },
+        )
+    }
+
+    override fun cancel() {
+        client?.cancel(requestId)
+        generation++
+    }
+
+    /** The keyboard hid: on a warm or hot phone the model is unloaded now, as the style panel does. */
+    fun keyboardHidden() {
+        cancel()
+        val c = client ?: return
+        val status = thermal.status()
+        if (!ThermalPolicy.unloadWhenHidden(status)) return
+        DebugLog.event("llm_unload", "thermal" to ThermalPolicy.name(status))
+        c.unload()
+    }
+
+    override fun close() {
+        cancel()
+        client?.close()
+        client = null
+    }
+
+    private fun note(device: String, slowed: Boolean): String {
+        val engine = StylePanelLogic.engineName(device)
+        val where = if (engine.isEmpty()) "AI model on this phone" else "AI model on this phone · $engine"
+        return if (slowed) "$where · slower: the phone is warm" else where
+    }
+
+    private companion object {
+        /** As the style panel's translations (#127). */
+        const val TEMPERATURE = 0.7f
+    }
+}

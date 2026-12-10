@@ -112,7 +112,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
-    /** Hides Translate & style in password and private fields: their text never goes to the model. */
+    /** Hides the AI tools (styles, Translate) in password and private fields: their text never goes to them. */
     fun setAiVisible(visible: Boolean) {
         aiVisible = visible
         refresh()
@@ -142,7 +142,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
             },
             dp(4), dp(7), dp(4), dp(7),
         )
-        pinButtons[Tool.STYLE]?.visibility = if (aiVisible) VISIBLE else GONE
+        for ((tool, b) in pinButtons) if (tool.ai) b.visibility = if (aiVisible) VISIBLE else GONE
         paint(tools, toolsOpen)
         paint(hide, false)
         for ((tool, b) in pinButtons) paint(b, tool == active)

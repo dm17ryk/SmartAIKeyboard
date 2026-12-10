@@ -36,6 +36,12 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Saved words per language, with remove and **Forget everything learned**.
 - Nothing is learned in password or incognito fields.
 
+**Translate**
+- A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. It keeps the last pair.
+- It translates the selection or the field's text. **Type** lets you type a new text on the keys without touching the field. **Copy** copies the answer; **Use** puts it in place of exactly the text it came from, and says so if that text has changed.
+- Google ML Kit translates on the phone once its language pack (about 30 MB per language) is downloaded. Nothing is downloaded until you tap Download, and Wi-Fi only is on by default. Delete packs in Settings > On-device AI.
+- Languages ML Kit does not cover, or any pair when you pick **AI**, use the optional on-device AI model.
+
 **Keys**
 - Long-press grids with accents and symbols, the same layout in every language.
 - An emoji panel with recent emoji, and a toolbar above the keys.
@@ -62,8 +68,16 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
 
 ## Privacy
-There is no account, no analytics and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. Learned words and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
-The only network use is the opt-in **Debug mode** for testers, which is off by default. With a tester's GitHub token saved, it uploads typing logs, including keys, where on each key it was touched and for how long, and field text. The check for dev builds runs whenever a token is saved, even with Debug mode off; delete the token to stop all network use.
+There is no account, no analytics of our own and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. Learned words and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
+
+**Translation (Google ML Kit).** The Translate panel's Fast engine is Google ML Kit's on-device translation. ML Kit's [Terms & Privacy](https://developers.google.com/ml-kit/terms) say that input text is processed on the device and that "ML Kit does not send that data and the resultant outputs to Google servers".
+- Each language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download** in the panel, by default only on Wi-Fi. Settings > On-device AI lists the packs and deletes them.
+- Detect uses ML Kit's language identification, whose model is built into the app: nothing is downloaded for it.
+- The same page says ML Kit "may contact Google servers from time to time in order to receive things like bug fixes, updated models and hardware accelerator compatibility information", and sends Google "metrics about the performance and utilization of the APIs".
+- Google's [data disclosure page](https://developers.google.com/ml-kit/android-data-disclosure) lists what that covers for Translate and Language ID: the configured source and target languages and the identified languages; device information (manufacturer, model, OS version and build, ML hardware accelerators); and event types such as model downloads. Translate also uses Firebase remote config and Firebase installations for remote configuration diagnostics. Google says the data is encrypted in transit and not passed to third parties.
+- Google's pages do not say exactly when these metrics are sent, or whether they can be turned off.
+
+**Other network use.** The optional on-device AI model is downloaded from Hugging Face only when you tap Download in Settings > On-device AI; styles and translations on it run on the phone. The opt-in **Debug mode** for testers is off by default. With a tester's GitHub token saved, it uploads typing logs, including keys, where on each key it was touched and for how long, and field text. The check for dev builds runs whenever a token is saved, even with Debug mode off; delete the token to stop it.
 See [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy).
 
 ## Build

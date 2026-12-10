@@ -1,0 +1,565 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.View
+import android.view.inputmethod.InputConnection
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
+import com.github.dm17ryk.smartaikeyboard.translate.LanguageDetector
+import com.github.dm17ryk.smartaikeyboard.translate.LlmTranslator
+import com.github.dm17ryk.smartaikeyboard.translate.MlKitTranslator
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.DETECT
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Engine
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.LangPair
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.MenuItem
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Route
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Source
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Use
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Why
+import com.github.dm17ryk.smartaikeyboard.translate.Translator
+import com.github.dm17ryk.smartaikeyboard.ui.TranslateInputBar
+import com.github.dm17ryk.smartaikeyboard.ui.TranslatePanelView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+import java.util.Locale
+
+/**
+ * Runs the Translate panel (#149): reads the selection or the whole field (or a text typed with Type),
+ * translates it with ML Kit's language packs or the on-device AI model, and shows the answer as it comes.
+ * Copy puts the answer on the clipboard; Use puts it in place of the text it came from, and nothing else.
+ * Language packs are downloaded from Google only when the user taps Download.
+ */
+class TranslatePanelController(private val context: Context, private val host: Host) {
+
+    /** What the panel needs from the keyboard service. */
+    interface Host {
+        val inputConnection: InputConnection?
+        /** The selection as the editor last reported it (absolute; -1 when unknown). */
+        val selStart: Int
+        val selEnd: Int
+        /** Ends the word being typed, so the field holds plain text. */
+        fun finishWord()
+        /** Opens Settings → On-device AI (the AI model is not downloaded yet). */
+        fun openAiSettings()
+        fun feedback(v: View)
+        fun close()
+        /** Shows the keys with [inputBar] above them; until [stopTyping], keys go to the panel, not the field. */
+        fun startTyping()
+        /** Puts the panel back in place of the keys, as it was. */
+        fun stopTyping()
+    }
+
+    /** What the row under the answer does: download packs, or open the AI settings. */
+    private enum class RowAction { PACKS, AI_SETTINGS }
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val mlkit = MlKitTranslator()
+    private val llm = LlmTranslator(context)
+    private val detector = LanguageDetector()
+    /** The languages ML Kit has packs for. */
+    private val fast by lazy { MlKitTranslator.languages() }
+
+    private var keyboardCodes = emptyList<String>()
+    private var pair = LangPair(DETECT, "en")
+    private var recent = emptyList<LangPair>()
+    private var engine = Engine.FAST
+    private var wifiOnly = true
+    private var source: Source? = null
+    /** What Detect found in the text; null before, or when it was not sure. */
+    private var detected: String? = null
+    private var answer = ""
+    /** The answer last put in at the cursor (a typed text), so a second Use does not add it twice. */
+    private var insertedAnswer: String? = null
+    private var running = false
+    private var active: Translator? = null
+    /** Bumped for every run and stop, so the callbacks of an older run are ignored. */
+    private var generation = 0
+    private var shown = false
+    private var typing = false
+    private var typed = ""
+    private var downloading = false
+    private var missingPacks = emptyList<String>()
+    private var rowAction = RowAction.PACKS
+    private var menuItems = emptyList<MenuItem>()
+    private var menuForFrom = true
+
+    val view = TranslatePanelView(context).also { v ->
+        v.onAbc = { host.close() }
+        v.onFrom = { openMenu(forFrom = true) }
+        v.onTo = { openMenu(forFrom = false) }
+        v.onSwap = { swap() }
+        v.onEngine = { toggleEngine() }
+        v.onType = { startTyping() }
+        v.onCopy = { copy() }
+        v.onUse = { use() }
+        v.onStop = { stop("Stopped") }
+        v.onDownload = { if (rowAction == RowAction.PACKS) download() else host.openAiSettings() }
+        v.onWifiOnly = { toggleWifiOnly() }
+        v.onMenuPick = { i -> pick(i) }
+        v.onMenuClose = { v.hideMenu() }
+        v.feedback = { host.feedback(it) }
+    }
+
+    val inputBar = TranslateInputBar(context).also { b ->
+        b.onCancel = { cancelTyping() }
+        b.onDone = { doneTyping() }
+        b.feedback = { host.feedback(it) }
+    }
+
+    /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
+    fun open(keyboardCodes: List<String>) {
+        this.keyboardCodes = keyboardCodes.map { it.lowercase(Locale.ROOT) }
+        pair = TranslateLogic.parse(prefs.getString(KEY_PAIR, null)) ?: TranslateLogic.defaultPair(this.keyboardCodes)
+        recent = TranslateLogic.parseRecent(prefs.getString(KEY_RECENT, null))
+        engine = if (prefs.getString(KEY_ENGINE, null) == Engine.AI.name) Engine.AI else Engine.FAST
+        wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, true)
+        shown = true
+        typing = false
+        detected = null
+        answer = ""
+        insertedAnswer = null
+        view.hideMenu()
+        host.finishWord()
+        readSource()
+        translate()
+    }
+
+    /** The panel is going away (or the keyboard hides): stop a running translation and typing. */
+    fun close() {
+        shown = false
+        typing = false
+        stopRun()
+        view.hideMenu()
+    }
+
+    /** The keyboard hid: on a warm or hot phone the AI model is unloaded now (#148). */
+    fun keyboardHidden() {
+        close()
+        llm.keyboardHidden()
+    }
+
+    fun applyTheme(theme: KeyboardTheme) {
+        view.applyTheme(theme)
+        inputBar.applyTheme(theme)
+    }
+
+    fun destroy() {
+        close()
+        mlkit.close()
+        llm.close()
+        detector.close()
+    }
+
+    // ------------------------------------------------------------------ the text
+
+    private fun readSource() {
+        source = null
+        val field = readField()
+        if (field == null) {
+            view.showSource("This field's text cannot be read. Tap Type to type a text.", hint = true)
+            return
+        }
+        when (val pick = RewriteEdit.pick(field)) {
+            is Pick.Ok -> {
+                source = Source.FromField(pick.scope)
+                view.showSource(pick.scope.text, hint = false)
+            }
+            Pick.Empty -> view.showSource("Select or type some text first, or tap Type.", hint = true)
+            Pick.TooLong -> view.showSource(
+                "The text is too long. Select a part of it, up to ${RewriteEdit.MAX_CHARS} characters.", hint = true,
+            )
+        }
+    }
+
+    /** The field around the cursor, [window] characters on each side. */
+    private fun readField(window: Int = RewriteEdit.WINDOW): RewriteEdit.Field? {
+        val ic = host.inputConnection ?: return null
+        val start = minOf(host.selStart, host.selEnd)
+        if (start < 0) return null
+        val before = ic.getTextBeforeCursor(window, 0)?.toString() ?: return null
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(window, 0)?.toString().orEmpty()
+        return RewriteEdit.Field(before, selected, after, start, start + selected.length)
+    }
+
+    // ------------------------------------------------------------------ translating
+
+    /** Translates the text with the current pair; with Detect, finds the text's language first. */
+    private fun translate() {
+        stopRun()
+        answer = ""
+        insertedAnswer = null
+        view.showDownload(null, wifiOnly = null, downloading = false)
+        refresh()
+        val src = source
+        if (src == null) {
+            view.showAnswer("", hint = true)
+            view.showStatus("")
+            return
+        }
+        val run = generation
+        if (pair.from != DETECT) return route(run, src, pair.from)
+        view.showAnswer("", hint = true)
+        view.showStatus("Finding the language…")
+        detector.detect(src.text) { code ->
+            if (run != generation) return@detect
+            detected = code
+            refresh()
+            route(run, src, code)
+        }
+    }
+
+    private fun route(run: Int, src: Source, from: String?) {
+        when (val r = TranslateLogic.route(from, pair.to, engine, fast, llm.ready())) {
+            Route.Fast -> mlkit.missing(listOf(from!!, pair.to)) { missing ->
+                if (run != generation) return@missing
+                if (missing.isEmpty()) start(run, mlkit, from, src, "fast") else askDownload(from, missing)
+            }
+            Route.Ai -> start(run, llm, from, src, "ai")
+            is Route.Missing -> explain(r.why, from)
+        }
+    }
+
+    private fun start(run: Int, translator: Translator, from: String?, src: Source, engineName: String) {
+        DebugLog.event("translate", "engine" to engineName, "from" to (from ?: "unknown"), "to" to pair.to, "chars" to src.text.length)
+        running = true
+        active = translator
+        view.showAnswer("", hint = false)
+        view.showStatus("Translating…")
+        refresh()
+        translator.translate(from, pair.to, src.text, object : Translator.Listener {
+            override fun onStatus(text: String) {
+                if (run == generation) view.showStatus(text)
+            }
+
+            override fun onPiece(answer: String) {
+                if (run != generation) return
+                this@TranslatePanelController.answer = answer
+                view.showAnswer(answer)
+            }
+
+            override fun onDone(answer: String, note: String) {
+                if (run != generation) return
+                running = false
+                this@TranslatePanelController.answer = answer
+                view.showAnswer(answer)
+                view.showStatus(note)
+                recent = TranslateLogic.remember(recent, pair)
+                prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
+                refresh()
+            }
+
+            override fun onError(message: String) {
+                if (run != generation) return
+                running = false
+                view.showStatus(message)
+                refresh()
+            }
+        })
+    }
+
+    /** Stops the running detection and translation; [note] replaces the status line. */
+    private fun stop(note: String) {
+        stopRun()
+        view.showStatus(note)
+        refresh()
+    }
+
+    private fun stopRun() {
+        active?.cancel()
+        active = null
+        detector.cancel()
+        generation++
+        running = false
+    }
+
+    /** ML Kit has the pair, but its packs are not on the phone: ask before downloading anything. */
+    private fun askDownload(from: String, missing: List<String>) {
+        missingPacks = missing
+        rowAction = RowAction.PACKS
+        val names = missing.map { englishName(it) }
+        view.showAnswer(
+            "${englishName(from)} to ${englishName(pair.to)} needs a language pack from Google for " +
+                "${names.joinToString(" and ")}. It is downloaded once, then translation works offline.",
+            hint = true,
+        )
+        showDownloadRow()
+        view.showStatus(if (downloading) downloadingNote() else "Nothing is downloaded until you tap Download.")
+    }
+
+    private fun showDownloadRow() = view.showDownload(
+        TranslateLogic.downloadLabel(missingPacks.map { englishName(it) }), wifiOnly, downloading,
+    )
+
+    private fun download() {
+        if (downloading || missingPacks.isEmpty()) return
+        downloading = true
+        val packs = missingPacks
+        DebugLog.event("translate_download", "packs" to packs.joinToString(","), "wifiOnly" to wifiOnly)
+        showDownloadRow()
+        view.showStatus(downloadingNote())
+        mlkit.download(packs, wifiOnly) { error ->
+            downloading = false
+            if (!shown || typing) return@download
+            if (error == null) {
+                translate()
+            } else {
+                showDownloadRow()
+                view.showStatus("The download failed: $error")
+            }
+        }
+    }
+
+    private fun downloadingNote() = if (wifiOnly) "Downloading… It waits for Wi-Fi." else "Downloading…"
+
+    private fun toggleWifiOnly() {
+        wifiOnly = !wifiOnly
+        prefs.edit().putBoolean(KEY_WIFI_ONLY, wifiOnly).apply()
+        showDownloadRow()
+    }
+
+    /** Nothing can translate this pair now: say what is missing. */
+    private fun explain(why: Why, from: String?) {
+        val text = when (why) {
+            Why.SAME_LANGUAGE ->
+                if (pair.from == DETECT) "The text is already in ${englishName(pair.to)}."
+                else "From and To are the same language. Pick another one."
+            Why.UNKNOWN_SOURCE -> "Could not tell the text's language. Pick it in From."
+            Why.AI_MODEL_CHOSEN ->
+                "The AI model is not downloaded yet. Get it in Settings → On-device AI, or tap AI to switch to Fast."
+            Why.AI_MODEL_FOR_LANGUAGE -> {
+                val lacking = listOfNotNull(from, pair.to).filter { it !in fast }.joinToString(" and ") { englishName(it) }
+                "Google's language packs do not cover $lacking. The on-device AI model can translate it: " +
+                    "get it in Settings → On-device AI."
+            }
+        }
+        view.showAnswer(text, hint = true)
+        view.showStatus("")
+        if (why == Why.AI_MODEL_CHOSEN || why == Why.AI_MODEL_FOR_LANGUAGE) {
+            rowAction = RowAction.AI_SETTINGS
+            view.showDownload("Open On-device AI settings", wifiOnly = null, downloading = false)
+        }
+    }
+
+    // ------------------------------------------------------------------ choosing languages
+
+    private fun openMenu(forFrom: Boolean) {
+        if (view.menuOpen && forFrom == menuForFrom) return view.hideMenu()
+        menuForFrom = forFrom
+        val all = TranslateLogic.languages(keyboardCodes, fast).sortedBy { englishName(it).lowercase() }
+        menuItems = TranslateLogic.menu(forFrom, keyboardCodes, recent, all)
+        val current = if (forFrom) pair.from else pair.to
+        val selected = menuItems.indexOfFirst {
+            (it is MenuItem.Language && it.code == current) || (it == MenuItem.Detect && current == DETECT)
+        }
+        view.showMenu(if (forFrom) "Translate from" else "Translate into", menuItems.map { menuLabel(it) }, selected)
+    }
+
+    private fun pick(index: Int) {
+        val item = menuItems.getOrNull(index) ?: return
+        view.hideMenu()
+        setPair(
+            when (item) {
+                is MenuItem.Recent -> item.pair
+                MenuItem.Detect -> TranslateLogic.chooseFrom(pair, DETECT)
+                is MenuItem.Language ->
+                    if (menuForFrom) TranslateLogic.chooseFrom(pair, item.code) else TranslateLogic.chooseTo(pair, item.code)
+            }
+        )
+    }
+
+    private fun swap() {
+        val next = TranslateLogic.swap(pair, detected)
+        if (next == null) {
+            view.showStatus("Detect has not found the language yet: pick it in From.")
+            return
+        }
+        setPair(next)
+    }
+
+    /** A new pair: saved for next time, and the text is translated again. */
+    private fun setPair(next: LangPair) {
+        if (next.from != DETECT) detected = null
+        pair = next
+        prefs.edit().putString(KEY_PAIR, TranslateLogic.format(next)).apply()
+        translate()
+    }
+
+    private fun toggleEngine() {
+        engine = if (engine == Engine.FAST) Engine.AI else Engine.FAST
+        prefs.edit().putString(KEY_ENGINE, engine.name).apply()
+        translate()
+    }
+
+    // ------------------------------------------------------------------ Type
+
+    private fun startTyping() {
+        stopRun()
+        view.hideMenu()
+        typing = true
+        typed = ""
+        inputBar.show(typed, pairShort())
+        host.startTyping()
+    }
+
+    /** A key typed while Type is on: [text] goes into the panel's own text, never the field. */
+    fun type(text: String) {
+        if (!typing || typed.length + text.length > RewriteEdit.MAX_CHARS) return
+        typed += text
+        inputBar.show(typed, pairShort())
+    }
+
+    fun backspace() {
+        typed = TranslateLogic.backspace(typed)
+        inputBar.show(typed, pairShort())
+    }
+
+    fun deleteWord() {
+        typed = TranslateLogic.deleteWord(typed)
+        inputBar.show(typed, pairShort())
+    }
+
+    /** Whether the next letter typed into the panel starts a sentence (for auto caps). */
+    fun startsSentence() = TranslateLogic.startsSentence(typed)
+
+    /** Translate (or Enter): back to the panel, translating the typed text. */
+    fun doneTyping() {
+        if (!typing) return
+        val text = typed.trim()
+        typing = false
+        host.stopTyping()
+        if (text.isEmpty()) {
+            refresh()
+            return
+        }
+        source = Source.Typed(text)
+        view.showSource(text, hint = false)
+        translate()
+    }
+
+    private fun cancelTyping() {
+        typing = false
+        host.stopTyping()
+        refresh()
+    }
+
+    // ------------------------------------------------------------------ Copy and Use
+
+    private fun copy() {
+        val text = answer.trim()
+        if (text.isEmpty() || running) return
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("Translation", text))
+        view.showStatus("Copied")
+    }
+
+    private fun use() {
+        val src = source ?: return
+        if (running) return
+        val field = readField(RewriteEdit.windowFor(maxOf(src.text.length, answer.length)))
+        when (val result = TranslateLogic.use(src, field, answer)) {
+            Use.Empty -> Unit
+            Use.Unchanged -> view.showStatus("Already in the field")
+            Use.Gone -> view.showStatus("The text in the field has changed, so nothing was replaced. Copy the translation instead.")
+            is Use.Replace -> {
+                val edit = result.edit
+                if (!replace(edit)) return
+                // The answer is now the field's text: a second Use finds it there and changes nothing.
+                source = Source.FromField(RewriteEdit.Scope(edit.start, edit.start + edit.replacement.length, edit.replacement))
+                view.showStatus("Put in the field")
+            }
+            is Use.Insert -> {
+                if (insertedAnswer == result.text) {
+                    view.showStatus("Already in the field")
+                } else if (insertAtCursor(result.text)) {
+                    insertedAnswer = result.text
+                    view.showStatus("Put in at the cursor")
+                }
+            }
+        }
+        refresh()
+    }
+
+    private fun replace(edit: RewriteEdit.Edit): Boolean {
+        val ic = host.inputConnection ?: return false
+        host.finishWord()
+        ic.beginBatchEdit()
+        ic.setSelection(edit.start, edit.end)
+        ic.commitText(edit.replacement, 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    /** A typed text's answer goes in after the cursor (or the selection), deleting nothing. */
+    private fun insertAtCursor(text: String): Boolean {
+        val ic = host.inputConnection ?: return false
+        host.finishWord()
+        val end = maxOf(host.selStart, host.selEnd)
+        ic.beginBatchEdit()
+        if (end >= 0) ic.setSelection(end, end)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    // ------------------------------------------------------------------ labels
+
+    private fun refresh() {
+        view.setPair(fromLabel(), "${TranslateLogic.flag(pair.to)} ${name(pair.to)}", canSwap = pair.from != DETECT || detected != null)
+        view.setEngine(
+            if (engine == Engine.FAST) "Fast" else "AI",
+            if (engine == Engine.FAST) "Fast: Google's language packs. Tap for the AI model" else "The on-device AI model. Tap for Fast",
+        )
+        view.setActions(running, canCopy = answer.isNotBlank(), canUse = answer.isNotBlank() && source != null)
+    }
+
+    private fun fromLabel(): String {
+        if (pair.from != DETECT) return "${TranslateLogic.flag(pair.from)} ${name(pair.from)}"
+        val found = detected ?: return "$DETECT_ICON Detect"
+        return "$DETECT_ICON ${TranslateLogic.flag(found)} ${name(found)}"
+    }
+
+    private fun menuLabel(item: MenuItem): String = when (item) {
+        is MenuItem.Recent -> "${side(item.pair.from)}  →  ${side(item.pair.to)}"
+        MenuItem.Detect -> "$DETECT_ICON Detect the language"
+        is MenuItem.Language -> {
+            val native = name(item.code)
+            val english = englishName(item.code)
+            val label = if (native.equals(english, ignoreCase = true)) native else "$native · $english"
+            val ai = if (item.code !in fast) " · AI model" else ""
+            "${TranslateLogic.flag(item.code)}  $label$ai"
+        }
+    }
+
+    private fun side(code: String) = if (code == DETECT) "$DETECT_ICON Detect" else "${TranslateLogic.flag(code)} ${name(code)}"
+
+    /** "EN → RU" for the typing line. */
+    private fun pairShort(): String {
+        val from = if (pair.from == DETECT) (detected ?: "auto") else pair.from
+        return "${from.uppercase(Locale.ROOT)} → ${pair.to.uppercase(Locale.ROOT)}"
+    }
+
+    /** The language's name in that language ("Русский"). */
+    private fun name(code: String): String {
+        val locale = Locale.forLanguageTag(code)
+        val name = if ('-' in code) locale.getDisplayName(locale) else locale.getDisplayLanguage(locale)
+        return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
+    }
+
+    private fun englishName(code: String): String {
+        val locale = Locale.forLanguageTag(code)
+        return (if ('-' in code) locale.getDisplayName(Locale.ENGLISH) else locale.getDisplayLanguage(Locale.ENGLISH)).ifEmpty { code }
+    }
+
+    private companion object {
+        const val PREFS = "translate_panel"
+        const val KEY_PAIR = "pair"
+        const val KEY_RECENT = "recent"
+        const val KEY_ENGINE = "engine"
+        const val KEY_WIFI_ONLY = "wifi_only"
+        /** A magnifying glass: Detect. */
+        const val DETECT_ICON = "🔍"
+    }
+}

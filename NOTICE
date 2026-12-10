@@ -36,6 +36,21 @@ On-device model runtime (native libraries, built from native/llm)
 AndroidX and Material Components for Android
   Copyright The Android Open Source Project. License: Apache License 2.0.
 
+Google ML Kit on-device Translation and Language Identification
+  (com.google.mlkit:translate, com.google.mlkit:language-id)
+  Used under the ML Kit Terms of Service, https://developers.google.com/ml-kit/terms,
+  which incorporate the Google APIs Terms of Service, https://developers.google.com/terms.
+  Translation follows Google's guidelines for the on-device Translation API,
+  https://developers.google.com/ml-kit/language/translation/translation-terms,
+  and the Cloud Translation attribution requirements,
+  https://cloud.google.com/translate/attribution. As those require:
+  THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL
+  WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY
+  WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+  Language packs are downloaded from Google at the user's request and are not
+  part of this repository or the APK.
+
 Test data (not shipped in the app)
 ----------------------------------
 Evaluation sentences (app/src/test/resources/eval/sentences_*.txt)
