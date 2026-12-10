@@ -8,6 +8,7 @@
 [![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 <p align="center">
   <img src="docs/images/keyboard-2.png" width="30%" alt="English with suggestions, light Paper theme">
@@ -16,7 +17,7 @@
 </p>
 
 Typing, autocorrect and learning all run **on the phone**: no cloud service of ours and no account. What you type stays on the device unless you turn on the opt-in Debug mode for testers.
-The app is free and open source, and it is headed for Google Play.
+The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Google Play.
 
 **[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)** · **[Project board](https://github.com/users/dm17ryk/projects/6)** · **[Report a bug](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose)** · **[Brand kit](docs/brand)**
 
@@ -110,3 +111,12 @@ The details are on the wiki page [Building and contributing](https://github.com/
 Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch.
 
 [`docs/feature-inventory.md`](docs/feature-inventory.md) compares the features of popular keyboards with this one and feeds the roadmap.
+
+## License
+The code is licensed under the [Apache License 2.0](LICENSE).
+
+- **Data in the app** keeps its own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > About**:
+  - word lists: CC BY-SA 4.0;
+  - word pairs from Tatoeba: CC BY 2.0 FR;
+  - emoji data: Unicode License.
+- **The Typegrain name and logo** are not covered by the code license. A fork must use its own name and icon.

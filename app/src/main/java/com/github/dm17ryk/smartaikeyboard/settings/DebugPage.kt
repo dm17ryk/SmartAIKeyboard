@@ -103,6 +103,15 @@ fun debugPage(host: SettingsHost): PageContent {
 /** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
 private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token").apply { isDaemon = true } }
 
+/** The code license and the credits the shipped data requires (CC BY, CC BY-SA); the full list is in NOTICE. */
+private const val LICENSES_TEXT =
+    "Typegrain is open source under the Apache License 2.0. The name and logo are not covered by it.\n\n" +
+        "Word lists: FrequencyWords by Hermit Dave, from OpenSubtitles 2018, CC BY-SA 4.0. Filtered and cleaned for the keyboard; the changed lists are shared under the same license.\n\n" +
+        "Word pairs: counted from Tatoeba (tatoeba.org) sentences, CC BY 2.0 FR.\n\n" +
+        "Emoji data: Unicode, Inc., Unicode License v3.\n\n" +
+        "On-device model runtime: llama.cpp and ggml, MIT License. AndroidX and Material Components: Apache License 2.0.\n\n" +
+        "Source code and the full notices: github.com/dm17ryk/SmartAIKeyboard"
+
 fun aboutPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -115,6 +124,9 @@ fun aboutPage(host: SettingsHost): PageContent {
             setTextIsSelectable(true)
         })
         addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
+
+        addView(ctx.section("Licenses"))
+        addView(ctx.note(LICENSES_TEXT))
     }
     return PageContent(root)
 }
