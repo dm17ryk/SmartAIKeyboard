@@ -49,10 +49,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView.SpecialKey
 
 class LlmKeyboardService : InputMethodService() {
 
-    private data class LanguageSpec(val label: String, val name: String, val resId: Int)
 
     private lateinit var dyn: DynamicKeyboardView
-    private lateinit var languages: List<LanguageSpec>
+    private lateinit var languages: List<KeyboardLanguage>
     private var currentLangIndex: Int = 0
 
     private var inputRoot: View? = null
@@ -111,7 +110,7 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        languages = loadAvailableLanguages()
+        languages = KeyboardLanguage.all(this)
         val sysLang = resources.configuration.locales[0].language
         currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
         dyn = DynamicKeyboardView(this) { ev -> timedKey(ev) }
@@ -205,7 +204,9 @@ class LlmKeyboardService : InputMethodService() {
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
-        if (saved != dyn.style || action != dyn.enterAction) {
+        // A new field (not a restart of the same one) opens in its own language (#147).
+        val langChanged = !restarting && info != null && applyStartLanguage(info)
+        if (saved != dyn.style || action != dyn.enterAction || langChanged) {
             applyStyle(saved)
             dyn.enterAction = action
             rerender()
@@ -517,20 +518,6 @@ class LlmKeyboardService : InputMethodService() {
         return view
     }
 
-    private fun loadAvailableLanguages(): List<LanguageSpec> {
-        val out = mutableListOf<LanguageSpec>()
-        val fields = R.xml::class.java.fields
-        for (f in fields) {
-            val name = f.name
-            if (name.startsWith("layout_")) {
-                val resId = f.getInt(null)
-                val spec = KeyboardLoader.load(this, resId)
-                out.add(LanguageSpec(label = spec.label.ifBlank { name.takeLast(2).uppercase() }, name = spec.name, resId = resId))
-            }
-        }
-        return out
-    }
-
     private fun renderCurrentLayout(container: LinearLayout) {
         when (mode) {
             Mode.ALPHA -> {
@@ -625,9 +612,37 @@ class LlmKeyboardService : InputMethodService() {
         if (languages.isEmpty()) return
         session.reset()
         currentLangIndex = wrapIndex(currentLangIndex + step)
+        rememberLanguage()
         // При смене языка остаёмся в текущем режиме ALPHA/NUM/SYM; если ALPHA — меняется язык.
         rerender()
         requestCorrector()
+    }
+
+    // ------------------------------------------------------------------ language per app (#147)
+
+    private val appLanguages by lazy { AppLanguages.of(this) }
+
+    /** The user switched language: remember it for this app, except in private fields. */
+    private fun rememberLanguage() {
+        val info = currentInputEditorInfo ?: return
+        if (isPrivateField(info)) return
+        appLanguages.remember(info.packageName, currentLangCode())
+    }
+
+    /**
+     * A new field: switch to the language it should open in (see [StartLanguage]). True when the
+     * language changed, so the keys need building again.
+     */
+    private fun applyStartLanguage(info: EditorInfo): Boolean {
+        val code = appLanguages.startLanguage(
+            typingPrefs.startLanguage, typingPrefs.fixedLanguage, info.packageName, languages.map { it.code },
+        ) ?: return false
+        val index = languages.indexOfFirst { it.code == code }
+        if (index < 0 || index == currentLangIndex) return false
+        session.reset()
+        currentLangIndex = index
+        requestCorrector()
+        return true
     }
 
     // ------------------------------------------------------------------ автокоррекция
@@ -1064,7 +1079,6 @@ class LlmKeyboardService : InputMethodService() {
     private fun wrapIndex(i: Int): Int {
         val n = languages.size; var x = i % n; if (x < 0) x += n; return x
     }
-    private fun LanguageSpec.nameOrLabel(): String = if (name.isNotBlank()) name else label
 
     /** Performs the editor's action (search, send, ...) when it has one; otherwise a new line. */
     private fun sendEnter(ic: InputConnection) {
