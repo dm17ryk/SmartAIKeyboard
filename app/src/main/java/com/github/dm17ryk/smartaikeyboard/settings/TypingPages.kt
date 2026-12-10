@@ -65,6 +65,8 @@ fun autocorrectPage(host: SettingsHost): PageContent {
         addView(ctx.section("Suggestions"))
         addView(ctx.switch("Personal suggestions", prefs.personalSuggestions) { prefs.personalSuggestions = it })
         addView(ctx.note("Use what was learned from your typing: the words and phrases you use most and the typos you usually make. Off: only the dictionary and your saved words count."))
+        addView(ctx.switch("Emoji suggestions", prefs.emojiSuggestions) { prefs.emojiSuggestions = it })
+        addView(ctx.note("Shows an emoji for the word you type, at the right of the suggestions. Tap it before the space to put it in place of the word, or after the space to add it after the word."))
     }
     return PageContent(root)
 }

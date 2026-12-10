@@ -1,0 +1,157 @@
+# Emoji for English words (see engine/EmojiHints.kt): a word, then its emoji, best first.
+# A word ending in * also matches up to three more letters (love* -> loved, loves, lovely).
+# Only stems that no common unrelated word starts with: "car" would catch "card" and "care".
+
+# Feelings
+love* ❤️ 😍
+heart ❤️
+like 👍
+happy 😊
+glad 😊
+smile* 😊
+laugh* 😂
+lol 😂
+haha 😂
+funny 😂
+sad 😢
+crying 😭
+cried 😭
+sorry 😔
+angry 😠
+mad 😠
+wow 😮
+cool 😎
+scared 😱
+tired 😴
+sleep* 😴
+sick 🤒
+kiss* 😘
+hug 🤗
+hugs 🤗
+think* 🤔
+hmm 🤔
+please 🙏
+thanks 🙏
+thank 🙏
+yes 👍
+ok 👌
+okay 👌
+congrats 🎉
+congratulations 🎉
+party 🎉
+celebrate 🎉
+
+# Greetings and times
+hello 👋
+hi 👋
+hey 👋
+bye 👋
+morning ☀️
+night 🌙
+goodnight 🌙
+today 📅
+tomorrow 📅
+birthday 🎂
+weekend 🎉
+
+# People and family
+baby 👶
+mom 👩
+mother 👩
+dad 👨
+father 👨
+family 👨‍👩‍👧
+friend* 🤝
+boy 👦
+girl 👧
+
+# Animals
+cat 🐱
+cats 🐱
+kitten 🐱
+dog 🐶
+dogs 🐶
+puppy 🐶
+bird 🐦
+fish 🐟
+horse 🐴
+monkey 🐵
+bear 🐻
+rabbit 🐰
+mouse 🐭
+cow 🐮
+pig 🐷
+snake 🐍
+lion 🦁
+tiger 🐯
+
+# Food and drink
+coffee ☕
+tea 🍵
+beer 🍺
+wine 🍷
+pizza 🍕
+burger 🍔
+cake 🎂
+bread 🍞
+cheese 🧀
+apple 🍎
+banana 🍌
+egg 🥚
+eggs 🥚
+chicken 🍗
+chocolate 🍫
+water 💧
+food 🍽️
+dinner 🍽️
+lunch 🍽️
+breakfast 🍳
+
+# Things and places
+home 🏠
+house 🏠
+car 🚗
+cars 🚗
+bus 🚌
+train 🚆
+plane ✈️
+flight ✈️
+travel ✈️
+beach 🏖️
+sea 🌊
+phone 📱
+call 📞
+computer 💻
+email 📧
+money 💰
+gift 🎁
+present 🎁
+book 📚
+books 📚
+music 🎵
+song 🎵
+movie 🎬
+game 🎮
+ball ⚽
+football ⚽
+soccer ⚽
+work 💼
+school 🏫
+idea 💡
+time ⏰
+clock ⏰
+
+# Weather and nature
+sun ☀️
+sunny ☀️
+rain 🌧️
+raining 🌧️
+snow* ❄️
+cold 🥶
+hot 🔥
+fire 🔥
+flower* 🌸
+tree 🌳
+star 🌟
+stars ⭐
+moon 🌙

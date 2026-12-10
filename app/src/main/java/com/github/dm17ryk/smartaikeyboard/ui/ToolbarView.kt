@@ -59,6 +59,19 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         setOnClickListener { feedback(it); onPasteClip() }
     }
 
+    /** The emoji for the word just typed (#42), before Hide; one tap puts it after the word. Gone when there is none. */
+    private val emoji = TextView(context).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        isFocusable = false
+        visibility = GONE
+        setOnClickListener { feedback(it); onEmoji(text.toString()) }
+    }
+
+    /** The emoji chip was tapped. */
+    var onEmoji: (String) -> Unit = {}
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -66,8 +79,16 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         addView(tools, buttonParams())
         addView(pins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(clip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        addView(emoji, buttonParams())
         addView(hide, buttonParams())
         refresh()
+    }
+
+    /** Shows [text] as the emoji chip for the word just typed, or takes it away when null. */
+    fun showEmoji(text: String?) {
+        emoji.text = text.orEmpty()
+        emoji.contentDescription = text?.let { "Add emoji $it" }
+        emoji.visibility = if (text == null) GONE else VISIBLE
     }
 
     /** The tools pinned to the bar, in their order. */
@@ -147,7 +168,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
      * share what is left after [MIN_CLIP_DP] for the clipboard chip, so the chip and Hide always fit.
      */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val buttons = listOf(tools, hide) + pinButtons.values.filter { it.visibility != GONE }
+        val buttons: List<View> = listOf(tools, hide, emoji, *pinButtons.values.toTypedArray()).filter { it.visibility != GONE }
         val room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - dp(MIN_CLIP_DP)
         val unbounded = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
         val width = if (unbounded) dp(BUTTON_DP) else minOf(dp(BUTTON_DP), room / buttons.size).coerceAtLeast(1)

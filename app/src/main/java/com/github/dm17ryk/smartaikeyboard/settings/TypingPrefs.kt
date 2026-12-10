@@ -38,6 +38,11 @@ class TypingPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PERSONAL, true)
         set(v) = prefs.edit().putBoolean(KEY_PERSONAL, v).apply()
 
+    /** Offer an emoji for the word being typed or just typed (#42). */
+    var emojiSuggestions: Boolean
+        get() = prefs.getBoolean(KEY_EMOJI, true)
+        set(v) = prefs.edit().putBoolean(KEY_EMOJI, v).apply()
+
     /**
      * When the saved words last changed in the settings (a word removed, everything forgotten;
      * epoch ms, 0 = never). The keyboard drops what it holds in memory and reloads when it changes.
@@ -53,6 +58,7 @@ class TypingPrefs(context: Context) {
         const val KEY_AUTOCORRECT = "autocorrect"
         const val KEY_LEARN = "learn_from_typing"
         const val KEY_PERSONAL = "personal_suggestions"
+        const val KEY_EMOJI = "emoji_suggestions"
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
     }
 }
