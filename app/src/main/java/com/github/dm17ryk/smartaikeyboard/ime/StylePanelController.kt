@@ -137,6 +137,8 @@ class StylePanelController(private val context: Context, private val host: Host)
     }
 
     private fun run(chosen: Style) {
+        // No usable text when the panel opened (empty, or too long): the user may have selected a part since.
+        if (scope == null) readScope()
         val text = scope?.text ?: return
         if (store.state(model) != ModelStore.State.Ready) {
             host.openAiSettings()

@@ -33,6 +33,9 @@ object StylePanelLogic {
     }
 
     private const val MIN_TOKENS = 96
-    /** With the prompt (up to about 700 tokens for [RewriteEdit.MAX_CHARS]) this fits the 2048-token context. */
+    /**
+     * The most any answer asks for. The engine (native-llm 3) gives the answer only the room the prompt
+     * leaves in the 2048-token context, so a token-dense script shortens the answer instead of failing.
+     */
     private const val MAX_TOKENS = 1024
 }

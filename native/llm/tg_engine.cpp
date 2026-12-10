@@ -22,6 +22,9 @@ class Engine {
 
 namespace {
 
+/** Below this much room for the answer, a request is refused as too long. */
+constexpr int MIN_ANSWER_TOKENS = 32;
+
 std::once_flag g_backend_once;
 
 void init_backend() {
@@ -219,11 +222,15 @@ bool generate(Engine * engine, const std::string & prompt, const GenerateOptions
         error = "The prompt could not be tokenized.";
         return false;
     }
+    // The answer gets the room the prompt leaves in the context, up to max_tokens: callers count
+    // characters, not tokens, and a dense script can take more tokens than they expect.
     const int n_ctx = (int) llama_n_ctx(engine->ctx);
-    if ((int) tokens.size() + options.max_tokens > n_ctx) {
+    const int room = n_ctx - (int) tokens.size();
+    if (room < MIN_ANSWER_TOKENS) {
         error = "The text is too long for the model.";
         return false;
     }
+    const int max_tokens = std::min(options.max_tokens, room);
     stats.prompt_tokens = (int) tokens.size();
 
     const auto prompt_start = std::chrono::steady_clock::now();
@@ -244,7 +251,7 @@ bool generate(Engine * engine, const std::string & prompt, const GenerateOptions
     const auto gen_start = std::chrono::steady_clock::now();
     std::string pending;
     bool ok = true;
-    for (int i = 0; i < options.max_tokens && !engine->cancelled; i++) {
+    for (int i = 0; i < max_tokens && !engine->cancelled; i++) {
         llama_token token = llama_sampler_sample(sampler, engine->ctx, -1);
         if (llama_vocab_is_eog(vocab, token)) {
             break;
