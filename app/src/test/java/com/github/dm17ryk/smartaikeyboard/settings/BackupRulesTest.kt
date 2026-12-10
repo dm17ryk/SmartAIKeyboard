@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashStore
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
@@ -27,6 +28,8 @@ class BackupRulesTest {
         "sharedpref:${ModelStore.PREFS}.xml",
         // Which apps the user types in, with the language used in each (#147).
         "sharedpref:${AppLanguages.FILE}.xml",
+        // Crash reports waiting to be offered (#171): stay on the phone until reported or dismissed.
+        "file:${CrashStore.DIR}",
         // Copied texts (#22).
         "file:${ClipStore.DIR}",
     )

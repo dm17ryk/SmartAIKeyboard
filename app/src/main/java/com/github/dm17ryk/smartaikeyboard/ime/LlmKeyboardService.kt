@@ -40,6 +40,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
@@ -110,6 +111,12 @@ class LlmKeyboardService : InputMethodService() {
     /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
     private var selStart = -1
     private var selEnd = -1
+    /** True while [selStart] and [selEnd] are where the editor is: no edit was sent since they were reported. */
+    private var selectionFresh = false
+
+    /** The editor connection; every edit sent through it makes [selStart] and [selEnd] stale. */
+    private val connection: InputConnection?
+        get() = currentInputConnection?.let { EditTrackingConnection(it) { selectionFresh = false } }
     /** The word the visible suggestions were computed for; null while they are outdated. */
     private var suggestionsWord: String? = null
     private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
@@ -160,7 +167,7 @@ class LlmKeyboardService : InputMethodService() {
         learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         learner.onModelChanged = { correctors.savePersonal(it) }
         session.onCommitted = { learner.onCommitted(it) }
-        session.onUndone = { learner.onUndone(it) }
+        session.onUndone = { restored, learned -> learner.onUndone(restored, learned) }
         requestCorrector()
         suggestionWorker.execute {
             val groups = try {
@@ -387,7 +394,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun pasteClip() {
         refreshClipChip() // the copy may have changed or expired since the chip was drawn
         val text = clipText ?: return
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         session.reset()
         ic.commitText(text, 1)
         lastSpaceAt = 0L
@@ -418,7 +425,7 @@ class LlmKeyboardService : InputMethodService() {
     /** Turns Shift on at the start of a sentence (see [KeyboardStyle.autoCaps]). */
     private fun updateAutoCaps() {
         val info = currentInputEditorInfo
-        val ic = currentInputConnection
+        val ic = connection
         if (translateTyping) {
             // Typing for Translate: Shift follows the panel's own text, not the field's.
             dyn.setAutoShift(dyn.style.autoCaps && mode == Mode.ALPHA && translatePanel?.startsSentence() == true)
@@ -457,6 +464,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun moveCursor(ic: InputConnection, keyCode: Int) {
         ic.finishComposingText()
         session.reset()
+        selectionFresh = false // the key events go around [connection]
         sendDownUpKeyEvents(keyCode)
     }
 
@@ -490,6 +498,7 @@ class LlmKeyboardService : InputMethodService() {
         languageNoted = false
         selStart = attribute?.initialSelStart ?: -1
         selEnd = attribute?.initialSelEnd ?: -1
+        selectionFresh = selStart >= 0
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
         // Never learn from or record what is typed in password and private fields.
         applyTypingPrefs()
@@ -520,7 +529,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun takeFieldSnapshot() {
         mainHandler.removeCallbacks(snapshotRunnable)
         if (!session.learningEnabled) return
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         val before = ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0) ?: return
         val after = ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0) ?: ""
         val text = before.toString() + after.toString()
@@ -548,6 +557,7 @@ class LlmKeyboardService : InputMethodService() {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selStart = newSelStart
         selEnd = newSelEnd
+        selectionFresh = true
         // Read the text shortly after the changes stop, not on every key.
         mainHandler.removeCallbacks(snapshotRunnable)
         mainHandler.postDelayed(snapshotRunnable, SNAPSHOT_DELAY_MS)
@@ -693,7 +703,7 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         if (translateTyping && typeIntoTranslate(ev)) return
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         val key = "k" to (ev.text ?: ev.special?.name)
         val touch = ev.touch
         if (touch == null || ev.holdMs == null) {
@@ -712,7 +722,9 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.CURSOR_LEFT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_LEFT)
             SpecialKey.CURSOR_RIGHT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_RIGHT)
             SpecialKey.DELETE_WORD -> deleteWordBefore(ic)
-            SpecialKey.DELETE -> sessionEdit(ic) { session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) } }
+            SpecialKey.DELETE -> sessionEdit(ic) {
+                session.onBackspace { selectionFresh = false; sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+            }
             SpecialKey.ENTER -> {
                 lastSpaceAt = 0L
                 // Enter may send the message and clear the field: read the final text first.
@@ -836,7 +848,7 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun wordsBeforeTyped(word: String): List<String>? {
         val want = Phrases.CONTEXT_CHARS + word.length
-        val before = currentInputConnection?.getTextBeforeCursor(want, 0)?.toString() ?: return null
+        val before = connection?.getTextBeforeCursor(want, 0)?.toString() ?: return null
         if (!before.endsWith(word)) return null
         return Phrases.wordsBefore(before.dropLast(word.length), cutOff = before.length >= want)
     }
@@ -868,7 +880,7 @@ class LlmKeyboardService : InputMethodService() {
      * that may be cut off at the start of what was read is not trusted.
      */
     private fun wordBeforeSpace(): String? {
-        val before = currentInputConnection?.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return null
+        val before = connection?.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return null
         if (!before.endsWith(" ") || before.endsWith("  ")) return null
         val text = before.dropLast(1)
         val start = text.indexOfLast { !AutocorrectSession.isWordChar(it) } + 1
@@ -889,7 +901,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** The strip's emoji was tapped while a word is typed: the emoji takes the word's place. */
     private fun replaceWordWithEmoji(emoji: String) {
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         val typed = session.currentWord
         // Only for the word the strip was computed for; letters typed since would be lost.
         if (typed.isEmpty() || suggestionsWord != typed) return
@@ -902,7 +914,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun addEmojiAfterWord(emoji: String) {
         // The chip may be older than the text: add it only while the word it was offered for still ends there.
         // The selection is asked from the editor too: the last reported one may be older than the text.
-        val selected = currentInputConnection?.getSelectedText(0)
+        val selected = connection?.getSelectedText(0)
         if (emojiAfterSpace() != emoji || !selected.isNullOrEmpty()) {
             toolbar?.showEmoji(null)
             return
@@ -996,7 +1008,7 @@ class LlmKeyboardService : InputMethodService() {
             // Finishing a phrase is not a spelling fix: nothing is learned from it.
             DebugLog.event("phrase", "typed" to typed, "phrase" to item.text, "lang" to currentLangCode())
             lastSpaceAt = 0L
-            val ic = currentInputConnection ?: return
+            val ic = connection ?: return
             sessionEdit(ic) { session.replaceWord(item.text) }
             return
         }
@@ -1012,7 +1024,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun openEmoji() {
         if (inputRoot == null) return
         leavePanels()
-        currentInputConnection?.finishComposingText()
+        connection?.finishComposingText()
         session.reset()
         val panel = emojiPanel ?: EmojiPanelView(this, emojiPrefs).also { p ->
             p.onEmoji = { text -> commitEmoji(text) }
@@ -1279,7 +1291,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** A tap on a card: its text goes into the field; the panel stays open for more. */
     private fun pasteFromHistory(item: ClipItem) {
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         ic.finishComposingText()
         session.reset()
         ic.commitText(item.text, 1)
@@ -1321,7 +1333,7 @@ class LlmKeyboardService : InputMethodService() {
      * Paste and Select all are the editor's own commands; the rest are keys (see [EditKeys]).
      */
     private fun editAction(action: EditAction) {
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return // marks the tracked cursor stale (#188)
         ic.finishComposingText()
         session.reset()
         lastSpaceAt = 0L
@@ -1381,11 +1393,11 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private inner class StyleHost : StylePanelController.Host {
-        override val inputConnection get() = currentInputConnection
+        override val inputConnection get() = connection
         override val selStart get() = this@LlmKeyboardService.selStart
         override val selEnd get() = this@LlmKeyboardService.selEnd
         override fun finishWord() {
-            currentInputConnection?.finishComposingText()
+            connection?.finishComposingText()
             session.reset()
             lastSpaceAt = 0L
         }
@@ -1467,7 +1479,7 @@ class LlmKeyboardService : InputMethodService() {
 
     private inner class TranslateHost : TranslatePanelController.Host {
         private val shared = StyleHost()
-        override val inputConnection get() = currentInputConnection
+        override val inputConnection get() = connection // marks the tracked cursor stale (#188)
         override val selStart get() = this@LlmKeyboardService.selStart
         override val selEnd get() = this@LlmKeyboardService.selEnd
         override fun finishWord() = shared.finishWord()
@@ -1502,7 +1514,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun commitEmoji(text: String) {
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return
         ic.finishComposingText()
         session.reset()
         lastSpaceAt = 0L
@@ -1521,12 +1533,41 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Routes the session's edits to the focused editor. */
     private inner class EditorTarget : TextTarget {
-        override fun setComposing(text: CharSequence) { currentInputConnection?.setComposingText(text, 1) }
-        override fun commit(text: CharSequence) { currentInputConnection?.commitText(text, 1) }
-        override fun finishComposing() { currentInputConnection?.finishComposingText() }
-        override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
-        override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
-        override fun textAfter(count: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(count, 0)
+        override fun setComposing(text: CharSequence) { connection?.setComposingText(text, 1) }
+        override fun commit(text: CharSequence) { connection?.commitText(text, 1) }
+        override fun finishComposing() { connection?.finishComposingText() }
+        override fun deleteBefore(count: Int) { connection?.deleteSurroundingText(count, 0) }
+        override fun textBefore(count: Int): CharSequence? = connection?.getTextBeforeCursor(count, 0)
+        override fun textAfter(count: Int): CharSequence? = connection?.getTextAfterCursor(count, 0)
+        /**
+         * Marks the word as the composing region where it is, like AOSP LatinIME, so it is not
+         * deleted and typed again; deletes and composes only when the cursor position is not known
+         * for sure. One batch, so the editor reports one update with the composing region in place
+         * and [onUpdateSelection] keeps the session.
+         */
+        override fun composeBefore(count: Int, text: CharSequence) {
+            val ic = connection ?: return
+            val cursor = regionCursor(selectionFresh, selStart, selEnd, count, reportedCursor(ic))
+            ic.beginBatchEdit()
+            try {
+                if (cursor == null || !ic.setComposingRegion(cursor - count, cursor)) ic.deleteSurroundingText(count, 0)
+                ic.setComposingText(text, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
+    }
+
+    /**
+     * The cursor as the editor reports it right now, to catch a selection update still on its way;
+     * null when the editor does not say.
+     */
+    private fun reportedCursor(ic: InputConnection): Int? {
+        val extracted = ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = REPORT_CHARS }, 0) ?: return null
+        if (extracted.selectionStart < 0) return null
+        // A selection, not a cursor: never equal to a cursor position.
+        if (extracted.selectionStart != extracted.selectionEnd) return -1
+        return extracted.startOffset + extracted.selectionStart
     }
 
     private fun wrapIndex(i: Int): Int {
@@ -1569,6 +1610,8 @@ class LlmKeyboardService : InputMethodService() {
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor is read for one word (Backspace-slide, the emoji chip). */
         const val WORD_LOOKBACK = 64
+        /** How much text to ask for when only the cursor position is wanted (a hint editors may ignore). */
+        const val REPORT_CHARS = 1
 
         /**
          * How many characters to delete for one word before the cursor in [before]: trailing spaces,

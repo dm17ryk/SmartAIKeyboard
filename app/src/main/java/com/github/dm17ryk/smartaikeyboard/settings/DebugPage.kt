@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.content.pm.ApplicationInfo
 import android.text.InputType
 import android.util.TypedValue
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import java.util.concurrent.Executors
@@ -48,7 +50,7 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.note(
             "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
                 "and the text of the field when you close the keyboard, and sends it to the developer's private " +
-                "repository. Never in password fields. Updates come from the same place."
+                "repository, with the crash reports kept on the phone. Never in password fields. Updates come from the same place."
         ))
         addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -84,6 +86,13 @@ fun debugPage(host: SettingsHost): PageContent {
             ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
         ))
         addView(status)
+
+        // Debug builds only (#171): try the crash report end to end.
+        if (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            addView(ctx.section("Crash test"))
+            addView(ctx.note("Closes the app with an error. The next time Settings opens, it offers to report it."))
+            addView(ctx.button("Test crash") { CrashCatcher.testCrash() })
+        }
 
         addView(ctx.section("Vibration test"))
         addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer by number which ones you feel and which feels like a good key press."))
@@ -132,6 +141,8 @@ fun aboutPage(host: SettingsHost): PageContent {
             setTextIsSelectable(true)
         })
         addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
+
+        addView(crashSettings(host))
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
