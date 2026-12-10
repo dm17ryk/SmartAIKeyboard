@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -12,8 +13,11 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 // Opening GitHub pages from Settings, and copying text, with the no-browser case handled.
 
+// Opening a page and the no-browser dialog take an Activity: a dialog needs one, and starting a
+// browser from any other context would need FLAG_ACTIVITY_NEW_TASK.
+
 /** Opens [url] in the browser. Without one, says so and offers to copy the link. True when it opened. */
-internal fun Context.openLink(url: String): Boolean = try {
+internal fun Activity.openLink(url: String): Boolean = try {
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
     true
 } catch (e: ActivityNotFoundException) {
@@ -21,8 +25,8 @@ internal fun Context.openLink(url: String): Boolean = try {
     false
 }
 
-/** There is no app to open [url]: say so, and offer to copy it. Needs an activity context. */
-internal fun Context.noBrowser(url: String) {
+/** There is no app to open [url]: say so, and offer to copy it. */
+internal fun Activity.noBrowser(url: String) {
     MaterialAlertDialogBuilder(this)
         .setTitle("No browser")
         .setMessage("There is no browser on this phone to open the link. Copy it and open it on another device.")

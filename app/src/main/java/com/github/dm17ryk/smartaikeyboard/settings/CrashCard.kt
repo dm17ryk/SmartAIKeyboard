@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.app.Activity
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -15,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.SavedCrash
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The card offering to report the newest kept crash (#171); hidden when there is none or crash
@@ -34,9 +36,14 @@ internal fun crashCard(host: SettingsHost): View {
         })
     }
     // Engine crashes and freezes are only known from the system's records: they and the kept files
-    // are read off the main thread, then the card is drawn.
+    // are read off the main thread, then the card is drawn. At most one look per card waits in the
+    // queue: more requests before it starts are folded into it, so nothing piles up holding the activity.
+    val queued = AtomicBoolean(false)
     box.tag = Runnable {
+        if (!queued.compareAndSet(false, true)) return@Runnable
         crashWork.execute {
+            queued.set(false) // a request from now on needs a new look
+            if (ctx.isDestroyed) return@execute
             CrashCatcher.collectExits(ctx)
             val pending = if (CrashPrefs(ctx).offer) CrashCatcher.store(ctx).pending() else emptyList()
             ctx.runOnUiThread { if (!ctx.isDestroyed) render(pending) }
@@ -52,7 +59,7 @@ internal fun crashCard(host: SettingsHost): View {
  */
 internal fun View.refreshCrashCard() = (tag as? Runnable)?.run()
 
-private fun android.content.Context.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
+private fun Activity.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
     val info = crash.info
     val store = CrashCatcher.store(context)
     background = outline()
