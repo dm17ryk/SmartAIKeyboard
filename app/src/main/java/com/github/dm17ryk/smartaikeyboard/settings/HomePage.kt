@@ -13,10 +13,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** The home page: turn the keyboard on, try it, and the list of settings categories. */
+/** The home page: a kept crash to report, turn the keyboard on, try it, and the list of settings categories. */
 fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
     val ctx = host.activity
+    val card = crashCard(host)
     val root = ctx.column {
+        addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.row(
             ctx.button("Enable keyboard") { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
             ctx.button("Switch keyboard") { ctx.getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
@@ -27,7 +29,7 @@ fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
             addView(ctx.categoryRow(page) { open(page) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.dp(8) })
         }
     }
-    return PageContent(root)
+    return PageContent(root, onStart = { card.refreshCrashCard() })
 }
 
 /** One category: glyph, title, one-line description and a chevron. */

@@ -26,7 +26,7 @@ enum class SettingsPage(
     DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
     AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
-    ABOUT("ℹ️", "About", "Version and build", false);
+    ABOUT("ℹ️", "About", "Version, build and crash reports", false);
 
     companion object {
         fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
@@ -43,8 +43,11 @@ interface SettingsHost {
     fun pickPhoto()
 }
 
-/** A built page: its views, and how it follows a style change (to re-mark the chosen card, ...). */
-class PageContent(val root: View, val onStyle: (KeyboardStyle) -> Unit = {})
+/**
+ * A built page: its views, how it follows a style change (to re-mark the chosen card, ...), and what
+ * it does each time Settings comes back to the screen (look for a new crash, ...).
+ */
+class PageContent(val root: View, val onStart: () -> Unit = {}, val onStyle: (KeyboardStyle) -> Unit = {})
 
 /** Builds the body of [page]. */
 fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page) {

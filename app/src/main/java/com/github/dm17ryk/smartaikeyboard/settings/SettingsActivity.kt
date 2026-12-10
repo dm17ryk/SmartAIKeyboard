@@ -50,6 +50,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private var page: SettingsPage? = null
     private var content: PageContent? = null
     private var homeScrollY = 0
+    /** False until the first start: a page just built has already looked at what it shows. */
+    private var started = false
 
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = show(null)
@@ -104,6 +106,9 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     override fun onStart() {
         super.onStart()
         if (preview.visibility == View.VISIBLE) previewKeyboard.resumeLights()
+        // Back from Recents or another app: the page may have something new to show (a crash card).
+        if (started) content?.onStart?.invoke()
+        started = true
     }
 
     override fun onStop() {

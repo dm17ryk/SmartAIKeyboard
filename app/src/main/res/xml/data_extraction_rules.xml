@@ -2,7 +2,8 @@
 <!--
    Backup and device-transfer rules for Android 12 (API 31) and newer.
    What the keyboard learns from typing, the debug logs and the debug token never leave the phone.
-   The on-device model (gigabytes, far over the backup quota) and its download state stay out too.
+   The on-device model (gigabytes, far over the backup quota) and its download state stay out too,
+   and so do crash reports waiting to be offered.
    So does the user's own background photo: a personal picture stays on the phone.
    Settings (theme, look, typing options, recent emoji) are still backed up and transferred.
    Keep this list in sync with backup_rules.xml (BackupRulesTest checks both).
@@ -18,6 +19,7 @@
         <exclude domain="sharedpref" path="llm_models.xml" />
         <exclude domain="sharedpref" path="app_languages.xml" />
         <exclude domain="file" path="backdrop" />
+        <exclude domain="file" path="crashes" />
         <exclude domain="file" path="clipboard" />
     </cloud-backup>
     <device-transfer>
@@ -30,6 +32,7 @@
         <exclude domain="sharedpref" path="llm_models.xml" />
         <exclude domain="sharedpref" path="app_languages.xml" />
         <exclude domain="file" path="backdrop" />
+        <exclude domain="file" path="crashes" />
         <exclude domain="file" path="clipboard" />
     </device-transfer>
 </data-extraction-rules>
