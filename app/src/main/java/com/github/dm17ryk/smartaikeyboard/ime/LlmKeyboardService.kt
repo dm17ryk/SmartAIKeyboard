@@ -959,9 +959,12 @@ class LlmKeyboardService : InputMethodService() {
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
         when {
-            !session.correctionEnabled -> s.show(emptyList())
-            corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
-            corrector == null || word.isEmpty() -> s.show(emptyList())
+            !session.correctionEnabled -> { s.show(emptyList()); loggedStrip = null }
+            corrector == null && correctors.isLoading(currentLangCode()) -> {
+                s.showStatus(getString(R.string.dictionary_loading))
+                loggedStrip = null
+            }
+            corrector == null || word.isEmpty() -> { s.show(emptyList()); loggedStrip = null }
             else -> {
                 // Read the editor on the main thread.
                 val context = session.contextWord()
@@ -1002,6 +1005,29 @@ class LlmKeyboardService : InputMethodService() {
         val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
         strip?.show(listOf(left, middle, right))
         suggestionsWord = word
+        logStrip(word, listOf(left.text, middle.text, right.text), auto, phrase)
+    }
+
+    /**
+     * The strip's words as last logged, so a redraw of the same list is not logged again (#189).
+     * Forgotten whenever the strip is cleared, so the same list shown again later is logged again.
+     */
+    private var loggedStrip: List<String>? = null
+
+    /** Debug mode: what the strip shows for [word], left to right, and what Space takes ([auto]). */
+    private fun logStrip(word: String, shown: List<String>, auto: String?, phrase: String?) {
+        // Remember only lists really written: not while logging is off or paused (private fields).
+        if (!DebugLog.enabled || DebugLog.paused || shown == loggedStrip) return
+        loggedStrip = shown
+        DebugLog.event(
+            "suggest",
+            "word" to word,
+            "shown" to shown,
+            "auto" to auto,
+            "phrase" to phrase,
+            "fragment" to session.continuesText,
+            "lang" to currentLangCode(),
+        )
     }
 
     private fun onSuggestionPicked(item: SuggestionStripView.Item) {
