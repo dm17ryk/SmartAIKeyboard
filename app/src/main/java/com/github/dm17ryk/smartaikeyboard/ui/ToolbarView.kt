@@ -136,13 +136,33 @@ class ToolbarView(context: Context) : LinearLayout(context) {
 
     private fun button(icon: Int, description: String, action: () -> Unit) = ImageView(context).apply {
         setImageResource(icon)
-        scaleType = ImageView.ScaleType.CENTER
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
         contentDescription = description
         isFocusable = false
         setOnClickListener { feedback(it); action() }
     }
 
-    private fun buttonParams() = LayoutParams(dp(52), LayoutParams.MATCH_PARENT)
+    /**
+     * Buttons are [BUTTON_DP] wide when there is room. On a narrow screen with every pin in use they
+     * share what is left after [MIN_CLIP_DP] for the clipboard chip, so the chip and Hide always fit.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val buttons = listOf(tools, hide) + pinButtons.values.filter { it.visibility != GONE }
+        val room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - dp(MIN_CLIP_DP)
+        val unbounded = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+        val width = if (unbounded) dp(BUTTON_DP) else minOf(dp(BUTTON_DP), room / buttons.size).coerceAtLeast(1)
+        // Set in place, without a new layout request: the measure below reads it right away.
+        for (b in buttons) b.layoutParams.width = width
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun buttonParams() = LayoutParams(dp(BUTTON_DP), LayoutParams.MATCH_PARENT)
+
+    private companion object {
+        const val BUTTON_DP = 52
+        /** The narrowest the clipboard chip gets: room for a few letters of the copied text. */
+        const val MIN_CLIP_DP = 64
+    }
 
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
 }
