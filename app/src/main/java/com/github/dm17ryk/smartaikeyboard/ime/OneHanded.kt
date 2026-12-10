@@ -1,0 +1,115 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import kotlin.math.roundToInt
+
+/** One-handed mode (#30): off, or narrower keys docked to the left or right edge. */
+enum class OneHandedMode(val title: String) {
+    OFF("Off"),
+    LEFT("Left"),
+    RIGHT("Right"),
+}
+
+/**
+ * The decisions behind one-handed mode, kept free of Android types so they can be tested: the saved
+ * value, which side comes next, and how the width is shared between the keys and the side strip.
+ */
+object OneHanded {
+    /** The share of the width the keys keep in one-handed mode. */
+    const val KEYS_SHARE = 0.8f
+
+    /**
+     * The side strip is at least this wide, so its buttons stay easy to hit. Only on a row narrower
+     * than twice this does it get less: then it takes half the row (see [split]).
+     */
+    const val MIN_STRIP_DP = 48
+
+    /**
+     * The keys are never wider than this. A phone held upright is narrower, so this only matters on a
+     * wide screen (landscape, a tablet), where 80% would still be out of reach of one thumb. On a row
+     * wider than twice this, the strip ends up wider than the keys.
+     */
+    const val MAX_KEYS_DP = 420
+
+    /**
+     * The fixed-width keys of the bottom row (123, emoji, comma, dot, Enter) are sized for a phone this
+     * wide; narrower keys shrink them in step, so the space bar keeps its share of the row.
+     */
+    const val PHONE_WIDTH_DP = 360
+
+    /** The narrowest row that can be split: one px each for the keys and the strip. */
+    const val MIN_SPLIT_PX = 2
+
+    /** The side the keyboard docks to when one-handed mode is first turned on. */
+    val DEFAULT_SIDE = OneHandedMode.RIGHT
+
+    /** The saved mode ("LEFT"); anything missing or unknown is [OneHandedMode.OFF]. */
+    fun parse(saved: String?): OneHandedMode =
+        OneHandedMode.entries.firstOrNull { it.name == saved?.trim() } ?: OneHandedMode.OFF
+
+    /** The saved side; anything that is not LEFT or RIGHT is [DEFAULT_SIDE]. */
+    fun parseSide(saved: String?): OneHandedMode = parse(saved).takeIf { it != OneHandedMode.OFF } ?: DEFAULT_SIDE
+
+    fun format(mode: OneHandedMode): String = mode.name
+
+    /** The tool's tap: off goes to [lastSide] (the side used last time), on goes off. */
+    fun toggle(mode: OneHandedMode, lastSide: OneHandedMode): OneHandedMode = when (mode) {
+        OneHandedMode.OFF -> if (lastSide == OneHandedMode.OFF) DEFAULT_SIDE else lastSide
+        else -> OneHandedMode.OFF
+    }
+
+    /** The strip's "other side" button. Off stays off. */
+    fun swap(mode: OneHandedMode): OneHandedMode = when (mode) {
+        OneHandedMode.LEFT -> OneHandedMode.RIGHT
+        OneHandedMode.RIGHT -> OneHandedMode.LEFT
+        OneHandedMode.OFF -> OneHandedMode.OFF
+    }
+
+    /**
+     * How a row [widthPx] wide is shared in [mode].
+     *
+     * @property keysPx the width of the keys (and the toolbar and panels above and in place of them).
+     * @property stripPx the width of the side strip with the buttons; 0 when the mode is off.
+     * @property stripFirst true when the strip is on the left, that is, the keys dock to the right.
+     * @property bottomKeyScale how much the fixed-width bottom-row keys shrink; 1 when off.
+     */
+    data class Split(
+        val keysPx: Int,
+        val stripPx: Int,
+        val stripFirst: Boolean,
+        val bottomKeyScale: Float,
+    ) {
+        /**
+         * The row the keyboard view rates its letters against (gaps, vibration): the same [keysPx]
+         * the strip leaves the keys when one-handed, 0 (the whole screen, as without the mode) when off.
+         */
+        val keysWidthPx: Int get() = if (stripPx > 0) keysPx else 0
+    }
+
+    /**
+     * Shares [widthPx] (a screen [density] px per dp) between the keys and the side strip. A row
+     * narrower than [MIN_SPLIT_PX] has no room for both, so it is laid out as if the mode were off,
+     * consistently: no strip, full-width keys and their full-width ratings.
+     */
+    fun split(mode: OneHandedMode, widthPx: Int, density: Float): Split {
+        if (mode == OneHandedMode.OFF || widthPx < MIN_SPLIT_PX) return Split(widthPx.coerceAtLeast(0), 0, false, 1f)
+        val minStrip = (MIN_STRIP_DP * density).roundToInt()
+        val maxKeys = (MAX_KEYS_DP * density).roundToInt()
+        // The strip takes the larger of: what [KEYS_SHARE] leaves, the [MIN_STRIP_DP] minimum, and
+        // what the [MAX_KEYS_DP] cap leaves. Only the minimum is limited to half the row, so a tiny row
+        // is not all strip; the cap is not, so on a row wider than twice the cap the strip is wider
+        // than the keys and the keys still stay within one thumb's reach.
+        val strip = maxOf(
+            widthPx - (widthPx * KEYS_SHARE).roundToInt(),
+            minOf(minStrip, widthPx / 2),
+            widthPx - maxKeys,
+        )
+        val keys = widthPx - strip
+        val keysDp = keys / density
+        return Split(
+            keysPx = keys,
+            stripPx = strip,
+            stripFirst = mode == OneHandedMode.RIGHT,
+            bottomKeyScale = (keysDp / PHONE_WIDTH_DP).coerceAtMost(1f),
+        )
+    }
+}

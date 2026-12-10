@@ -10,6 +10,7 @@ class ToolsTest {
     fun `nothing saved gives the default bar, without the emoji button`() {
         assertEquals(Tools.DEFAULT_PINNED, Tools.parse(null))
         assertFalse(Tool.EMOJI in Tools.DEFAULT_PINNED)
+        assertFalse(Tool.ONE_HANDED in Tools.DEFAULT_PINNED)
     }
 
     @Test
