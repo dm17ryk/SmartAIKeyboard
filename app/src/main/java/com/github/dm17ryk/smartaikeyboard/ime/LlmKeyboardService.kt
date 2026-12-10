@@ -195,6 +195,7 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        dyn.playEntrance() // the keycaps snap on each time the keyboard opens (#49)
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
     }
@@ -219,6 +220,7 @@ class LlmKeyboardService : InputMethodService() {
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
         closeTools()
+        dyn.finishEntrance()
         closeClipboard()
         dyn.pauseLights()
         MainThreadWatch.update(false)
@@ -1007,6 +1009,7 @@ class LlmKeyboardService : InputMethodService() {
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         val height = container.height - container.paddingTop - container.paddingBottom
         (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+        dyn.finishEntrance() // the keys leave now: no snaps or switch plate left behind the panel
         container.removeAllViews()
         val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
         container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
