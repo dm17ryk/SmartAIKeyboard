@@ -32,4 +32,10 @@ internal object LlmProtocol {
      * Such an ERROR has no text: the client says it in its own words (LlmClient.Listener.onHot).
      */
     const val KEY_HOT = "hot"
+    /**
+     * True in a DONE when the phone's heat held the run below full speed (#148, ThermalPolicy.Limits.slowed),
+     * as the service read it when the run started: clients ask for the answer they want and the service
+     * alone applies the limits, so only it knows.
+     */
+    const val KEY_SLOWED = "slowed"
 }
