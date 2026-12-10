@@ -37,7 +37,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Nothing is learned in password or incognito fields.
 
 **Translate**
-- A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. It keeps the last pair.
+- A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. A search field finds a language by its own name, its English name or its code. It keeps the last pair.
 - It translates the selection or the field's text. **Type** lets you type a new text on the keys without touching the field. **Copy** copies the answer; **Use** puts it in place of exactly the text it came from, and says so if that text has changed.
 - Google ML Kit translates on the phone once its language pack (about 30 MB per language) is downloaded. Nothing is downloaded until you tap Download, and Wi-Fi only is on by default. Delete packs in Settings > On-device AI.
 - Languages ML Kit does not cover, or any pair when you pick **AI**, use the optional on-device AI model.

@@ -10,4 +10,15 @@
 
     <!-- Полоса подсказок -->
     <string name="dictionary_loading">Загружаю словарь…</string>
+
+    <!-- Translate panel: the search field of the From and To lists (#198) -->
+    <string name="translate_search_hint">Search</string>
+    <string name="translate_search_desc">Search the languages by name or code</string>
+    <string name="translate_search_clear">Clear the search</string>
+    <string name="translate_search_none">No language matches “%1$s”.</string>
+    <string name="translate_search_typing_hint">Type a language or its code</string>
+    <string name="translate_search_no_match">No match</string>
+    <string name="translate_search_done">Done</string>
+    <string name="translate_search_done_desc">Back to the list of languages</string>
+    <string name="translate_search_cancel_desc">Cancel the search</string>
 </resources>

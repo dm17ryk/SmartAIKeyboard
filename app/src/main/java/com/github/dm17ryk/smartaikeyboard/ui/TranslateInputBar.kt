@@ -9,19 +9,26 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
  * Type for the Translate panel (#149): while the user types a new text on the keys, this line above them
  * shows it, in place of the suggestions. The field is not touched. Cancel goes back to the panel with the
  * old text; Translate (or Enter) goes back and translates the typed one.
+ *
+ * The language search (#198) types here the same way: the line shows the query and, as it is typed, the
+ * languages that match it. Tapping one picks it; Done (or Enter) goes back to the list, filtered.
  */
 class TranslateInputBar(context: Context) : LinearLayout(context) {
 
     var onCancel: () -> Unit = {}
     var onDone: () -> Unit = {}
+    /** A language of the search line was tapped, by its index in the list given to [showSearch]. */
+    var onMatch: (Int) -> Unit = {}
     var feedback: (View) -> Unit = {}
 
     private var textColor = 0xFFE0E0E0.toInt()
@@ -32,7 +39,7 @@ class TranslateInputBar(context: Context) : LinearLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         gravity = Gravity.CENTER_VERTICAL
         maxLines = 1
-        setPadding(0, 0, dp(8), 0)
+        setPaddingRelative(0, 0, dp(8), 0)
     }
     private val text = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -40,6 +47,16 @@ class TranslateInputBar(context: Context) : LinearLayout(context) {
         maxLines = 1
         // The end of the text, where the user types, stays in sight.
         ellipsize = TextUtils.TruncateAt.START
+    }
+    private val matchRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val matches = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        visibility = GONE
+        addView(matchRow, ViewGroup.LayoutParams(WRAP, MATCH))
     }
     private val done = button("Translate", "Translate the typed text") { onDone() }.apply { typeface = Typeface.DEFAULT_BOLD }
     private var typed = ""
@@ -52,16 +69,82 @@ class TranslateInputBar(context: Context) : LinearLayout(context) {
         addView(cancel, LayoutParams(dp(40), MATCH))
         addView(pair, LayoutParams(WRAP, MATCH))
         addView(text, LayoutParams(0, MATCH, 1f))
+        addView(matches, LayoutParams(0, MATCH, 1f))
         addView(done, LayoutParams(WRAP, MATCH))
         show("", "")
     }
 
     /** The typed text with a cursor at its end, and the pair it is for ("EN → RU"). */
     fun show(typed: String, pairLabel: String) {
+        layOut(withMatches = false)
+        cancel.contentDescription = "Cancel typing"
+        done.text = "Translate"
+        done.contentDescription = "Translate the typed text"
         this.typed = typed
         pair.text = pairLabel
         text.text = if (typed.isEmpty()) "Type the text to translate" else "$typed▏"
         text.setTextColor(if (typed.isEmpty()) hintColor else textColor)
+    }
+
+    /**
+     * The language search: [query] with a cursor at its end, and the languages that match it ([labels],
+     * best first; [descriptions] for TalkBack). With an empty query, only the hint shows.
+     */
+    fun showSearch(query: String, labels: List<String>, descriptions: List<String>) {
+        layOut(withMatches = query.isNotEmpty())
+        cancel.contentDescription = context.getString(R.string.translate_search_cancel_desc)
+        done.text = context.getString(R.string.translate_search_done)
+        done.contentDescription = context.getString(R.string.translate_search_done_desc)
+        typed = query
+        pair.text = "🔍"
+        text.text = if (query.isEmpty()) context.getString(R.string.translate_search_typing_hint) else "$query▏"
+        text.setTextColor(if (query.isEmpty()) hintColor else textColor)
+        matchRow.removeAllViews()
+        if (query.isNotEmpty() && labels.isEmpty()) {
+            matchRow.addView(TextView(context).apply {
+                text = context.getString(R.string.translate_search_no_match)
+                setTextColor(hintColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER_VERTICAL
+                setPaddingRelative(dp(8), 0, dp(8), 0)
+            }, LayoutParams(WRAP, MATCH))
+        }
+        labels.forEachIndexed { i, label ->
+            matchRow.addView(TextView(context).apply {
+                text = label
+                contentDescription = descriptions.getOrNull(i) ?: label
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(dp(12), 0, dp(12), 0)
+                background = InsetDrawable(
+                    GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setStroke(dp(1), hintColor) },
+                    dp(2), dp(5), dp(2), dp(5),
+                )
+                isFocusable = false
+                setOnClickListener { feedback(it); onMatch(i) }
+            }, LayoutParams(WRAP, MATCH))
+        }
+        // The best match first in sight: on the left, or on the right in a right-to-left layout.
+        matches.post {
+            val end = (matchRow.width - matches.width).coerceAtLeast(0)
+            matches.scrollTo(if (layoutDirection == LAYOUT_DIRECTION_RTL) end else 0, 0)
+        }
+    }
+
+    /** Type: the text takes the line. Search with a query: the query is short, the matches take the rest. */
+    private fun layOut(withMatches: Boolean) {
+        matches.visibility = if (withMatches) VISIBLE else GONE
+        val params = text.layoutParams as LayoutParams
+        val width = if (withMatches) WRAP else 0
+        val weight = if (withMatches) 0f else 1f
+        if (params.width != width || params.weight != weight) {
+            params.width = width
+            params.weight = weight
+            text.layoutParams = params
+        }
+        text.maxWidth = if (withMatches) dp(QUERY_MAX_DP) else Int.MAX_VALUE
     }
 
     fun applyTheme(theme: KeyboardTheme) {
@@ -93,5 +176,7 @@ class TranslateInputBar(context: Context) : LinearLayout(context) {
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        /** The widest the query gets next to the matches. */
+        const val QUERY_MAX_DP = 120
     }
 }

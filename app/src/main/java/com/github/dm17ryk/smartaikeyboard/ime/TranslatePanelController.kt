@@ -8,6 +8,7 @@ import android.view.inputmethod.InputConnection
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageDetector
+import com.github.dm17ryk.smartaikeyboard.translate.LanguageSearch
 import com.github.dm17ryk.smartaikeyboard.translate.LlmTranslator
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitTranslator
@@ -97,6 +98,12 @@ class TranslatePanelController(private val context: Context, private val host: H
     private var rowAction = RowAction.PACKS
     private var menuItems = emptyList<MenuItem>()
     private var menuForFrom = true
+    /** The keys type into the menu's search field (#198), through [inputBar], never into the app's field. */
+    private var searching = false
+    /** What the menu's search field holds. */
+    private var query = ""
+    /** The languages the search line offers while the query is typed. */
+    private var searchMatches = emptyList<String>()
 
     val view = TranslatePanelView(context).also { v ->
         v.onAbc = { host.close() }
@@ -112,12 +119,15 @@ class TranslatePanelController(private val context: Context, private val host: H
         v.onWifiOnly = { toggleWifiOnly() }
         v.onMenuPick = { i -> pick(i) }
         v.onMenuClose = { v.hideMenu() }
+        v.onMenuSearch = { startSearch() }
+        v.onMenuSearchClear = { query = ""; showMenu() }
         v.feedback = { host.feedback(it) }
     }
 
     val inputBar = TranslateInputBar(context).also { b ->
         b.onCancel = { cancelTyping() }
         b.onDone = { doneTyping() }
+        b.onMatch = { i -> pickMatch(i) }
         b.feedback = { host.feedback(it) }
     }
 
@@ -132,6 +142,7 @@ class TranslatePanelController(private val context: Context, private val host: H
         wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, true)
         shown = true
         typing = false
+        searching = false
         interruptedByTyping = false
         detected = null
         answer = ""
@@ -146,6 +157,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     fun close() {
         shown = false
         typing = false
+        searching = false
         interruptedByTyping = false
         stopRun()
         view.hideMenu()
@@ -376,13 +388,73 @@ class TranslatePanelController(private val context: Context, private val host: H
     private fun openMenu(forFrom: Boolean) {
         if (view.menuOpen && forFrom == menuForFrom) return view.hideMenu()
         menuForFrom = forFrom
-        val all = TranslateLogic.languages(keyboardCodes, fast).sortedBy { englishName(it).lowercase() }
-        menuItems = TranslateLogic.menu(forFrom, keyboardCodes, recent, all)
-        val current = if (forFrom) pair.from else pair.to
+        query = ""
+        showMenu()
+    }
+
+    /** The open menu, as the search field ([query]) filters it. */
+    private fun showMenu() {
+        menuItems = LanguageSearch.menu(fullMenu(), query) { searchNames(it) }
+        val current = if (menuForFrom) pair.from else pair.to
         val selected = menuItems.indexOfFirst {
             (it is MenuItem.Language && it.code == current) || (it == MenuItem.Detect && current == DETECT)
         }
-        view.showMenu(if (forFrom) "Translate from" else "Translate into", menuItems.map { menuLabel(it) }, selected)
+        view.showMenu(if (menuForFrom) "Translate from" else "Translate into", menuItems.map { menuLabel(it) }, selected, query)
+    }
+
+    private fun fullMenu(): List<MenuItem> {
+        val all = TranslateLogic.languages(keyboardCodes, fast).sortedBy { englishName(it).lowercase() }
+        return TranslateLogic.menu(menuForFrom, keyboardCodes, recent, all)
+    }
+
+    /** What the search matches a language by: its own name and its English name (and its code). */
+    private fun searchNames(code: String) = listOf(name(code), englishName(code))
+
+    // ------------------------------------------------------------------ searching the menu (#198)
+
+    /** The search field was tapped: the keys come back and type the query into [inputBar]. */
+    private fun startSearch() {
+        if (typing || searching) return
+        // The panel keeps running (a translation goes on) and comes back as it was, menu open.
+        searching = true
+        showSearch()
+        host.startTyping()
+    }
+
+    /** The search line: the query and the languages that match it, best first. */
+    private fun showSearch() {
+        searchMatches = if (query.isBlank()) emptyList()
+        else LanguageSearch.menu(fullMenu(), query) { searchNames(it) }
+            .filterIsInstance<MenuItem.Language>().map { it.code }.take(MAX_MATCHES)
+        inputBar.showSearch(
+            query,
+            searchMatches.map { "${TranslateLogic.flag(it)} ${name(it)}" },
+            searchMatches.map { menuLabel(MenuItem.Language(it)) },
+        )
+    }
+
+    private fun typeSearch(edit: (String) -> String) {
+        query = edit(query).take(LanguageSearch.MAX_QUERY)
+        showSearch()
+    }
+
+    /** Done or Enter: back to the menu, filtered by the query; Cancel: back to the whole menu. */
+    private fun endSearch(keepQuery: Boolean) {
+        searching = false
+        if (!keepQuery) query = ""
+        host.stopTyping()
+        showMenu()
+    }
+
+    /** A language of the search line was tapped: it is picked, as in the menu. */
+    private fun pickMatch(index: Int) {
+        val code = searchMatches.getOrNull(index) ?: return
+        if (!searching) return
+        searching = false
+        query = ""
+        host.stopTyping()
+        view.hideMenu()
+        setPair(if (menuForFrom) TranslateLogic.chooseFrom(pair, code) else TranslateLogic.chooseTo(pair, code))
     }
 
     private fun pick(index: Int) {
@@ -438,31 +510,36 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     /** A key typed while Type is on: [text] goes into the panel's own text, never the field. */
     fun type(text: String) {
+        if (searching) return typeSearch { it + text }
         if (!typing || typed.length + text.length > RewriteEdit.MAX_CHARS) return
         typed += text
         inputBar.show(typed, pairShort())
     }
 
     fun backspace() {
+        if (searching) return typeSearch { TranslateLogic.backspace(it) }
         typed = TranslateLogic.backspace(typed)
         inputBar.show(typed, pairShort())
     }
 
     fun deleteWord() {
+        if (searching) return typeSearch { TranslateLogic.deleteWord(it) }
         typed = TranslateLogic.deleteWord(typed)
         inputBar.show(typed, pairShort())
     }
 
-    /** Whether the next letter typed into the panel starts a sentence (for auto caps). */
-    fun startsSentence() = TranslateLogic.startsSentence(typed)
+    /** Whether the next letter typed into the panel starts a sentence (for auto caps; never in the search). */
+    fun startsSentence() = !searching && TranslateLogic.startsSentence(typed)
 
-    /** Translate (or Enter): back to the panel, translating the typed text. */
+    /** Translate (or Enter): back to the panel, translating the typed text. In the search: back to the list. */
     fun doneTyping() {
+        if (searching) return endSearch(keepQuery = true)
         if (!typing) return
         endTyping(typed.trim())
     }
 
     private fun cancelTyping() {
+        if (searching) return endSearch(keepQuery = false)
         if (!typing) return
         endTyping(null)
     }
@@ -589,17 +666,15 @@ class TranslatePanelController(private val context: Context, private val host: H
     }
 
     /** The language's name in that language ("Русский"). */
-    private fun name(code: String): String {
-        val locale = Locale.forLanguageTag(code)
-        val name = if ('-' in code) locale.getDisplayName(locale) else locale.getDisplayLanguage(locale)
-        return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
-    }
+    private fun name(code: String) = TranslateLogic.nativeName(code)
 
     private fun englishName(code: String) = TranslateLogic.englishName(code)
 
     private companion object {
         /** No run has asked for packs yet (runs count up from 0). */
         const val NO_RUN = -1
+        /** The most languages the search line offers; Done shows them all. */
+        const val MAX_MATCHES = 12
         const val PREFS = "translate_panel"
         const val KEY_PAIR = "pair"
         const val KEY_RECENT = "recent"
