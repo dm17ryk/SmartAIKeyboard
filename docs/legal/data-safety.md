@@ -53,7 +53,7 @@ Declare only these two:
 
 **Why "Shared: No"?** The app sends nothing to Google; the ML Kit library inside it does. Google's disclosure says ML Kit "does not transfer this data to third-parties", and Google receives it as the SDK provider. The ML Kit Terms say Google uses the metrics to maintain and improve ML Kit. `[Lawyer: decide whether that makes Google a third party that receives the data. If so, mark both types as Shared, purpose Analytics.]`
 
-**Optional, not required:** the keyboard works fully without Translate. ML Kit starts only when the user first opens the Translate panel (`MlKitStart.kt`).
+**Optional, not required:** the keyboard works fully without Translate. ML Kit starts first when the user opens the Translate panel. After that, opening Settings > On-device AI starts it too, because that page lists the packs (N3). On a phone restored from backup, the Settings page can start it before Translate is opened there.
 
 ### Declared as not collected, and why
 
@@ -63,7 +63,7 @@ Declare only these two:
 | Clipboard history (S5, S6) | Only on the phone, and left out of backup. |
 | Text given to the on-device AI or to ML Kit translation (S10, N2) | Processed on the phone. Google says ML Kit does not send input or output to Google. |
 | Background photo (S13) | Only on the phone. The app gets only the one photo the user picks, through Android's photo picker. |
-| Crash reports (S14, N6) | Kept on the phone, and the app makes no network request with them. See [Crash report links](#crash-report-links) below: tapping Report hands the report to the browser inside a GitHub URL, so GitHub receives it when the page opens. We treat that as a transfer the user starts and expects, made by the browser to GitHub and not to us. |
+| Crash reports (S14, N6) | Kept on the phone, and the app makes no network request with them. But tapping Report hands the report to the browser inside a GitHub URL, so GitHub receives it as soon as the page opens, before the user posts anything. Whether that is collection or sharing is a separate question with its own reasoning: see [Crash report links](#crash-report-links). It is an open point for the lawyer, not a settled "not collected". |
 | AI model download (N1) | A file download that the user starts. No user data is sent; Hugging Face sees only what any web server sees. |
 | Translation pack download (N2) | A download that the user starts. The ML Kit metrics around it are declared above. |
 | Fonts (N5) | Google Play services, another app on the phone, fetches them. Our app sends it only a font name. |
@@ -73,12 +73,19 @@ Declare only these two:
 
 **What happens (N6):** the Report button hands the user's browser a `github.com/.../issues/new?...` URL. The crash report is in that URL: crash kind, time, app version, phone maker, model and Android version, process name and stack trace, with no exception messages and no typed text. **GitHub receives the report as soon as the browser loads the page,** even if the user closes it without posting. Posting is the step that publishes it as a public issue.
 
-**Is it "collected" or "shared"?**
-- **Not collected.** The app does not send it off the phone and we never receive it. The user's browser sends it to GitHub, a third party.
-- **Sharing exemption.** Google's definition of sharing includes handing data to another app on the device, and the browser is another app. Google exempts a transfer "based on a specific user-initiated action, where the user reasonably expects the data to be shared". Tapping **Report** on a crash card is that kind of action, and the user expects GitHub to see the report.
-- **Proposed answer:** do not declare it. To keep the exemption solid, the crash card should say before the tap that Report opens GitHub in the browser and sends this report to GitHub. `[Check what the current card says; adjust the label if needed.]`
-- **Conservative alternative** `[lawyer]`: declare **App info and performance > Crash logs** as **Shared** (with GitHub), **Optional**, purpose **App functionality**.
-- **Alternative that removes the question:** open an empty issue form and copy the report to the clipboard, so that nothing reaches GitHub until the user pastes and posts it.
+The two questions in the form are separate, and each needs its own reasoning. The sharing exemption below answers only the sharing question; it says nothing about collection.
+
+**1. Is it collected?** Google: "'Collect' means transmitting data from your app off a user's device." Google lists no exemption from collection for user-initiated transfers, and its help page does not mention data that the app hands to a browser.
+- **For "not collected":** the app makes no network request. The browser, another app, sends the report, and it goes to GitHub, not to us. We receive nothing unless the user posts the issue.
+- **Against:** the app builds the URL with the report in it and opens it, so the report leaves the phone as a direct result of the app's action. A reviewer could count that as transmission "from your app".
+- **Our reading:** probably not collected, because the app does not transmit it and we do not receive it. This rests on the definition of collection only. It is not settled. `[Lawyer: decide.]`
+
+**2. Is it shared?** Google's sharing definition covers "transferring user data from your app to another app directly on the device", and the browser is another app. So handing the report to the browser is sharing unless an exemption applies. Google exempts a transfer when "the user reasonably expects the data to be shared". Tapping **Report** is a specific user action. The crash card says, before the tap: *"Report opens GitHub in your browser with this report filled in. GitHub receives it when the page opens; it becomes public only if you post it. Copy shares it without opening GitHub."* (`[crash-reports] CrashCard.kt:72-73`). With that text, the user can reasonably expect GitHub to receive the report.
+
+**Answers:**
+- **Proposed:** do not declare it, on the two readings above. Keep the card text as it is; it is what makes the sharing exemption hold.
+- **Conservative alternative** `[lawyer]`: declare **App info and performance > Crash logs** as **Shared** (with GitHub), **Optional**, purpose **App functionality**. If the lawyer also counts it as collected, mark it **Collected** too.
+- **Alternative that removes the question:** open an empty issue form and copy the report to the clipboard, so that nothing reaches GitHub until the user pastes and posts it. The card's **Copy** button already does the copy part.
 
 ### Security practices and other sections
 
@@ -90,11 +97,11 @@ Declare only these two:
 
 - Section 1: **"Does your app collect or share any of the required user data types?" No.** The other questions then do not appear.
 - The listing shows "No data collected" and "No data shared".
-- Remove ML Kit sections 2 and 3 from the privacy policy, but keep the model and font downloads.
+- In the privacy policy, remove only subsection 2 of "When the app uses the internet" (Google ML Kit for Translate) and the other mentions of ML Kit: the short version, "What happens to what you type", the translation packs in "What is kept on your phone", the Internet permission row, "Children" and "Your choices and rights". Keep subsection 1 (the model download), subsection 3 (fonts) and the rest.
 
 ## Build C: Debug mode kept (not recommended)
 
-All of build A, plus the following for the Debug mode upload (N7). Recording alone (S15) stays on the phone and is not collection. The upload is collection, and it sends everything recorded since Debug mode was turned on, including logs written before the token was saved. Each item is collected, not shared (it goes to the developer's own repository), optional, purpose **App functionality** and **Analytics** (finding bugs):
+All of build A, plus the following for the Debug mode upload (N7). Recording alone (S15) stays on the phone and is not collection. The upload is collection, and it sends everything recorded since Debug mode was turned on, including logs written before the token was saved. **Send logs** uploads them even with Debug mode off, as long as a token is saved. The field text in each log is up to 5,000 characters (4,000 before the cursor, 1,000 after). Each item is collected, not shared (it goes to the developer's own repository), optional, purpose **App functionality** and **Analytics** (finding bugs):
 
 | Category > type | Why |
 |---|---|
@@ -106,6 +113,7 @@ All of build A, plus the following for the Debug mode upload (N7). Recording alo
 | App info and performance > Diagnostics | Slow-key and stall timings (N7). |
 
 Build C also needs:
+- a rewritten privacy policy. The current draft covers only a Play build without Debug mode; its promises that typing stays on the phone would be false in build C;
 - a **prominent disclosure and consent** screen before Debug mode starts (see below);
 - the self-update must go in any case (see below).
 
@@ -123,10 +131,10 @@ Under Play's User Data policy, the app must show an in-app disclosure and ask fo
 | Clipboard history (S5) | No (nothing leaves the phone) | **Recommended anyway:** a one-time note the first time the Clipboard panel opens, because the history is on by default. |
 | AI model download (N1) | No | The user taps Download, and the size and source are shown. Showing "from Hugging Face" next to the button is recommended. |
 | Translation packs (N2) | No | The user taps Download. |
-| **ML Kit metrics (N3)** | **Recommended** | Users may not expect usage data to go to Google when they open a translation panel on a "nothing leaves the phone" keyboard. Today the only notice is a note in Settings > On-device AI (`TranslatePacksSection.kt:48`), which a user may never see. **Recommendation:** when the Translate panel first opens, before `MlKitStart` runs, show a short notice with **Start** and **Not now**. Start ML Kit only after Start. Suggested text, in the form Google suggests ("[This app] collects/transmits [data] to enable [feature], [in what scenario]"): *"Translate uses Google ML Kit. Your text is translated on this phone and is not sent. When Translate starts, ML Kit sends Google technical data, such as your phone model, the app version, an installation ID and the languages you use, to keep the feature working. Start Translate?"* |
+| **ML Kit metrics (N3)** | **Recommended** | Users may not expect usage data to go to Google when they open a translation panel on a "nothing leaves the phone" keyboard. Today the only notice is a note in Settings > On-device AI (`TranslatePacksSection.kt:44-48`), which a user may never see, and which also says, wrongly, that ML Kit starts only from the panel. ML Kit has two start paths (N3): the Translate panel, and the pack list in Settings > On-device AI once Translate was used. **Recommendation:** gate both paths on one consent. When the Translate panel first opens, before `MlKitStart` runs, show a short notice with **Start** and **Not now**, and start ML Kit only after Start. Store the consent, and let the Settings pack list start ML Kit only when it is stored; without it, the list shows no packs and does not start ML Kit. Leave the consent and the `mlkit_started` flag out of backup, so that a restored phone asks again. Suggested text, in the form Google suggests ("[This app] collects/transmits [data] to enable [feature], [in what scenario]"): *"Translate uses Google ML Kit. Your text is translated on this phone and is not sent. Once you start Translate, ML Kit sends Google technical data, such as your phone model, the app version, an installation ID and the languages you use, to keep the feature working. It also runs when Settings > On-device AI lists your translation packs. Start Translate?"* |
 | Fonts (N5) | No | The user picks a font; Play services fetches it. |
-| Crash report (N6) | No, but the label must be clear | The user taps Report. GitHub receives the report when the page opens, before posting (see [Crash report links](#crash-report-links)). The card should say that Report opens GitHub and sends the report there. |
-| Debug mode (N7, S15) | **Yes, if it stays in the Play build** | Keystrokes and field text are recorded on the phone as soon as Debug mode is on, and are uploaded once a token is saved, including what was recorded earlier. Both are far outside what users expect from a keyboard. It would need a full-screen disclosure with an explicit "I agree" before Debug mode turns on, covering both the recording and the upload. The current note on the Debug page is not enough. Turning Debug mode off should also delete the unsent logs; today it does not. |
+| Crash report (N6) | No, but the label must be clear | The user taps Report. GitHub receives the report when the page opens, before posting (see [Crash report links](#crash-report-links)). The card already says that Report opens GitHub and that GitHub receives the report when the page opens (`CrashCard.kt:72-73`); keep that text. |
+| Debug mode (N7, S15) | **Yes, if it stays in the Play build** | Keystrokes and field text are recorded on the phone as soon as Debug mode is on, and are uploaded once a token is saved, including what was recorded earlier. **Send logs** uploads them even with Debug mode off. Both are far outside what users expect from a keyboard. It would need a full-screen disclosure with an explicit "I agree" before Debug mode turns on, covering both the recording and the upload. The current note on the Debug page is not enough. Turning Debug mode off should also delete the unsent logs; today it does not. |
 | Dev-build self-update (N8) | Not a disclosure question | Play's policy does not allow an app from Google Play to update itself outside Play, and `REQUEST_INSTALL_PACKAGES` is a restricted permission. **Remove the updater and both permissions from the Play build.** |
 
 ## Privacy policy: Play requirements checklist

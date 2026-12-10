@@ -9,14 +9,16 @@
 
 Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free and open source: anyone can read the code at <https://github.com/dm17ryk/SmartAIKeyboard>.
 
-This policy covers the Typegrain app as published on Google Play by `[developer name exactly as shown on the Google Play listing]` ("we").
+This policy covers the Typegrain app as published on Google Play by `[developer name exactly as shown on the Google Play listing]` ("we"). **The Google Play version has no Debug mode.** This policy describes the Google Play version, except for one section near the end, [Test builds with Debug mode](#test-builds-with-debug-mode). Test builds that the developer gives to testers outside Google Play can include Debug mode, which records typing and can send it to the developer. That section describes it.
+
+`[RELEASE CONDITION: publish this policy only with a Google Play build that leaves out Debug mode and the development updater (issue #180). If Debug mode stays in the Play build, the statements below that typing never leaves the phone are false and this policy must be rewritten.]`
 
 ## The short version
 
 - **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else.
 - We have **no server**, **no accounts**, **no ads** and **no analytics of our own**. We never sell data. We have no data to sell.
 - What the keyboard learns from your typing is saved only on your phone, is left out of backups, and can be erased with one button.
-- The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you start using Translate. Details are below.
+- The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate. After that, opening Settings > On-device AI starts it too. Details are below.
 
 A keyboard sees everything you type, including passwords and private messages. You are right to ask what it does with them. This policy answers that.
 
@@ -57,7 +59,10 @@ The keyboard works without the internet. It goes online only in the cases below.
 ### 2. Google ML Kit for Translate
 
 - **Language packs (only when you tap Download).** Each translation language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download** in the Translate panel. By default it waits for Wi-Fi.
-- **Technical data that ML Kit sends to Google.** ML Kit is a Google library inside the app. It starts the first time you open the Translate panel, not before. From then on, Google's ML Kit can send Google technical usage data, for example:
+- **When ML Kit starts.** ML Kit is a Google library inside the app. It does not start when the app starts. It starts in two places:
+  - the **Translate panel**, when you open it;
+  - **Settings > On-device AI**, when you open it, because that page lists the translation packs on the phone. This page starts ML Kit only if Translate was opened before. That includes Translate opened on another phone, if you restored Typegrain's settings from an Android backup of that phone.
+- **Technical data that ML Kit sends to Google.** Once ML Kit has started, it can send Google technical usage data, for example:
   - device information: maker, model, Android version, and the chip used for machine learning;
   - app information: the app's name and version;
   - an identifier for this installation of the app, which is not meant to identify you or your phone;
@@ -65,7 +70,7 @@ The keyboard works without the internet. It goes online only in the cases below.
   - the languages you translate between and the languages it detected.
 - **What is not sent:** the text you translate and the translation. Google says that ML Kit processes them on the device.
 - **Who decides how this data is used:** Google. Google says it uses the data to measure, debug, maintain and improve ML Kit and to detect misuse, that it sends the data over an encrypted connection, and that it does not pass it to third parties. See [ML Kit Terms & Privacy](https://developers.google.com/ml-kit/terms) and [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure). Google's own [Privacy Policy](https://policies.google.com/privacy) applies to it.
-- **How to avoid it:** do not open the Translate panel. Once ML Kit has started, the app has no switch to stop these metrics, other than uninstalling the app or clearing its storage.
+- **How to avoid it:** do not open the Translate panel. Until you do, ML Kit does not start, and Settings > On-device AI does not start it either (unless your settings were restored from a phone where Translate was used). Once Translate has been opened, Settings > On-device AI also starts ML Kit, so avoiding the panel is no longer enough. The app has no switch to stop these metrics. Clearing the app's storage, or uninstalling it, resets this: ML Kit then stays off until you open Translate again.
 
 ### 3. Fonts for the keys (only when you pick one)
 
@@ -73,10 +78,12 @@ When you pick a key font that is not on your phone yet, the app asks **Google Pl
 
 ### 4. Reporting a crash (only when you choose to)
 
-If the app crashed, Settings can show a crash card with the report. The app itself never sends it. If you tap **Report**, the app opens your web browser on the project's GitHub page with a new issue already filled in. Two things happen at two different moments:
+If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
 
-- **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting.
-- **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list.
+- **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
+- **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
+
+The crash card says this before you tap. It also offers **Copy**, which copies the report without opening GitHub.
 
 The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
 
@@ -84,20 +91,9 @@ The report holds what went wrong in the app's code, the app version, and your ph
 
 Links to help pages, the source code and these documents open in your browser. The app sends nothing with them.
 
-### 6. Debug mode (for testers)
+### 6. No Debug mode on Google Play
 
-`[DECISION: The recommended route is to leave Debug mode and development updates out of the Google Play build. If they are left out, replace this section with: "The Google Play version has no Debug mode." If they stay, keep the text below, add an in-app consent screen, and change the Data safety answers.]`
-
-Debug mode is for people who test new versions with the developer. It is **off** by default. It has two separate parts:
-
-- **Recording on the phone starts as soon as Debug mode is switched on,** with or without a token. From then on the keyboard writes a log in the app's private storage. The log holds the keys you press, where you touched each key and for how long, what it corrected and why, the name of the app you type in, and **the text of the field when the keyboard closes**. It records nothing in password or private fields.
-- **Uploading needs a personal GitHub access token as well.** Once a token is saved and Debug mode is on, the app sends the logs to the developer's private GitHub repository, including logs that were recorded before the token was added. A log file is deleted from the phone after it has been uploaded.
-
-With a token saved, the app also checks that repository for new test versions and installs them, even when Debug mode is off.
-
-- **To stop recording:** turn Debug mode off.
-- **To stop uploads and updates:** delete the token.
-- **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. Clear the app's storage in Android's settings, or uninstall the app.
+The Google Play version has no Debug mode and does not update itself. It sends no typing logs anywhere. Test builds are different; see [Test builds with Debug mode](#test-builds-with-debug-mode).
 
 ## What we do not do
 
@@ -113,8 +109,9 @@ With a token saved, the app also checks that repository for new test versions an
 | Permission | What it is for |
 |---|---|
 | Vibration | Key vibration |
-| Internet | The downloads and the ML Kit traffic described above `[and Debug mode, if it stays in the Play build]` |
-| `[Install packages / update without asking]` | `[Development updates in Debug mode only. Recommended: remove from the Google Play build.]` |
+| Internet | The downloads and the ML Kit traffic described above |
+
+`[Check the merged manifest of the Play build: ML Kit and Play services can add permissions, for example network state. The two install permissions must not be in it (issue #180).]`
 
 The background photo comes through Android's photo picker, which gives the app only the one photo you pick, without a storage permission.
 
@@ -123,7 +120,6 @@ The background photo comes through Android's photo picker, which gives the app o
 - Everything the keyboard keeps is stored in the app's private storage, which other apps cannot read.
 - All downloads and connections use encrypted HTTPS.
 - The AI model is checked against a fixed fingerprint (SHA-256) before it is used, so a changed file is rejected.
-- `[If Debug mode stays:]` The tester's GitHub token is encrypted with a key kept in the phone's secure keystore.
 - The code is open, so anyone can check these statements.
 
 ## Children
@@ -132,7 +128,47 @@ Typegrain is a general keyboard. It is not made for children, and we do not know
 
 ## Your choices and rights
 
-We hold no personal data about you on any server of ours, so there is nothing for us to look up, export or delete. Everything the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report you posted), use their privacy tools. A public GitHub issue you posted can be edited or deleted from your GitHub account. Depending on where you live, the law may give you rights over your personal data, such as access, correction or deletion. If you have a question about them, contact us.
+We hold no personal data about you on any server of ours, so there is nothing for us to look up, export or delete. Everything the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
+
+**Crash reports you posted on GitHub.** You can edit the text of an issue or comment you posted, from your own GitHub account. You cannot delete the issue yourself: on GitHub, only the owner of the repository can delete an issue. To have an issue deleted, ask the repository owner, by commenting on the issue or through the contact channel below. A report that reached GitHub only because you opened the page, without posting, never reaches us; GitHub handles it under its Privacy Statement.
+
+Depending on where you live, the law may give you rights over your personal data, such as access, correction or deletion. If you have a question about them, contact us.
+
+## Test builds with Debug mode
+
+This section is only for testers who install a test build from the developer, outside Google Play. The Google Play version has none of this.
+
+In a test build, Debug mode changes the promises above. **While Debug mode is on, what you type is recorded on your phone, and it can be sent to the developer.** "What you type stays on your phone" is then not true.
+
+Debug mode is **off** by default. It has two separate gates.
+
+**Gate 1: recording on the phone.** Recording starts as soon as you switch Debug mode on, with or without a token. The keyboard then writes a log in the app's private storage. The log holds:
+
+- the keys you press, where you touched each key and for how long;
+- what the keyboard corrected and why, and the suggestions, emoji and phrases you picked;
+- the name of the app you type in and the type of the field;
+- **the text of the field**: up to 4,000 characters before the cursor and 1,000 after it, so up to 5,000 characters. It is recorded when the keyboard closes, and when a field you typed in turns empty, which usually means the message was sent.
+
+Nothing is recorded in password or private fields, or while **learning from typing** is turned off.
+
+**Gate 2: uploading.** Uploading needs a personal GitHub access token, saved on the Debug page. With a token saved:
+
+- the app uploads the logs automatically when the keyboard hides, at most every 2 minutes, but only while Debug mode is on;
+- the **Send logs** button uploads them at once, **even when Debug mode is off**;
+- an upload sends every log on the phone, including logs recorded before the token was saved. While Debug mode is on, it also sends the crash reports kept on the phone.
+
+Logs go to the developer's private GitHub repository, over HTTPS. The upload's folder name holds your phone's model and the date. A log file is deleted from the phone after GitHub has stored it. `[DECISION: how long logs are kept in the debug repository, and who can read it.]`
+
+**Updates.** With a token saved, the app also checks that repository for new test versions and installs them, even when Debug mode is off. After the first update, later ones can install without asking.
+
+**Your controls:**
+
+- **To stop recording:** turn Debug mode off.
+- **To stop all uploads and updates:** delete the token. Turning Debug mode off stops only the automatic uploads; **Send logs** still works while a token is saved.
+- **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. There is no delete button. They go only when they are uploaded, when you clear the app's storage in Android's settings, or when you uninstall the app.
+- **To delete logs that were uploaded:** ask the developer through the contact channel below.
+
+The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
 
 ## Changes to this policy
 
