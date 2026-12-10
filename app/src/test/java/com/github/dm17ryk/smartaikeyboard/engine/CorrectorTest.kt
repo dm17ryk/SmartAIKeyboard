@@ -56,6 +56,70 @@ class CorrectorTest {
         assertEquals("תודה", he.correct("תודנ").autoCorrection)
     }
 
+    // ------------------------------------------------------------ close calls (#193, #194)
+
+    @Test
+    fun `е and ё spellings of one word do not block a correction`() {
+        // "вме" for "все": "все" and "всё" score within autoMargin of each other, but either one
+        // fixes the typo; the runner-up that counts is the next really different word.
+        for (previous in listOf("здесь", "нет")) {
+            val r = ru.correct("вме", previous)
+            val (top, second) = r.suggestions
+            assertEquals("$previous вме: ${r.suggestions}", "все", top.text)
+            assertEquals("$previous вме: ${r.suggestions}", "всё", second.text)
+            assertTrue("$previous вме must be a close call", top.score - second.score < Corrector.Config().autoMargin)
+            assertEquals("$previous вме: ${r.suggestions}", "все", r.autoCorrection)
+        }
+    }
+
+    @Test
+    fun `two different words that tie are not auto-corrected`() {
+        // "far" and "farm" (a word one letter longer, its last letter never registered) are
+        // within autoMargin of each other: guessing between two words is left to the user.
+        val fsr = en.correct("fsr", "a")
+        assertEquals(fsr.suggestions.toString(), listOf("far", "farm"), fsr.suggestions.take(2).map { it.text })
+        assertNull(fsr.suggestions.toString(), fsr.autoCorrection)
+        // "ночь" and "ночи", the same way.
+        val noch = ru.correct("ноч")
+        assertEquals(noch.suggestions.toString(), setOf("ночь", "ночи"), noch.suggestions.take(2).map { it.text }.toSet())
+        assertNull(noch.suggestions.toString(), noch.autoCorrection)
+    }
+
+    @Test
+    fun `a long word with three slips is corrected when its lead is clear`() {
+        // "Пользоапль" at the start of a sentence (#194): "в" and "е" left out and "п" for "т". The
+        // correction costs more than autoMaxCost, but in a 10-letter word, with a lead of several
+        // points over every other reading.
+        val r = ru.correct("Пользоапль", BigramModel.START)
+        val top = r.suggestions.first()
+        assertEquals(r.suggestions.toString(), "Пользователь", top.text)
+        assertTrue("cost ${top.cost} must be over autoMaxCost", top.cost > Corrector.Config().autoMaxCost)
+        assertEquals(r.suggestions.toString(), "Пользователь", r.autoCorrection)
+    }
+
+    @Test
+    fun `a short word over the cost cap is not corrected even with a clear lead`() {
+        // "сеьодня": "сегодня" is the only candidate and leads keeping the input by far more than
+        // longWordLead, but up to autoMaxCostLetters letters the cost cap does not grow: it is
+        // only offered.
+        val config = Corrector.Config()
+        val r = ru.correct("сеьодня")
+        val top = r.suggestions.single()
+        assertEquals("сеьодня".length, config.autoMaxCostLetters)
+        assertTrue("cost ${top.cost} must be over autoMaxCost", top.cost > config.autoMaxCost)
+        assertTrue("lead ${top.score - r.typedScore}", top.score - r.typedScore > config.longWordLead)
+        assertNull(r.suggestions.toString(), r.autoCorrection)
+    }
+
+    @Test
+    fun `a long word over the cost cap needs a clear lead`() {
+        // The same slips with a lead under longWordLead: offered, not put in.
+        val strict = TestData.corrector("ru", Corrector.Config(longWordLead = 100.0))
+        val r = strict.correct("Пользоапль", BigramModel.START)
+        assertEquals(r.suggestions.toString(), "Пользователь", r.suggestions.first().text)
+        assertNull(r.suggestions.toString(), r.autoCorrection)
+    }
+
     @Test
     fun `suggestions include completions of a word in progress`() {
         val texts = ru.correct("спаси").suggestions.map { it.text }

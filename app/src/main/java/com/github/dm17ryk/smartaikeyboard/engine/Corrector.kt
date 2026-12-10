@@ -60,6 +60,21 @@ class Corrector(
          * further corrections are only offered ("коччит" is not silently turned into "кричит").
          */
         val autoMaxCost: Double = 3.0,
+        /**
+         * Typed letters up to which [autoMaxCost] holds as it is. Each further letter raises it by
+         * [autoMaxCostPerLetter], but only for a correction that leads every other reading by
+         * [longWordLead]: three slips leave a short word many words it could be, and a long one
+         * usually still one ("Пользоапль" -> "Пользователь"): a 10-letter word may cost 4.35 (the
+         * search itself stops at 4.6, [maxCostFor]).
+         */
+        val autoMaxCostLetters: Int = 7,
+        val autoMaxCostPerLetter: Double = 0.45,
+        /**
+         * Score lead over the next different candidate and over keeping the typed word that a
+         * correction of a long word needs to use the extra cost allowed by [autoMaxCostPerLetter].
+         * At 3 the evals (#194) change twice as many valid rare words; "Пользователь" led by 5.8.
+         */
+        val longWordLead: Double = 5.0,
         /** Cost of an intended letter that was never registered. */
         val missCost: Double = 1.4,
         /** Cost of an extra letter with no neighbouring key to explain it. */
@@ -312,7 +327,7 @@ class Corrector(
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
                     // Swapping a correct word for its ё spelling is not a correction.
-                    val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }
+                    val pool = ranked.filter { spellingKey(it.text) != spellingKey(lower) }
                     val typedReal = lp(id) + personalBonus(lower)
                     pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2)
                 }
@@ -386,12 +401,27 @@ class Corrector(
         val top = pool.firstOrNull() ?: return null
         // A fix the user has made by hand more than once is trusted however far it is from the input.
         val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
-        if (!habit && (top.cost > maxCost || top.cost > config.autoMaxCost)) return null
+        // Another spelling of the top word ("всё" for "все") fixes the typo as well: the runner-up
+        // that makes a close call is the next word that is really different.
+        val topKey = spellingKey(top.text)
+        val runnerUp = pool.drop(1).firstOrNull { spellingKey(it.text) != topKey }
+        val lead = top.score - maxOf(runnerUp?.score ?: Double.NEGATIVE_INFINITY, typedScore)
+        if (!habit && (top.cost > maxCost || top.cost > autoMaxCostFor(typed.length, lead))) return null
         if (top.score < typedScore + config.oovMargin) return null
         if (!habit && typed.length <= 2 && top.cost > 1.2) return null
-        val runnerUp = pool.getOrNull(1)
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
         return top.text
+    }
+
+    /**
+     * The furthest a correction leading every other reading by [lead] may be from a typed word of
+     * [length] letters and still replace it on its own: [Config.autoMaxCost], raised for a long word
+     * with a clear lead ([Config.autoMaxCostPerLetter], [Config.longWordLead]).
+     */
+    private fun autoMaxCostFor(length: Int, lead: Double): Double {
+        val extraLetters = length - config.autoMaxCostLetters
+        if (extraLetters <= 0 || lead < config.longWordLead) return config.autoMaxCost
+        return config.autoMaxCost + config.autoMaxCostPerLetter * extraLetters
     }
 
     /**
@@ -728,7 +758,11 @@ class Corrector(
             'ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ',
         )
 
-        private fun foldYo(word: String): String = word.replace('ё', 'е')
+        /**
+         * The same text for spellings of one word that differ only in a letter written either way:
+         * Russian "ё" is often written "е" ("всё", "все"). Lower case.
+         */
+        private fun spellingKey(word: String): String = word.lowercase().replace('ё', 'е')
 
         /** [hyphenated] (lower case) with the case of each letter of [typed], its letters without the hyphens. */
         private fun hyphenatedLike(typed: String, hyphenated: String): String {
