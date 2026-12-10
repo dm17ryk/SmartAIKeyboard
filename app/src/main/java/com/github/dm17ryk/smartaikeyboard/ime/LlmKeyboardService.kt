@@ -241,6 +241,10 @@ class LlmKeyboardService : InputMethodService() {
     private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
     /** The text the clipboard chip pastes; null when the chip is hidden. */
     private var clipText: CharSequence? = null
+    /** The history key of the copy on the chip; null when the chip is hidden. */
+    private var clipKey: String? = null
+    /** The copy whose card the user deleted or cleared: the chip no longer offers it. */
+    private var clipDismissedKey: String? = null
     /**
      * When a copy was first seen and a short key for it, for phones whose clips carry no time
      * (before Android 8). The key is the length and the first characters, never the whole text.
@@ -265,7 +269,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     /**
-     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). [copied] is
+     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.window]). [copied] is
      * true when the clipboard just reported a new copy, even of the same text as before.
      */
     private fun refreshClipChip(copied: Boolean = false) {
@@ -292,18 +296,34 @@ class LlmKeyboardService : InputMethodService() {
             currentInputEditorInfo?.let { isPrivateField(it) } == true
         // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one. Before
         // Android 8 the time above is made up per run, so the copy is told apart by its content.
-        if (text != null) {
-            val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
-                ClipHistory.eventKey(copiedAt, text.length)
+        val key = text?.let {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+                ClipHistory.eventKey(copiedAt, it.length)
             } else {
-                ClipHistory.contentKey(text)
+                ClipHistory.contentKey(it)
             }
-            recordClip(text, copiedAt, key, copied, sensitive)
         }
-        val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
+        if (text != null && key != null) recordClip(text, copiedAt, key, copied, sensitive)
+        if (copied) clipDismissedKey = null
+        // The chip agrees with the clipboard panel: it goes when the history lets the copy go, or when
+        // the user deletes or clears its card.
+        val window = ClipChip.window(typingPrefs.clipboardHistory, typingPrefs.clipboardKeep.ms)
+        val offered = ClipChip.isFresh(copiedAt, now, window) && ClipChip.offered(key, clipDismissedKey, copied)
+        val label = if (offered) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
+        clipKey = key.takeIf { label != null }
         toolbar?.showClip(label)
-        if (label != null) mainHandler.postDelayed(clipExpiry, ClipChip.FRESH_MS - (now - copiedAt))
+        if (label != null) mainHandler.postDelayed(clipExpiry, window - (now - copiedAt))
+    }
+
+    /** Hides the chip when it offers [text], whose card the user just deleted or cleared. */
+    private fun dismissClipChip(text: String) {
+        if (clipText?.toString() != text) return
+        clipDismissedKey = clipKey
+        clipText = null
+        clipKey = null
+        mainHandler.removeCallbacks(clipExpiry)
+        toolbar?.showClip(null)
     }
 
     private fun pasteClip() {
@@ -1089,9 +1109,14 @@ class LlmKeyboardService : InputMethodService() {
         val panel = clipPanel ?: ClipboardPanelView(this).also { p ->
             p.onPaste = { item -> pasteFromHistory(item) }
             p.onPin = { item -> changeClips { ClipHistory.togglePin(it, item.text) } }
-            p.onDelete = { item -> changeClips { ClipHistory.delete(it, item.text) } }
+            p.onDelete = { item ->
+                changeClips { ClipHistory.delete(it, item.text) }
+                dismissClipChip(item.text)
+            }
             p.onClear = {
+                val pinned = ClipStore.items(this).filter { it.pinned }.map { it.text }.toSet()
                 changeClips { ClipHistory.clear(it) }
+                clipText?.toString()?.takeIf { it !in pinned }?.let { dismissClipChip(it) }
                 p.showNote("Cleared. Pinned cards stay.")
             }
             p.onAbc = { closeClipboard() }

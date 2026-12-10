@@ -71,4 +71,22 @@ class ClipChipTest {
         assertFalse(ClipChip.isFresh(copied, copied + ClipChip.FRESH_MS))
         assertFalse(ClipChip.isFresh(copied, copied - 1)) // a clock that went back
     }
+
+    @Test
+    fun `the chip is never offered longer than the history keeps the copy`() {
+        val quarter = ClipKeep.MIN_15.ms
+        assertEquals(quarter, ClipChip.window(historyOn = true, keepMs = quarter))
+        assertEquals(ClipChip.FRESH_MS, ClipChip.window(historyOn = true, keepMs = ClipKeep.HOURS_6.ms))
+        assertEquals(ClipChip.FRESH_MS, ClipChip.window(historyOn = false, keepMs = quarter))
+        val copied = 1_000_000L
+        assertFalse(ClipChip.isFresh(copied, copied + quarter, ClipChip.window(true, quarter)))
+    }
+
+    @Test
+    fun `a deleted or cleared copy leaves the chip until it is copied again`() {
+        assertFalse(ClipChip.offered("k1", dismissedKey = "k1", copied = false))
+        assertTrue(ClipChip.offered("k2", dismissedKey = "k1", copied = false))
+        assertTrue(ClipChip.offered("k1", dismissedKey = "k1", copied = true))
+        assertTrue(ClipChip.offered("k1", dismissedKey = null, copied = false))
+    }
 }

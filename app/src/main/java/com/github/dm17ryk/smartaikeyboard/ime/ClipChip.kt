@@ -15,8 +15,22 @@ object ClipChip {
     /** Only this many characters of a copy are looked at, so a huge copy costs no time on the main thread. */
     const val SCAN_CHARS = 200
 
-    /** Whether a copy made at [copiedAt] is still offered at [now] (both in ms). */
-    fun isFresh(copiedAt: Long, now: Long): Boolean = now >= copiedAt && now - copiedAt < FRESH_MS
+    /** Whether a copy made at [copiedAt] is still offered at [now] (both in ms), for [windowMs]. */
+    fun isFresh(copiedAt: Long, now: Long, windowMs: Long = FRESH_MS): Boolean =
+        now >= copiedAt && now - copiedAt < windowMs
+
+    /**
+     * How long a copy is offered. With the clipboard history on, never longer than the history keeps
+     * it ([keepMs]), so the chip never offers a copy the clipboard panel no longer shows.
+     */
+    fun window(historyOn: Boolean, keepMs: Long): Long = if (historyOn) minOf(FRESH_MS, keepMs) else FRESH_MS
+
+    /**
+     * Whether the copy with [key] may be offered: not when the user deleted or cleared its card
+     * ([dismissedKey]). A new copy ([copied]), even of the same text, is offered again.
+     */
+    fun offered(key: String?, dismissedKey: String?, copied: Boolean): Boolean =
+        copied || key == null || key != dismissedKey
 
     /**
      * The chip's text: the copied [text] on one line, shortened to [MAX_LABEL] characters, or
