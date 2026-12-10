@@ -72,7 +72,6 @@ class KeyPopup(private val context: Context) {
         val opts = options.ifEmpty { listOf("") }
         val columns = minOf(maxColumns, opts.size)
         val rowCount = ceil(opts.size / columns.toDouble()).toInt()
-        val cellW = maxOf(dp(MIN_CELL_DP), anchor.width)
         val cellH = maxOf(dp(MIN_CELL_DP), (anchor.height * 0.95f).toInt())
 
         // Option 0 goes in the column nearest the key, with the grid kept on screen.
@@ -80,6 +79,7 @@ class KeyPopup(private val context: Context) {
         val loc = IntArray(2).also { anchor.getLocationOnScreen(it) }
         val keyCenter = loc[0] + anchor.width / 2
         val pad = dp(PAD_DP)
+        val cellW = popupCellWidth(anchor.width, dp(MIN_CELL_DP), screen.width() - 2 * dp(4) - 2 * pad, columns)
         val gridW = columns * cellW + 2 * pad
         val minLeft = screen.left + dp(4)
         val left = (keyCenter - cellW / 2 - pad).coerceIn(minLeft, maxOf(minLeft, screen.right - dp(4) - gridW))
@@ -187,3 +187,11 @@ class KeyPopup(private val context: Context) {
         const val PAD_DP = 6
     }
 }
+
+/**
+ * The width of one cell in the long-press grid: as wide as the key (at least [minCell]), but narrow
+ * enough for [columns] cells to fit in [available] pixels. Wide keys, such as the digit pad's, would
+ * otherwise push the last columns off the screen.
+ */
+internal fun popupCellWidth(keyWidth: Int, minCell: Int, available: Int, columns: Int): Int =
+    minOf(maxOf(minCell, keyWidth), maxOf(1, available / maxOf(1, columns)))
