@@ -12,7 +12,7 @@ enum class SettingsPage(val glyph: String, val title: String, val description: S
     THEMES("🎨", "Themes", "Color themes, in collections", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true),
     LIGHTS("💡", "Lights", "Lighting effects under the keys", true),
-    VIBRATION("📳", "Vibration", "How strongly the keys vibrate", true),
+    VIBRATION("🔊", "Sound & vibration", "Key sounds, and how strongly the keys vibrate", true),
     TYPING("✍️", "Typing", "Capitals, double-space period, cursor control, key preview", true),
     AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),
     DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
