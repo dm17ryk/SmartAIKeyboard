@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import android.content.Context
 import android.view.View
 import android.view.inputmethod.InputConnection
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Edit
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Scope
@@ -12,6 +13,8 @@ import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
 import com.github.dm17ryk.smartaikeyboard.ui.StylePanelView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
@@ -19,6 +22,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * Runs the Translate & style panel (#127, #133): reads the selection or the whole field, runs the chosen
  * style on the on-device model, streams the answer into the panel, and puts it into the field (Insert
  * replaces the text, Add goes after it, Undo takes the last one back). Everything runs on the phone.
+ * A hot phone (#148, ThermalPolicy) slows the model down or pauses it.
  */
 class StylePanelController(private val context: Context, private val host: Host) {
 
@@ -41,6 +45,7 @@ class StylePanelController(private val context: Context, private val host: Host)
     private val model = LlmModel.GEMMA4_E4B
     private val store by lazy { ModelStore(context) }
     private var client: LlmClient? = null
+    private val thermal = ThermalWatch.create(context)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
@@ -88,6 +93,16 @@ class StylePanelController(private val context: Context, private val host: Host)
     /** The panel is going away: stop a running style. */
     fun close() {
         if (running) stop(null)
+    }
+
+    /** The keyboard hid: on a warm or hot phone the model is unloaded now, so it holds no memory or power. */
+    fun keyboardHidden() {
+        close()
+        val c = client ?: return
+        val status = thermal.status()
+        if (!ThermalPolicy.unloadWhenHidden(status)) return
+        DebugLog.event("llm_unload", "thermal" to ThermalPolicy.name(status))
+        c.unload()
     }
 
     fun applyTheme(theme: KeyboardTheme) = view.applyTheme(theme)
@@ -158,6 +173,26 @@ class StylePanelController(private val context: Context, private val host: Host)
             return
         }
         if (running) stop(null)
+        // The model process applies the limits, read again when the model has loaded; checking here too
+        // keeps a hot phone from even starting it. The request asks for the full answer, so the service
+        // can give it if the phone cooled down meanwhile; these limits are only this check and the log.
+        val heat = thermal.status()
+        val maxTokens = StylePanelLogic.maxTokens(text)
+        val limits = ThermalPolicy.limits(heat, maxTokens)
+        DebugLog.event(
+            "llm_run", "style" to chosen.name, "translate" to (targets[target].language != null),
+            "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
+            "threads" to limits.threads, "maxTokens" to limits.maxTokens,
+        )
+        if (!limits.allowed) {
+            // A late status line of the last answer must not replace the warning, and a new target or
+            // style must still show its own button label.
+            generation++
+            logEnd("hot", null)
+            view.showStatus(ThermalPolicy.HOT_MESSAGE)
+            refresh()
+            return
+        }
         val run = ++generation
         answer = ""
         running = true
@@ -167,7 +202,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         val prompt = StylePrompt.prompt(model.format, chosen, targets[target].language, text)
         val c = client ?: LlmClient(context).also { client = it }
         requestId = c.generate(
-            store.file(model).path, NativeLlm.Device.AUTO, prompt, StylePanelLogic.maxTokens(text), TEMPERATURE,
+            store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
             object : LlmClient.Listener {
                 override fun onLoading() {
                     if (run == generation) view.showStatus("Loading the model…")
@@ -183,24 +218,41 @@ class StylePanelController(private val context: Context, private val host: Host)
                     view.showAnswer(model.format.clean(answer))
                 }
 
-                override fun onDone(stats: NativeLlm.Stats?) {
+                /** [slowed] is what the service applied, not this panel's reading before the model loaded. */
+                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
+                    logEnd(if (run == generation) "done" else "stopped", stats)
                     if (run != generation) return
                     running = false
                     refresh()
                     c.status { s ->
                         if (run != generation) return@status
                         val seconds = stats?.let { " · %.1f s".format((it.promptMs + it.outputMs) / 1000.0) }.orEmpty()
-                        view.showStatus(onPhone(s.loadedDevice) + seconds)
+                        val warm = if (slowed) " · slower: the phone is warm" else ""
+                        view.showStatus(onPhone(s.loadedDevice) + seconds + warm)
                     }
                 }
 
-                override fun onError(message: String) {
+                override fun onError(message: String) = failed("error", message)
+
+                /** The service flags a heat stop (LlmProtocol.KEY_HOT); the panel chooses the words. */
+                override fun onHot() = failed("hot", ThermalPolicy.HOT_MESSAGE)
+
+                private fun failed(outcome: String, message: String) {
+                    logEnd(outcome, null)
                     if (run != generation) return
                     running = false
                     view.showStatus(message)
                     refresh()
                 }
             },
+        )
+    }
+
+    /** Debug mode: how a run ended and the thermal status then, so heat can be traced to a run (#148). */
+    private fun logEnd(outcome: String, stats: NativeLlm.Stats?) {
+        DebugLog.event(
+            "llm_end", "outcome" to outcome, "thermal" to ThermalPolicy.name(thermal.status()),
+            "tokens" to stats?.outputTokens, "ms" to stats?.let { it.promptMs + it.outputMs },
         )
     }
 

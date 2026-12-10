@@ -88,6 +88,9 @@ object NativeLlm {
     external fun nativeGenerate(
         handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, topP: Float, seed: Int, callback: PieceCallback,
     ): String?
+    /** Sets the engine's stop flag: a running nativeGenerate stops at its next check. It stays set until [nativeResetCancel]. */
     external fun nativeCancel(handle: Long)
+    /** Clears the stop flag before a request starts; nativeGenerate never clears it itself. */
+    external fun nativeResetCancel(handle: Long)
     external fun nativeRelease(handle: Long)
 }

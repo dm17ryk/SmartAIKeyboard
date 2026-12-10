@@ -218,6 +218,7 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
+        stylePanel?.keyboardHidden() // a hot phone also unloads the model (#148)
         closeTools()
         dyn.finishEntrance()
         closeClipboard()

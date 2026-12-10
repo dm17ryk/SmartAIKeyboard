@@ -49,11 +49,18 @@ std::string used_device(const Engine * engine);
 
 // Generates an answer to an already formatted prompt (the chat format is the caller's job).
 // Returns false and sets error on failure; a cancel is not a failure.
+// It does not clear the stop flag: a cancel() that came after the caller's reset_cancel() but before
+// this call stops it before it reads the prompt.
 bool generate(Engine * engine, const std::string & prompt, const GenerateOptions & options,
               const PieceCallback & on_piece, Stats & stats, std::string & error);
 
-// Asks a running generate() to stop as soon as possible. Safe from any thread.
+// Sets the stop flag: a running generate() stops as soon as possible. Safe from any thread.
+// The flag stays set until reset_cancel(); a new engine starts with it clear.
 void cancel(Engine * engine);
+
+// Clears the stop flag. The caller does it before each generate(), in the same step (under the same
+// lock) in which it decides that the request runs, so no cancel falls between the two.
+void reset_cancel(Engine * engine);
 
 void release(Engine * engine);
 

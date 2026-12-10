@@ -21,13 +21,26 @@ class LlmClient(context: Context) {
     /** What the phone can run: whether the libraries loaded, and the devices they found (NPU HTP0, GPU…). */
     data class Status(val available: Boolean, val devices: List<String>, val loadedDevice: String)
 
-    /** One request's progress. Every request ends with exactly one of onDone or onError. */
+    /** One request's progress. Every request ends with exactly one of onDone, onError or onHot. */
     interface Listener {
         fun onLoading() {}
         fun onLoaded(device: String, millis: Long) {}
         fun onPiece(text: String) {}
         fun onDone(stats: NativeLlm.Stats?) {}
+
+        /**
+         * The answer is complete; [slowed] when the phone's heat held the run below full speed, as the
+         * service applied it (LlmProtocol.KEY_SLOWED). By default it is [onDone] without it.
+         */
+        fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) = onDone(stats)
         fun onError(message: String) {}
+
+        /**
+         * The phone was too hot (#148): the run did not start, or the heat stopped it (what was written so
+         * far stays). The service sends this as a flag, not as text, so the screen chooses the words; by
+         * default it is an error with ThermalPolicy.HOT_MESSAGE.
+         */
+        fun onHot() = onError(ThermalPolicy.HOT_MESSAGE)
     }
 
     private val app = context.applicationContext
@@ -130,11 +143,15 @@ class LlmClient(context: Context) {
             LlmProtocol.PIECE -> listener.onPiece(data.getString(LlmProtocol.KEY_TEXT).orEmpty())
             LlmProtocol.DONE -> {
                 listeners.remove(id)
-                listener.onDone(NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()))
+                listener.onDone(
+                    NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()),
+                    data.getBoolean(LlmProtocol.KEY_SLOWED),
+                )
             }
             LlmProtocol.ERROR -> {
                 listeners.remove(id)
-                listener.onError(data.getString(LlmProtocol.KEY_TEXT).orEmpty().ifBlank { "The model failed." })
+                if (data.getBoolean(LlmProtocol.KEY_HOT)) listener.onHot()
+                else listener.onError(data.getString(LlmProtocol.KEY_TEXT).orEmpty().ifBlank { "The model failed." })
             }
         }
     }
