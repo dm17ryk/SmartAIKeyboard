@@ -73,7 +73,12 @@ When you pick a key font that is not on your phone yet, the app asks **Google Pl
 
 ### 4. Reporting a crash (only when you choose to)
 
-If the app crashed, Settings can show a crash card. If you tap **Report**, the app opens your web browser on the project's GitHub page with a new issue already filled in. Nothing is sent until you look at it and post it yourself, from your own GitHub account. A posted issue is **public**. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies there.
+If the app crashed, Settings can show a crash card with the report. The app itself never sends it. If you tap **Report**, the app opens your web browser on the project's GitHub page with a new issue already filled in. Two things happen at two different moments:
+
+- **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting.
+- **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list.
+
+The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
 
 ### 5. Links
 
@@ -83,7 +88,16 @@ Links to help pages, the source code and these documents open in your browser. T
 
 `[DECISION: The recommended route is to leave Debug mode and development updates out of the Google Play build. If they are left out, replace this section with: "The Google Play version has no Debug mode." If they stay, keep the text below, add an in-app consent screen, and change the Data safety answers.]`
 
-Debug mode is for people who test new versions with the developer. It is **off** by default, and it does nothing until a tester turns it on **and** saves a personal GitHub access token. When it is on, the keyboard records the keys you press, where you touched each key and for how long, what it corrected and why, the name of the app you type in, and **the text of the field when the keyboard closes**. It records nothing in password or private fields. It sends these logs to the developer's private GitHub repository. With a token saved, the app also checks that repository for new test versions and installs them. To stop both, turn Debug mode off and delete the token.
+Debug mode is for people who test new versions with the developer. It is **off** by default. It has two separate parts:
+
+- **Recording on the phone starts as soon as Debug mode is switched on,** with or without a token. From then on the keyboard writes a log in the app's private storage. The log holds the keys you press, where you touched each key and for how long, what it corrected and why, the name of the app you type in, and **the text of the field when the keyboard closes**. It records nothing in password or private fields.
+- **Uploading needs a personal GitHub access token as well.** Once a token is saved and Debug mode is on, the app sends the logs to the developer's private GitHub repository, including logs that were recorded before the token was added. A log file is deleted from the phone after it has been uploaded.
+
+With a token saved, the app also checks that repository for new test versions and installs them, even when Debug mode is off.
+
+- **To stop recording:** turn Debug mode off.
+- **To stop uploads and updates:** delete the token.
+- **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. Clear the app's storage in Android's settings, or uninstall the app.
 
 ## What we do not do
 
