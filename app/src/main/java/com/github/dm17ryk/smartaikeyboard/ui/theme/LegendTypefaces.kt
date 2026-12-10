@@ -6,6 +6,7 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.io.File
 import java.util.Locale
@@ -70,14 +71,7 @@ object LegendTypefaces {
         val axis = "'wght' ${weight.value}"
         return try {
             when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                    val face = Font.Builder(file).setWeight(weight.value).setFontVariationSettings(axis).build()
-                    Typeface.CustomFallbackBuilder(FontFamily.Builder(face).build())
-                        .setSystemFallback(font.fallback.family)
-                        // Without a style the fallback letters (Hebrew under a Latin font) stay regular.
-                        .setStyle(FontStyle(weight.value, FontStyle.FONT_SLANT_UPRIGHT))
-                        .build()
-                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> TypefacesQ.withFallback(file, weight, axis, font.fallback.family)
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
                     Typeface.Builder(file).setWeight(weight.value).setFontVariationSettings(axis).build()
                 else -> Typeface.createFromFile(file)
@@ -88,5 +82,21 @@ object LegendTypefaces {
             file.delete()
             null
         }
+    }
+}
+
+/**
+ * The Android 10+ way, with a fallback chain of its own: kept apart so that [LegendTypefaces] does not
+ * refer to the android.graphics.fonts classes, which older Android versions do not have.
+ */
+@RequiresApi(Build.VERSION_CODES.Q)
+private object TypefacesQ {
+    fun withFallback(file: File, weight: LegendWeight, axis: String, fallbackFamily: String): Typeface {
+        val face = Font.Builder(file).setWeight(weight.value).setFontVariationSettings(axis).build()
+        return Typeface.CustomFallbackBuilder(FontFamily.Builder(face).build())
+            .setSystemFallback(fallbackFamily)
+            // Without a style the fallback letters (Hebrew under a Latin font) stay regular.
+            .setStyle(FontStyle(weight.value, FontStyle.FONT_SLANT_UPRIGHT))
+            .build()
     }
 }

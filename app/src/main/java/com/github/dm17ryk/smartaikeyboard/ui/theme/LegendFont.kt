@@ -61,16 +61,20 @@ enum class FontLicense(val title: String) {
  * system's: Roboto, Noto Serif or Droid Sans Mono for Latin, Cyrillic and Greek, and Noto Sans Hebrew
  * for Hebrew, on every Android version the app runs on (7.0 and newer).
  */
-enum class FallbackFamily(val family: String) {
-    SANS("sans-serif"),
-    SERIF("serif"),
-    MONO("monospace");
+enum class FallbackFamily(val family: String, val scripts: Set<Script>) {
+    SANS("sans-serif", SYSTEM_SCRIPTS),
+    SERIF("serif", SYSTEM_SCRIPTS),
+    MONO("monospace", SYSTEM_SCRIPTS);
 
-    companion object {
-        /** The scripts every system fallback chain draws, letter by letter. */
-        val SCRIPTS = setOf(Script.LATIN, Script.CYRILLIC, Script.GREEK, Script.HEBREW)
-    }
+    /** Whether this family's fallback chain draws letters of [script]. */
+    fun covers(script: Script): Boolean = script in scripts
 }
+
+/**
+ * The scripts the system fallback chains draw, letter by letter: the same for the sans, serif and
+ * monospace families, since Android falls back to one shared set of script fonts from each of them.
+ */
+private val SYSTEM_SCRIPTS = setOf(Script.LATIN, Script.CYRILLIC, Script.GREEK, Script.HEBREW)
 
 private val LAT = setOf(Script.LATIN)
 private val LAT_CYR = setOf(Script.LATIN, Script.CYRILLIC)
@@ -135,7 +139,10 @@ enum class LegendFont(
     /** A font that comes from Google Fonts on demand, not with Android. */
     val downloadable: Boolean get() = systemFamily == null
 
-    /** The weight that draws a [wanted] weight: itself when the font has it, else the nearest lighter one. */
+    /**
+     * The weight that draws a [wanted] weight: itself when the font has it, else the closest one,
+     * the lighter of two equally close.
+     */
     fun nearest(wanted: LegendWeight): LegendWeight =
         weights.minWith(compareBy<LegendWeight> { abs(it.value - wanted.value) }.thenBy { it.value })
 
@@ -143,7 +150,7 @@ enum class LegendFont(
     fun drawsItself(script: Script): Boolean = script in scripts
 
     /** Whether letters of [script] show in this font or, letter by letter, in its [fallback]: never as a box. */
-    fun covers(script: Script): Boolean = drawsItself(script) || script in FallbackFamily.SCRIPTS
+    fun covers(script: Script): Boolean = drawsItself(script) || fallback.covers(script)
 
     companion object {
         fun byName(name: String?): LegendFont = entries.firstOrNull { it.name == name } ?: SANS

@@ -57,7 +57,17 @@ class LegendFontTest {
 
     @Test
     fun `the system fallback chains draw every required script`() {
-        assertTrue(FallbackFamily.SCRIPTS.containsAll(Script.REQUIRED))
+        for (f in FallbackFamily.entries) assertTrue(f.name, f.scripts.containsAll(Script.REQUIRED))
+    }
+
+    @Test
+    fun `a font covers a script through its own fallback family`() {
+        for (font in LegendFont.entries) for (script in Script.entries) {
+            assertEquals("${font.name} $script", script in font.scripts || font.fallback.covers(script), font.covers(script))
+        }
+        // The closest weight, the lighter of two equally close.
+        assertEquals(LegendWeight.REGULAR, LegendFont.PT_SERIF.nearest(LegendWeight.MEDIUM))
+        assertEquals(LegendWeight.BOLD, LegendFont.SERIF.nearest(LegendWeight.BOLD))
     }
 
     @Test
@@ -70,7 +80,7 @@ class LegendFontTest {
         assertTrue("expected at least 3 layout_*.xml in ${dir?.absolutePath}, found ${layouts.size}", layouts.size >= 3)
         val seen = mutableSetOf<Script>()
         for (layout in layouts) {
-            for (m in label.findAll(layout.readText())) {
+            for (m in label.findAll(layout.readText(Charsets.UTF_8))) {
                 m.groupValues[1].codePoints().forEach { cp ->
                     if (!Character.isLetter(cp)) return@forEach
                     val script = Script.of(cp)
