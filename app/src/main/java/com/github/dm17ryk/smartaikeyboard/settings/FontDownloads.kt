@@ -25,10 +25,7 @@ object FontDownloads {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "font-download").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    /**
-     * Fonts being downloaded, with everyone waiting for each (main thread only). Kept for the whole
-     * process, so a screen recreated by a rotation can wait for a download its old self started.
-     */
+    /** Fonts being downloaded, with everyone waiting for each (main thread only). */
     private val running = HashMap<LegendFont, MutableList<() -> Unit>>()
 
     /** Whether the Google Fonts provider is on the phone, served by Play services itself. */
@@ -36,11 +33,6 @@ object FontDownloads {
         context.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName == PROVIDER_PACKAGE
 
     fun isDownloading(font: LegendFont): Boolean = font in running
-
-    /** Calls [onEnd] on the main thread when [font]'s running download ends; nothing if none runs. */
-    fun whenDone(font: LegendFont, onEnd: () -> Unit) {
-        running[font]?.add(onEnd)
-    }
 
     /** Whether any weight of [font] is on the phone, so it can be shown even without the provider. */
     fun anyOnPhone(context: Context, font: LegendFont): Boolean =
@@ -54,7 +46,7 @@ object FontDownloads {
      * - for a font that comes with the phone, right away (true);
      * - while the same font is already downloading, when that download ends (the call joins it);
      * - otherwise when this download ends.
-     * A caller whose screen is gone by then must ignore the call.
+     * [onDone] is held until then, so it must not hold a screen: reach one through a weak reference.
      */
     fun download(context: Context, font: LegendFont, needed: LegendWeight, onDone: (Boolean) -> Unit) {
         val app = context.applicationContext
@@ -72,24 +64,29 @@ object FontDownloads {
     private fun fetch(context: Context, font: LegendFont, weight: LegendWeight): Boolean {
         val target = LegendTypefaces.file(context, font, weight)
         if (target.exists()) return true
+        val part = File(target.path + ".part")
         return try {
             val request = FontRequest(AUTHORITY, PROVIDER_PACKAGE, query(font, weight), R.array.com_google_android_gms_fonts_certs)
             val result = FontsContractCompat.fetchFonts(context, null, request)
-            val info = result.fonts.firstOrNull { it.resultCode == FontsContractCompat.Columns.RESULT_CODE_OK }
+            // A Java array that a provider may leave null: no fonts is a failed download.
+            val fonts: Array<FontsContractCompat.FontInfo>? = result.fonts
+            val info = fonts?.firstOrNull { it.resultCode == FontsContractCompat.Columns.RESULT_CODE_OK }
             if (result.statusCode != FontsContractCompat.FontFamilyResult.STATUS_OK || info == null) {
                 DebugLog.event("font_download_failed", "font" to font.name, "status" to result.statusCode)
                 return false
             }
             target.parentFile?.mkdirs()
-            val part = File(target.path + ".part")
             val copied = context.contentResolver.openInputStream(info.uri)?.use { input ->
                 part.outputStream().use { input.copyTo(it) }
             } ?: 0L
             // Renamed only when whole, so the keyboard never reads a half-written file.
-            (copied > 0 && part.renameTo(target)).also { if (!it) part.delete() }
+            copied > 0 && part.renameTo(target)
         } catch (e: Exception) {
             DebugLog.event("font_download_failed", "font" to font.name, "error" to e.javaClass.simpleName)
             false
+        } finally {
+            // Gone after a rename; a failed or broken copy leaves nothing behind.
+            part.delete()
         }
     }
 
