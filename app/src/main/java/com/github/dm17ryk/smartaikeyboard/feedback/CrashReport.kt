@@ -87,7 +87,7 @@ object CrashReport {
      */
     fun anrTrace(dump: String): String {
         val lines = dump.lineSequence()
-            .dropWhile { !it.startsWith("\"main\"") }
+            .dropWhile { !it.trimStart().startsWith("\"main\"") } // some dumps indent the thread headers
             .drop(1)
             .takeWhile { it.isNotBlank() }
             .map { it.trim() }

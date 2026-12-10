@@ -79,8 +79,10 @@ object DebugSync {
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val total = files.size + crashes.size
         var sent = 0
-        val uploads = files.map { it to "logs/$device/$day/${it.name}" } + crashes.map { it to "crashes/$device/${it.name}" }
-        for ((file, path) in uploads) {
+        // Each upload: the file, where it goes, and whether it is a crash report (kept and marked sent).
+        val uploads = files.map { Triple(it, "logs/$device/$day/${it.name}", false) } +
+            crashes.map { Triple(it, "crashes/$device/${it.name}", true) }
+        for ((file, path, isCrash) in uploads) {
             val code = try {
                 putFile("$API/contents/$path", token, file)
             } catch (e: IOException) {
@@ -90,7 +92,7 @@ object DebugSync {
                 return report(prefs, "Sent $sent of $total files: ${e.message}")
             }
             if (code != 201 && code != 200) return report(prefs, "Sent $sent of $total files: GitHub answered $code")
-            if (file in crashes) CrashCatcher.afterUpload(context, file) else file.delete()
+            if (isCrash) CrashCatcher.afterUpload(context, file) else file.delete()
             sent++
         }
         return report(prefs, if (crashes.isEmpty()) "Sent $sent logs" else "Sent ${files.size} logs and ${crashes.size} crash reports")
