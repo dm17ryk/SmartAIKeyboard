@@ -15,7 +15,7 @@ This is the ground truth for the [privacy policy](privacy-policy.md), the [terms
   | `feat/backgrounds` | `e83a28d` | Keyboard backgrounds and the user's own photo (#173); it includes the fonts branch |
   | `feat/key-sounds` | `72385cf` | Key sounds made in code (#20) |
   | `feat/crash-reports` | `7a35024` | Crashes are kept on the phone and can be reported on GitHub (#171) |
-  | `feat/translate-lang-search` | see its PR | Language search in the Translate menus, and every translation language with Download or Delete in Settings (#198, #199). It is built on master, which has the translate branch. References tagged `[lang-search]` are on it. |
+  | `feat/translate-lang-search` | `e25ef58` (PR #201) | Language search in the Translate menus, and every translation language with Download or Delete in Settings (#198, #199). It is built on master, which has the translate branch. References tagged `[lang-search]` are on it. |
   | `feat/help-feedback` | `6d6f920` | Help & feedback page: GitHub issue forms, discussions, the wiki and the legal documents, the last three in a Custom Tab (#172, #178). The head is the last code commit; the docs commit on top of it changes only `docs/`. |
 
 - **Paths:** `…/` stands for `app/src/main/java/com/github/dm17ryk/smartaikeyboard/`. A reference without a branch name is on `master`. A reference such as `[translate] …/translate/MlKitStart.kt:16` is on that branch. Line numbers are the ones at the heads above.
