@@ -1,0 +1,33 @@
+name: Crash
+description: Typegrain stopped unexpectedly (Settings fills this in for you)
+title: "Crash: "
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Settings filled in the build, the phone and the lines of code where the app failed. It never adds anything you typed. Add what you were doing, then submit.
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing
+      description: The app you were typing in and what you tapped just before. Leave out private text.
+      placeholder: Typing in Telegram, switched to Russian with the globe key, and the keyboard closed.
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: The version from the app info, or the dev build number (dev-NNNN).
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: Galaxy S26 Ultra, Android 16
+  - type: textarea
+    id: trace
+    attributes:
+      label: Error
+      description: Exception names and code lines only, no messages. Long traces are shortened to fit the link.
+      render: text
+    validations:
+      required: true

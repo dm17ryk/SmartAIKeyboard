@@ -138,6 +138,10 @@ JNIEXPORT void JNICALL Java_com_github_dm17ryk_smartaikeyboard_llm_NativeLlm_nat
     tg::cancel(engine_of(handle));
 }
 
+JNIEXPORT void JNICALL Java_com_github_dm17ryk_smartaikeyboard_llm_NativeLlm_nativeResetCancel(JNIEnv *, jobject, jlong handle) {
+    tg::reset_cancel(engine_of(handle));
+}
+
 JNIEXPORT void JNICALL Java_com_github_dm17ryk_smartaikeyboard_llm_NativeLlm_nativeRelease(JNIEnv *, jobject, jlong handle) {
     tg::release(engine_of(handle));
 }

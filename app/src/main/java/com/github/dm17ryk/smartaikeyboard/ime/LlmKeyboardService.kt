@@ -16,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
+import com.github.dm17ryk.smartaikeyboard.ui.EditPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
@@ -33,6 +34,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -83,6 +85,11 @@ class LlmKeyboardService : InputMethodService() {
     /** The clipboard history (#22); made the first time it opens. */
     private var clipPanel: ClipboardPanelView? = null
     private var clipOpen = false
+    /** The editing panel (#28); made the first time it opens. */
+    private var editPanel: EditPanelView? = null
+    private var editOpen = false
+    /** Select on the editing panel: the arrows extend the selection. */
+    private var editSelecting = false
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
     /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
@@ -90,7 +97,7 @@ class LlmKeyboardService : InputMethodService() {
         OneHandedController(this, dyn).also { h ->
             h.feedback = { v -> tapFeedback(v) }
             // Keys on screen are rebuilt for the new width; an open panel just resizes, and the keys follow when it closes.
-            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen && !clipOpen) rerender() }
+            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen && !clipOpen && !editOpen) rerender() }
         }
     }
     /** False in password and private fields: their text never goes to the model. */
@@ -218,9 +225,11 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
+        stylePanel?.keyboardHidden() // a hot phone also unloads the model (#148)
         closeTools()
         dyn.finishEntrance()
         closeClipboard()
+        closeEdit()
         toolbar?.collapse()
         dyn.pauseLights()
         MainThreadWatch.update(false)
@@ -235,7 +244,7 @@ class LlmKeyboardService : InputMethodService() {
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); toolbar?.collapse() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); toolbar?.collapse() }
         if (!restarting || noAi) closeStyle()
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
@@ -458,6 +467,7 @@ class LlmKeyboardService : InputMethodService() {
         toolsPanel?.applyTheme(style.theme)
         oneHand.applyTheme(style.theme)
         clipPanel?.applyTheme(style.theme)
+        editPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -602,6 +612,8 @@ class LlmKeyboardService : InputMethodService() {
         toolsOpen = false
         clipPanel = null
         clipOpen = false
+        editPanel = null
+        editOpen = false
         applyStyle(StylePrefs.load(this))
         oneHand.attach(view as LinearLayout, view.findViewById(R.id.keyboard_body), dyn.style.theme)
         renderCurrentLayout(container)
@@ -851,7 +863,8 @@ class LlmKeyboardService : InputMethodService() {
      * and nothing is selected (the emoji would replace the selection instead of following the word).
      */
     private fun emojiAfterSpace(): String? {
-        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen) return null
+        // Not while editing (#28) either: the arrows stop after spaces all the time.
+        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen || editOpen) return null
         if (selStart != selEnd) return null
         return emojiFor(currentLangCode(), wordBeforeSpace())
     }
@@ -906,7 +919,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         // The toolbar shows the suggestions only while there is a word to suggest for.
-        toolbar?.setTyping(!(emojiOpen || styleOpen || toolsOpen || clipOpen || !session.correctionEnabled || word.isEmpty()))
+        toolbar?.setTyping(!(emojiOpen || styleOpen || toolsOpen || clipOpen || editOpen || !session.correctionEnabled || word.isEmpty()))
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
@@ -1051,6 +1064,7 @@ class LlmKeyboardService : InputMethodService() {
             clipOpen = false
             mainHandler.removeCallbacks(clipPanelExpiry)
         }
+        editOpen = false
         markActive()
     }
 
@@ -1060,6 +1074,7 @@ class LlmKeyboardService : InputMethodService() {
             emojiOpen -> Tool.EMOJI
             styleOpen -> Tool.STYLE
             clipOpen -> Tool.CLIPBOARD
+            editOpen -> Tool.EDIT
             else -> null
         }
         toolbar?.setActive(tool, toolsOpen)
@@ -1125,6 +1140,7 @@ class LlmKeyboardService : InputMethodService() {
             Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
             Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
             Tool.CLIPBOARD -> if (clipOpen) closeClipboard() else openClipboard()
+            Tool.EDIT -> if (editOpen) closeEdit() else openEdit()
             Tool.SETTINGS -> openSettings()
             Tool.LANGUAGE -> {
                 // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
@@ -1264,6 +1280,73 @@ class LlmKeyboardService : InputMethodService() {
         lastSpaceAt = 0L
         DebugLog.event("clip_history_paste", "chars" to item.text.length, "pinned" to item.pinned)
         updateAutoCaps()
+    }
+
+    // ------------------------------------------------------------------ editing panel (#28)
+
+    /** Shows the arrows, Select, Copy, Cut, Paste, Undo and Redo in place of the keys. Select starts off. */
+    private fun openEdit() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = editPanel ?: EditPanelView(this).also { p ->
+            p.onAction = { action -> editAction(action) }
+            p.onAbc = { closeEdit() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            editPanel = p
+        }
+        editSelecting = false
+        panel.setSelecting(false)
+        showInPlaceOfKeys(panel)
+        editOpen = true
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeEdit() {
+        if (!editOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    /**
+     * A button of the editing panel. The word being typed is finished first, as it stands. Copy, Cut,
+     * Paste and Select all are the editor's own commands; the rest are keys (see [EditKeys]).
+     */
+    private fun editAction(action: EditAction) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        lastSpaceAt = 0L
+        val menu = EditKeys.menuFor(action)
+        if (menu != null) {
+            ic.performContextMenuAction(
+                when (menu) {
+                    EditMenu.SELECT_ALL -> android.R.id.selectAll
+                    EditMenu.COPY -> android.R.id.copy
+                    EditMenu.CUT -> android.R.id.cut
+                    EditMenu.PASTE -> android.R.id.paste
+                }
+            )
+        } else {
+            EditKeys.keyFor(action, editSelecting)?.let { sendEditKey(ic, it) }
+        }
+        editSelecting = EditKeys.selectingAfter(action, editSelecting)
+        editPanel?.setSelecting(editSelecting)
+    }
+
+    /** Sends [key] with its modifiers, as the soft keyboard (see [EditKeys.strokes]). */
+    private fun sendEditKey(ic: InputConnection, key: EditKey) {
+        val now = SystemClock.uptimeMillis()
+        for (s in EditKeys.strokes(key)) {
+            ic.sendKeyEvent(
+                KeyEvent(
+                    now, now, if (s.down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, s.keyCode, 0, s.meta,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+                )
+            )
+        }
     }
 
     // ------------------------------------------------------------------ Translate & style panel
