@@ -21,12 +21,18 @@ class AutocorrectSessionTest {
         }
         override fun commit(text: CharSequence) { clearComposing(); this.text.append(text) }
         override fun finishComposing() { composingStart = -1 }
-        override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+        /** How many times text was deleted before the cursor. */
+        var deletions = 0
+        override fun deleteBefore(count: Int) { deletions++; text.setLength(maxOf(0, text.length - count)) }
         override fun textBefore(count: Int): CharSequence = text.substring(maxOf(0, text.length - count))
         /** Text after the cursor (the cursor is always at the end of [text]). */
         var after = ""
         override fun textAfter(count: Int): CharSequence = after.take(count)
-        override fun composeBefore(count: Int, text: CharSequence) { deleteBefore(count); setComposing(text) }
+        /** Like the app with a known cursor: the text becomes the composing region in place, then [text] replaces it. */
+        override fun composeBefore(count: Int, text: CharSequence) {
+            composingStart = maxOf(0, this.text.length - count)
+            setComposing(text)
+        }
 
         private fun clearComposing() {
             if (composingStart >= 0) text.setLength(composingStart)
@@ -210,6 +216,10 @@ class AutocorrectSessionTest {
         editor.commit("спасиб")
         type("о")
         assertEquals("спасибо", session.currentWord)
+        assertEquals("спасибо", editor.toString())
+        assertEquals(0, editor.deletions) // marked as composing where it is, not deleted and typed again
+        backspace()
+        assertEquals("спасиб", editor.toString())
         editor.text.setLength(0)
         session.reset()
         editor.commit("пожлуйст")
