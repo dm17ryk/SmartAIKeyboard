@@ -158,8 +158,7 @@ class KeycapDrawable(
         val r = radius(face)
         fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press)
         canvas.drawRoundRect(face, r, r, fill)
-        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, r, r, shade) }
-        if (shape.surface == Surface.GLOSS) drawGloss(canvas, r)
+        drawSurface(canvas, r)
         drawReflections(canvas, r)
 
         lip.strokeWidth = density
@@ -279,11 +278,10 @@ class KeycapDrawable(
         canvas.drawRoundRect(cap, r, r, metalPaint)
 
         val fr = radius(face)
-        fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * p)
+        fill.color = palette.rimmedFace(PRESS_DARKEN * p)
         canvas.drawRoundRect(face, fr, fr, fill)
-        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, fr, fr, shade) }
-        if (shape.surface == Surface.GLOSS) drawGloss(canvas, fr)
-        if (shape.surface == Surface.GLASS) drawGlass(canvas)
+        drawSurface(canvas, fr)
+        if (shape.surface == Surface.GLASS && !palette.glass) drawGlass(canvas)
         drawReflections(canvas, fr)
         lip.strokeWidth = density
         lip.color = ColorUtils.setAlphaComponent(metal.dark, 0x99)
@@ -389,8 +387,7 @@ class KeycapDrawable(
         val r = radius(face)
         fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press.coerceIn(0f, 1f))
         canvas.drawRoundRect(face, r, r, fill)
-        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, r, r, shade) }
-        if (shape.surface == Surface.GLOSS) drawGloss(canvas, r)
+        drawSurface(canvas, r)
         drawReflections(canvas, r)
         lip.strokeWidth = density
         lip.color = if (darkTheme) 0x22FFFFFF else 0x99FFFFFF.toInt()
@@ -575,6 +572,16 @@ class KeycapDrawable(
             Surface.CONVEX ->
                 LinearGradient(0f, face.top, 0f, face.bottom, intArrayOf(light, clear, dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         }
+    }
+
+    /**
+     * The shape's shading and gloss over the face. None on a background's glass keys (see
+     * [KeyPalette.glass]): their legends are made readable on the glass alone.
+     */
+    private fun drawSurface(canvas: Canvas, r: Float) {
+        if (palette.glass) return
+        surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, r, r, shade) }
+        if (shape.surface == Surface.GLOSS) drawGloss(canvas, r)
     }
 
     private fun drawGloss(canvas: Canvas, r: Float) {

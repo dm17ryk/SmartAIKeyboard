@@ -26,6 +26,8 @@ import com.github.dm17ryk.smartaikeyboard.layout.Accents
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Backdrop
+import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropDrawable
 import com.github.dm17ryk.smartaikeyboard.sound.KeySound
 import com.github.dm17ryk.smartaikeyboard.sound.KeySoundPlayer
 import com.github.dm17ryk.smartaikeyboard.sound.SoundRules
@@ -137,19 +139,20 @@ class DynamicKeyboardView(
         (keysWidthPx.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels) / LETTERS_PER_ROW
 
     /** The case frame thickness in px for the current style. */
-    fun caseFramePx(): Int = dp(style.case.frameDp)
+    fun caseFramePx(): Int = dp(style.case.frameDp) // as KeyboardSize.backdropHeightPx counts it
 
-    /** Draws the case (or the plain deck) behind the keys and makes room for its frame. */
+    /** Draws the background, the case or the plain deck behind the keys and makes room for a case frame. */
     private fun applyCase(container: LinearLayout) {
         val base = basePadding.getOrPut(container) {
             intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight)
         }
         val frame = caseFramePx()
         container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, bottomInsetPx + frame)
-        if (style.case == KeyboardCase.NONE) {
-            container.setBackgroundColor(style.theme.deck)
-        } else {
-            container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+        when {
+            style.backdrop != Backdrop.NONE ->
+                container.background = BackdropDrawable(context, style, BackdropDrawable.KEYBOARD_SIDE)
+            style.case == KeyboardCase.NONE -> container.setBackgroundColor(style.theme.deck)
+            else -> container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
         }
     }
 
@@ -334,9 +337,9 @@ class DynamicKeyboardView(
      */
     fun buildPadInto(container: LinearLayout, spec: KeyboardSpec) {
         startBuild(container, spec)
-        val (rowTop, keyH, halfGap) = rowMetrics()
+        val (rowTop, _, halfGap) = rowMetrics()
         // The letter page: a digit row, three letter rows and a slightly taller bottom row.
-        val pageH = 4 * keyH + dp(50 * style.heightPct / 100) + 4 * rowTop
+        val pageH = KeyboardSize.pageHeightPx(style, density)
         val rows = spec.rows.size.coerceAtLeast(1)
         val padH = (pageH - (rows - 1) * rowTop) / rows
         spec.rows.forEachIndexed { r, row ->
@@ -388,8 +391,8 @@ class DynamicKeyboardView(
 
     /** The gap above a row, the height of a key row and the side margin of a key. */
     private fun rowMetrics(): Triple<Int, Int, Int> {
-        val rowTop = dp(style.gapDp + 2)
-        val keyH = dp(48 * style.heightPct / 100)
+        val rowTop = KeyboardSize.rowGapPx(style, density)
+        val keyH = KeyboardSize.keyRowPx(style, density)
         val gap = dp(style.gapDp)
         // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
         val cell = letterCellPx()
@@ -475,7 +478,7 @@ class DynamicKeyboardView(
     private fun buildBottomRow(container: LinearLayout, rowTop: Int, halfGap: Int) {
         // Нижний ряд: [ 123/ABC ] [ SPACE ] [ ENTER ]
         val bottom = LinearLayout(context).apply {
-            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50 * style.heightPct / 100)).apply { topMargin = rowTop }
+            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KeyboardSize.bottomRowPx(style, density)).apply { topMargin = rowTop }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
