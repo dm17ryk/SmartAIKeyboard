@@ -45,7 +45,7 @@ class StylePanelController(private val context: Context, private val host: Host)
     private val model = LlmModel.GEMMA4_E4B
     private val store by lazy { ModelStore(context) }
     private var client: LlmClient? = null
-    private val thermal = ThermalWatch(context)
+    private val thermal = ThermalWatch.create(context)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
