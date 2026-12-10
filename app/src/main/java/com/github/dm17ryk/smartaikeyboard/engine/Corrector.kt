@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.engine
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.exp
 
 /**
  * Noisy-channel spelling corrector for one language.
@@ -28,6 +29,11 @@ class Corrector(
     private val bigrams: BigramModel? = null,
     /** Known abbreviations and their written forms ("usa" -> "USA", "צהל" -> "צה״ל"). */
     private val abbreviations: Abbreviations = Abbreviations.EMPTY,
+    /**
+     * Particles written with a hyphen ("-то", "кое-") for the hyphenated words put back ([Hyphens]);
+     * null: no hyphens are put back in this language.
+     */
+    hyphenParticles: HyphenParticles? = null,
 ) {
     data class Config(
         val alpha: Double = 3.0,
@@ -64,6 +70,10 @@ class Corrector(
         val realWordMargin: Double = 5.0,
         /** How much of the context's unseen-word weight applies to the out-of-dictionary reading (0..1). */
         val unseenContextWeight: Double = 0.6,
+        /** Cost of a hyphen that was left out ("ктотл" -> "кто-то"): cheaper than any other letter. */
+        val hyphenMissCost: Double = 0.5,
+        /** Cost of a space typed in place of a hyphen ("кто то" -> "кто-то"). */
+        val hyphenSpaceCost: Double = 0.3,
     )
 
     enum class Kind { TYPED, CORRECTION, COMPLETION, SPLIT, MERGE }
@@ -107,6 +117,16 @@ class Corrector(
 
     /** The model that shapes suggestions now, if any. */
     private val habits: PersonalModel? get() = personal?.takeIf { usePersonal }
+
+    /** Built with the corrector (on the loader thread in the app), so no typed word waits for it. */
+    private val hyphens = Hyphens(lexicon, hyphenParticles)
+
+    /**
+     * The dictionary's hyphenated word for [parts] joined by hyphens, each letter in the case typed
+     * ("Кто", "то" -> "Кто-то"); null when the dictionary has none or prefers the joined spelling.
+     */
+    fun hyphenWord(parts: List<String>): String? =
+        hyphens.ofParts(parts.map { it.lowercase() })?.let { matchCase(parts.joinToString(""), it) }
 
     /** Remember a word the user insisted on (for example by undoing an auto-correction). */
     fun addUserWord(word: String) {
@@ -209,7 +229,7 @@ class Corrector(
         search.run()
         val best = HashMap<String, Suggestion>()
         fun offer(s: Suggestion) {
-            if (s.text == lower) return
+            if (s.text == lower || hyphens.isDominated(s.text)) return
             val old = best[s.text]
             if (old == null || s.score > old.score) best[s.text] = s
         }
@@ -237,7 +257,12 @@ class Corrector(
         }
         if (!known) splits(lower).forEach(::offer)
 
-        val ranked = best.values.sortedByDescending { it.score }
+        // The letters of a hyphenated word the dictionary prefers ("ктото" -> "кто-то", even though
+        // "ктото" itself is a rare subtitle typo in it): the same word, so it leads and replaces.
+        val hyphenated = if (lower in keptWords || lower in userWords) null else hyphens.ofJoined(lower)
+        val ranked = best.values.sortedByDescending { it.score }.let { byScore ->
+            if (hyphenated == null) byScore else listOf(hyphenSuggestion(hyphenated, byScore)) + byScore.filter { it.text != hyphenated }
+        }
         // An unknown word after this context is as (un)likely as any word never seen after it.
         val typedScore = outOfDictionaryScore(lower) +
             (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
@@ -247,6 +272,7 @@ class Corrector(
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val auto = when {
+            hyphenated != null -> hyphenated
             !known || disowned -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
@@ -320,6 +346,43 @@ class Corrector(
         return top.text
     }
 
+    /** [word] typed without its hyphens, ranked above every other candidate in [byScore]. */
+    private fun hyphenSuggestion(word: String, byScore: List<Suggestion>): Suggestion {
+        val cost = config.hyphenMissCost * word.count { it == '-' }
+        val score = maxOf(logProbOf(word) ?: UNKNOWN_WORD_SCORE, (byScore.firstOrNull()?.score ?: 0.0) + config.autoMargin)
+        return Suggestion(word, score, cost, Kind.CORRECTION)
+    }
+
+    /**
+     * "кто то" -> "кто-то": the tokens are the parts of a hyphenated dictionary word ([Hyphens]).
+     * Returns the word when it is clearly more likely than the separate words; null otherwise.
+     *
+     * A particle written apart ("кто то") or a part that is hardly ever a word of its own ("русски"
+     * of "по русски") makes the separate words a misspelling ([Hyphens.isSpaceMisspelling]). Other
+     * pairs are real words too ("как будто", not "как-будто") and are scored in context. The word
+     * pair data split hyphenated words into their parts ("кто-то" was counted as "кто то"), so the
+     * word is scored through its first part, P(word | context) = P(first | context) * P(word) /
+     * P(first), and each pair of the separate reading loses that share ([BigramModel.logProbWithout]).
+     */
+    private fun hyphenMerge(lower: List<String>, start: Int?): String? {
+        val word = hyphens.ofParts(lower) ?: return null
+        if (hyphens.isSpaceMisspelling(lower, word)) return word
+        val wordLogProb = lexicon.logProb(word)!!
+        val firstLogProb = lexicon.logProb(lower[0])
+        val joined = if (firstLogProb == null) logProbInContext(start, word)!!
+        else logProbInContext(start, lower[0])!! + minOf(0.0, wordLogProb - firstLogProb)
+        var separate = scoreInContext(start, lower[0])
+        for (k in 1 until lower.size) {
+            val prevLogProb = lexicon.logProb(lower[k - 1])
+            val id = lexicon.rank(lower[k])
+            val ctx = bigrams?.contextId(lower[k - 1])
+            separate += if (ctx == null || id == null || prevLogProb == null) scoreInContext(ctx, lower[k])
+            else bigrams!!.logProbWithout(ctx, id, share = minOf(1.0, exp(wordLogProb - prevLogProb)))
+        }
+        val score = joined - config.alpha * config.hyphenSpaceCost * (lower.size - 1)
+        return word.takeIf { score > separate + config.mergeMargin }
+    }
+
     /**
      * Was the space between [previous] and [current] an accident? Returns the joined word
      * (with the case of [previous]) when joining is clearly more likely than two separate words.
@@ -336,6 +399,7 @@ class Corrector(
         if (parts.size < 2 || parts.any { it.isEmpty() }) return null
         val lower = parts.map { it.lowercase() }
         val start = context?.let { bigrams?.contextId(it) }
+        hyphenMerge(lower, start)?.let { return matchCase(parts.joinToString(""), it) }
 
         // Reading 1: the tokens are separate words, each in the context of the one before.
         var separate = 0.0
@@ -349,6 +413,7 @@ class Corrector(
         var bestWord: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
         fun consider(word: String, cost: Double) {
+            if (hyphens.isDominated(word)) return
             val lp = logProbInContext(start, word) ?: return
             val score = lp - config.alpha * cost
             if (score > bestScore) { bestScore = score; bestWord = word }
@@ -482,8 +547,11 @@ class Corrector(
     }
 
     /** Cost of an intended letter that never got typed. */
-    private fun missCost(intended: Char, previousIntended: Char?): Double =
-        if (intended == previousIntended) 1.0 else config.missCost
+    private fun missCost(intended: Char, previousIntended: Char?): Double = when {
+        intended == '-' && hyphens.enabled -> config.hyphenMissCost
+        intended == previousIntended -> 1.0
+        else -> config.missCost
+    }
 
     private fun extraCosts(t: String): DoubleArray = DoubleArray(t.length + 1) { j ->
         if (j == 0) return@DoubleArray 0.0
@@ -619,10 +687,24 @@ class Corrector(
             'ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ',
         )
 
-        /** Give [candidate] the capitalisation pattern of what the user typed. */
         private fun foldYo(word: String): String = word.replace('ё', 'е')
 
+        /** [hyphenated] (lower case) with the case of each letter of [typed], its letters without the hyphens. */
+        private fun hyphenatedLike(typed: String, hyphenated: String): String {
+            var i = 0
+            return buildString {
+                for (ch in hyphenated) {
+                    if (ch == '-') append(ch) else append(if (typed[i++].isUpperCase()) ch.uppercaseChar() else ch)
+                }
+            }
+        }
+
+        /** Give [candidate] the capitalisation pattern of what the user typed. */
+
         fun matchCase(typed: String, candidate: String): String = when {
+            // The same letters with hyphens put in keep each letter's case: "НьюЙорк" -> "Нью-Йорк".
+            candidate.length > typed.length && candidate.replace("-", "") == typed.lowercase() ->
+                hyphenatedLike(typed, candidate)
             typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> candidate.uppercase()
             typed.firstOrNull()?.isUpperCase() == true -> candidate.replaceFirstChar { it.uppercaseChar() }
             else -> candidate
