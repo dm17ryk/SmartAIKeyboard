@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
+import android.graphics.fonts.FontStyle
 import android.os.Build
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.io.File
+import java.util.Locale
 
 /**
  * The typeface of a [LegendFont] in a [LegendWeight] (#162). A system font is made from its family;
@@ -24,11 +26,15 @@ object LegendTypefaces {
      * font that is downloaded again when needed, not the user's data.
      */
     fun file(context: Context, font: LegendFont, weight: LegendWeight): File =
-        File(File(context.noBackupFilesDir, DIR), "${font.name.lowercase()}-${weight.value}.ttf")
+        File(File(context.noBackupFilesDir, DIR), "${font.name.lowercase(Locale.ROOT)}-${weight.value}.ttf")
 
     /** Whether the drawn weight of [font] for [wanted] is on the phone (always for system fonts). */
     fun isOnPhone(context: Context, font: LegendFont, wanted: LegendWeight): Boolean =
         !font.downloadable || file(context, font, font.nearest(wanted)).exists()
+
+    /** The typeface if it was made already, so it can be drawn without reading a file. */
+    @Synchronized
+    fun cached(font: LegendFont, wanted: LegendWeight): Typeface? = cache["${font.name}-${font.nearest(wanted).name}"]
 
     @Synchronized
     fun get(context: Context, font: LegendFont, wanted: LegendWeight): Typeface {
@@ -68,6 +74,8 @@ object LegendTypefaces {
                     val face = Font.Builder(file).setWeight(weight.value).setFontVariationSettings(axis).build()
                     Typeface.CustomFallbackBuilder(FontFamily.Builder(face).build())
                         .setSystemFallback(font.fallback.family)
+                        // Without a style the fallback letters (Hebrew under a Latin font) stay regular.
+                        .setStyle(FontStyle(weight.value, FontStyle.FONT_SLANT_UPRIGHT))
                         .build()
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->

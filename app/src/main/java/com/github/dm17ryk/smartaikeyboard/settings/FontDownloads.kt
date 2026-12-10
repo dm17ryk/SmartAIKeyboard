@@ -28,9 +28,9 @@ object FontDownloads {
     /** Fonts being downloaded; touched on the main thread only. */
     private val running = mutableSetOf<LegendFont>()
 
-    /** Whether the Google Fonts provider is on the phone. */
+    /** Whether the Google Fonts provider is on the phone, served by Play services itself. */
     fun providerPresent(context: Context): Boolean =
-        context.packageManager.resolveContentProvider(AUTHORITY, 0) != null
+        context.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName == PROVIDER_PACKAGE
 
     fun isDownloading(font: LegendFont): Boolean = font in running
 
