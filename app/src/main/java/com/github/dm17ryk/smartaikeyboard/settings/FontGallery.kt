@@ -53,6 +53,8 @@ internal class FontGallery(private val host: SettingsHost) {
     private val picks = FontPicks()
     /** The latest pick waiting for each font's download, and what applies it. */
     private val waiting = HashMap<LegendFont, Pair<FontPicks.Ticket, () -> Unit>>()
+    /** Downloads this gallery only watches to redraw their cards (started before a rotation). */
+    private val watched = HashSet<LegendFont>()
 
     val view: View = ctx.column {
         addView(ctx.note("Fonts with a cloud are downloaded when you tap them. Letters a font does not have are drawn in a matching system font."))
@@ -80,6 +82,15 @@ internal class FontGallery(private val host: SettingsHost) {
         val fonts = LegendFont.entries.filter { provider || FontDownloads.anyOnPhone(ctx, it) }
         grid.removeAllViews()
         grid.addView(ctx.twoColumns(fonts.map { card(it, s) }))
+        // A download this gallery does not wait for (started before a rotation): drop its mark when it ends.
+        for (font in fonts) {
+            if (FontDownloads.isDownloading(font) && font !in waiting && watched.add(font)) {
+                FontDownloads.whenDone(font) {
+                    watched.remove(font)
+                    if (!ctx.isDestroyed) render(host.style)
+                }
+            }
+        }
     }
 
     private fun showWeights(s: KeyboardStyle) {
@@ -184,9 +195,11 @@ internal class FontGallery(private val host: SettingsHost) {
     private fun whenOnPhone(ticket: FontPicks.Ticket, apply: () -> Unit) {
         val font = ticket.font
         if (LegendTypefaces.isOnPhone(ctx, font, ticket.weight)) { apply(); return }
-        // A second pick of a font already downloading takes the first one's place.
+        // A second pick of a font this gallery already waits for takes the first one's place.
+        val alreadyWaiting = font in waiting
         waiting[font] = ticket to apply
-        if (FontDownloads.isDownloading(font)) return
+        if (alreadyWaiting) return
+        // Joins a download that is already running, also one a screen before a rotation started.
         FontDownloads.download(ctx, font, ticket.weight) { _ ->
             if (ctx.isDestroyed) return@download
             val (latest, applyLatest) = waiting.remove(font) ?: (ticket to apply)

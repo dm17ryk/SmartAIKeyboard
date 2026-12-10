@@ -25,8 +25,11 @@ object FontDownloads {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "font-download").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    /** Fonts being downloaded; touched on the main thread only. */
-    private val running = mutableSetOf<LegendFont>()
+    /**
+     * Fonts being downloaded, with everyone waiting for each (main thread only). Kept for the whole
+     * process, so a screen recreated by a rotation can wait for a download its old self started.
+     */
+    private val running = HashMap<LegendFont, MutableList<() -> Unit>>()
 
     /** Whether the Google Fonts provider is on the phone, served by Play services itself. */
     fun providerPresent(context: Context): Boolean =
@@ -34,24 +37,34 @@ object FontDownloads {
 
     fun isDownloading(font: LegendFont): Boolean = font in running
 
+    /** Calls [onEnd] on the main thread when [font]'s running download ends; nothing if none runs. */
+    fun whenDone(font: LegendFont, onEnd: () -> Unit) {
+        running[font]?.add(onEnd)
+    }
+
     /** Whether any weight of [font] is on the phone, so it can be shown even without the provider. */
     fun anyOnPhone(context: Context, font: LegendFont): Boolean =
         !font.downloadable || font.weights.any { LegendTypefaces.file(context, font, it).exists() }
 
     /**
-     * Downloads every weight [font] offers that is not on the phone yet; [onDone] gets whether the
-     * weight [needed] is there afterwards. A second call while one runs is ignored.
+     * Downloads every weight [font] offers that is not on the phone yet. Call on the main thread.
+     *
+     * [onDone] is always called exactly once, later, on the main thread, with whether the weight
+     * [needed] is on the phone:
+     * - for a font that comes with the phone, right away (true);
+     * - while the same font is already downloading, when that download ends (the call joins it);
+     * - otherwise when this download ends.
+     * A caller whose screen is gone by then must ignore the call.
      */
     fun download(context: Context, font: LegendFont, needed: LegendWeight, onDone: (Boolean) -> Unit) {
-        if (!font.downloadable || !running.add(font)) return
         val app = context.applicationContext
+        val done = { onDone(LegendTypefaces.isOnPhone(app, font, needed)) }
+        if (!font.downloadable) { main.post(done); return }
+        running[font]?.let { it += done; return }
+        running[font] = mutableListOf(done)
         worker.execute {
             font.weights.forEach { fetch(app, font, it) }
-            val ok = LegendTypefaces.isOnPhone(app, font, needed)
-            main.post {
-                running.remove(font)
-                onDone(ok)
-            }
+            main.post { running.remove(font)?.forEach { it() } }
         }
     }
 

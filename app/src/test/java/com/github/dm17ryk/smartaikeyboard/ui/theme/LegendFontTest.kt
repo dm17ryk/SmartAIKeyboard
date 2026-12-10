@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -61,10 +62,12 @@ class LegendFontTest {
 
     @Test
     fun `every letter of the shipped layouts is in a script every font covers`() {
-        val dir = listOf("src/main/res/xml", "app/src/main/res/xml").map(::File).first { it.isDirectory }
+        val dir = listOf("src/main/res/xml", "app/src/main/res/xml").map(::File).firstOrNull { it.isDirectory }
+        assertNotNull("res/xml not found from ${File(".").absolutePath}", dir)
         val label = Regex("""\bl="([^"]*)"""")
-        val layouts = dir.listFiles { f -> f.name.startsWith("layout_") }!!.toList()
-        assertTrue(layouts.size >= 3)
+        // listFiles gives null when the folder cannot be read: that counts as no layouts.
+        val layouts = dir?.listFiles { f -> f.name.startsWith("layout_") }.orEmpty().toList()
+        assertTrue("expected at least 3 layout_*.xml in ${dir?.absolutePath}, found ${layouts.size}", layouts.size >= 3)
         val seen = mutableSetOf<Script>()
         for (layout in layouts) {
             for (m in label.findAll(layout.readText())) {
