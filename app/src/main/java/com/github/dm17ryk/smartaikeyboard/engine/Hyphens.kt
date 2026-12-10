@@ -1,0 +1,170 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import kotlin.math.ln
+
+/**
+ * Particles a language attaches with a hyphen to a pronoun or adverb: Russian "-то", "-либо",
+ * "-нибудь" after the word and "кое-" before it ("кто-то", "кое-что").
+ */
+data class HyphenParticles(val suffixes: List<String>, val prefixes: List<String>) {
+    companion object {
+        val NONE = HyphenParticles(emptyList(), emptyList())
+    }
+}
+
+/**
+ * The hyphenated words of a dictionary (#177), for typing them back when the hyphen was left out
+ * ("ктото") or a space typed in its place ("кто то").
+ *
+ * A hyphenated word is only ever produced when the dictionary prefers it over the same letters
+ * written as one word: "кто-то" (71353) over "ктото" (38), but never "так-же" (57) over "также"
+ * (31756). Words the dictionary does not list are never produced, with one exception: a particle
+ * ([HyphenParticles]) on a base the dictionary writes with two particles ("чьего-нибудь" and
+ * "чьего-либо" make "чьего" a base, so "чьегото" becomes "чьего-то"), and only when the input is not
+ * itself a common word.
+ *
+ * Stammered words ("н-нет", "w-will", "красное-красное") are never put together from their letters.
+ * [rules] null: the language gets no hyphens back (Hebrew has no maqaf for now); nothing is found.
+ */
+internal class Hyphens(private val lexicon: Lexicon, rules: HyphenParticles?) {
+
+    /** False for a language whose hyphens are not put back. */
+    val enabled: Boolean = rules != null
+
+    private val particles = rules ?: HyphenParticles.NONE
+
+    /** Letters of a preferred hyphenated word without its hyphens -> the word ("ктото" -> "кто-то"). */
+    private val byLetters = HashMap<String, String>()
+
+    /**
+     * Indefinite pronouns and adverbs: words the dictionary writes with two particles or more ("кто"
+     * from "кто-то" and "кто-нибудь", "что" from "что-то" and "кое-что"). The emphatic "-то" goes on
+     * any word ("это-то"), which makes no base: "это то" stays two words.
+     */
+    private val bases: Set<String>
+
+    init {
+        val particleCount = HashMap<String, Int>()
+        // Ids are frequency ranks, so the first word met for some letters is the most frequent one.
+        for (id in 0 until if (enabled) lexicon.size else 0) {
+            val word = lexicon.word(id)
+            val parts = partsOf(word) ?: continue
+            val letters = parts.joinToString("")
+            if (letters.length >= MIN_LETTERS && isPreferred(word)) byLetters.putIfAbsent(letters, word)
+            if (parts.size != 2) continue
+            val (first, second) = parts
+            if (second in particles.suffixes && isBase(first)) particleCount.merge(first, 1, Int::plus)
+            if (first in particles.prefixes && isBase(second)) particleCount.merge(second, 1, Int::plus)
+        }
+        bases = particleCount.filterValues { it >= MIN_PARTICLES }.keys
+    }
+
+    /**
+     * The hyphenated word [parts] spell when joined by hyphens ("кто", "то" -> "кто-то"), when the
+     * dictionary lists it and prefers it to the parts written as one word; null otherwise.
+     */
+    fun ofParts(parts: List<String>): String? {
+        if (!enabled || parts.size < 2) return null
+        val word = parts.joinToString("-")
+        return word.takeIf { partsOf(it) != null && lexicon.contains(it) && isPreferred(it) }
+    }
+
+    /**
+     * The hyphenated word [typed] (lower case, no hyphen) stands for: a dictionary word with the
+     * same letters ("изза" -> "из-за"), or a particle on a known base ("чьегото" -> "чьего-то").
+     */
+    fun ofJoined(typed: String): String? {
+        if (typed.length < MIN_LETTERS || !typed.all(Char::isLetter)) return null
+        byLetters[typed]?.let { return it }
+        for (suffix in particles.suffixes) {
+            val base = typed.removeSuffix(suffix)
+            if (base.length == typed.length || base !in bases) continue
+            particleForm("$base-$suffix", typed, base)?.let { return it }
+        }
+        for (prefix in particles.prefixes) {
+            val base = typed.removePrefix(prefix)
+            if (base.length == typed.length || base !in bases) continue
+            particleForm("$prefix-$base", typed, base)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * [parts] typed apart can only be the hyphenated [word]: a particle written apart ("кто то",
+     * "кое что"), or a part the dictionary has on its own [BOUND_RATIO] times less often than
+     * inside [word] ("русски" 61 against "по-русски" 478).
+     */
+    fun isSpaceMisspelling(parts: List<String>, word: String): Boolean {
+        if (parts.size == 2) {
+            val (first, second) = parts
+            if (second in particles.suffixes && first in bases || first in particles.prefixes && second in bases) return true
+        }
+        val wordLogProb = lexicon.logProb(word) ?: return false
+        return parts.any { part -> (lexicon.logProb(part) ?: return true) + BOUND_RATIO < wordLogProb }
+    }
+
+    /**
+     * A hyphenated dictionary word that loses to the same letters written as one word: the dictionary
+     * has the joined spelling [PREFERRED_MARGIN] times more often ("так-же" 57 against "также"
+     * 31756), so it is a subtitle typo and never offered. A word about as common as its joined
+     * spelling ("e-mail" 8903 and "email" 6010) is a fine spelling and is offered as before.
+     */
+    fun isDominated(word: String): Boolean {
+        if (!enabled || word.indexOf('-') <= 0) return false
+        val hyphenated = lexicon.logProb(word) ?: return false
+        val joined = lexicon.logProb(word.replace("-", "")) ?: return false
+        return joined - hyphenated >= PREFERRED_MARGIN
+    }
+
+    /**
+     * [form] for [typed] made of a particle and [base]: not when the dictionary has [form] and
+     * prefers the joined spelling, nor when [typed] is a word of its own about as common as
+     * [base] ("зато" is "за" + "то", and a word).
+     */
+    private fun particleForm(form: String, typed: String, base: String): String? {
+        if (lexicon.contains(form)) return form.takeIf { isPreferred(it) }
+        val typedLogProb = lexicon.logProb(typed) ?: return form
+        val baseLogProb = lexicon.logProb(base) ?: return null
+        return form.takeIf { typedLogProb + RARE_GAP < baseLogProb }
+    }
+
+    /** The dictionary has [word] (hyphenated) clearly more often than its letters written as one word. */
+    private fun isPreferred(word: String): Boolean {
+        val hyphenated = lexicon.logProb(word) ?: return false
+        val joined = lexicon.logProb(word.replace("-", "")) ?: return true
+        return hyphenated - joined >= PREFERRED_MARGIN
+    }
+
+    private fun isBase(word: String) = word.length >= MIN_BASE && lexicon.contains(word)
+
+    companion object {
+        /** Shortest input (in letters) that is read as a hyphenated word typed without its hyphen. */
+        private const val MIN_LETTERS = 4
+        /** Shortest base a particle is put on ("кто", "где"; not "а" of "а-то"). */
+        private const val MIN_BASE = 2
+        /** Particles a word must take in the dictionary to be a base ([bases]). */
+        private const val MIN_PARTICLES = 2
+        /**
+         * How much more often the dictionary must have one spelling than the other to prefer it:
+         * three times ("email" 6010 and "e-mail" 8903 are both fine spellings: each stays as typed,
+         * and both are offered).
+         */
+        private val PREFERRED_MARGIN = ln(3.0)
+        /** A typed word this much rarer than its base reads as a typo for the particle form (1000 times). */
+        private val RARE_GAP = ln(1000.0)
+        /** A part this much rarer on its own than inside its hyphenated word is not a word apart (5 times). */
+        private val BOUND_RATIO = ln(5.0)
+
+        /**
+         * The letter groups of a hyphenated word ("кто-то" -> [кто, то]); null for anything else,
+         * and for a stammer or a drawn-out sound, where a group starts with the one before ("н-нет",
+         * "хе-хе") or only repeats its last letter ("что-о").
+         */
+        fun partsOf(word: String): List<String>? {
+            if (word.indexOf('-') <= 0) return null
+            val parts = word.split('-')
+            if (parts.any { p -> p.isEmpty() || !p.all(Char::isLetter) }) return null
+            return parts.takeIf { p -> p.zipWithNext().none { (a, b) -> b.startsWith(a) || b.all { it == a.last() } } }
+        }
+    }
+}

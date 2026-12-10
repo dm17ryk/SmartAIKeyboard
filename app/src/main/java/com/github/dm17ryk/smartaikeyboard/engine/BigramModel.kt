@@ -35,6 +35,19 @@ class BigramModel private constructor(
     }
 
     /**
+     * [logProb] with the pair count lowered by [share] of the context's pairs. The word pair data
+     * split hyphenated words ("кто-то" was counted as "кто то"), so the share of [contextId] that
+     * was a hyphenated word is no evidence for the two separate words.
+     */
+    fun logProbWithout(contextId: Int, id: Int, share: Double): Double {
+        val total = followerTotal[contextId]
+        if (total == 0) return lexicon.logProb(id)
+        val types = followerTypes[contextId]
+        val count = maxOf(0.0, pairs[key(contextId, id)] - share * total)
+        return ln((count + types * exp(lexicon.logProb(id))) / (total + types))
+    }
+
+    /**
      * log of the share of probability left for words never seen after this context, T(v) / (c(v) + T(v)).
      * The fewer different words follow a context, the less likely an unknown word is after it.
      */
