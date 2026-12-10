@@ -1,0 +1,91 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashReport
+import com.github.dm17ryk.smartaikeyboard.feedback.SavedCrash
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.Executors
+
+/**
+ * The card offering to report the newest kept crash (#171); hidden when there is none or crash
+ * offers are off. Nothing is sent from the phone: Report opens GitHub's form already filled in,
+ * and the user posts it from their own account. Reporting or dismissing deletes the crash.
+ */
+internal fun crashCard(host: SettingsHost): View {
+    val ctx = host.activity
+    val box = ctx.column()
+    fun render() {
+        box.removeAllViews()
+        val pending = if (CrashPrefs(ctx).offer) CrashCatcher.store(ctx).pending() else emptyList()
+        box.visibility = if (pending.isEmpty()) View.GONE else View.VISIBLE
+        val crash = pending.firstOrNull() ?: return
+        box.addView(ctx.crashCardBody(crash, pending.size) { render() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = ctx.dp(8)
+            bottomMargin = ctx.dp(8)
+        })
+    }
+    render()
+    // Engine crashes and freezes are only known from the system's records, read off the main thread.
+    crashWork.execute {
+        if (CrashCatcher.collectExits(ctx)) ctx.runOnUiThread { if (!ctx.isDestroyed) render() }
+    }
+    return box
+}
+
+private fun android.content.Context.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
+    val info = crash.info
+    val store = CrashCatcher.store(context)
+    background = outline()
+    setPadding(dp(16), dp(12), dp(16), dp(12))
+    addView(TextView(context).apply {
+        text = "${getString(R.string.app_name)} stopped unexpectedly"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+    })
+    val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(info.time))
+    val more = if (count > 1) " (newest of $count)" else ""
+    addView(note("${info.kind.label}: ${info.title}, $time$more"))
+    addView(note(
+        "Report on GitHub opens a form filled in with the build, the phone model and the lines of code " +
+            "where it failed, never anything you typed. You read it and post it from your GitHub account."
+    ))
+    addView(button("Report on GitHub") {
+        if (openLink(CrashReport.issueUrl(info))) { store.delete(crash.file); changed() }
+    }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    addView(row(
+        button("Copy") { copyText("Crash report", CrashReport.text(info)) },
+        button("Dismiss") { store.delete(crash.file); changed() },
+    ))
+}
+
+/** The crash report setting, with what a report holds. [changed] runs after the switch moves. */
+internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
+    val ctx = host.activity
+    val prefs = CrashPrefs(ctx)
+    return ctx.column {
+        addView(ctx.section("Crash reports"))
+        addView(ctx.note(
+            "When ${ctx.getString(R.string.app_name)} stops unexpectedly, Settings offers to report it on GitHub " +
+                "the next time it opens. A report holds the build, the phone model and the lines of code that failed, " +
+                "never what you typed. Nothing is sent by itself."
+        ))
+        addView(ctx.switch("Offer to report crashes", prefs.offer) { on ->
+            prefs.offer = on
+            // Off: forget the kept crashes, except those a tester's debug log still has to take.
+            if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = DebugPrefs(ctx).enabled)
+            changed()
+        })
+    }
+}
+
+/** Reads the system's exit records, one look at a time, off the main thread. */
+private val crashWork = Executors.newSingleThreadExecutor { r -> Thread(r, "crash-exits").apply { isDaemon = true } }

@@ -9,6 +9,7 @@ import android.os.Build
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -63,29 +64,36 @@ object DebugSync {
     private fun noToken(prefs: DebugPrefs) =
         if (prefs.hasToken) "The saved token cannot be read; type it again in Settings" else "No GitHub token"
 
-    /** Sends every finished log file; a file is deleted only after GitHub stored it. */
+    /**
+     * Sends every finished log file; a file is deleted only after GitHub stored it. In debug mode the
+     * kept crash reports (#171) go too, once each.
+     */
     private fun upload(context: Context): String {
         val prefs = DebugPrefs(context)
         val token = prefs.token.ifEmpty { return report(prefs, noToken(prefs)) }
         DebugLog.ensureInit(context)
+        val crashes = if (prefs.enabled) CrashCatcher.store(context).unsent() else emptyList()
         val files = DebugLog.closeAndList()
-        if (files.isEmpty()) return report(prefs, "No new logs")
+        if (files.isEmpty() && crashes.isEmpty()) return report(prefs, "No new logs")
         val device = Build.MODEL.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val total = files.size + crashes.size
         var sent = 0
-        for (file in files) {
+        val uploads = files.map { it to "logs/$device/$day/${it.name}" } + crashes.map { it to "crashes/$device/${it.name}" }
+        for ((file, path) in uploads) {
             val code = try {
-                putFile("$API/contents/logs/$device/$day/${file.name}", token, file)
+                putFile("$API/contents/$path", token, file)
             } catch (e: IOException) {
                 Log.w(TAG, "upload failed", e)
-                return report(prefs, "Sent $sent of ${files.size} logs: ${e.message}")
+                return report(prefs, "Sent $sent of $total files: ${e.message}")
             } catch (e: org.json.JSONException) {
-                return report(prefs, "Sent $sent of ${files.size} logs: ${e.message}")
+                return report(prefs, "Sent $sent of $total files: ${e.message}")
             }
-            if (code == 201 || code == 200) { file.delete(); sent++ }
-            else return report(prefs, "Sent $sent of ${files.size} logs: GitHub answered $code")
+            if (code != 201 && code != 200) return report(prefs, "Sent $sent of $total files: GitHub answered $code")
+            if (file in crashes) CrashCatcher.afterUpload(context, file) else file.delete()
+            sent++
         }
-        return report(prefs, "Sent $sent logs")
+        return report(prefs, if (crashes.isEmpty()) "Sent $sent logs" else "Sent ${files.size} logs and ${crashes.size} crash reports")
     }
 
     /**

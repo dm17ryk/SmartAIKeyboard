@@ -1,0 +1,84 @@
+package com.github.dm17ryk.smartaikeyboard.feedback
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class CrashStoreTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val dir by lazy { File(tmp.root, CrashStore.DIR) }
+    private val store by lazy { CrashStore(dir) }
+
+    private fun crash(time: Long) = CrashInfo(CrashKind.JAVA, time, "1.0 (build 1)", "Pixel, Android 16 (API 36)", "app", "E$time", "x.E\n    at a.b(C.kt:1)")
+
+    @Test
+    fun `a saved crash is offered, newest first`() {
+        store.save(crash(1_000))
+        store.save(crash(3_000))
+        store.save(crash(2_000))
+        assertEquals(listOf(3_000L, 2_000L, 1_000L), store.pending().map { it.info.time })
+        assertEquals(crash(3_000), store.pending().first().info)
+    }
+
+    @Test
+    fun `only the last few crashes are kept`() {
+        (1..CrashStore.MAX_KEPT + 4).forEach { store.save(crash(it * 1_000L)) }
+        val kept = store.pending().map { it.info.time }
+        assertEquals(CrashStore.MAX_KEPT, kept.size)
+        assertEquals((CrashStore.MAX_KEPT + 4) * 1_000L, kept.first())
+    }
+
+    @Test
+    fun `a dismissed or reported crash is deleted`() {
+        store.save(crash(1_000))
+        val saved = store.pending().single()
+        assertTrue(store.delete(saved.file))
+        assertTrue(store.pending().isEmpty())
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `a crash sent with the debug log stays offered but is not sent again`() {
+        val file = assertNotNullFile(store.save(crash(1_000)))
+        assertEquals(listOf(file), store.unsent())
+        assertTrue(store.markSent(file))
+        assertTrue(store.unsent().isEmpty())
+        assertEquals(1, store.pending().size)
+    }
+
+    @Test
+    fun `turning offers off keeps only what a tester's log still has to take`() {
+        val sent = assertNotNullFile(store.save(crash(1_000)))
+        store.markSent(sent)
+        store.save(crash(2_000))
+        store.deleteAll(keepUnsent = true)
+        assertEquals(listOf(2_000L), store.pending().map { it.info.time })
+        store.deleteAll()
+        assertTrue(store.pending().isEmpty())
+    }
+
+    @Test
+    fun `a damaged file is dropped`() {
+        dir.mkdirs()
+        File(dir, "crash-5-bad.txt").writeText("not a report")
+        store.save(crash(1_000))
+        assertEquals(listOf(1_000L), store.pending().map { it.info.time })
+        assertEquals(1, dir.listFiles().orEmpty().size)
+    }
+
+    @Test
+    fun `nothing kept gives an empty list`() {
+        assertTrue(store.pending().isEmpty())
+        assertTrue(store.unsent().isEmpty())
+    }
+
+    private fun assertNotNullFile(file: File?): File {
+        assertNotNull(file)
+        return file!!
+    }
+}

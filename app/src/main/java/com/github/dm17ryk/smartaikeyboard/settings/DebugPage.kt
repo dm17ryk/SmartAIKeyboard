@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.content.pm.ApplicationInfo
 import android.text.InputType
 import android.util.TypedValue
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
 import java.util.concurrent.Executors
 
@@ -84,6 +86,13 @@ fun debugPage(host: SettingsHost): PageContent {
         ))
         addView(status)
 
+        // Debug builds only (#171): try the crash report end to end.
+        if (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            addView(ctx.section("Crash test"))
+            addView(ctx.note("Closes the app with an error. The next time Settings opens, it offers to report it."))
+            addView(ctx.button("Test crash") { CrashCatcher.testCrash() })
+        }
+
         addView(ctx.section("Vibration test"))
         addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer by number which ones you feel and which feels like a good key press."))
         val haptics = KeyHaptics(ctx)
@@ -124,6 +133,8 @@ fun aboutPage(host: SettingsHost): PageContent {
             setTextIsSelectable(true)
         })
         addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
+
+        addView(crashSettings(host))
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))

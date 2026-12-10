@@ -1,0 +1,80 @@
+package com.github.dm17ryk.smartaikeyboard.feedback
+
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/** A crash kept on the phone, and its file. */
+class SavedCrash(val file: File, val info: CrashInfo)
+
+/**
+ * The last few crashes, one small text file each in app-private storage ([dir] is
+ * files/crashes, kept out of backups). A file is deleted once its crash is reported or dismissed.
+ * Uses only java.io, so it is tested on the JVM.
+ */
+class CrashStore(private val dir: File) {
+
+    /** Writes [info]; keeps only the [MAX_KEPT] newest crashes. Returns the file, or null if it could not be written. */
+    fun save(info: CrashInfo): File? = try {
+        dir.mkdirs()
+        val name = "crash-${info.time}-${UUID.randomUUID().toString().take(8)}"
+        val tmp = File(dir, "$name.tmp")
+        tmp.writeText(CrashReport.serialize(info), Charsets.UTF_8)
+        val file = File(dir, "$name$NEW")
+        if (!tmp.renameTo(file)) throw IOException("cannot rename $tmp")
+        prune()
+        file
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+
+    /** Every kept crash, newest first. Files that cannot be read are deleted. */
+    fun pending(): List<SavedCrash> = files().mapNotNull { file ->
+        val info = try {
+            CrashReport.parse(file.readText(Charsets.UTF_8))
+        } catch (e: IOException) {
+            null
+        }
+        if (info == null) file.delete()
+        info?.let { SavedCrash(file, it) }
+    }.sortedByDescending { it.info.time }
+
+    /** Crashes not yet sent to the debug repository, oldest first. */
+    fun unsent(): List<File> = files().filter { it.name.endsWith(NEW) }.sortedBy { it.name }
+
+    /** Marks [file] as sent to the debug repository; it stays until it is reported or dismissed. */
+    fun markSent(file: File): Boolean = file.renameTo(File(dir, file.name + SENT_MARK))
+
+    fun delete(file: File): Boolean = file.delete()
+
+    /** Deletes every kept crash; with [keepUnsent], those not yet sent to the debug repository stay for it. */
+    fun deleteAll(keepUnsent: Boolean = false) =
+        files().filter { !keepUnsent || !it.name.endsWith(NEW) }.forEach { it.delete() }
+
+    private fun files(): List<File> =
+        dir.listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(NEW) || it.name.endsWith(NEW + SENT_MARK)) }
+
+    /**
+     * Keeps the newest [MAX_KEPT] crash files (names start with the time). A temporary file left by a
+     * write that died is removed once it is old enough not to be another process's write in progress.
+     */
+    private fun prune() {
+        val stale = System.currentTimeMillis() - STALE_TMP_MS
+        dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") && it.lastModified() < stale }.forEach { it.delete() }
+        files().sortedByDescending { timeOf(it) }.drop(MAX_KEPT).forEach { it.delete() }
+    }
+
+    private fun timeOf(file: File): Long = file.name.removePrefix("crash-").substringBefore('-').toLongOrNull() ?: 0L
+
+    companion object {
+        /** Folder under filesDir; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
+        const val DIR = "crashes"
+        /** Only the last few crashes are kept. */
+        const val MAX_KEPT = 3
+        private const val NEW = ".txt"
+        private const val SENT_MARK = ".sent"
+        private const val STALE_TMP_MS = 60_000L
+    }
+}

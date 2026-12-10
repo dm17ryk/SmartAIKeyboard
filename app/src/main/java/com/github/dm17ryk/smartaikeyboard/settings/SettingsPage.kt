@@ -18,7 +18,7 @@ enum class SettingsPage(val glyph: String, val title: String, val description: S
     DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
     AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
-    ABOUT("ℹ️", "About", "Version and build", false);
+    ABOUT("ℹ️", "About", "Version, build and crash reports", false);
 
     companion object {
         fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
