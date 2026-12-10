@@ -6,34 +6,74 @@ import android.view.View
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyLights
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightPress
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LightingStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.PressColors
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Reflections
 
 /**
- * Runs the key lights: every frame (about 30 per second) it asks [KeyLights] for the light under
- * each key and hands it to the key's [KeycapDrawable]; letter legends take on the light while staying
- * readable. It runs only while the keyboard is shown and the effect moves or a press still glows.
+ * Runs the key lights in one pass per frame (about 30 per second): the effect under each key from
+ * [KeyLights], the pressed-key color (#48) that lights a key while held and fades after release, and the
+ * reflections every colored or lit key casts on its neighbours ([Reflections]). It hands each key's light
+ * and reflection to its [KeycapDrawable], which redraws only when they changed; letter legends take on the
+ * light while staying readable. It runs only while the keyboard is shown and something moves or fades.
  */
 class KeyLightAnimator {
 
-    private class Lit(val cap: KeycapDrawable, val label: TextView?, val palette: KeyPalette) {
+    private class Lit(val cap: KeycapDrawable, val label: TextView?, val palette: KeyPalette, val glow: Int) {
+        /** Center as a share of the keyboard, for the effects; -1 until laid out. */
         var x = -1f
         var y = -1f
+        /** Center and size in px, for the reflections. */
+        var cx = 0f
+        var cy = 0f
+        var w = 0f
+        var h = 0f
+        var down = false
+        /** Kept lit while up (Shift while it is on, see [keepLit]). */
+        var kept = false
+        var releasedAt = 0L
+        /** The legend color last set on [label]. */
+        var legend = palette.legend
+        val lit get() = down || kept
     }
 
     var effect: LightEffect = LightEffect.NONE
-    /** 0..1 scale of every light. */
-    var brightness = 0.8f
+        private set
+    /** 0..1 scale of the effect lights. */
+    private var brightness = 0.8f
+    private var lighting = LightingStyle()
+    /** The accent palette: keys drawn with it (Enter, accent Shift and Delete) cast their color. */
+    private var accent: KeyPalette? = null
+    /** The pressed-key color, opaque; 0 when pressed keys do not light. */
+    private var pressColor = 0
+
+    /** The color of the app being typed in, for [LightingStyle.pressFrom] APP; null when it has none. */
+    var appColor: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            resolvePress()
+            start()
+        }
 
     private var root: View? = null
-    private val keys = mutableListOf<Lit>()
+    private val keys = ArrayList<Lit>()
+    private var hasGlow = false
     private val presses = ArrayList<LightPress>()
     private var running = false
     private var lastFrameMs = 0L
     private var frames = 0
     private var laidOutW = 0
     private var laidOutH = 0
+
+    private var map: Reflections.Map? = null
+    private var emit = IntArray(0)
+    private var shine = IntArray(0)
+    private val scratch = FloatArray(16)
 
     private val frame = Choreographer.FrameCallback { tick() }
 
@@ -44,25 +84,67 @@ class KeyLightAnimator {
         this.root = root
         keys.clear()
         presses.clear()
+        hasGlow = false
+        map = null
         laidOutW = 0; laidOutH = 0
+    }
+
+    /** Takes the effect, brightness and #48 / #161 settings of [style]; call before registering keys. */
+    fun setUp(style: KeyboardStyle) {
+        effect = style.lights
+        brightness = style.lightPct / 100f
+        lighting = style.lighting
+        accent = style.theme.accent
+        resolvePress()
+    }
+
+    private fun resolvePress() {
+        val l = lighting
+        pressColor = if (l.pressColor) PressColors.choose(l.pressFrom, l.pressSwatch, accent?.top ?: WHITE, appColor) else 0
     }
 
     /** Adds a key; its legend [label], if given, is tinted by the light. */
     fun register(cap: KeycapDrawable, palette: KeyPalette, label: TextView? = null) {
-        val lit = Lit(cap, label, palette)
+        val glow = if (palette == accent) Reflections.surfaceGlow(palette.top) else 0
+        val lit = Lit(cap, label, palette, glow)
+        if (glow != 0) hasGlow = true
         keys += lit
-        cap.onPress = {
-            if (effect.reactive) {
-                locate()
-                if (lit.x >= 0f) presses += LightPress(lit.x, lit.y, SystemClock.uptimeMillis())
-                start()
-            }
-        }
+        cap.onLightPress = { down -> pressed(lit, down) }
     }
+
+    /** Keeps the key drawn by [cap] lit while [on] (Shift while it is on), when the user asked for it. */
+    fun keepLit(cap: KeycapDrawable, on: Boolean) {
+        val lit = keys.firstOrNull { it.cap === cap } ?: return
+        val keep = PressColors.keepsShiftLit(lighting.keepShiftLit, on)
+        if (lit.kept == keep) return
+        lit.kept = keep
+        if (!keep) lit.releasedAt = SystemClock.uptimeMillis()
+        if (pressColor != 0) redrawSoon()
+    }
+
+    private fun pressed(lit: Lit, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        lit.down = down
+        if (!down) lit.releasedAt = now
+        if (down && effect.reactive) {
+            locate()
+            if (lit.x >= 0f) presses += LightPress(lit.x, lit.y, now)
+        }
+        if (pressColor != 0 || effect.reactive) redrawSoon()
+    }
+
+    /** Draws on the next frame (a press should show at once) and keeps going while anything fades. */
+    private fun redrawSoon() {
+        lastFrameMs = 0L
+        start()
+    }
+
+    /** Whether anything lights at all: an effect, the pressed-key color, or reflections from a colored key. */
+    private fun active() = effect != LightEffect.NONE || pressColor != 0 || (lighting.reflectionStrength > 0f && hasGlow)
 
     /** Begins drawing; call after the keys are laid out or when the keyboard is shown again. */
     fun start() {
-        if (effect == LightEffect.NONE) { clearLights(); return }
+        if (!active()) { clearLights(); return }
         if (running || root == null) return
         running = true
         lastFrameMs = 0L
@@ -86,35 +168,62 @@ class KeyLightAnimator {
             draw(now)
         }
         // Layout may not be done on the first frames: keep going until every key has a place.
-        val unplaced = ++frames < PLACE_FRAMES && keys.any { it.x < 0f }
-        val keepGoing = unplaced || effect.animated || (effect.reactive && KeyLights.anyAlive(presses, now))
+        val unplaced = ++frames < PLACE_FRAMES && anyUnplaced()
+        val keepGoing = unplaced || effect.animated || (effect.reactive && KeyLights.anyAlive(presses, now)) || anyFading(now)
         if (keepGoing) {
             Choreographer.getInstance().postFrameCallback(frame)
         } else {
             running = false
             presses.clear()
-            if (effect.reactive) draw(now)
+            draw(now) // settles the last fade at its end
         }
     }
 
     private fun draw(now: Long) {
         locate()
-        presses.removeAll { now - it.atMs > KeyLights.PRESS_LIFE_MS }
-        for (k in keys) {
-            if (k.x < 0f) continue
-            val raw = KeyLights.light(effect, k.x, k.y, now, presses)
-            val a = ((raw ushr 24) * brightness).toInt()
-            val light = if (a == 0) 0 else (raw and 0x00FFFFFF) or (a shl 24)
+        for (i in presses.lastIndex downTo 0) if (now - presses[i].atMs > KeyLights.PRESS_LIFE_MS) presses.removeAt(i)
+        val n = keys.size
+        if (emit.size < n) { emit = IntArray(n); shine = IntArray(4 * n) }
+        for (i in 0 until n) {
+            val k = keys[i]
+            if (k.x < 0f) { emit[i] = 0; continue }
+            val fx = if (effect == LightEffect.NONE) 0 else KeyLights.scaled(KeyLights.light(effect, k.x, k.y, now, presses), brightness)
+            val press = if (pressColor == 0) 0 else KeyLights.scaled(pressColor, PressColors.level(k.lit, k.releasedAt, now))
+            val light = KeyLights.combine(fx, press)
             k.cap.light = light
-            k.label?.setTextColor(KeyLights.litLegend(k.palette, light))
+            k.label?.let { tv ->
+                val c = KeyLights.litLegend(k.palette, light)
+                if (c != k.legend) { k.legend = c; tv.setTextColor(c) }
+            }
+            emit[i] = KeyLights.combine(k.glow, light)
+        }
+        val m = map
+        val strength = lighting.reflectionStrength
+        if (strength > 0f && m != null && m.count == n) {
+            Reflections.shine(m, emit, strength, shine, scratch)
+            for (i in 0 until n) keys[i].cap.setReflection(shine, 4 * i)
         }
     }
 
-    /** Finds each key's center as a share of the keyboard, again whenever the keyboard is resized. */
+    private fun anyUnplaced(): Boolean {
+        for (i in keys.indices) if (keys[i].x < 0f) return true
+        return false
+    }
+
+    private fun anyFading(now: Long): Boolean {
+        if (pressColor == 0) return false
+        for (i in keys.indices) {
+            val k = keys[i]
+            if (PressColors.fading(k.lit, k.releasedAt, now)) return true
+        }
+        return false
+    }
+
+    /** Finds each key's place on the keyboard, again whenever the keyboard is resized. */
     private fun locate() {
         val r = root ?: return
         if (r.width == 0 || r.height == 0) return
-        if (r.width == laidOutW && r.height == laidOutH && keys.none { it.x < 0f }) return
+        if (r.width == laidOutW && r.height == laidOutH && !anyUnplaced()) return
         laidOutW = r.width; laidOutH = r.height
         val rootPos = IntArray(2).also { r.getLocationInWindow(it) }
         val pos = IntArray(2)
@@ -122,14 +231,36 @@ class KeyLightAnimator {
             val v = k.cap.callback as? View ?: continue
             if (v.width == 0) continue
             v.getLocationInWindow(pos)
-            k.x = ((pos[0] - rootPos[0] + v.width / 2f) / r.width).coerceIn(0f, 1f)
-            k.y = ((pos[1] - rootPos[1] + v.height / 2f) / r.height).coerceIn(0f, 1f)
+            k.cx = pos[0] - rootPos[0] + v.width / 2f
+            k.cy = pos[1] - rootPos[1] + v.height / 2f
+            k.w = v.width.toFloat()
+            k.h = v.height.toFloat()
+            k.x = (k.cx / r.width).coerceIn(0f, 1f)
+            k.y = (k.cy / r.height).coerceIn(0f, 1f)
         }
+        buildMap()
+    }
+
+    /** Which keys light which (see [Reflections.map]); rebuilt only when the layout changes. */
+    private fun buildMap() {
+        if (lighting.reflectionStrength <= 0f) { map = null; return }
+        val n = keys.size
+        val cx = FloatArray(n); val cy = FloatArray(n); val w = FloatArray(n); val h = FloatArray(n)
+        var unit = Float.MAX_VALUE
+        for (i in 0 until n) {
+            val k = keys[i]
+            if (k.x < 0f) continue
+            cx[i] = k.cx; cy[i] = k.cy; w[i] = k.w; h[i] = k.h
+            if (k.h > 0f && k.h < unit) unit = k.h
+        }
+        map = if (unit == Float.MAX_VALUE) null else Reflections.map(cx, cy, w, h, n, unit)
     }
 
     private fun clearLights() {
         for (k in keys) {
             k.cap.light = 0
+            k.cap.clearReflection()
+            k.legend = k.palette.legend
             k.label?.setTextColor(k.palette.legend)
         }
     }
@@ -138,5 +269,6 @@ class KeyLightAnimator {
         const val FRAME_MS = 33L
         /** Frames to wait for layout before giving up on keys that never get a size. */
         const val PLACE_FRAMES = 60
+        const val WHITE = 0xFFFFFFFF.toInt()
     }
 }

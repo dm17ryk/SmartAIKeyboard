@@ -1,0 +1,199 @@
+package com.github.dm17ryk.smartaikeyboard.ui.theme
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Reflections and the pressed-key color (#48), the app color, and how they are stored. */
+class LightingTest {
+
+    private fun alpha(c: Int) = c ushr 24
+    private fun red(c: Int) = (c shr 16) and 0xFF
+    private fun blue(c: Int) = c and 0xFF
+
+    // ---- reflections
+
+    @Test
+    fun `reflections fade with distance and stop at their reach`() {
+        assertEquals(1f, Reflections.falloff(0f, 100f), 1e-6f)
+        val near = Reflections.falloff(10f, 100f)
+        val mid = Reflections.falloff(50f, 100f)
+        val far = Reflections.falloff(90f, 100f)
+        assertTrue(near > mid && mid > far && far > 0f)
+        assertEquals(0f, Reflections.falloff(100f, 100f), 0f)
+        assertEquals(0f, Reflections.falloff(150f, 100f), 0f)
+    }
+
+    @Test
+    fun `light lands on the side facing its source`() {
+        val out = FloatArray(4)
+        Reflections.sides(5f, 0f, out, 0)
+        assertEquals(1f, out[Reflections.RIGHT], 1e-6f)
+        assertEquals(0f, out[Reflections.LEFT] + out[Reflections.TOP] + out[Reflections.BOTTOM], 1e-6f)
+        Reflections.sides(0f, -3f, out, 0)
+        assertEquals(1f, out[Reflections.TOP], 1e-6f)
+        // A diagonal neighbour splits its light between the two sides it faces.
+        Reflections.sides(-2f, 2f, out, 0)
+        assertEquals(0.5f, out[Reflections.LEFT], 1e-6f)
+        assertEquals(0.5f, out[Reflections.BOTTOM], 1e-6f)
+        assertEquals(1f, out.sum(), 1e-6f)
+    }
+
+    /** Four keys 40 px wide with 4 px gaps in a row, 50 px tall. */
+    private fun row(n: Int = 4): Reflections.Map {
+        val cx = FloatArray(n) { 20f + it * 44f }
+        return Reflections.map(cx, FloatArray(n) { 25f }, FloatArray(n) { 40f }, FloatArray(n) { 50f }, n, unit = 50f)
+    }
+
+    @Test
+    fun `a lit key washes its neighbours on their near side, the next key less`() {
+        val map = row()
+        val emit = intArrayOf(0, 0xFFFF0000.toInt(), 0, 0) // the second key glows red
+        val out = IntArray(16)
+        Reflections.shine(map, emit, 1f, out, FloatArray(16))
+        // The first key gets it on its right side, the third on its left; neither on the far side.
+        val firstRight = out[4 * 0 + Reflections.RIGHT]
+        val thirdLeft = out[4 * 2 + Reflections.LEFT]
+        assertTrue(alpha(firstRight) > 0 && red(firstRight) == 255 && blue(firstRight) == 0)
+        assertTrue(alpha(thirdLeft) > 0)
+        assertEquals(0, out[4 * 0 + Reflections.LEFT])
+        assertEquals(0, out[4 * 2 + Reflections.RIGHT])
+        // The lit key does not reflect itself, and the fourth key, one key further away, gets less.
+        assertEquals(0, (0..3).sumOf { alpha(out[4 * 1 + it]) })
+        assertTrue(alpha(out[4 * 3 + Reflections.LEFT]) < alpha(thirdLeft))
+    }
+
+    @Test
+    fun `reflection strength scales the wash and zero turns it off`() {
+        val map = row()
+        val emit = intArrayOf(0, 0xFF00FF00.toInt(), 0, 0)
+        val full = IntArray(16); val half = IntArray(16); val none = IntArray(16)
+        Reflections.shine(map, emit, 1f, full, FloatArray(16))
+        Reflections.shine(map, emit, 0.5f, half, FloatArray(16))
+        Reflections.shine(map, emit, 0f, none, FloatArray(16))
+        val side = 4 * 0 + Reflections.RIGHT
+        assertTrue(alpha(full[side]) > alpha(half[side]) && alpha(half[side]) > 0)
+        assertTrue(alpha(full[side]) <= (Reflections.MAX_ALPHA * 255).toInt() + 1)
+        assertTrue(none.all { it == 0 })
+    }
+
+    @Test
+    fun `colored keys cast their color, grey ones nothing`() {
+        assertEquals(0, Reflections.surfaceGlow(0xFF808080.toInt()))
+        val blue = Reflections.surfaceGlow(0xFF2060FF.toInt())
+        assertTrue(alpha(blue) > 0)
+        assertEquals(0x2060FF, blue and 0x00FFFFFF)
+    }
+
+    // ---- pressed-key color
+
+    @Test
+    fun `the pressed-key color comes from a swatch, the accent or the app`() {
+        val accent = 0xFF1565C0.toInt()
+        val app = 0xFFE53935.toInt()
+        assertEquals(PressColors.SWATCHES[3], PressColors.choose(PressFrom.SWATCH, 3, accent, app))
+        assertEquals(PressColors.vivid(accent), PressColors.choose(PressFrom.ACCENT, 3, accent, app))
+        assertEquals(PressColors.vivid(app), PressColors.choose(PressFrom.APP, 3, accent, app))
+        // An app without a color of its own falls back to the accent.
+        assertEquals(PressColors.vivid(accent), PressColors.choose(PressFrom.APP, 3, accent, null))
+        // A swatch index from elsewhere is kept in range.
+        assertEquals(PressColors.SWATCHES.last(), PressColors.choose(PressFrom.SWATCH, 99, accent, null))
+    }
+
+    @Test
+    fun `there are about two dozen swatches with white and a full hue wheel`() {
+        assertEquals(24, PressColors.SWATCHES.size)
+        assertTrue(0xFFFFFFFF.toInt() in PressColors.SWATCHES)
+        assertEquals(PressColors.SWATCHES.size, PressColors.SWATCHES.toSet().size)
+    }
+
+    @Test
+    fun `a dark accent becomes a light bright enough to see`() {
+        val dark = 0xFF0D2A4A.toInt()
+        val light = PressColors.vivid(dark)
+        assertTrue(ThemeColors.luminance(light) > ThemeColors.luminance(dark))
+        val (h0, _, _) = PressColors.hsl(dark)
+        val (h1, s1, _) = PressColors.hsl(light)
+        assertEquals(h0, h1, 2f)
+        assertTrue(s1 >= 0.59f)
+        // Grey stays grey, as a soft white.
+        val (_, s, l) = PressColors.hsl(PressColors.vivid(0xFF505050.toInt()))
+        assertTrue(s < 0.05f && l >= 0.8f)
+    }
+
+    @Test
+    fun `a pressed key glows while held and fades out after release`() {
+        assertEquals(1f, PressColors.level(lit = true, releasedAt = 0L, now = 5000L), 0f)
+        assertEquals(0f, PressColors.level(lit = false, releasedAt = 0L, now = 5000L), 0f)
+        val early = PressColors.level(false, 1000L, 1100L)
+        val late = PressColors.level(false, 1000L, 1300L)
+        assertTrue(early in 0f..1f && late < early && late > 0f)
+        assertEquals(0f, PressColors.level(false, 1000L, 1000L + PressColors.FADE_MS), 0f)
+        assertTrue(PressColors.fading(false, 1000L, 1100L))
+        assertTrue(!PressColors.fading(false, 1000L, 1000L + PressColors.FADE_MS))
+        assertTrue(!PressColors.fading(true, 1000L, 1100L))
+    }
+
+    @Test
+    fun `Shift stays lit only while it is on and the user asked for it`() {
+        assertTrue(PressColors.keepsShiftLit(keepShiftLit = true, shiftOn = true))
+        assertTrue(!PressColors.keepsShiftLit(keepShiftLit = true, shiftOn = false))
+        assertTrue(!PressColors.keepsShiftLit(keepShiftLit = false, shiftOn = true))
+    }
+
+    @Test
+    fun `an effect and the pressed-key color combine by strength`() {
+        val red = 0x80FF0000.toInt()
+        val blue = 0xFF0000FF.toInt()
+        assertEquals(red, KeyLights.combine(red, 0))
+        assertEquals(blue, KeyLights.combine(0, blue))
+        val both = KeyLights.combine(red, blue)
+        assertEquals(0xFF, alpha(both))
+        assertTrue(blue(both) > red(both)) // the stronger light wins the color
+        assertEquals(0, KeyLights.scaled(blue, 0f))
+        assertEquals(0x80, alpha(KeyLights.scaled(blue, 0.5f)))
+    }
+
+    // ---- app color
+
+    @Test
+    fun `an icon's main color is its most colorful hue`() {
+        val red = 0xFFE0281E.toInt()
+        val pixels = IntArray(400) { i ->
+            when {
+                i < 150 -> 0 // transparent corners
+                i < 300 -> red
+                i < 330 -> 0xFF1E3CE0.toInt() // a little blue
+                else -> 0xFFFFFFFF.toInt() // white glyph
+            }
+        }
+        val c = IconColor.dominant(pixels)!!
+        assertTrue(red(c) > 200 && blue(c) < 60)
+    }
+
+    @Test
+    fun `a black and white icon has no color`() {
+        assertNull(IconColor.dominant(IntArray(100) { if (it % 2 == 0) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }))
+        assertNull(IconColor.dominant(IntArray(100)))
+    }
+
+    // ---- storage
+
+    @Test
+    fun `lighting settings are stored, clamped, and old settings load the defaults`() {
+        val l = LightingStyle(backlightPct = 80, functionLegendPct = 30, reflections = false, reflectionPct = 70,
+            pressColor = true, pressFrom = PressFrom.APP, pressSwatch = 5, keepShiftLit = false)
+        val style = KeyboardStyle(lighting = l)
+        assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+        assertEquals(LightingStyle(), KeyboardStyle.fromMap(emptyMap()).lighting)
+        val broken = LightingStyle.fromMap(mapOf(LightingStyle.BACKLIGHT to "300", LightingStyle.PRESS_SWATCH to "77",
+            LightingStyle.PRESS_FROM to "RAINBOW", LightingStyle.REFLECTIONS to "maybe"))
+        assertEquals(100, broken.backlightPct)
+        assertEquals(PressColors.SWATCHES.lastIndex, broken.pressSwatch)
+        assertEquals(PressFrom.SWATCH, broken.pressFrom)
+        assertTrue(broken.reflections)
+        assertTrue(l.usesAppColor)
+        assertEquals(0f, l.reflectionStrength, 0f)
+    }
+}

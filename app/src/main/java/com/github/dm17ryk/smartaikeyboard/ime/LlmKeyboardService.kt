@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
+import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
@@ -223,10 +224,14 @@ class LlmKeyboardService : InputMethodService() {
             mode = newMode
             rerender()
         }
+        // The pressed-key color may follow the app being typed in (#48); its icon is read only then.
+        dyn.appColor = if (saved.lighting.usesAppColor) appIconColors.of(info?.packageName) else null
         lastSpaceAt = 0L
         updateAutoCaps()
         refreshClipChip()
     }
+
+    private val appIconColors by lazy { AppIconColors(this) }
 
     // ------------------------------------------------------------------ clipboard chip
 

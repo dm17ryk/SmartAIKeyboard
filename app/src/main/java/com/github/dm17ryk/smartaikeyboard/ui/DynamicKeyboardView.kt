@@ -113,6 +113,11 @@ class DynamicKeyboardView(
     /** Resumes the light animation when the keyboard is shown again. */
     fun resumeLights() = lights.start()
 
+    /** The color of the app being typed in, for the pressed-key color (#48); null when it has none. */
+    var appColor: Int?
+        get() = lights.appColor
+        set(value) { lights.appColor = value }
+
     /** A soft glow around a letter [legend] on [palette] when the backlight is up (#161). */
     private fun glow(tv: TextView, palette: KeyPalette, legend: Int) {
         val pct = style.lighting.backlightPct
@@ -375,8 +380,7 @@ class DynamicKeyboardView(
         haptics.onRelease = style.releaseHaptic
         // About ten letters across a row; other keys are rated against one letter's width.
         haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
-        lights.effect = style.lights
-        lights.brightness = style.lightPct / 100f
+        lights.setUp(style)
         popup.setColors(style.theme.popup, style.theme.popupText)
     }
 
@@ -924,10 +928,13 @@ class DynamicKeyboardView(
         spaceBar?.setLanguageName(langLabel)
     }
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
-        (shiftBtn.background as? KeycapDrawable)?.led = when (shiftMode) {
-            ShiftMode.OFF -> null
-            ShiftMode.ONE_SHOT -> LED_ON
-            ShiftMode.LOCKED -> LED_LOCK
+        (shiftBtn.background as? KeycapDrawable)?.let { cap ->
+            cap.led = when (shiftMode) {
+                ShiftMode.OFF -> null
+                ShiftMode.ONE_SHOT -> LED_ON
+                ShiftMode.LOCKED -> LED_LOCK
+            }
+            lights.keepLit(cap, shiftMode != ShiftMode.OFF)
         }
         when (shiftMode) {
             ShiftMode.OFF -> shiftBtn.setImageResource(R.drawable.ic_key_shift)

@@ -66,7 +66,8 @@ object KeyLights {
         LightEffect.SPECTRUM -> color(cycle(t, 7000) * 360f, 1f)
         LightEffect.REACTIVE -> {
             var best = 0f
-            for (p in presses) {
+            for (i in presses.indices) { // by index: no iterator on every key of every frame
+                val p = presses[i]
                 val age = t - p.atMs
                 if (age in 0..PRESS_LIFE_MS && dist(x, y, p) <= 0.07f) best = max(best, 1f - age / PRESS_LIFE_MS.toFloat())
             }
@@ -74,7 +75,8 @@ object KeyLights {
         }
         LightEffect.RIPPLE -> {
             var best = 0f
-            for (p in presses) {
+            for (i in presses.indices) {
+                val p = presses[i]
                 val age = t - p.atMs
                 if (age !in 0..PRESS_LIFE_MS) continue
                 val radius = age / 1000f * 2.6f
@@ -137,7 +139,29 @@ object KeyLights {
     }
 
     /** Whether reactive [presses] still light anything at [t]. */
-    fun anyAlive(presses: List<LightPress>, t: Long) = presses.any { t - it.atMs in 0..PRESS_LIFE_MS }
+    fun anyAlive(presses: List<LightPress>, t: Long): Boolean {
+        for (i in presses.indices) if (t - presses[i].atMs in 0..PRESS_LIFE_MS) return true
+        return false
+    }
+
+    /** [light] with its intensity scaled by [k] 0..1. */
+    fun scaled(light: Int, k: Float): Int {
+        val a = ((light ushr 24) * k.coerceIn(0f, 1f)).roundToInt()
+        return if (a == 0) 0 else (light and 0x00FFFFFF) or (a shl 24)
+    }
+
+    /**
+     * Two lights on one key (an effect and the pressed-key color): as strong as the stronger one, in
+     * their colors mixed by strength. 0 is no light.
+     */
+    fun combine(a: Int, b: Int): Int {
+        val aa = a ushr 24
+        val ba = b ushr 24
+        if (aa == 0) return b
+        if (ba == 0) return a
+        val rgb = ThemeColors.mix(a, b, ba / (aa + ba).toFloat()) and 0x00FFFFFF
+        return rgb or (max(aa, ba) shl 24)
+    }
 
     private fun dist(x: Float, y: Float, p: LightPress) = hypot((x - p.x) * ASPECT, y - p.y)
     private fun wave(phase: Float) = 0.5f + 0.5f * sin(2 * PI * phase).toFloat()

@@ -58,7 +58,7 @@ data class KeyboardStyle(
     val depthPct: Int = OWN,
     /** How much of its cell a key fills across (#138); the rest is extra space between keys. */
     val widthPct: Int = 100,
-    /** How the keys are lit besides the effects: the legend backlight and more (#161). */
+    /** Legend backlight, reflections and the pressed-key color (#48, #161). */
     val lighting: LightingStyle = LightingStyle(),
 ) {
     /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */
