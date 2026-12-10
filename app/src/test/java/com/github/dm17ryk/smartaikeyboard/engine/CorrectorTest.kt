@@ -56,6 +56,35 @@ class CorrectorTest {
         assertEquals("תודה", he.correct("תודנ").autoCorrection)
     }
 
+    // ------------------------------------------------------------ close calls (#193)
+
+    @Test
+    fun `е and ё spellings of one word do not block a correction`() {
+        // "вме" for "все": "все" and "всё" score within autoMargin of each other, but either one
+        // fixes the typo; the runner-up that counts is the next really different word.
+        for (previous in listOf("здесь", "нет")) {
+            val r = ru.correct("вме", previous)
+            val (top, second) = r.suggestions
+            assertEquals("$previous вме: ${r.suggestions}", "все", top.text)
+            assertEquals("$previous вме: ${r.suggestions}", "всё", second.text)
+            assertTrue("$previous вме must be a close call", top.score - second.score < Corrector.Config().autoMargin)
+            assertEquals("$previous вме: ${r.suggestions}", "все", r.autoCorrection)
+        }
+    }
+
+    @Test
+    fun `two different words that tie are not auto-corrected`() {
+        // "far" and "farm" (a word one letter longer, its last letter never registered) are
+        // within autoMargin of each other: guessing between two words is left to the user.
+        val fsr = en.correct("fsr", "a")
+        assertEquals(fsr.suggestions.toString(), listOf("far", "farm"), fsr.suggestions.take(2).map { it.text })
+        assertNull(fsr.suggestions.toString(), fsr.autoCorrection)
+        // "ночь" and "ночи", the same way.
+        val noch = ru.correct("ноч")
+        assertEquals(noch.suggestions.toString(), setOf("ночь", "ночи"), noch.suggestions.take(2).map { it.text }.toSet())
+        assertNull(noch.suggestions.toString(), noch.autoCorrection)
+    }
+
     @Test
     fun `suggestions include completions of a word in progress`() {
         val texts = ru.correct("спаси").suggestions.map { it.text }

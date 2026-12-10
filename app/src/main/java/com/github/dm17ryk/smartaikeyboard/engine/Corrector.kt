@@ -312,7 +312,7 @@ class Corrector(
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
                     // Swapping a correct word for its ё spelling is not a correction.
-                    val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }
+                    val pool = ranked.filter { spellingKey(it.text) != spellingKey(lower) }
                     val typedReal = lp(id) + personalBonus(lower)
                     pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2)
                 }
@@ -386,10 +386,13 @@ class Corrector(
         val top = pool.firstOrNull() ?: return null
         // A fix the user has made by hand more than once is trusted however far it is from the input.
         val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
+        // Another spelling of the top word ("всё" for "все") fixes the typo as well: the runner-up
+        // that makes a close call is the next word that is really different.
+        val topKey = spellingKey(top.text)
+        val runnerUp = pool.drop(1).firstOrNull { spellingKey(it.text) != topKey }
         if (!habit && (top.cost > maxCost || top.cost > config.autoMaxCost)) return null
         if (top.score < typedScore + config.oovMargin) return null
         if (!habit && typed.length <= 2 && top.cost > 1.2) return null
-        val runnerUp = pool.getOrNull(1)
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
         return top.text
     }
@@ -728,7 +731,11 @@ class Corrector(
             'ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ',
         )
 
-        private fun foldYo(word: String): String = word.replace('ё', 'е')
+        /**
+         * The same text for spellings of one word that differ only in a letter written either way:
+         * Russian "ё" is often written "е" ("всё", "все"). Lower case.
+         */
+        private fun spellingKey(word: String): String = word.lowercase().replace('ё', 'е')
 
         /** [hyphenated] (lower case) with the case of each letter of [typed], its letters without the hyphens. */
         private fun hyphenatedLike(typed: String, hyphenated: String): String {
