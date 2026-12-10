@@ -45,6 +45,9 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 **Keys**
 - Long-press grids with accents and symbols, the same layout in every language.
 - An emoji panel with recent emoji, and a toolbar above the keys.
+- One-handed mode: narrower keys at the left or right edge, from the tools panel or Settings.
+- A clipboard history: copied texts as cards to paste with a tap, pin the ones to keep, and Clear the rest. Unpinned copies go after 15 minutes, 1 hour or 6 hours.
+- An editing panel: arrows, Home and End, Select, Select all, Copy, Cut, Paste, Undo and Redo.
 - Vibration you can tune, with an optional second tick on release, like a mechanical switch.
 
 **Look**
@@ -68,7 +71,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
 
 ## Privacy
-There is no account, no analytics of our own and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. Learned words and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
+There is no account, no analytics of our own and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. The clipboard history is kept there too and is read only while the keyboard is on screen; copies marked as sensitive, such as passwords from a password manager, are never kept, and turning the history off erases it. Learned words, the clipboard history and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
 
 **Translation (Google ML Kit).** The Translate panel's Fast engine is Google ML Kit's on-device translation. **ML Kit does not start with the app: it starts only when you first open the Translate panel**, so until then it sends nothing and downloads nothing. (After that, it also starts when Settings > On-device AI lists the language packs.) ML Kit's [Terms & Privacy](https://developers.google.com/ml-kit/terms) say that input text is processed on the device and that "ML Kit does not send that data and the resultant outputs to Google servers".
 - Each language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download** in the panel, by default only on Wi-Fi. Settings > On-device AI lists the packs and deletes them.
@@ -125,6 +128,12 @@ The details are on the wiki page [Building and contributing](https://github.com/
 Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch.
 
 [`docs/feature-inventory.md`](docs/feature-inventory.md) compares the features of popular keyboards with this one and feeds the roadmap.
+
+## Legal
+Drafts for the Google Play release, to be reviewed by a lawyer before release:
+- [Privacy Policy](docs/legal/privacy-policy.md)
+- [Terms of Use](docs/legal/terms-of-use.md)
+- [Google Play Data safety answers](docs/legal/data-safety.md), built from the [data inventory](docs/legal/data-inventory.md) of every network call and every piece of stored data
 
 ## License
 The code is licensed under the [Apache License 2.0](LICENSE).

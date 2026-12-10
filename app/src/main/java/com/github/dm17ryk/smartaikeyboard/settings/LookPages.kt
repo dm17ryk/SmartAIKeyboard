@@ -16,11 +16,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
-// Pages about how the keyboard looks: themes, keys, lights.
+// Pages about how the keyboard looks: themes and keys (the Lights page is in LightsPage.kt).
 
 fun themesPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -79,6 +77,7 @@ fun keysPage(host: SettingsHost): PageContent {
         host.update(host.style.copy(cornerPct = KeyboardStyle.OWN, depthPct = KeyboardStyle.OWN))
     }
     val shapeNote = ctx.note("Round typewriter keys keep their own corners and height.")
+    val fonts = FontGallery(host)
     fun showShapeSliders(s: KeyboardStyle) {
         cornerSlider.setSlider(s.cornerSliderPct)
         depthSlider.setSlider(s.depthSliderPct)
@@ -104,6 +103,8 @@ fun keysPage(host: SettingsHost): PageContent {
         addView(ctx.section("Realism"))
         addView(mechanicalSwitch)
         addView(mechanicalNote)
+        addView(ctx.switch("Entrance animation", style.entrance) { host.update(host.style.copy(entrance = it)) })
+        addView(ctx.note("When the keyboard opens, the keycaps snap onto their switches, with the key sound. A touch ends it at once."))
         addView(ctx.subheading("Keyboard case"))
         addView(ctx.choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { host.update(host.style.copy(case = KeyboardCase.entries[it])) })
 
@@ -120,7 +121,7 @@ fun keysPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Legends"))
         addView(ctx.subheading("Font"))
-        addView(ctx.choiceRow(LegendFont.entries.map { it.title }, style.font.ordinal) { host.update(host.style.copy(font = LegendFont.entries[it])) })
+        addView(fonts.view)
         addView(hintsSwitch)
         addView(hintsNote)
         addView(ctx.switch("Capital letters on keys", style.uppercaseLegends) { host.update(host.style.copy(uppercaseLegends = it)) })
@@ -139,6 +140,7 @@ fun keysPage(host: SettingsHost): PageContent {
         if (changed) renderShapes(s)
         showRoundCaps(s)
         showShapeSliders(s)
+        fonts.onStyle(s)
         drawn = s
     }
 }
@@ -175,36 +177,5 @@ private fun Context.shapeCard(shape: KeyShape, style: KeyboardStyle, host: Setti
         })
         contentDescription = shape.title
         setOnClickListener { host.update(host.style.withShape(shape)) }
-    }
-}
-
-fun lightsPage(host: SettingsHost): PageContent {
-    val ctx = host.activity
-    val previews = mutableListOf<Pair<LightPreviewView, LightEffect>>()
-    val cards = LightEffect.entries.map { effect -> ctx.lightCard(effect, host, previews) }
-    val root = ctx.column {
-        addView(ctx.section("Lights and effects"))
-        addView(ctx.twoColumns(cards))
-        addView(ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, host.style.lightPct, "%") { host.update(host.style.copy(lightPct = it)) })
-    }
-    return PageContent(root) { s -> previews.forEach { (v, e) -> v.theme = s.theme; v.chosen = e == s.lights } }
-}
-
-/** An effect card animating its own effect. */
-private fun Context.lightCard(effect: LightEffect, host: SettingsHost, previews: MutableList<Pair<LightPreviewView, LightEffect>>): View {
-    val preview = LightPreviewView(this, effect).apply {
-        theme = host.style.theme
-        chosen = effect == host.style.lights
-    }
-    previews += preview to effect
-    return column {
-        addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, dp(64)))
-        addView(TextView(context).apply {
-            text = effect.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(4), 0, dp(6))
-        })
-        contentDescription = effect.title
-        setOnClickListener { host.update(host.style.copy(lights = effect)) }
     }
 }

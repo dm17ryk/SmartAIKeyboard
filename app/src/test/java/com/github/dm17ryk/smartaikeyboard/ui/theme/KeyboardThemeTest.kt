@@ -66,8 +66,9 @@ class KeyboardThemeTest {
             accentKeys = true, glowLegends = true, lights = LightEffect.RIPPLE, lightPct = 55,
             autoCaps = false, doubleSpacePeriod = false, spaceCursor = false,
             mechanical = true, case = KeyboardCase.ALUMINIUM, hapticPct = 35, releaseHaptic = false,
-            spaceHapticOwn = true, spaceHapticPct = 15, cursorTicks = false, deleteTicks = false)
+            spaceHapticOwn = true, spaceHapticPct = 15, cursorTicks = false, deleteTicks = false, entrance = false)
         assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+        assertTrue("the entrance animation is on by default", KeyboardStyle.fromMap(emptyMap()).entrance)
         val vintage = style.copy(shape = KeyShape.ANTIQUE, case = KeyboardCase.WOOD, font = LegendFont.TYPEWRITER, lights = LightEffect.WHITE)
         assertEquals(vintage, KeyboardStyle.fromMap(vintage.toMap()))
     }

@@ -119,7 +119,7 @@ class LlmService : Service() {
             if (id in cancelled) return done(to, id, NOTHING_DONE)
             // The limits are read again after loading, which takes seconds (the phone may have warmed up).
             val limits = ThermalPolicy.prepare(thermal::status, data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)) { threads ->
-                ensureModel(to, id, path, device, threads)
+                loadUnlessCancelled(to, id, path, device, threads)
             } ?: return
             if (!limits.allowed) return hot(to, id)
             // This is the only place a request starts running, and it starts only if Stop was not pressed
@@ -160,6 +160,19 @@ class LlmService : Service() {
             putString(LlmProtocol.KEY_STATS, stats)
             putBoolean(LlmProtocol.KEY_SLOWED, slowed)
         })
+    }
+
+    /**
+     * One load for ThermalPolicy.prepare(): checked before each one, so a request cancelled during an
+     * earlier load (Stop, or the keyboard hid) gets the empty DONE and loads nothing more. False after
+     * reporting the DONE or the error, which ends the preparation.
+     */
+    private fun loadUnlessCancelled(to: Messenger, id: Int, path: String, device: Int, threads: Int): Boolean {
+        if (id in cancelled) {
+            done(to, id, NOTHING_DONE)
+            return false
+        }
+        return ensureModel(to, id, path, device, threads)
     }
 
     /**

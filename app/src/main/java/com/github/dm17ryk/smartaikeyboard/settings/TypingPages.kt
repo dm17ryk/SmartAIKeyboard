@@ -3,16 +3,21 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
+import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
-// Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
+// Pages about how typing feels and behaves: sound and vibration, typing helpers, autocorrect.
 
 fun vibrationPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val style = host.style
     val root = ctx.column {
+        addSoundSection(host)
+
         addView(ctx.section("Vibration"))
         addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
         addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))
@@ -49,8 +54,53 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Hold space and slide to move the cursor", style.spaceCursor) { host.update(host.style.copy(spaceCursor = it)) })
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
         addStartLanguage(ctx)
+        addOneHanded(ctx)
+        addClipboard(ctx)
+        addToolbar(ctx)
     }
     return PageContent(root)
+}
+
+/** One-handed mode (#30): off, or the keys docked to the left or right. */
+private fun LinearLayout.addOneHanded(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val modes = OneHandedMode.entries
+    addView(ctx.section("One-handed mode"))
+    addView(ctx.choiceRow(modes.map { it.title }, modes.indexOf(prefs.oneHanded)) { i -> prefs.oneHanded = modes[i] })
+    addView(ctx.note("Narrower keys at one side of the screen, for typing with one thumb. The buttons beside them move the keys to the other side or back to full width. Also in the tools panel."))
+}
+
+/** The bar above the keys (#160): tools behind the grid button, or always on the bar. */
+private fun LinearLayout.addToolbar(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    addView(ctx.section("Toolbar"))
+    addView(ctx.switch("Group the tools", prefs.groupTools) { prefs.groupTools = it })
+    addView(ctx.note(
+        "On: the bar above the keys shows a grid button; tap it to see your tools. While you type, " +
+            "the suggestions and the grid share the bar. Off: your pinned tools are always on the bar."
+    ))
+}
+
+/** The clipboard history (#22): on or off, and how long unpinned copies stay. */
+private fun LinearLayout.addClipboard(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val keeps = ClipKeep.entries
+    val keepRow = ctx.choiceRow(keeps.map { it.title }, keeps.indexOf(prefs.clipboardKeep)) { i ->
+        prefs.clipboardKeep = keeps[i] // the keyboard reschedules its expiry when it sees this change
+        ClipStore.prune(ctx, System.currentTimeMillis(), keeps[i].ms) // copies already past the new time go now
+    }.apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
+    addView(ctx.section("Clipboard"))
+    addView(ctx.switch("Keep a clipboard history", prefs.clipboardHistory) { on ->
+        prefs.clipboardHistory = on
+        keepRow.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) ClipStore.forget(ctx) // turning it off erases what was kept, pinned items too
+    })
+    addView(keepRow)
+    addView(ctx.note(
+        "Copied texts show in the Clipboard tool for the time chosen above; pinned ones stay until you remove them. " +
+            "The history stays on the phone and is left out of backups. Copies marked as sensitive, such as passwords " +
+            "from a password manager, are never kept."
+    ))
 }
 
 /** Which language the keyboard opens in (#147): each app's own, the last used, or always one. */

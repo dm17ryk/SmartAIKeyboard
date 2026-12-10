@@ -10,19 +10,23 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Space
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.ime.BarItem
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
+import com.github.dm17ryk.smartaikeyboard.ime.ToolbarState
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The row above the keys while no word is being typed (#80): the tools button (a grid, opens every tool,
- * #24), the tools pinned to the bar, the last copied text as a chip to paste, and the hide-keyboard
- * button. While a word is typed the suggestion strip takes its place.
+ * The row above the keys (#80, #160). [ToolbarState] decides what it shows. With the tools grouped:
+ * the clipboard or emoji chip, the grid and Hide. The grid turns the row into the tool row (X, the
+ * pinned tools, More, Hide). While a word is typed, the suggestion strip and the grid share the row.
+ * With the tools not grouped, the pinned tools are always on the bar and the strip takes the whole row.
  */
 class ToolbarView(context: Context) : LinearLayout(context) {
 
-    /** The grid button: open or close the tools panel. */
+    /** Open or close the tools panel: More, or the grid when the tools are not grouped. */
     var onTools: () -> Unit = {}
     /** A pinned tool was tapped. */
     var onTool: (Tool) -> Unit = {}
@@ -36,16 +40,21 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     private var accent = 0xFF4FC3F7.toInt()
     private var accentIcon = 0xFF000000.toInt()
 
+    private var state = ToolbarState()
     private var pinned = emptyList<Tool>()
     /** The tool whose panel is open (highlighted), or null. */
     private var active: Tool? = null
     private var toolsOpen = false
     private var aiVisible = true
 
-    private val tools = button(R.drawable.ic_tb_tools, "All tools") { onTools() }
-    private val pins = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val grid = button(R.drawable.ic_tb_tools, SHOW_TOOLS) { tapGrid() }
+    private val close = button(R.drawable.ic_tb_close, "Close tools") { setState(state.collapse()) }
+    private val more = button(R.drawable.ic_tb_more, "All tools") { onTools() }
     private val pinButtons = HashMap<Tool, ImageView>()
     private val hide = button(R.drawable.ic_tb_hide, "Hide keyboard") { onHide() }
+    private val fill = Space(context)
+    /** The suggestion strip, shown while a word is typed; see [setSuggestions]. */
+    private var suggestions: View? = null
 
     /** The last copied text, in the middle; one tap pastes it. Hidden when there is none. */
     private val clip = TextView(context).apply {
@@ -76,13 +85,24 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), 0, dp(4), 0)
-        addView(tools, buttonParams())
-        addView(pins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-        addView(clip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        addView(emoji, buttonParams())
-        addView(hide, buttonParams())
-        refresh()
+        relayout()
     }
+
+    /** The suggestion strip the row shows while a word is typed. */
+    fun setSuggestions(view: View) {
+        (suggestions?.parent as? LinearLayout)?.removeView(suggestions)
+        suggestions = view
+        relayout()
+    }
+
+    /** A word is typed (suggestions wanted) or not. */
+    fun setTyping(typing: Boolean) = setState(state.withTyping(typing))
+
+    /** The "Group the tools" setting. */
+    fun setGrouped(grouped: Boolean) = setState(state.withGrouped(grouped))
+
+    /** Closes the tool row: a tool was used, the keyboard hid, or a new field started. */
+    fun collapse() = setState(state.collapse())
 
     /** Shows [text] as the emoji chip for the word just typed, or takes it away when null. */
     fun showEmoji(text: String?) {
@@ -95,17 +115,12 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     fun setPinned(tools: List<Tool>) {
         if (tools == pinned) return
         pinned = tools
-        pins.removeAllViews()
         pinButtons.clear()
-        for (tool in tools) {
-            val b = button(tool.icon, tool.label) { onTool(tool) }
-            pinButtons[tool] = b
-            pins.addView(b, buttonParams())
-        }
-        refresh()
+        for (tool in tools) pinButtons[tool] = button(tool.icon, tool.label) { onTool(tool) }
+        relayout()
     }
 
-    /** Highlights the pinned [tool] whose panel is open (or none), and the grid button while the tools panel is open. */
+    /** Highlights the pinned [tool] whose panel is open (or none), and the grid and More while the tools panel is open. */
     fun setActive(tool: Tool?, toolsPanelOpen: Boolean) {
         active = tool
         toolsOpen = toolsPanelOpen
@@ -114,8 +129,9 @@ class ToolbarView(context: Context) : LinearLayout(context) {
 
     /** Hides the AI tools (styles, Translate) in password and private fields: their text never goes to them. */
     fun setAiVisible(visible: Boolean) {
+        if (visible == aiVisible) return
         aiVisible = visible
-        refresh()
+        relayout()
     }
 
     fun applyTheme(theme: KeyboardTheme) {
@@ -133,6 +149,36 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         clip.visibility = if (label == null) INVISIBLE else VISIBLE
     }
 
+    private fun tapGrid() {
+        if (state.gridOpensPanel) onTools() else setState(state.tapGrid())
+    }
+
+    private fun setState(next: ToolbarState) {
+        if (next == state) return
+        state = next
+        relayout()
+    }
+
+    /** Puts the items [state] asks for in its order; the views themselves are kept. */
+    private fun relayout() {
+        removeAllViews()
+        for (item in state.items(pinned, aiVisible)) {
+            when (item) {
+                BarItem.Grid -> addView(grid, buttonParams())
+                BarItem.Close -> addView(close, buttonParams())
+                is BarItem.Pin -> pinButtons[item.tool]?.let { addView(it, buttonParams()) }
+                BarItem.More -> addView(more, buttonParams())
+                BarItem.Clip -> addView(clip, flexParams())
+                BarItem.Emoji -> addView(emoji, buttonParams())
+                BarItem.Suggestions -> suggestions?.let { addView(it, flexParams()) }
+                BarItem.Fill -> addView(fill, flexParams())
+                BarItem.Hide -> addView(hide, buttonParams())
+            }
+        }
+        grid.contentDescription = if (state.gridOpensPanel) "All tools" else SHOW_TOOLS
+        refresh()
+    }
+
     private fun refresh() {
         clip.setTextColor(iconColor)
         clip.background = InsetDrawable(
@@ -142,8 +188,9 @@ class ToolbarView(context: Context) : LinearLayout(context) {
             },
             dp(4), dp(7), dp(4), dp(7),
         )
-        for ((tool, b) in pinButtons) if (tool.ai) b.visibility = if (aiVisible) VISIBLE else GONE
-        paint(tools, toolsOpen)
+        paint(grid, toolsOpen)
+        paint(more, toolsOpen)
+        paint(close, false)
         paint(hide, false)
         for ((tool, b) in pinButtons) paint(b, tool == active)
     }
@@ -165,24 +212,31 @@ class ToolbarView(context: Context) : LinearLayout(context) {
 
     /**
      * Buttons are [BUTTON_DP] wide when there is room. On a narrow screen with every pin in use they
-     * share what is left after [MIN_CLIP_DP] for the clipboard chip, so the chip and Hide always fit.
+     * share what is left after [MIN_FLEX_DP] for the chip or the suggestions, so those and Hide always fit.
      */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val buttons: List<View> = listOf(tools, hide, emoji, *pinButtons.values.toTypedArray()).filter { it.visibility != GONE }
-        val room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - dp(MIN_CLIP_DP)
-        val unbounded = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
-        val width = if (unbounded) dp(BUTTON_DP) else minOf(dp(BUTTON_DP), room / buttons.size).coerceAtLeast(1)
-        // Set in place, without a new layout request: the measure below reads it right away.
-        for (b in buttons) b.layoutParams.width = width
+        val shown = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != GONE }
+        val buttons = shown.filter { (it.layoutParams as LayoutParams).weight == 0f }
+        val needsRoom = shown.any { it !== fill && (it.layoutParams as LayoutParams).weight > 0f }
+        if (buttons.isNotEmpty()) {
+            val room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - if (needsRoom) dp(MIN_FLEX_DP) else 0
+            val unbounded = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+            val width = if (unbounded) dp(BUTTON_DP) else minOf(dp(BUTTON_DP), room / buttons.size).coerceAtLeast(1)
+            // Set in place, without a new layout request: the measure below reads it right away.
+            for (b in buttons) b.layoutParams.width = width
+        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun buttonParams() = LayoutParams(dp(BUTTON_DP), LayoutParams.MATCH_PARENT)
 
+    private fun flexParams() = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+
     private companion object {
         const val BUTTON_DP = 52
-        /** The narrowest the clipboard chip gets: room for a few letters of the copied text. */
-        const val MIN_CLIP_DP = 64
+        /** The narrowest the clipboard chip or the suggestions get: room for a few letters. */
+        const val MIN_FLEX_DP = 64
+        const val SHOW_TOOLS = "Show tools"
     }
 
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()

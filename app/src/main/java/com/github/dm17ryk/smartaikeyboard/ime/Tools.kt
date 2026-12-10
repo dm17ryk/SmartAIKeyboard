@@ -13,15 +13,20 @@ enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
     STYLE("Fix & style", R.drawable.ic_tb_ai, ai = true),
     /** The Translate panel (#149): From and To, Type, Copy and Use. */
     TRANSLATE("Translate", R.drawable.ic_tb_translate, ai = true),
+    CLIPBOARD("Clipboard", R.drawable.ic_tb_clipboard),
+    EDIT("Edit text", R.drawable.ic_tb_edit),
     LANGUAGE("Next language", R.drawable.ic_tb_language),
     EMOJI("Emoji", R.drawable.ic_tb_emoji),
     SETTINGS("Settings", R.drawable.ic_tb_settings),
+    /** Narrower keys at one side of the screen (#30); a second tap goes back to full width. */
+    ONE_HANDED("One-handed", R.drawable.ic_tb_one_hand),
 }
 
 /** Which tools are pinned to the toolbar, as saved in the preferences (pure, so it can be tested). */
 object Tools {
     const val MAX_PINNED = 4
-    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.TRANSLATE, Tool.LANGUAGE, Tool.SETTINGS)
+    /** The bar holds four: Settings stays one tap away in the tools panel (More). */
+    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.TRANSLATE, Tool.CLIPBOARD, Tool.LANGUAGE)
 
     /** The saved pins ("STYLE,SETTINGS"), or the defaults when nothing is saved. Unknown names are dropped. */
     fun parse(saved: String?): List<Tool> {

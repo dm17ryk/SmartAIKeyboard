@@ -23,7 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 /**
  * The app's only screen: a home list of settings categories, each opening its own page (built by
  * [buildPage]). Pages about the look and feel keep a live keyboard pinned at the bottom, like the
- * real one, so every change shows at once while the options scroll above it. Changes are saved
+ * real one, or at the top (Keys, Lights), so every change shows at once while the options scroll. Changes are saved
  * immediately and the keyboard picks them up the next time it opens.
  */
 class SettingsActivity : AppCompatActivity(), SettingsHost {
@@ -69,14 +69,18 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun onStop() {
         previewKeyboard.pauseLights()
+        previewKeyboard.finishEntrance()
         super.onStop()
     }
 
     override fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
+        val turnedOn = newStyle.entrance && !style.entrance
         style = newStyle
         StylePrefs.save(this, style)
         renderPreview()
+        // Turning the entrance animation on shows it on the keyboard below the page.
+        if (turnedOn && preview.visibility == View.VISIBLE) previewKeyboard.playEntrance()
         content?.onStyle?.invoke(style)
     }
 
@@ -133,8 +137,21 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         heading.text = target?.title ?: getString(R.string.app_name)
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (target == null) 26f else 22f)
         heading.setPadding(if (target == null) dp(12) else 0, 0, 0, 0)
+        placePreview(onTop = target?.previewOnTop == true)
         setPreviewShown(target?.preview == true)
         backToHome.isEnabled = target != null
+    }
+
+    /** Pins the live keyboard above the scrolling page or under it (see [SettingsPage.previewOnTop]). */
+    private fun placePreview(onTop: Boolean) {
+        val screen = preview.parent as? LinearLayout ?: return
+        // Both sit in the same screen (see the screen layout); if not, there is no order to change.
+        if (scroll.parent !== screen) return
+        val above = screen.indexOfChild(preview) < screen.indexOfChild(scroll)
+        if (above == onTop) return
+        val lp = preview.layoutParams
+        screen.removeView(preview)
+        if (onTop) screen.addView(preview, screen.indexOfChild(scroll), lp) else screen.addView(preview, lp)
     }
 
     /**
@@ -146,7 +163,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun setPreviewShown(wanted: Boolean) {
         val shown = wanted && previewFits()
         preview.visibility = if (shown) View.VISIBLE else View.GONE
-        if (shown) previewKeyboard.resumeLights() else previewKeyboard.pauseLights()
+        if (shown) {
+            previewKeyboard.resumeLights()
+        } else {
+            previewKeyboard.pauseLights()
+            previewKeyboard.finishEntrance() // a hidden keyboard plays no row snaps
+        }
     }
 
     private fun renderPreview() {
