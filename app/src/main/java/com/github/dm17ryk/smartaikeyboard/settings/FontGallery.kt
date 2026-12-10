@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -15,6 +17,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendTypefaces
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendWeight
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
+import java.util.concurrent.Executors
 
 /**
  * The legend font gallery (#162): one card per font, with a Latin, a Cyrillic and a Hebrew letter
@@ -47,6 +50,9 @@ internal class FontGallery(private val host: SettingsHost) {
         }
     }
     private val weightNote = ctx.note("")
+    private val picks = FontPicks()
+    /** The latest pick waiting for each font's download, and what applies it. */
+    private val waiting = HashMap<LegendFont, Pair<FontPicks.Ticket, () -> Unit>>()
 
     val view: View = ctx.column {
         addView(ctx.note("Fonts with a cloud are downloaded when you tap them. Letters a font does not have are drawn in a matching system font."))
@@ -90,29 +96,32 @@ internal class FontGallery(private val host: SettingsHost) {
     private fun card(font: LegendFont, s: KeyboardStyle): View {
         val t = s.theme
         val density = ctx.resources.displayMetrics.density
-        val face = LegendTypefaces.get(ctx, font, s.legendWeight)
+        val samples = SAMPLE.map { letter ->
+            TextView(ctx).apply {
+                text = letter
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(t.letter.legend)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                background = KeycapDrawable(t.letter, s.shape, t.dark, density, KeyboardStyle.releaseMs(s.springPct),
+                    t.morph, s.mechanical, t.metal, cornerRatio = s.cornerRatio, depthDp = s.depthDp)
+                isClickable = false
+            }
+        }
+        showTypeface(font, s.legendWeight, samples)
         val keys = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(ctx.dp(6), ctx.dp(8), ctx.dp(6), ctx.dp(8))
             setBackgroundColor(t.deck)
-            SAMPLE.forEach { letter ->
-                addView(TextView(ctx).apply {
-                    text = letter
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    typeface = face
-                    setTextColor(t.letter.legend)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    background = KeycapDrawable(t.letter, s.shape, t.dark, density, KeyboardStyle.releaseMs(s.springPct),
-                        t.morph, s.mechanical, t.metal, cornerRatio = s.cornerRatio, depthDp = s.depthDp)
-                    isClickable = false
-                }, LinearLayout.LayoutParams(0, ctx.dp(40), 1f).apply { setMargins(ctx.dp(2), 0, ctx.dp(2), 0) })
-            }
+            // The letters are only a sample: the card's description speaks for them.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            samples.forEach { addView(it, LinearLayout.LayoutParams(0, ctx.dp(40), 1f).apply { setMargins(ctx.dp(2), 0, ctx.dp(2), 0) }) }
         }
         val onPhone = LegendTypefaces.isOnPhone(ctx, font, s.legendWeight)
+        val downloading = FontDownloads.isDownloading(font)
         val mark = when {
-            FontDownloads.isDownloading(font) -> "  …"
+            downloading -> "  …"
             !onPhone -> "  ☁"
             else -> ""
         }
@@ -125,37 +134,66 @@ internal class FontGallery(private val host: SettingsHost) {
                 text = font.title + mark
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(ctx.dp(4), ctx.dp(6), 0, 0)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
             addView(TextView(ctx).apply {
                 text = font.category.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 alpha = 0.7f
                 setPadding(ctx.dp(4), 0, 0, ctx.dp(2))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
-            contentDescription = font.title + if (!onPhone) ", tap to download" else ""
+            contentDescription = listOfNotNull(
+                font.title, font.category.title,
+                "selected".takeIf { chosen },
+                when { downloading -> "downloading"; !onPhone -> "download needed"; else -> null },
+            ).joinToString(", ")
             setOnClickListener { pickFont(font) }
         }
     }
 
+    /**
+     * Draws [samples] in [font]: at once if its typeface is made, else in the default one while it is
+     * read from its file off the main thread (a gallery of fonts would otherwise read them all on it).
+     */
+    private fun showTypeface(font: LegendFont, weight: LegendWeight, samples: List<TextView>) {
+        LegendTypefaces.cached(font, weight)?.let { face -> samples.forEach { it.typeface = face }; return }
+        val app = ctx.applicationContext
+        loader.execute {
+            val face = LegendTypefaces.get(app, font, weight)
+            main.post { if (!ctx.isDestroyed) samples.forEach { it.typeface = face } }
+        }
+    }
+
     private fun pickFont(font: LegendFont) {
-        val s = host.style
-        whenOnPhone(font, s.legendWeight) { host.update(host.style.copy(font = font)) }
+        val ticket = picks.pick(font, host.style.legendWeight, host.style)
+        whenOnPhone(ticket) { host.update(host.style.copy(font = font)) }
     }
 
     private fun pickWeight(weight: LegendWeight) {
-        val font = host.style.font
-        whenOnPhone(font, weight) { host.update(host.style.copy(legendWeight = weight)) }
+        val ticket = picks.pick(host.style.font, weight, host.style)
+        whenOnPhone(ticket) { host.update(host.style.copy(legendWeight = weight)) }
         // Until a download finishes, the row shows the weight the keys still have.
         showWeights(host.style)
     }
 
-    /** Runs [apply] now when the font's weight is on the phone, else after it is downloaded. */
-    private fun whenOnPhone(font: LegendFont, weight: LegendWeight, apply: () -> Unit) {
-        if (LegendTypefaces.isOnPhone(ctx, font, weight)) { apply(); return }
+    /**
+     * Runs [apply] now when the pick's weight is on the phone, else after it is downloaded, and then
+     * only if the pick is still the user's latest (see [FontPicks]); otherwise the files are just kept.
+     */
+    private fun whenOnPhone(ticket: FontPicks.Ticket, apply: () -> Unit) {
+        val font = ticket.font
+        if (LegendTypefaces.isOnPhone(ctx, font, ticket.weight)) { apply(); return }
+        // A second pick of a font already downloading takes the first one's place.
+        waiting[font] = ticket to apply
         if (FontDownloads.isDownloading(font)) return
-        FontDownloads.download(ctx, font, weight) { ok ->
+        FontDownloads.download(ctx, font, ticket.weight) { _ ->
             if (ctx.isDestroyed) return@download
-            if (ok) apply() else Toast.makeText(ctx, "Could not download ${font.title}. Check the connection and try again.", Toast.LENGTH_LONG).show()
+            val (latest, applyLatest) = waiting.remove(font) ?: (ticket to apply)
+            if (picks.stillWanted(latest, host.style)) {
+                if (LegendTypefaces.isOnPhone(ctx, font, latest.weight)) applyLatest()
+                else Toast.makeText(ctx, "Could not download ${font.title}. Check the connection and try again.", Toast.LENGTH_LONG).show()
+            }
             render(host.style)
             showWeights(host.style)
         }
@@ -165,5 +203,8 @@ internal class FontGallery(private val host: SettingsHost) {
     private companion object {
         /** A Latin, a Cyrillic and a Hebrew letter: every font must draw all three (#162). */
         val SAMPLE = listOf("A", "Ж", "א")
+        /** Reads font files for the cards, one at a time. */
+        val loader = Executors.newSingleThreadExecutor { r -> Thread(r, "font-cards").apply { isDaemon = true } }
+        val main = Handler(Looper.getMainLooper())
     }
 }

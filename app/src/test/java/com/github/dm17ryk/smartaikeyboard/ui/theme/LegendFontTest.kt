@@ -1,7 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -123,6 +122,6 @@ class LegendFontTest {
         val skinned = mine.withTheme(Themes.byId("walnut_brass"))
         assertEquals(LegendFont.TYPEWRITER, skinned.font)
         assertEquals(LegendWeight.BOLD, skinned.legendWeight)
-        assertFalse(mine.withTheme(Themes.SAGE).legendWeight != LegendWeight.REGULAR)
+        assertEquals(LegendWeight.REGULAR, mine.withTheme(Themes.SAGE).legendWeight)
     }
 }
