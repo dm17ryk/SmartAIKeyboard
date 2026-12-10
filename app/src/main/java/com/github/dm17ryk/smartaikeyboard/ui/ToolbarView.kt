@@ -127,7 +127,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
-    /** Hides Translate & style in password and private fields: their text never goes to the model. */
+    /** Hides the AI tools (styles, Translate) in password and private fields: their text never goes to them. */
     fun setAiVisible(visible: Boolean) {
         if (visible == aiVisible) return
         aiVisible = visible

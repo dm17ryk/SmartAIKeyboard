@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolsTest {
@@ -11,6 +12,13 @@ class ToolsTest {
         assertEquals(Tools.DEFAULT_PINNED, Tools.parse(null))
         assertFalse(Tool.EMOJI in Tools.DEFAULT_PINNED)
         assertFalse(Tool.ONE_HANDED in Tools.DEFAULT_PINNED)
+    }
+
+    @Test
+    fun `Translate is on the default bar, and only the AI tools hide in private fields`() {
+        assertTrue(Tool.TRANSLATE in Tools.DEFAULT_PINNED)
+        assertTrue(Tools.DEFAULT_PINNED.size <= Tools.MAX_PINNED)
+        assertEquals(listOf(Tool.STYLE, Tool.TRANSLATE), Tool.entries.filter { it.ai })
     }
 
     @Test
