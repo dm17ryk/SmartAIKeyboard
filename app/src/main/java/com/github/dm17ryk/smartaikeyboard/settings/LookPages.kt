@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Backdrop
 import com.github.dm17ryk.smartaikeyboard.ui.theme.DynamicTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyShape
@@ -106,7 +107,8 @@ fun keysPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Entrance animation", style.entrance) { host.update(host.style.copy(entrance = it)) })
         addView(ctx.note("When the keyboard opens, the keycaps snap onto their switches, with the key sound. A touch ends it at once."))
         addView(ctx.subheading("Keyboard case"))
-        addView(ctx.choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { host.update(host.style.copy(case = KeyboardCase.entries[it])) })
+        addView(ctx.choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { host.update(host.style.withCase(KeyboardCase.entries[it])) })
+        if (style.backdrop != Backdrop.NONE) addView(ctx.note("A case takes the place of the background behind the keys."))
 
         addView(ctx.section("Accents"))
         addView(ctx.switch("Shift and Delete in the accent color", style.accentKeys) { host.update(host.style.copy(accentKeys = it)) })

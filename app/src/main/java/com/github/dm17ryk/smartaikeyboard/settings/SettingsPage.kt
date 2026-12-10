@@ -17,6 +17,7 @@ enum class SettingsPage(
     val previewOnTop: Boolean = false,
 ) {
     THEMES("🎨", "Themes", "Color themes, in collections", true),
+    BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true, previewOnTop = true),
     LIGHTS("💡", "Lights", "Backlight and lighting effects", true, previewOnTop = true),
     VIBRATION("🔊", "Sound & vibration", "Key sounds, and how strongly the keys vibrate", true),
@@ -39,6 +40,8 @@ interface SettingsHost {
     val style: KeyboardStyle
     /** Saves [newStyle] and redraws the live keyboard. */
     fun update(newStyle: KeyboardStyle)
+    /** Opens the system photo picker; a picked photo becomes the background (see BackdropPhoto). */
+    fun pickPhoto()
 }
 
 /**
@@ -50,6 +53,7 @@ class PageContent(val root: View, val onStart: () -> Unit = {}, val onStyle: (Ke
 /** Builds the body of [page]. */
 fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page) {
     SettingsPage.THEMES -> themesPage(host)
+    SettingsPage.BACKGROUND -> backgroundPage(host)
     SettingsPage.KEYS -> keysPage(host)
     SettingsPage.LIGHTS -> lightsPage(host)
     SettingsPage.VIBRATION -> vibrationPage(host)

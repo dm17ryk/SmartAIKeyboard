@@ -19,6 +19,8 @@ data class CommittedWord(
     val picked: Boolean = false,
     /** How many earlier words this one replaces (a merge of words split by accidental spaces). */
     val replaces: Int = 0,
+    /** [typed] joined the user's words when an undo restored it: forgotten again if the user replaces it. */
+    val undoLearned: Boolean = false,
 )
 
 /**
@@ -65,15 +67,19 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         if (journal.size > MAX_JOURNAL) journal.removeAt(0)
     }
 
-    /** The last auto-correction was undone right away: the editor now has what was typed. */
-    fun onUndone(restored: String) {
+    /**
+     * The last auto-correction was undone, and the user kept what it restored: the editor has what
+     * was typed. [learned] is the word the undo added to the user's words, if it added one.
+     */
+    fun onUndone(restored: String, learned: String? = null) {
         if (!enabled) return
         val last = journal.removeLastOrNull() ?: return
         last.model.learnRejectedCorrection(last.word.typed.lowercase(), last.word.committed.lowercase())
         restored.split(' ').filter { it.isNotEmpty() }.forEach { token ->
-            journal += Entry(CommittedWord(token, token, corrected = false, touches = null), last.model)
+            val undoLearned = learned != null && token.lowercase() == learned.lowercase()
+            journal += Entry(CommittedWord(token, token, corrected = false, touches = null, undoLearned = undoLearned), last.model)
         }
-        trace("learn_undo", listOf("restored" to restored))
+        trace("learn_undo", listOf("restored" to restored, "learned" to learned))
     }
 
     /**
@@ -174,8 +180,10 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
             model.learnFix(typed, final)
             // The keyboard left a typo alone: it should have been bolder.
             if (!w.corrected && !w.picked) model.learnMissedCorrection()
+            // The undo that saved the typo was a mistake: the user fixed the word after all.
+            val forgotten = w.undoLearned && c?.removeUserWord(typed) == true
             if (c != null && !c.isKnown(final)) c.addUserWord(final)
-            trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected))
+            trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected, "forgotten" to forgotten))
         }
         return true
     }
