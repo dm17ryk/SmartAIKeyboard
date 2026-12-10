@@ -11,6 +11,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
@@ -444,6 +445,8 @@ class LlmKeyboardService : InputMethodService() {
         } else if (session.hasPendingEdit && (newSelStart != expectedCursor || newSelEnd != expectedCursor)) {
             session.onCursorMoved()
         }
+        // The cursor may have left the word the emoji chip was offered for.
+        if (!composing) toolbar?.showEmoji(emojiAfterSpace())
     }
 
     /** Set after a key that changed the text while the session waits on the cursor (see [onUpdateSelection]). */
@@ -474,6 +477,7 @@ class LlmKeyboardService : InputMethodService() {
         val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         strip = SuggestionStripView(this).also { s ->
             s.onPick = { item -> onSuggestionPicked(item) }
+            s.onEmoji = { e -> replaceWordWithEmoji(e) }
             stripFrame.addView(s, FrameLayout.LayoutParams(fill))
         }
         pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
@@ -484,6 +488,7 @@ class LlmKeyboardService : InputMethodService() {
             t.setAiVisible(aiAllowed)
             t.onHide = { requestHideSelf(0) }
             t.onPasteClip = { pasteClip() }
+            t.onEmoji = { e -> addEmojiAfterWord(e) }
             t.feedback = { v -> tapFeedback(v) }
             stripFrame.addView(t, FrameLayout.LayoutParams(fill))
         }
@@ -638,6 +643,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun applyTypingPrefs() {
         val strength = typingPrefs.autocorrect
         session.autoCorrectEnabled = strength != AutocorrectStrength.OFF
+        emojiSuggestionsOn = typingPrefs.emojiSuggestions
         correctors.configure(strength.boldness, typingPrefs.personalSuggestions)
         if (correctors.reloadIfChanged(typingPrefs.dictionaryChangedAt)) {
             learner.finish(null) // the words journaled so far belong to what was just removed
@@ -649,7 +655,79 @@ class LlmKeyboardService : InputMethodService() {
         val lang = languages.getOrNull(currentLangIndex) ?: return
         val spec = KeyboardLoader.load(this, lang.resId)
         val letterRows = spec.rows.drop(1).map { row -> row.keys.map { it.label } } // row 0 = digits
-        correctors.request(currentLangCode(), letterRows)
+        val code = currentLangCode()
+        correctors.request(code, letterRows)
+        suggestionWorker.execute { emojiHintsFor(code) } // so the main thread never reads the file
+    }
+
+    // ------------------------------------------------------------------ emoji suggestions (#42)
+
+    /** Emoji lists per language (assets/emoji), loaded on first use. */
+    private val emojiHints = java.util.concurrent.ConcurrentHashMap<String, EmojiHints>()
+
+    /** The user's switch (Settings > Autocorrect > Emoji suggestions), read with the other typing settings. */
+    private var emojiSuggestionsOn = true
+
+    private fun emojiHintsFor(lang: String): EmojiHints = emojiHints.getOrPut(lang) {
+        try {
+            if ("$lang.txt" !in assets.list(EMOJI_DIR).orEmpty()) EmojiHints.EMPTY
+            else assets.open("$EMOJI_DIR/$lang.txt").bufferedReader(Charsets.UTF_8).use { EmojiHints.load(it) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w(TAG, "cannot read the emoji list of $lang", e)
+            EmojiHints.EMPTY
+        }
+    }
+
+    /** The emoji to offer for [word] in [lang], or null when the switch is off or none fits. */
+    private fun emojiFor(lang: String, word: String?): String? =
+        if (!emojiSuggestionsOn || word.isNullOrEmpty()) null else emojiHintsFor(lang).lookup(word).firstOrNull()
+
+    /**
+     * The word right before the cursor when exactly one space follows it ("кот |"), or null. A word
+     * that may be cut off at the start of what was read is not trusted.
+     */
+    private fun wordBeforeSpace(): String? {
+        val before = currentInputConnection?.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return null
+        if (!before.endsWith(" ") || before.endsWith("  ")) return null
+        val text = before.dropLast(1)
+        val start = text.indexOfLast { !AutocorrectSession.isWordChar(it) } + 1
+        if (start == 0 && before.length >= WORD_LOOKBACK) return null
+        return text.substring(start).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The emoji chip for the toolbar: the word just finished by a space has one, no panel is open,
+     * and nothing is selected (the emoji would replace the selection instead of following the word).
+     */
+    private fun emojiAfterSpace(): String? {
+        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen) return null
+        if (selStart != selEnd) return null
+        return emojiFor(currentLangCode(), wordBeforeSpace())
+    }
+
+    /** The strip's emoji was tapped while a word is typed: the emoji takes the word's place. */
+    private fun replaceWordWithEmoji(emoji: String) {
+        val ic = currentInputConnection ?: return
+        val typed = session.currentWord
+        // Only for the word the strip was computed for; letters typed since would be lost.
+        if (typed.isEmpty() || suggestionsWord != typed) return
+        DebugLog.event("emoji", "typed" to typed, "emoji" to emoji, "lang" to currentLangCode())
+        lastSpaceAt = 0L
+        sessionEdit(ic) { session.replaceWord(emoji) }
+    }
+
+    /** The toolbar's emoji was tapped after a space: the emoji goes after the word, then a space. */
+    private fun addEmojiAfterWord(emoji: String) {
+        // The chip may be older than the text: add it only while the word it was offered for still ends there.
+        // The selection is asked from the editor too: the last reported one may be older than the text.
+        val selected = currentInputConnection?.getSelectedText(0)
+        if (emojiAfterSpace() != emoji || !selected.isNullOrEmpty()) {
+            toolbar?.showEmoji(null)
+            return
+        }
+        DebugLog.event("emoji_after", "emoji" to emoji, "lang" to currentLangCode())
+        commitEmoji("$emoji ")
+        toolbar?.showEmoji(null)
     }
 
     private fun isWordPart(text: String): Boolean =
@@ -679,6 +757,8 @@ class LlmKeyboardService : InputMethodService() {
         // The toolbar takes the strip's place whenever there is no word to suggest for.
         setToolbarShown(emojiOpen || styleOpen || toolsOpen || !session.correctionEnabled || word.isEmpty())
         val corrector = if (session.correctionEnabled) currentCorrector() else null
+        s.showEmoji(null)
+        toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
         when {
             !session.correctionEnabled -> s.show(emptyList())
             corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
@@ -687,17 +767,20 @@ class LlmKeyboardService : InputMethodService() {
                 val context = session.contextWord() // read the editor on the main thread
                 // The same touches Space will use, so the middle suggestion is what Space commits.
                 val touches = session.currentTouches()
+                val lang = currentLangCode()
                 suggestionWorker.execute {
                     if (suggestionGeneration.get() != generation) return@execute
                     val result = corrector.correct(word, context, touches)
-                    mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result) }
+                    val emoji = emojiFor(lang, word)
+                    mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result, emoji) }
                 }
             }
         }
     }
 
     /** Middle slot = what space will commit; highlighted when that is a correction. */
-    private fun renderSuggestions(word: String, result: Corrector.Result) {
+    private fun renderSuggestions(word: String, result: Corrector.Result, emoji: String?) {
+        strip?.showEmoji(emoji)
         val auto = result.autoCorrection?.takeIf { session.autoCorrectEnabled }
         val onSpace = auto ?: word
         val others = result.suggestions.map { it.text }.filter { it != onSpace && it != word }
@@ -964,9 +1047,11 @@ class LlmKeyboardService : InputMethodService() {
         private const val FIELD_TEXT_CHARS = 4000
         /** The field is read this long after its last change. */
         private const val SNAPSHOT_DELAY_MS = 150L
+        /** Emoji suggestion lists: assets/emoji/<lang>.txt. */
+        private const val EMOJI_DIR = "emoji"
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
-        /** How much text before the cursor Backspace-slide looks at for one word. */
+        /** How much text before the cursor is read for one word (Backspace-slide, the emoji chip). */
         const val WORD_LOOKBACK = 64
 
         /**

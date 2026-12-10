@@ -215,6 +215,21 @@ class AutocorrectSession(
     }
 
     /**
+     * The user tapped the emoji suggested for the word being typed (#42): [emoji] takes the word's
+     * place, followed by a space. Unlike [pick] this is not a spelling fix, so nothing is learned from it.
+     */
+    fun replaceWord(emoji: String) {
+        spaceDue = false
+        word.setLength(0)
+        touches.clear()
+        target.commit("$emoji ")
+        previousWords = emptyList()
+        undo = null
+        head = null
+        onWordChanged("")
+    }
+
+    /**
      * The cursor moved or the field changed: forget everything about the current word. The word
      * stays in the editor as typed, so it is reported as committed (for learning) like any other.
      */

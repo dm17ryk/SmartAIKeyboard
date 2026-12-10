@@ -18,9 +18,14 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
     data class Item(val text: String, val label: String = text, val highlighted: Boolean = false)
 
     var onPick: (Item) -> Unit = {}
+    /** The emoji at the right end was tapped (#42). */
+    var onEmoji: (String) -> Unit = {}
 
     private val slots: List<TextView>
     private val dividers = ArrayList<View>()
+    private lateinit var emojiDivider: View
+    /** An emoji for the word being typed, at the right end; gone when there is none. */
+    private lateinit var emojiSlot: TextView
 
     // Declared before init, which calls show().
     private var text = TEXT
@@ -48,7 +53,26 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
                 isFocusable = false
             }.also { addView(it, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)) }
         }
+        emojiDivider = View(context).apply { setBackgroundColor(DIVIDER); visibility = GONE }
+        addView(emojiDivider, LayoutParams(dp(1), dp(20)))
+        emojiSlot = TextView(context).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            isFocusable = false
+            visibility = GONE
+            setOnClickListener { onEmoji(text.toString()) }
+        }
+        addView(emojiSlot, LayoutParams(dp(EMOJI_SLOT_DP), LayoutParams.MATCH_PARENT))
         show(emptyList())
+    }
+
+    /** Shows [emoji] at the right end of the strip, or takes it away when null. */
+    fun showEmoji(emoji: String?) {
+        emojiSlot.text = emoji.orEmpty()
+        emojiSlot.contentDescription = emoji?.let { "Emoji $it" }
+        emojiSlot.visibility = if (emoji == null) GONE else VISIBLE
+        emojiDivider.visibility = emojiSlot.visibility
     }
 
     /** Colors from the keyboard theme: the strip sits on the keyboard deck, the space-bar pick is an accent pill. */
@@ -59,6 +83,7 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
         accent = theme.accent.top
         accentText = theme.accent.legend
         dividers.forEach { it.setBackgroundColor(theme.letter.side) }
+        emojiDivider.setBackgroundColor(theme.letter.side)
         show(lastItems)
     }
 
@@ -82,6 +107,7 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
 
     /** A single informational line in the middle of the strip (not clickable). */
     fun showStatus(text: String) {
+        showEmoji(null)
         slots.forEach { it.text = ""; it.setOnClickListener(null); it.isClickable = false }
         slots[1].text = text
         slots[1].setTextColor(status)
@@ -94,6 +120,7 @@ class SuggestionStripView(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val SLOTS = 3
+        const val EMOJI_SLOT_DP = 48
         const val BACKGROUND = 0xFF161616.toInt()
         const val DIVIDER = 0xFF3A3A3A.toInt()
         const val TEXT = 0xFFE0E0E0.toInt()
