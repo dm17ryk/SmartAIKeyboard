@@ -5,6 +5,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitTranslator
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
 import java.util.Locale
@@ -18,6 +19,13 @@ internal fun Context.translatePacksSection(): View {
     val state = note("Reading the list…")
 
     fun reload() {
+        // Translate never opened: ML Kit never ran, so there are no packs; do not start it just to look.
+        if (!MlKitStart.everStarted(this)) {
+            list.removeAllViews()
+            state.text = "No language packs on this phone."
+            return
+        }
+        MlKitStart.ensure(this)
         MlKitTranslator.downloaded { codes ->
             list.removeAllViews()
             when {
@@ -36,8 +44,8 @@ internal fun Context.translatePacksSection(): View {
         addView(note(
             "The Translate panel uses Google ML Kit for the languages it covers. Each language needs a pack " +
                 "of about ${TranslateLogic.PACK_MB} MB, downloaded from Google only when you tap Download in the " +
-                "panel. The translation itself runs on the phone. ML Kit sends Google usage and diagnostics " +
-                "data (not your text); see Privacy in the README."
+                "panel. The translation itself runs on the phone. ML Kit starts only once you open the Translate " +
+                "panel; from then on it sends Google usage and diagnostics data (not your text). See Privacy in the README."
         ))
         addView(state)
         addView(list)

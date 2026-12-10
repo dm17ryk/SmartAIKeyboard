@@ -9,6 +9,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageDetector
 import com.github.dm17ryk.smartaikeyboard.translate.LlmTranslator
+import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitTranslator
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.DETECT
@@ -110,6 +111,8 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
     fun open(keyboardCodes: List<String>) {
+        // ML Kit does not start with the app; the first open of this panel starts it, before any ML Kit call.
+        MlKitStart.ensure(context)
         this.keyboardCodes = keyboardCodes.map { it.lowercase(Locale.ROOT) }
         pair = TranslateLogic.parse(prefs.getString(KEY_PAIR, null)) ?: TranslateLogic.defaultPair(this.keyboardCodes)
         recent = TranslateLogic.parseRecent(prefs.getString(KEY_RECENT, null))
