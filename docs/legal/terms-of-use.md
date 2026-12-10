@@ -1,0 +1,102 @@
+# Typegrain Terms of Use
+
+> **Draft, to be reviewed by a lawyer before release.**
+> Text in `[square brackets]` is a decision still open for the developer.
+
+**Version 0.1 (draft) · 10 December 2026**
+
+These terms are the agreement between you and `[developer name exactly as shown on the Google Play listing]` ("we") for the Typegrain app as we distribute it, for example through Google Play (the "app"). By installing or using the app, you agree to these terms. If you do not agree, please do not use the app and uninstall it.
+
+The [Privacy Policy](privacy-policy.md) explains what the app does with data. It is part of these terms.
+
+## 1. What Typegrain is
+
+Typegrain is a keyboard for Android, made for typing in any language. English, Russian and Hebrew are the first languages with full dictionaries; more are coming. It corrects and suggests words, learns on your phone, and has optional extras such as an on-device AI model for writing styles and translation, and a Translate panel that uses Google ML Kit.
+
+The app is free. There are no purchases, subscriptions or accounts.
+
+## 2. Your right to use the app
+
+We give you a free, non-exclusive right to install the app and use it on devices you own or control, for personal or work use, under these terms.
+
+**Open source.** The app's source code is published under the [Apache License 2.0](../../LICENSE). Nothing in these terms limits the rights that licence gives you over the source code. If you build the app yourself from the source, the Apache License applies to your build, and these terms do not.
+
+**Name and logo.** The Apache License does not cover the name "Typegrain" or its logo (see [NOTICE](../../NOTICE)). Do not use them for a modified version or in a way that suggests we made or endorse something we did not.
+
+## 3. Parts of the app that come from others
+
+The app includes, or lets you download, material made by others. Each part keeps its own licence or terms, and by using that part you agree to follow them. The full list is in [NOTICE](../../NOTICE) and in **Settings > About**.
+
+| Part | Licence or terms |
+|---|---|
+| Typegrain source code | Apache License 2.0 |
+| Word lists (FrequencyWords, built from OpenSubtitles 2018) | Creative Commons Attribution-ShareAlike 4.0. Our changed lists are shared under the same licence. |
+| Word pairs (counted from Tatoeba sentences) | Creative Commons Attribution 2.0 France |
+| Emoji data (Unicode) | Unicode License v3 |
+| Model runtime (llama.cpp and ggml) | MIT License |
+| AndroidX and Material Components | Apache License 2.0 |
+| **On-device AI model** (Gemma 4 E4B, downloaded from Hugging Face only when you tap Download) | The licence and use terms published with the model by its makers, which you must follow when you download and use it. `[Confirm the licence on the model card at the pinned revision; the app's catalog lists Apache 2.0. Add the model to NOTICE and About.]` |
+| **Google ML Kit** (on-device translation and language detection) | [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms), which include the [Google APIs Terms of Service](https://developers.google.com/terms). Google's notice applies: THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. |
+| **Google Fonts** (key fonts downloaded through Google Play services when you pick one) | SIL Open Font License 1.1 or Apache License 2.0, as listed for each font in NOTICE |
+| Google Play services | Google's own terms, which you accepted with your Android device |
+
+We do not control these third parties or their services. They may change or stop them, and a feature that depends on them may then stop working.
+
+## 4. AI, translation and autocorrect can be wrong
+
+The app uses statistics and machine learning to correct words, suggest words, rewrite text in a style, and translate. These tools make mistakes. They may:
+
+- change a word you meant to type;
+- produce a translation or rewrite that is wrong, incomplete, rude, biased or changes your meaning;
+- miss names, numbers, negations or tone.
+
+**Check the text before you send it.** You decide what you send, and you are responsible for it. Do not rely on the app's AI, translation or autocorrect where a mistake could cause harm, for example for medical, legal, financial or safety instructions, contracts, or emergencies. Use a qualified human translator or expert for those.
+
+## 5. Fan languages
+
+`[Fan languages are not in the app yet. Keep this section if they ship.]`
+
+Some languages, layouts or scripts in the app may be invented languages from books, films or games, or other languages added for fun. They are there for fun. We do not claim that they are complete or correct, and they are not made, approved or endorsed by the creators or owners of those works. All names and marks belong to their owners.
+
+## 6. Using the app responsibly
+
+When you use the app, you agree not to:
+
+- use it to break the law or anyone's rights, or to harass, threaten or deceive people;
+- use the AI or translation features to create content that is illegal, or that the model's own use terms forbid;
+- present AI or machine translation output as human work, or as Google's work, where that would mislead people;
+- remove or hide the licence notices, attributions or the Google translation notice;
+- attack, overload or try to get around the security of the services the app connects to (Hugging Face, Google, GitHub);
+- `[if Debug mode stays in the Play build:]` use Debug mode on a phone that is not yours, or to record other people's typing.
+
+## 7. Downloads, storage and data costs
+
+Some features download large files: the AI model is about 4.8 GB, and each translation pack is about 30 MB. Your mobile operator may charge for the data. The app suggests Wi-Fi, and translation packs wait for Wi-Fi by default. Make sure your phone has enough free space. The on-device AI model can make the phone warm and use more battery. The app pauses it when the phone gets hot.
+
+## 8. No warranty
+
+THE APP IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTY OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, AVAILABILITY OR NON-INFRINGEMENT. WE DO NOT PROMISE THAT THE APP WILL BE FREE OF ERRORS OR INTERRUPTIONS, THAT IT WILL WORK ON YOUR DEVICE, THAT IT WILL KEEP YOUR DATA SAFE FROM LOSS, OR THAT ANY FEATURE WILL STAY AVAILABLE.
+
+## 9. Limitation of liability
+
+TO THE FULLEST EXTENT THE LAW ALLOWS, WE ARE NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, PROFITS, BUSINESS OR GOODWILL, ARISING FROM OR RELATED TO THE APP OR THESE TERMS. THIS INCLUDES LOSS CAUSED BY A WRONG CORRECTION, SUGGESTION, REWRITE OR TRANSLATION. IT APPLIES EVEN IF WE WERE TOLD SUCH DAMAGE WAS POSSIBLE. BECAUSE THE APP IS FREE, OUR TOTAL LIABILITY FOR ALL CLAIMS IS LIMITED TO `[amount, for example USD 10]`.
+
+## 10. Your rights as a consumer
+
+Some countries do not allow warranties to be excluded, or liability to be limited, in the way sections 8 and 9 do. If you live in one of them, those sections apply only as far as your local law allows. Nothing in these terms takes away rights that the law gives you as a consumer and that cannot be waived. This includes liability for death or personal injury caused by negligence, or for fraud.
+
+## 11. Updates and changes
+
+We may update the app, add or remove features, or stop offering it. We may change these terms. When we do, we change the version and date at the top and note the change in the app's release notes. The history of this file on GitHub keeps every earlier version. If you keep using the app after a change, the new terms apply. If you do not agree with them, stop using the app and uninstall it.
+
+## 12. Ending this agreement
+
+You can end this agreement at any time by uninstalling the app. If you break these terms, your right to use the app ends. The open-source rights under the Apache License are separate and end only as that licence says. Sections 4, 8, 9, 10 and 13 continue after the agreement ends.
+
+## 13. Which law applies
+
+`[DECISION for the developer: the law that governs these terms and the courts or place for disputes, for example "the laws of <country>, without regard to its conflict-of-law rules; courts of <city>". It must not take away the protection of the consumer law where the user lives.]`
+
+## 14. Contact
+
+Questions about these terms: open an issue at <https://github.com/dm17ryk/SmartAIKeyboard/issues>. Issues are public, so please do not post private information there. `[DECISION: private contact channel, as in the Privacy Policy.]`
