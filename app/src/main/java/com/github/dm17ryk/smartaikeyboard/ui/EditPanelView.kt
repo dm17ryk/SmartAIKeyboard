@@ -107,7 +107,10 @@ class EditPanelView(context: Context) : LinearLayout(context) {
     fun setSelecting(on: Boolean) {
         selecting = on
         note.text = if (on) SELECTING else HOW_TO
-        tiles[EditAction.SELECT]?.let { style(EditAction.SELECT, it) }
+        tiles[EditAction.SELECT]?.let {
+            style(EditAction.SELECT, it)
+            it.isSelected = on // TalkBack reads the toggle's state on the tile itself
+        }
     }
 
     fun applyTheme(theme: KeyboardTheme) {
