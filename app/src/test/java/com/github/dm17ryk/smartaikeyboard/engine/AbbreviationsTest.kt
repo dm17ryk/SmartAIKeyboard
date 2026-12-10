@@ -19,6 +19,39 @@ class AbbreviationsTest {
         for (lang in listOf("en", "ru", "he")) assertTrue(lang, TestData.abbreviations(lang).size >= 20)
     }
 
+    /**
+     * Entries put in by themselves whose typed form is also a dictionary word ("ран", the genitive of
+     * "рана", is not "РАН"). Each was checked by hand: the abbreviation is what people mean, or the
+     * word is too rare to matter. Any other such entry must be marked " ?" in its list.
+     */
+    private val reviewedDictionaryWords = mapOf(
+        // The dictionaries were built from lowercased text, so they hold many abbreviations too.
+        "en" to setOf(
+            "usa", "uk", "eu", "un", "nyc", "nasa", "fbi", "cia", "nsa", "nato", "bbc", "cnn", "nba", "nfl",
+            "nhl", "mlb", "fifa", "uefa", "unesco", "unicef", "ibm", "bmw", "ngo", "ai", "api", "url", "html",
+            "pdf", "usb", "gps", "cpu", "gpu", "sms", "vpn", "dvd", "tv", "pc", "ceo", "cfo", "mba", "phd", "cv",
+            "vip", "fyi", "asap", "diy", "eta", "atm", "gdp", "dna", "rna", "hiv", "ufo", "lgbt", "iq",
+        ),
+        "ru" to setOf(
+            "сша", "рф", "ссср", "ес", "оон", "нато", "цру", "фбр", "кгб", "фсб", "мвд", "мчс", "мид", "омон",
+            "мвф", "инн", "гост", "загс", "ии", "пк", "тв", "сми", "смс", "днк", "ввп", "ввс", "дтп", "чп",
+        ),
+        // עי (a heap of ruins) is far rarer than ע״י.
+        "he" to setOf("תז", "עי"),
+    )
+
+    @Test
+    fun `an entry that is also a dictionary word is marked ambiguous unless reviewed`() {
+        val clashing = reviewedDictionaryWords.keys.associateWith { lang ->
+            val lexicon = TestData.lexicon(lang)
+            TestData.abbreviations(lang).entries
+                .filter { !it.ambiguous && lexicon.contains(it.typed) }
+                .map { it.typed }
+                .toSet()
+        }
+        assertEquals(reviewedDictionaryWords, clashing)
+    }
+
     @Test
     fun `every hebrew form has gershayim before its last letter`() {
         val file = File(TestData.resourceDir.parentFile.parentFile, "main/assets/abbrev/he.txt")
@@ -77,7 +110,7 @@ class AbbreviationsTest {
     fun `ambiguous entries are only offered, never put in`() {
         for ((corrector, typed, form) in listOf(
             Triple(en, "us", "US"), Triple(en, "it", "IT"), Triple(en, "who", "WHO"), Triple(en, "am", "AM"),
-            Triple(ru, "воз", "ВОЗ"),
+            Triple(ru, "воз", "ВОЗ"), Triple(ru, "ран", "РАН"), Triple(ru, "ооо", "ООО"),
             Triple(he, "עוד", "עו״ד"), Triple(he, "דוח", "דו״ח"), Triple(he, "חול", "חו״ל"), Triple(he, "רוח", "רו״ח"),
         )) {
             val result = corrector.correct(typed)

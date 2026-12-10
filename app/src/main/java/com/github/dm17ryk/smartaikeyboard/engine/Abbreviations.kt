@@ -10,9 +10,12 @@ import java.io.BufferedReader
  * followed by " ?" is also an ordinary word ("US" and "us", "IT" and "it"): it is only offered as a
  * suggestion, never put in by itself.
  */
-class Abbreviations(entries: List<Entry>) {
+class Abbreviations(val entries: List<Entry>) {
 
-    data class Entry(val form: String, val ambiguous: Boolean)
+    data class Entry(val form: String, val ambiguous: Boolean) {
+        /** How it is typed without its capitals and marks: "usa" for "USA", "צהל" for "צה״ל". */
+        val typed: String get() = keyOf(form)
+    }
 
     private val byKey: Map<String, Entry> = entries.associateBy { keyOf(it.form) }
 

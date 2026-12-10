@@ -59,7 +59,7 @@ ID ?
 CEO
 CFO
 CTO
-COO
+COO ?
 HR ?
 MBA
 PhD
