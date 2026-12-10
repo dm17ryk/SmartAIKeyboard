@@ -46,6 +46,10 @@ class KeycapDrawable(
     private val mechanical: Boolean = false,
     /** Rim and wall of a [KeyShape.rimmed] keycap. */
     private val metal: Metal = Metal.CHROME,
+    /** Corner share of the shorter side; the user may set it (see [KeyboardStyle.cornerRatio]). */
+    private val cornerRatio: Float = shape.cornerRatio,
+    /** Height of the side under the top surface; the user may set it (see [KeyboardStyle.depthDp]). */
+    private val depthDp: Float = shape.depthDp,
 ) : Drawable() {
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
@@ -88,9 +92,9 @@ class KeycapDrawable(
     private val surfaceBase = Matrix()
     private val surfaceMatrix = Matrix()
 
-    private val depth get() = shape.depthDp * density
+    private val depth get() = depthDp * density
     private val inset get() = shape.insetDp * density
-    private val shadow get() = if (shape.depthDp > 0f) SHADOW_DP * density else 0f
+    private val shadow get() = if (depthDp > 0f) SHADOW_DP * density else 0f
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -288,16 +292,19 @@ class KeycapDrawable(
     }
 
     /** Wall height of a mechanical keycap: taller than the flat style so the body reads as 3D. */
-    private val wall get() = max(shape.depthDp, MIN_WALL_DP) * density * WALL_SCALE
+    private val wall get() = max(depthDp, MIN_WALL_DP) * density * WALL_SCALE
 
     /** Lays out [body] (the keycap's footprint) and [face] (its top) for the current press. */
     private fun mechanicalGeometry() {
         val b = bounds
-        val shift = wall * MECH_TRAVEL * press.coerceAtLeast(-0.3f)
+        // A deep wall on a small key (narrow keys, short rows, #138) must leave the top some room: the
+        // wall is at most a share of the key's height and each side at most a share of its width.
+        val w = min(wall, b.height() * MAX_WALL_SHARE)
+        val shift = w * MECH_TRAVEL * press.coerceAtLeast(-0.3f)
         body.set(b.left + density, b.top + density + shift * 0.35f, b.right - density, b.bottom - SHADOW_DP * density)
-        val side = wall * 0.42f + inset * 0.5f
-        val top = body.top + wall * 0.2f + shift * 0.65f
-        val bottom = body.bottom - wall + shift * 0.65f
+        val side = min(w * 0.42f + inset * 0.5f, body.width() * MAX_SIDE_SHARE)
+        val top = body.top + w * 0.2f + shift * 0.65f
+        val bottom = body.bottom - w + shift * 0.65f
         face.set(body.left + side, top, body.right - side, bottom)
     }
 
@@ -411,7 +418,7 @@ class KeycapDrawable(
         drawLed(canvas)
     }
 
-    private fun radius(r: RectF) = shape.cornerRatio * min(r.width(), r.height())
+    private fun radius(r: RectF) = cornerRatio * min(r.width(), r.height())
 
     /**
      * A translucent overlay over the face. It is built once per face size; a press only moves the face,
@@ -548,6 +555,10 @@ class KeycapDrawable(
         const val LED_DP = 2f
         const val MIN_WALL_DP = 3f
         const val WALL_SCALE = 1.7f
+        /** The most of a mechanical key's height its front wall may take. */
+        const val MAX_WALL_SHARE = 0.35f
+        /** The most of a mechanical key's width each side wall may take, so the top stays wider than zero. */
+        const val MAX_SIDE_SHARE = 0.3f
         /** Share of the wall height a mechanical key travels down when pressed. */
         const val MECH_TRAVEL = 0.6f
         const val BOUNCE_STRETCH = 1.8f

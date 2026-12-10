@@ -66,6 +66,7 @@ class DynamicKeyboardView(
     private fun keycap(palette: KeyPalette, lit: Boolean = true, isSpaceBar: Boolean = false) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
         KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical, style.theme.metal,
+        cornerRatio = style.cornerRatio, depthDp = style.depthDp,
     ).also { cap ->
         if (lit) lights.register(cap, palette)
         // Every key vibrates on its own press and release, by its own size; the space bar may have its own strength.
@@ -254,7 +255,7 @@ class DynamicKeyboardView(
         haptics.strengthPct = style.hapticPct
         haptics.onRelease = style.releaseHaptic
         // About ten letters across a row; other keys are rated against one letter's width.
-        haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / 10
+        haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f
         popup.setColors(style.theme.popup, style.theme.popupText)
@@ -262,7 +263,12 @@ class DynamicKeyboardView(
         val rowTop = dp(style.gapDp + 2)
         val keyH = dp(48 * style.heightPct / 100)
         val gap = dp(style.gapDp)
-        val halfGap = gap / 2
+        // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
+        val cell = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
+        val halfGap = gap / 2 + cell * (100 - style.widthPct) / 200
+        // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
+        // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
+        bottomNarrowPx = 2 * (halfGap - gap / 2)
 
         // Ряд 0 (цифры) — как в текущей логике проекта: это spec.rows.first()
         if (spec.rows.isNotEmpty()) {
@@ -647,7 +653,7 @@ class DynamicKeyboardView(
                 false
             }
         }
-        val lp = LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        val lp = LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
@@ -665,7 +671,7 @@ class DynamicKeyboardView(
             }
             true
         }
-        val lp = LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        val lp = LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
@@ -695,10 +701,17 @@ class DynamicKeyboardView(
     /* ---------- Вспомогательные мини-утилиты (локально, без влияния на проект) ---------- */
 
     private fun fixedLp(context: Context, fixedDp: Int, leftM: Int, rightM: Int): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(dp(context, fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM
             rightMargin = rightM
         }
+
+    /** Extra space between bottom-row keys taken from each fixed-width key there (#138). */
+    private var bottomNarrowPx = 0
+
+    /** A fixed-width bottom-row key, narrowed by [bottomNarrowPx] so its footprint stays [fixedDp] plus the gap. */
+    private fun bottomKeyWidth(fixedDp: Int): Int =
+        (dp(context, fixedDp) - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
@@ -710,7 +723,7 @@ class DynamicKeyboardView(
      * curve allows; on fully rounded keys (see [KeyShape.hintOnTop]) at the top, in the middle.
      */
     private fun placeInCorner(view: View, cap: KeycapDrawable, w: Int, h: Int) {
-        val onTop = style.shape.hintOnTop
+        val onTop = style.hintOnTop
         val b = cap.bounds
         val saved = android.graphics.Rect(b)
         b.set(0, 0, w, h) // a drawable gets its bounds only when drawn: measure the face for this size
@@ -789,6 +802,10 @@ class DynamicKeyboardView(
         const val EMOJI_KEY_DP = 40
         const val CORNER_ICON_DP = 12
         const val CORNER_GAP_DP = 2
+        /** About ten letters across a row: the cell other key sizes are rated against. */
+        const val LETTERS_PER_ROW = 10
+        /** The narrowest a fixed-width bottom-row key (comma, dot, Enter) gets with narrow keys. */
+        const val MIN_BOTTOM_KEY_DP = 16
     }
 
     // ---------- перерисовка ----------

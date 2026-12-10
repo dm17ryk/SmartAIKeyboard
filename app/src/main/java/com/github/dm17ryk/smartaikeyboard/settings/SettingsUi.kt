@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -82,6 +83,12 @@ internal fun Context.slider(label: String, range: IntRange, value: Int, unit: St
         addView(caption)
         addView(slider)
     }
+}
+
+/** Moves a [slider] made above to [value] without calling its onChange (e.g. after a reset). */
+internal fun View.setSlider(value: Int) {
+    val slider = (this as? ViewGroup)?.getChildAt(1) as? Slider ?: return
+    slider.value = value.toFloat().coerceIn(slider.valueFrom, slider.valueTo)
 }
 
 /** A row of exclusive choices; the picked one is filled. */
