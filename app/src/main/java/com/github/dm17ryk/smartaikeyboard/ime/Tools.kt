@@ -10,6 +10,7 @@ import com.github.dm17ryk.smartaikeyboard.R
 enum class Tool(val label: String, val icon: Int) {
     STYLE("Translate & style", R.drawable.ic_tb_ai),
     CLIPBOARD("Clipboard", R.drawable.ic_tb_clipboard),
+    EDIT("Edit text", R.drawable.ic_tb_edit),
     LANGUAGE("Next language", R.drawable.ic_tb_language),
     EMOJI("Emoji", R.drawable.ic_tb_emoji),
     SETTINGS("Settings", R.drawable.ic_tb_settings),

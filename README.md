@@ -40,6 +40,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Long-press grids with accents and symbols, the same layout in every language.
 - An emoji panel with recent emoji, and a toolbar above the keys.
 - A clipboard history: copied texts as cards to paste with a tap, pin the ones to keep, and Clear the rest. Unpinned copies go after 15 minutes, 1 hour or 6 hours.
+- An editing panel: arrows, Home and End, Select, Select all, Copy, Cut, Paste, Undo and Redo.
 - Vibration you can tune, with an optional second tick on release, like a mechanical switch.
 
 **Look**

@@ -31,6 +31,12 @@ class ToolsTest {
     }
 
     @Test
+    fun `Edit text is in the tools panel but not pinned by default`() {
+        assertFalse(Tool.EDIT in Tools.DEFAULT_PINNED)
+        assertEquals(listOf(Tool.EDIT), Tools.parse("EDIT"))
+    }
+
+    @Test
     fun `toggle pins at the end and unpins`() {
         val pins = listOf(Tool.STYLE)
         assertEquals(listOf(Tool.STYLE, Tool.EMOJI), Tools.toggle(pins, Tool.EMOJI))
