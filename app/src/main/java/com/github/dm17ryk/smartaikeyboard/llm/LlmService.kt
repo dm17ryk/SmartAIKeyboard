@@ -31,17 +31,16 @@ class LlmService : Service() {
     private val incoming = Messenger(Handler(Looper.getMainLooper()) { onMessage(it); true })
 
     /**
-     * Guards [handle] and [runningId]: a cancel on the main thread reaches the native engine only while
-     * holding it, and releaseModel() clears the handle while holding it before freeing the engine, so a
-     * cancel never touches a freed engine.
+     * Guards [handle] and [running]: a cancel or a heat stop on the main thread reaches the native engine
+     * only while holding it, and releaseModel() clears the handle while holding it before freeing the
+     * engine, so a cancel never touches a freed engine.
      */
     private val lock = Any()
     private var handle = 0L
-    private var runningId = NO_REQUEST
+    /** The request in the engine and whether the heat stopped it; set once in generate(). */
+    private val running = RunningRequest()
     /** Requests the client cancelled, kept until each one finishes: a cancel can come during loading. */
     private val cancelled = ConcurrentHashMap.newKeySet<Int>()
-    /** Requests stopped because the phone got too hot; they end with ThermalPolicy.HOT_MESSAGE. */
-    private val overheated = ConcurrentHashMap.newKeySet<Int>()
     private var loadedKey: String? = null
     private var loadedDevice = ""
     private val release = Runnable { releaseModel() }
@@ -49,7 +48,7 @@ class LlmService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        thermal = ThermalWatch(this).also { it.start(::onThermal) }
+        thermal = ThermalWatch.create(this).also { it.start(::onThermal) }
     }
 
     override fun onBind(intent: Intent?): IBinder = incoming.binder
@@ -77,17 +76,20 @@ class LlmService : Service() {
     private fun cancel(id: Int) {
         cancelled.add(id)
         synchronized(lock) {
-            if (runningId == id && handle != 0L) NativeLlm.nativeCancel(handle)
+            if (running.isRunning(id) && handle != 0L) NativeLlm.nativeCancel(handle)
         }
     }
 
-    /** The phone got too hot: the running answer stops cleanly (what is written so far stays with the client). */
+    /**
+     * The phone got too hot: the running answer stops cleanly (what is written so far stays with the
+     * client). Only a request still in the engine is marked: one whose engine call has returned is not.
+     */
     private fun onThermal(status: Int) {
         if (!ThermalPolicy.tooHot(status)) return
         synchronized(lock) {
-            if (runningId == NO_REQUEST || handle == 0L) return
-            Log.i(TAG, "Stopping request $runningId: thermal status ${ThermalPolicy.name(status)}")
-            overheated.add(runningId)
+            if (handle == 0L) return
+            val id = running.overheat() ?: return
+            Log.i(TAG, "Stopping request $id: thermal status ${ThermalPolicy.name(status)}")
             NativeLlm.nativeCancel(handle)
         }
     }
@@ -118,15 +120,22 @@ class LlmService : Service() {
             if (!limits.allowed) return error(to, id, ThermalPolicy.HOT_MESSAGE)
             // Stop pressed while the model was loading.
             if (id in cancelled) return done(to, id, NOTHING_DONE)
-            // From here onThermal() stops this request, so a change to severe after the check below is not lost.
-            synchronized(lock) { runningId = id }
+            // From here cancel() and onThermal() stop this request, so a change to severe after the check
+            // below is not lost. This is the only place a request starts running.
+            synchronized(lock) { running.start(id) }
             if (ThermalPolicy.tooHot(thermal.status())) return error(to, id, ThermalPolicy.HOT_MESSAGE)
-            val stats = run(to, id, data, limits.maxTokens) ?: return
-            if (id in overheated) error(to, id, ThermalPolicy.HOT_MESSAGE) else done(to, id, stats)
+            val stats = run(to, id, data, limits.maxTokens)
+            // The engine returned: under the lock onThermal() takes, so a heat stop after this point
+            // cannot turn a finished answer into a hot one.
+            val hot = synchronized(lock) { running.finish() }
+            when {
+                hot -> error(to, id, ThermalPolicy.HOT_MESSAGE)
+                stats == null -> error(to, id, NativeLlm.nativeLastError())
+                else -> done(to, id, stats)
+            }
         } finally {
-            synchronized(lock) { runningId = NO_REQUEST }
+            synchronized(lock) { running.finish() }
             cancelled.remove(id)
-            overheated.remove(id)
             work.postDelayed(release, IDLE_MS)
         }
     }
@@ -162,12 +171,14 @@ class LlmService : Service() {
         return true
     }
 
-    /** Streams one answer of at most [maxTokens] to the client; the stats line, or null after reporting an error. */
+    /**
+     * Streams one answer of at most [maxTokens] to the client: the stats line, or null when the engine
+     * failed or was stopped (generate() reports which). [id] is already running (see generate()).
+     */
     private fun run(to: Messenger, id: Int, data: Bundle, maxTokens: Int): String? {
         val prompt = data.getString(LlmProtocol.KEY_PROMPT).orEmpty().toByteArray(Charsets.UTF_8)
-        // From here a cancel for this request also stops the native engine (see cancel() and onThermal()).
-        val h = synchronized(lock) { runningId = id; handle }
-        val result = NativeLlm.nativeGenerate(
+        val h = synchronized(lock) { handle }
+        return NativeLlm.nativeGenerate(
             h, prompt,
             maxTokens,
             data.getFloat(LlmProtocol.KEY_TEMPERATURE, 0.7f),
@@ -176,11 +187,9 @@ class LlmService : Service() {
         ) { utf8 ->
             // The native engine clears its own cancel flag when it starts, so a cancel that lands
             // just then is caught here on the next piece. A client that went away stops it too.
-            id !in cancelled && id !in overheated &&
+            id !in cancelled && !synchronized(lock) { running.stoppedByHeat(id) } &&
                 send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
         }
-        if (result == null) error(to, id, NativeLlm.nativeLastError())
-        return result
     }
 
     private fun releaseModel() {
@@ -208,7 +217,6 @@ class LlmService : Service() {
         const val N_CTX = 2048
         /** Keep the model warm for the next rewrite, but give the memory back after a few idle minutes. */
         const val IDLE_MS = 5 * 60_000L
-        const val NO_REQUEST = Int.MIN_VALUE
         /** Stats for a request stopped before the model wrote anything (see NativeLlm.Stats.parse). */
         const val NOTHING_DONE = "0 0 0 0"
     }
