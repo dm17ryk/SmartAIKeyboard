@@ -1,8 +1,10 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Backlight
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyLights
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
@@ -240,20 +242,33 @@ class KeyLightAnimator {
         if (r.width == 0 || r.height == 0) return
         if (r.width == laidOutW && r.height == laidOutH && !anyUnplaced()) return
         laidOutW = r.width; laidOutH = r.height
-        val rootPos = IntArray(2).also { r.getLocationInWindow(it) }
-        val pos = IntArray(2)
+        val group = r as? ViewGroup ?: return
+        val rect = Rect()
         for (k in keys) {
             val v = k.cap.callback as? View ?: continue
-            if (v.width == 0) continue
-            v.getLocationInWindow(pos)
-            k.cx = pos[0] - rootPos[0] + v.width / 2f
-            k.cy = pos[1] - rootPos[1] + v.height / 2f
+            if (v.width == 0 || !inside(v, group)) continue
+            // The layout place, without translation or scale: the entrance (#49) may still be dropping the
+            // caps in, and these places are kept until the keyboard is rebuilt or resized.
+            rect.set(0, 0, v.width, v.height)
+            group.offsetDescendantRectToMyCoords(v, rect)
+            k.cx = rect.exactCenterX()
+            k.cy = rect.exactCenterY()
             k.w = v.width.toFloat()
             k.h = v.height.toFloat()
             k.x = (k.cx / r.width).coerceIn(0f, 1f)
             k.y = (k.cy / r.height).coerceIn(0f, 1f)
         }
         buildMap()
+    }
+
+    /** Whether [v] is still in [root] (a key of a replaced layout is not). */
+    private fun inside(v: View, root: ViewGroup): Boolean {
+        var p = v.parent
+        while (p != null) {
+            if (p === root) return true
+            p = p.parent
+        }
+        return false
     }
 
     /** Which keys light which (see [Reflections.map]); rebuilt only when the layout changes. */
