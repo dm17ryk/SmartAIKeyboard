@@ -19,6 +19,7 @@ struct LoadOptions {
 };
 
 struct GenerateOptions {
+    /** The most the answer may take; less when the prompt leaves less room in the context. */
     int max_tokens = 256;
     float temperature = 0.7f;
     float top_p = 0.95f;
