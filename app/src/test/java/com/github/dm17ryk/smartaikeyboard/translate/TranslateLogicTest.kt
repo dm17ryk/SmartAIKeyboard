@@ -270,6 +270,27 @@ class TranslateLogicTest {
     }
 
     @Test
+    fun `Type stops a running request and the ask for packs, so both run again when it is cancelled`() {
+        // A detection or translation is running.
+        assertTrue(TranslateLogic.interruptedByTyping(busy = true, askingRun = -1, now = 3))
+        // The panel asks for packs (a download may be under way): run 3 asked, and run 3 is current.
+        assertTrue(TranslateLogic.interruptedByTyping(busy = false, askingRun = 3, now = 3))
+        // An older ask is no longer on screen; an answer is shown: nothing to run again.
+        assertFalse(TranslateLogic.interruptedByTyping(busy = false, askingRun = 2, now = 3))
+        assertFalse(TranslateLogic.interruptedByTyping(busy = false, askingRun = -1, now = 0))
+    }
+
+    @Test
+    fun `cancelling Type over the ask for packs makes the ask again, so the download still translates`() {
+        // Run 3 asks for packs; Type starts run 4 (stopRun), then Cancel runs the translation again as run 5,
+        // which asks again: the download that ends now belongs to the ask on screen.
+        val interrupted = TranslateLogic.interruptedByTyping(busy = false, askingRun = 3, now = 3)
+        assertEquals(TranslateLogic.TypingEnd.RESUME, TranslateLogic.typingEnd(null, interrupted))
+        assertEquals(TranslateLogic.AfterDownload.IGNORE, TranslateLogic.afterDownload(askedIn = 3, now = 4, error = null))
+        assertEquals(TranslateLogic.AfterDownload.TRANSLATE, TranslateLogic.afterDownload(askedIn = 5, now = 5, error = null))
+    }
+
+    @Test
     fun `English names name the language, with the script for a romanized tag`() {
         assertEquals("Russian", TranslateLogic.englishName("ru"))
         assertEquals("French", TranslateLogic.englishName("fr"))

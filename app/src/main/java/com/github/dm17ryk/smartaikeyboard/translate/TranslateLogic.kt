@@ -255,8 +255,17 @@ object TranslateLogic {
     }
 
     /**
+     * Whether Type, starting now, stops something the panel is waiting for and must run again if nothing
+     * is typed: a detection or translation that has not ended ([busy]), or the panel's ask for packs
+     * ([askingRun] is the current run [now]). Type starts a new run, and a download's end acts only for
+     * the run that asked (see [afterDownload]), so the ask must be made again for Download to work.
+     */
+    fun interruptedByTyping(busy: Boolean, askingRun: Int, now: Int): Boolean = busy || askingRun == now
+
+    /**
      * Type ended with [typed] (null: Cancel). [interrupted]: Type stopped a detection or translation that
-     * had not finished, so without a new text it must run again, or the panel would wait for it forever.
+     * had not finished, or the ask for packs ([interruptedByTyping]), so without a new text it must run
+     * again, or the panel would wait forever for an answer or a download that no longer reaches it.
      */
     fun typingEnd(typed: String?, interrupted: Boolean): TypingEnd = when {
         !typed.isNullOrBlank() -> TypingEnd.TRANSLATE_TYPED

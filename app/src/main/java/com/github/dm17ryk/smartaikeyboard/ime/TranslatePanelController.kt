@@ -82,7 +82,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     private var running = false
     /** A detection or translation has started and not ended (done, failed, asked for packs, or explained). */
     private var busy = false
-    /** Type stopped an unfinished detection or translation, to run again if nothing is typed. */
+    /** Type stopped an unfinished detection or translation, or the ask for packs: run again if nothing is typed. */
     private var interruptedByTyping = false
     private var active: Translator? = null
     /** Bumped for every run and stop, so the callbacks of an older run are ignored. */
@@ -424,8 +424,10 @@ class TranslatePanelController(private val context: Context, private val host: H
     // ------------------------------------------------------------------ Type
 
     private fun startTyping() {
-        // Stopped here, so it must run again if Type ends with nothing typed (see endTyping()).
-        interruptedByTyping = busy
+        // A running request, or the ask for packs (with or without a download under way), is stopped here,
+        // so it must run again if Type ends with nothing typed (see endTyping()). Run again, the ask belongs
+        // to the new run, so Download, or the download already going, ends in a translation as before.
+        interruptedByTyping = TranslateLogic.interruptedByTyping(busy, askingRun, generation)
         stopRun()
         view.hideMenu()
         typing = true
