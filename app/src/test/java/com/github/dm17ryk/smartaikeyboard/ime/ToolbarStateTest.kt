@@ -76,12 +76,21 @@ class ToolbarStateTest {
     }
 
     @Test
-    fun `Translate and style is left out in private fields`() {
+    fun `Fix and style is left out in private fields`() {
         val row = ToolbarState().tapGrid().items(pins, aiVisible = false)
         assertFalse(BarItem.Pin(Tool.STYLE) in row)
         assertEquals(pins.drop(1).map { BarItem.Pin(it) }, row.filterIsInstance<BarItem.Pin>())
         val off = ToolbarState(grouped = false).items(pins, aiVisible = false)
         assertFalse(BarItem.Pin(Tool.STYLE) in off)
+    }
+
+    @Test
+    fun `Translate is left out in private fields too`() {
+        val withTranslate = listOf(Tool.TRANSLATE, Tool.LANGUAGE)
+        val row = ToolbarState().tapGrid().items(withTranslate, aiVisible = false)
+        assertEquals(listOf(BarItem.Pin(Tool.LANGUAGE)), row.filterIsInstance<BarItem.Pin>())
+        val shown = ToolbarState().tapGrid().items(withTranslate, aiVisible = true)
+        assertTrue(BarItem.Pin(Tool.TRANSLATE) in shown)
     }
 
     @Test

@@ -140,7 +140,8 @@ fun aiPage(host: SettingsHost): PageContent {
     val root = ctx.column {
         addView(ctx.section("On-device AI"))
         addView(ctx.note(
-            "Styles and translation run on the phone with a language model, on the NPU when the phone has one. " +
+            "Styles run on the phone with a language model, on the NPU when the phone has one. The Translate " +
+                "panel uses it for languages Google's packs do not cover, or when you pick AI. " +
                 "Nothing you write leaves the phone."
         ))
         addView(phone)
@@ -159,6 +160,7 @@ fun aiPage(host: SettingsHost): PageContent {
         addView(ctx.row(run, stop))
         addView(output)
         addView(info)
+        addView(ctx.translatePacksSection())
     }
 
     val poll = object : Runnable {

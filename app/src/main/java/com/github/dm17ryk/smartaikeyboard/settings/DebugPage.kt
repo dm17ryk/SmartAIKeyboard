@@ -113,13 +113,20 @@ fun debugPage(host: SettingsHost): PageContent {
 /** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
 private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token").apply { isDaemon = true } }
 
-/** The code license and the credits the shipped data requires (CC BY, CC BY-SA); the full list is in NOTICE. */
+/**
+ * The code license, the credits the shipped data requires (CC BY, CC BY-SA), and ML Kit's terms with the
+ * translation disclaimer Google requires in the app (#149); the full list is in NOTICE.
+ */
 private const val LICENSES_TEXT =
     "Typegrain is open source under the Apache License 2.0. The name and logo are not covered by it.\n\n" +
         "Word lists: FrequencyWords by Hermit Dave, from OpenSubtitles 2018, CC BY-SA 4.0. Filtered and cleaned for the keyboard; the changed lists are shared under the same license.\n\n" +
         "Word pairs: counted from Tatoeba (tatoeba.org) sentences, CC BY 2.0 FR.\n\n" +
         "Emoji data: Unicode, Inc., Unicode License v3.\n\n" +
         "On-device model runtime: llama.cpp and ggml, MIT License. AndroidX and Material Components: Apache License 2.0.\n\n" +
+        "Translation and language detection: Google ML Kit, under the ML Kit Terms of Service (developers.google.com/ml-kit/terms). " +
+        "THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, " +
+        "EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, " +
+        "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\n\n" +
         "Source code and the full notices: github.com/dm17ryk/SmartAIKeyboard"
 
 fun aboutPage(host: SettingsHost): PageContent {

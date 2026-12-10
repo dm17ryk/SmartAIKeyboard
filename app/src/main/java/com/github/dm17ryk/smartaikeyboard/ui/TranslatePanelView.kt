@@ -1,0 +1,341 @@
+package com.github.dm17ryk.smartaikeyboard.ui
+
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+
+/**
+ * The Translate panel shown in place of the keys (#149). At the top the From and To pickers (flag and
+ * name) with the swap button between them and the engine chip (Fast or AI); then the text to translate,
+ * the answer as it comes, a Download row when a language pack is missing, and a status line; at the bottom
+ * ABC, Type, Copy and Use. A picker opens its language menu in the middle of the panel. The panel only
+ * shows things; TranslatePanelController decides.
+ */
+class TranslatePanelView(context: Context) : LinearLayout(context) {
+
+    var onAbc: () -> Unit = {}
+    var onFrom: () -> Unit = {}
+    var onTo: () -> Unit = {}
+    var onSwap: () -> Unit = {}
+    var onEngine: () -> Unit = {}
+    var onType: () -> Unit = {}
+    var onCopy: () -> Unit = {}
+    var onUse: () -> Unit = {}
+    var onStop: () -> Unit = {}
+    var onDownload: () -> Unit = {}
+    var onWifiOnly: () -> Unit = {}
+    /** A line of the open menu, by its index in the list given to [showMenu]. */
+    var onMenuPick: (Int) -> Unit = {}
+    var onMenuClose: () -> Unit = {}
+    /** Plays the tap vibration if the keyboard's vibration is on. */
+    var feedback: (View) -> Unit = {}
+
+    private var textColor = 0xFFE0E0E0.toInt()
+    private var hintColor = 0xFF9E9E9E.toInt()
+    private var accent = 0xFF4FC3F7.toInt()
+    private var accentText = 0xFF000000.toInt()
+
+    private val from = picker("Translate from") { onFrom() }
+    private val to = picker("Translate into") { onTo() }
+    private val swap = ImageView(context).apply {
+        setImageResource(R.drawable.ic_tr_swap)
+        scaleType = ImageView.ScaleType.CENTER
+        contentDescription = "Swap the languages"
+        isFocusable = false
+        setOnClickListener { feedback(it); onSwap() }
+    }
+    private val engine = TextView(context).apply {
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(dp(10), 0, dp(10), 0)
+        maxLines = 1
+        isFocusable = false
+        setOnClickListener { feedback(it); onEngine() }
+    }
+
+    private val source = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(12), dp(4), dp(12), dp(4))
+    }
+    private val divider = View(context)
+    private val answer = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+    }
+    private var answerIsHint = true
+    private val answerScroll = ScrollView(context).apply {
+        overScrollMode = OVER_SCROLL_NEVER
+        addView(answer, ViewGroup.LayoutParams(MATCH, WRAP))
+    }
+    private val download = barButton("Download", "Download the language pack") { onDownload() }
+    private val wifiOnly = barButton("Wi-Fi only", "Download only on Wi-Fi") { onWifiOnly() }
+    private val downloadRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = GONE
+        addView(download, LayoutParams(0, MATCH, 1f))
+        addView(wifiOnly, LayoutParams(WRAP, MATCH))
+    }
+    private val content = LinearLayout(context).apply {
+        orientation = VERTICAL
+        addView(source, LayoutParams(MATCH, WRAP))
+        addView(divider, LayoutParams(MATCH, 1).apply { setMargins(dp(12), 0, dp(12), 0) })
+        addView(answerScroll, LayoutParams(MATCH, 0, 1f))
+        addView(downloadRow, LayoutParams(MATCH, dp(ROW_DP)))
+    }
+
+    private val menuTitle = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(dp(12), 0, dp(12), 0)
+        gravity = Gravity.CENTER_VERTICAL
+        maxLines = 1
+    }
+    private val menuDone = barButton("Close", "Close the list") { onMenuClose() }
+    private val menuList = LinearLayout(context).apply { orientation = VERTICAL }
+    private val menuRows = ArrayList<TextView>()
+    private val menu = LinearLayout(context).apply {
+        orientation = VERTICAL
+        visibility = GONE
+        addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            addView(menuTitle, LayoutParams(0, MATCH, 1f))
+            addView(menuDone, LayoutParams(WRAP, MATCH))
+        }, LayoutParams(MATCH, dp(STATUS_DP + 12)))
+        addView(ScrollView(context).apply {
+            overScrollMode = OVER_SCROLL_NEVER
+            addView(menuList, ViewGroup.LayoutParams(MATCH, WRAP))
+        }, LayoutParams(MATCH, 0, 1f))
+    }
+
+    private val status = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(12), 0, dp(12), 0)
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private val abc = barButton("ABC", "Back to letters") { onAbc() }.apply { typeface = Typeface.DEFAULT_BOLD }
+    private val stop = barButton("Stop", "Stop translating") { onStop() }
+    private val type = barButton("Type", "Type a new text to translate") { onType() }
+    private val copy = barButton("Copy", "Copy the translation") { onCopy() }
+    private val use = barButton("Use", "Put the translation in place of the text") { onUse() }
+        .apply { typeface = Typeface.DEFAULT_BOLD }
+
+    init {
+        orientation = VERTICAL
+        addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(from, LayoutParams(0, MATCH, 1f))
+            addView(swap, LayoutParams(dp(44), MATCH))
+            addView(to, LayoutParams(0, MATCH, 1f))
+            addView(engine, LayoutParams(WRAP, MATCH))
+        }, LayoutParams(MATCH, dp(ROW_DP)))
+        addView(FrameLayout(context).apply {
+            addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(menu, FrameLayout.LayoutParams(MATCH, MATCH))
+        }, LayoutParams(MATCH, 0, 1f))
+        addView(status, LayoutParams(MATCH, dp(STATUS_DP)))
+        addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(abc, LayoutParams(dp(56), MATCH))
+            addView(View(context), LayoutParams(0, MATCH, 1f))
+            for (b in listOf(stop, type, copy, use)) addView(b, LayoutParams(WRAP, MATCH))
+        }, LayoutParams(MATCH, dp(BAR_DP)))
+        setActions(running = false, canCopy = false, canUse = false)
+    }
+
+    /** The pickers: "🇬🇧 English ▾". */
+    fun setPair(fromLabel: String, toLabel: String, canSwap: Boolean) {
+        from.text = "$fromLabel  ▾"
+        to.text = "$toLabel  ▾"
+        enable(swap, canSwap)
+    }
+
+    /** The engine chip: "Fast" (ML Kit) or "AI" (the on-device model). */
+    fun setEngine(label: String, description: String) {
+        engine.text = label
+        engine.contentDescription = description
+    }
+
+    /** The text to translate, or a note in its place ([hint]). */
+    fun showSource(text: String, hint: Boolean) {
+        sourceIsHint = hint
+        source.text = text
+        source.setTextColor(if (hint) hintColor else textColor)
+        source.alpha = if (hint) 1f else SOURCE_ALPHA
+    }
+
+    private var sourceIsHint = true
+
+    /** The answer so far; [hint] shows a note in the hint color instead. */
+    fun showAnswer(text: String, hint: Boolean = false) {
+        answerIsHint = hint
+        answer.text = text
+        answer.setTextColor(if (hint) hintColor else textColor)
+        if (hint) answerScroll.scrollTo(0, 0) else answerScroll.post { answerScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    fun showStatus(text: String) {
+        status.text = text
+    }
+
+    /**
+     * The row under the answer: [label] ("Download Russian (about 30 MB)"), or null to hide it. [wifiOnly]
+     * shows the Wi-Fi only choice next to it (null: no choice, the row opens settings).
+     */
+    fun showDownload(label: String?, wifiOnly: Boolean?, downloading: Boolean) {
+        downloadRow.visibility = if (label == null) GONE else VISIBLE
+        download.text = label.orEmpty()
+        download.contentDescription = label
+        enable(download, !downloading)
+        this.wifiOnly.visibility = if (wifiOnly == null) GONE else VISIBLE
+        this.wifiOnly.text = if (wifiOnly == true) "✓ Wi-Fi only" else "Wi-Fi only"
+        this.wifiOnly.contentDescription =
+            if (wifiOnly == true) "Downloads wait for Wi-Fi. Tap to allow mobile data" else "Downloads may use mobile data. Tap to wait for Wi-Fi"
+        enable(this.wifiOnly, !downloading)
+    }
+
+    /** Opens a language menu over the text: [rows] in order, [selected] marked. */
+    fun showMenu(title: String, rows: List<String>, selected: Int) {
+        menuTitle.text = title
+        menuList.removeAllViews()
+        menuRows.clear()
+        rows.forEachIndexed { i, label ->
+            val row = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setPadding(dp(16), 0, dp(16), 0)
+                isFocusable = false
+                setOnClickListener { feedback(it); onMenuPick(i) }
+            }
+            menuRows += row
+            menuList.addView(row, LayoutParams(MATCH, dp(MENU_ROW_DP)))
+        }
+        paintMenu(selected)
+        menu.visibility = VISIBLE
+        content.visibility = INVISIBLE
+        (menuList.parent as? ScrollView)?.post {
+            val target = menuRows.getOrNull(selected) ?: return@post
+            (menuList.parent as ScrollView).scrollTo(0, maxOf(0, target.top - dp(MENU_ROW_DP)))
+        }
+    }
+
+    fun hideMenu() {
+        menu.visibility = GONE
+        content.visibility = VISIBLE
+    }
+
+    val menuOpen get() = menu.visibility == VISIBLE
+
+    /** Which bar buttons work now; Stop shows only while a translation runs. */
+    fun setActions(running: Boolean, canCopy: Boolean, canUse: Boolean) {
+        stop.visibility = if (running) VISIBLE else GONE
+        enable(copy, canCopy && !running)
+        enable(use, canUse && !running)
+    }
+
+    fun applyTheme(theme: KeyboardTheme) {
+        setBackgroundColor(theme.deck)
+        textColor = theme.stripText
+        hintColor = theme.hint
+        accent = theme.accent.top
+        accentText = theme.accent.legend
+        answer.setTextColor(if (answerIsHint) hintColor else textColor)
+        source.setTextColor(if (sourceIsHint) hintColor else textColor)
+        status.setTextColor(hintColor)
+        menuTitle.setTextColor(hintColor)
+        divider.setBackgroundColor(hintColor)
+        divider.alpha = DIVIDER_ALPHA
+        swap.setColorFilter(textColor)
+        for (b in listOf(abc, stop, type, copy, menuDone, download, wifiOnly, from, to)) b.setTextColor(textColor)
+        engine.setTextColor(textColor)
+        engine.background = chip(filled = false)
+        // Use is the one filled button: it is what the panel is for.
+        use.setTextColor(accentText)
+        use.background = InsetDrawable(
+            GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(accent) },
+            dp(4), dp(5), dp(6), dp(5),
+        )
+        download.background = chip(filled = false)
+        paintMenu(-1)
+    }
+
+    private fun paintMenu(selected: Int) {
+        menuRows.forEachIndexed { i, row ->
+            row.setTextColor(if (i == selected) accentText else textColor)
+            row.background = if (i == selected) GradientDrawable().apply { setColor(accent) } else null
+        }
+    }
+
+    private fun chip(filled: Boolean) = InsetDrawable(
+        GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            if (filled) setColor(accent) else setStroke(dp(1), hintColor)
+        },
+        dp(3), dp(6), dp(3), dp(6),
+    )
+
+    private fun enable(v: View, on: Boolean) {
+        v.isEnabled = on
+        v.alpha = if (on) 1f else DISABLED_ALPHA
+    }
+
+    private fun picker(description: String, onTap: () -> Unit) = TextView(context).apply {
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(6), 0, dp(6), 0)
+        contentDescription = description
+        isFocusable = false
+        setOnClickListener { feedback(it); onTap() }
+    }
+
+    private fun barButton(label: String, description: String, onTap: () -> Unit) = TextView(context).apply {
+        text = label
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(12), 0, dp(12), 0)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        contentDescription = description
+        isFocusable = false
+        setOnClickListener { feedback(it); onTap() }
+    }
+
+    private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+
+    private companion object {
+        const val ROW_DP = 44
+        const val STATUS_DP = 20
+        const val BAR_DP = 44
+        const val MENU_ROW_DP = 44
+        const val DISABLED_ALPHA = 0.35f
+        const val SOURCE_ALPHA = 0.75f
+        const val DIVIDER_ALPHA = 0.4f
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+}
