@@ -104,6 +104,8 @@ fun keysPage(host: SettingsHost): PageContent {
         addView(ctx.section("Realism"))
         addView(mechanicalSwitch)
         addView(mechanicalNote)
+        addView(ctx.switch("Entrance animation", style.entrance) { host.update(host.style.copy(entrance = it)) })
+        addView(ctx.note("When the keyboard opens, the keycaps snap onto their switches, with the key sound. A touch ends it at once."))
         addView(ctx.subheading("Keyboard case"))
         addView(ctx.choiceRow(KeyboardCase.entries.map { it.title }, style.case.ordinal) { host.update(host.style.withCase(KeyboardCase.entries[it])) })
         if (style.backdrop != Backdrop.NONE) addView(ctx.note("A case takes the place of the background behind the keys."))
