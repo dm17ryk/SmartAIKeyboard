@@ -1,0 +1,95 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import kotlin.math.roundToInt
+
+/** One-handed mode (#30): off, or narrower keys docked to the left or right edge. */
+enum class OneHandedMode(val title: String) {
+    OFF("Off"),
+    LEFT("Left"),
+    RIGHT("Right"),
+}
+
+/**
+ * The decisions behind one-handed mode, kept free of Android types so they can be tested: the saved
+ * value, which side comes next, and how the width is shared between the keys and the side strip.
+ */
+object OneHanded {
+    /** The share of the width the keys keep in one-handed mode. */
+    const val KEYS_SHARE = 0.8f
+
+    /** The side strip is never narrower than this, so its buttons stay easy to hit. */
+    const val MIN_STRIP_DP = 48
+
+    /**
+     * The keys are never wider than this. A phone held upright is narrower, so this only matters on a
+     * wide screen (landscape, a tablet), where 80% would still be out of reach of one thumb.
+     */
+    const val MAX_KEYS_DP = 420
+
+    /**
+     * The fixed-width keys of the bottom row (123, emoji, comma, dot, Enter) are sized for a phone this
+     * wide; narrower keys shrink them in step, so the space bar keeps its share of the row.
+     */
+    const val PHONE_WIDTH_DP = 360
+
+    /** The side the keyboard docks to when one-handed mode is first turned on. */
+    val DEFAULT_SIDE = OneHandedMode.RIGHT
+
+    /** The saved mode ("LEFT"); anything missing or unknown is [OneHandedMode.OFF]. */
+    fun parse(saved: String?): OneHandedMode =
+        OneHandedMode.entries.firstOrNull { it.name == saved?.trim() } ?: OneHandedMode.OFF
+
+    /** The saved side; anything that is not LEFT or RIGHT is [DEFAULT_SIDE]. */
+    fun parseSide(saved: String?): OneHandedMode = parse(saved).takeIf { it != OneHandedMode.OFF } ?: DEFAULT_SIDE
+
+    fun format(mode: OneHandedMode): String = mode.name
+
+    /** The tool's tap: off goes to [lastSide] (the side used last time), on goes off. */
+    fun toggle(mode: OneHandedMode, lastSide: OneHandedMode): OneHandedMode = when (mode) {
+        OneHandedMode.OFF -> if (lastSide == OneHandedMode.OFF) DEFAULT_SIDE else lastSide
+        else -> OneHandedMode.OFF
+    }
+
+    /** The strip's "other side" button. Off stays off. */
+    fun swap(mode: OneHandedMode): OneHandedMode = when (mode) {
+        OneHandedMode.LEFT -> OneHandedMode.RIGHT
+        OneHandedMode.RIGHT -> OneHandedMode.LEFT
+        OneHandedMode.OFF -> OneHandedMode.OFF
+    }
+
+    /**
+     * How a row [widthPx] wide is shared in [mode].
+     *
+     * @property keysPx the width of the keys (and the toolbar and panels above and in place of them).
+     * @property stripPx the width of the side strip with the buttons; 0 when the mode is off.
+     * @property stripFirst true when the strip is on the left, that is, the keys dock to the right.
+     * @property keysScale [keysPx] as a share of [widthPx]; 1 when off.
+     * @property bottomKeyScale how much the fixed-width bottom-row keys shrink; 1 when off.
+     */
+    data class Split(
+        val keysPx: Int,
+        val stripPx: Int,
+        val stripFirst: Boolean,
+        val keysScale: Float,
+        val bottomKeyScale: Float,
+    )
+
+    /** Shares [widthPx] (a screen [density] px per dp) between the keys and the side strip. */
+    fun split(mode: OneHandedMode, widthPx: Int, density: Float): Split {
+        if (mode == OneHandedMode.OFF || widthPx <= 0) return Split(widthPx.coerceAtLeast(0), 0, false, 1f, 1f)
+        val minStrip = (MIN_STRIP_DP * density).roundToInt()
+        val maxKeys = (MAX_KEYS_DP * density).roundToInt()
+        // The strip never takes more than half: the keys stay the bigger part on any screen.
+        val strip = maxOf(widthPx - (widthPx * KEYS_SHARE).roundToInt(), minStrip, widthPx - maxKeys)
+            .coerceAtMost(widthPx / 2)
+        val keys = widthPx - strip
+        val keysDp = keys / density
+        return Split(
+            keysPx = keys,
+            stripPx = strip,
+            stripFirst = mode == OneHandedMode.RIGHT,
+            keysScale = keys.toFloat() / widthPx,
+            bottomKeyScale = (keysDp / PHONE_WIDTH_DP).coerceAtMost(1f),
+        )
+    }
+}

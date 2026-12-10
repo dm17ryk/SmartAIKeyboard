@@ -80,6 +80,14 @@ class LlmKeyboardService : InputMethodService() {
     private var toolsOpen = false
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
+    /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
+    private val oneHand by lazy {
+        OneHandedController(this, dyn).also { h ->
+            h.feedback = { v -> tapFeedback(v) }
+            // Keys on screen are rebuilt for the new width; an open panel just resizes, and the keys follow when it closes.
+            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen) rerender() }
+        }
+    }
     /** False in password and private fields: their text never goes to the model. */
     private var aiAllowed = true
     /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
@@ -216,7 +224,9 @@ class LlmKeyboardService : InputMethodService() {
             mode == Mode.PAD -> Mode.ALPHA
             else -> mode
         }
-        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind) {
+        // The settings screen may have changed one-handed mode too (read first: || stops early).
+        val handChanged = oneHand.reload()
+        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind || handChanged) {
             applyStyle(saved)
             dyn.enterAction = action
             padKind = pad
@@ -376,6 +386,7 @@ class LlmKeyboardService : InputMethodService() {
         emojiPanel?.applyTheme(style.theme)
         stylePanel?.applyTheme(style.theme)
         toolsPanel?.applyTheme(style.theme)
+        oneHand.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -516,6 +527,7 @@ class LlmKeyboardService : InputMethodService() {
         toolsPanel = null
         toolsOpen = false
         applyStyle(StylePrefs.load(this))
+        oneHand.attach(view as LinearLayout, view.findViewById(R.id.keyboard_body), dyn.style.theme)
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
 
@@ -1009,6 +1021,12 @@ class LlmKeyboardService : InputMethodService() {
             Tool.LANGUAGE -> {
                 // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
                 switchLang(1)
+                showSuggestions(session.currentWord)
+            }
+            Tool.ONE_HANDED -> {
+                // Back to the keys, at the new width.
+                oneHand.toggle()
+                rerender()
                 showSuggestions(session.currentWord)
             }
         }
