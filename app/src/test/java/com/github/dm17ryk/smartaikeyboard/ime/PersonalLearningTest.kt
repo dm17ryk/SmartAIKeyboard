@@ -74,6 +74,38 @@ class PersonalLearningTest {
     }
 
     @Test
+    fun `a word learned by an undo is forgotten when the user replaces it`() {
+        commit("клавиаткрв", "клавиатуры", corrected = true)
+        ru.addUserWord("клавиаткрв") // what the session does once the restored word is kept
+        learner.onUndone("клавиаткрв", learned = "клавиаткрв")
+        assertTrue(ru.isKnown("клавиаткрв"))
+        val forgotten = ArrayList<String>()
+        ru.onWordForgotten = { forgotten += it } // the app removes it from the saved file
+        learner.finish("Клавиатура")
+        assertFalse(ru.isKnown("клавиаткрв"))
+        assertFalse("клавиаткрв" in ru.learnedWords())
+        assertEquals(listOf("клавиаткрв"), forgotten)
+    }
+
+    @Test
+    fun `a word learned by an undo stays when the user keeps it`() {
+        commit("привкт", "привет", corrected = true)
+        ru.addUserWord("привкт")
+        learner.onUndone("привкт", learned = "привкт")
+        learner.finish("привкт")
+        assertTrue(ru.isKnown("привкт"))
+    }
+
+    @Test
+    fun `a user word the undo did not add is not forgotten`() {
+        ru.addUserWord("клавиаткрв") // saved before, by other means
+        commit("клавиаткрв", "клавиатуры", corrected = true)
+        learner.onUndone("клавиаткрв", learned = null)
+        learner.finish("Клавиатура")
+        assertTrue(ru.isKnown("клавиаткрв"))
+    }
+
+    @Test
     fun `an unknown word kept three times joins the dictionary`() {
         repeat(3) {
             assertFalse(ru.isKnown("зюзяка"))
