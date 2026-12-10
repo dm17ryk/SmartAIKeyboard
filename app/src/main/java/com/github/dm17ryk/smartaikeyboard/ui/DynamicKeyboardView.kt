@@ -35,7 +35,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendTypefaces
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 import com.github.dm17ryk.smartaikeyboard.ui.theme.functionLegend
 import com.github.dm17ryk.smartaikeyboard.ui.theme.hintLegend
@@ -91,6 +91,19 @@ class DynamicKeyboardView(
 
     private val haptics = KeyHaptics(context)
     private val sounds = KeySoundPlayer.get(context)
+    private val entrance = EntranceAnimator(sounds)
+
+    /**
+     * Plays the entrance (#49) on the keys shown now, when the style allows: the keycaps snap onto bare
+     * switches whose stems take the color of the chosen sound's switch.
+     */
+    fun playEntrance() {
+        val container = root ?: return
+        if (style.entrance) entrance.play(container, EntranceTiming.stemColor(sounds.profile, style.theme.accent.top))
+    }
+
+    /** Ends a running entrance at once (the keyboard is hidden). */
+    fun finishEntrance() = entrance.finish()
 
     /** The padding each container had before a case added its frame. */
     private val basePadding = java.util.WeakHashMap<View, IntArray>()
@@ -382,6 +395,7 @@ class DynamicKeyboardView(
 
     /** Clears [container] and sets up the look, lights and vibration for a new page of keys. */
     private fun startBuild(container: LinearLayout, spec: KeyboardSpec) {
+        entrance.finish() // gives back the keys' own background before the new keys are built
         container.removeAllViews()
         root = null
         root = container
@@ -492,6 +506,8 @@ class DynamicKeyboardView(
         val frame = GapFrame(context, key, left, top, right, bottom) { dx, dy ->
             DebugLog.event("gap", "dx" to (dx / density).toInt(), "dy" to (dy / density).toInt())
         }
+        // A touch during the entrance puts every keycap in place first, then types as usual.
+        frame.beforePress = entrance::finish
         val inner = FrameLayout.LayoutParams(
             if (lp.width == 0) ViewGroup.LayoutParams.MATCH_PARENT else lp.width,
             lp.height,
@@ -923,12 +939,9 @@ class DynamicKeyboardView(
         isSoundEffectsEnabled = false // the keycap sounds (#20)
     }
 
-    private fun legendFont(): Typeface = LEGEND_FONTS.getValue(style.font)
+    private fun legendFont(): Typeface = LegendTypefaces.get(context, style.font, style.legendWeight)
 
     private companion object {
-        val LEGEND_FONTS: Map<LegendFont, Typeface> = LegendFont.entries.associateWith {
-            Typeface.create(it.family, if (it.bold) Typeface.BOLD else Typeface.NORMAL)
-        }
         const val LED_ON = 0xFF3BE36B.toInt()
         const val LED_LOCK = 0xFFFFB020.toInt()
         /** How far to slide left on Backspace before it deletes words, and how much more per word. */

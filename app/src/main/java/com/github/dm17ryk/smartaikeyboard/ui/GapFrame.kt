@@ -25,10 +25,18 @@ class GapFrame(
     private var shiftX = 0f
     private var shiftY = 0f
 
+    /** Called when a finger goes down here, before the touch goes to the key (ends the entrance, #49). */
+    var beforePress: (() -> Unit)? = null
+
     init {
         setPadding(left, top, right, bottom)
         clipChildren = false
         clipToPadding = false
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) beforePress?.invoke()
+        return super.dispatchTouchEvent(ev)
     }
 
     /** Reached only for touches the key did not take: those in the gap around it. */
