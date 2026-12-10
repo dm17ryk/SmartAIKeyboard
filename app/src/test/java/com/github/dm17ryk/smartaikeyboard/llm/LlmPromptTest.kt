@@ -37,6 +37,19 @@ class LlmPromptTest {
     }
 
     @Test
+    fun `system turn is the few-shot prompt, with rules and examples in several languages`() {
+        val prompt = StylePrompt.prompt(ChatFormat.GEMMA4, Style.GEN_Z, null, "text")
+        assertTrue(prompt.startsWith("<|turn>system\nYou are the rewriting engine of a phone keyboard."))
+        assertTrue(StylePrompt.SYSTEM.contains("never English slang translated word by word"))
+        // The worked examples have the same Task/Text shape as the real request.
+        assertEquals(3, Regex("(?m)^Task: .*\\nText: .*\\nAnswer: ").findAll(StylePrompt.SYSTEM).count())
+        assertTrue(StylePrompt.SYSTEM.contains("Фильм просто огонь"))
+        assertTrue(StylePrompt.SYSTEM.contains("אנחנו מאחרים"))
+        // The examples belong to the system turn; the user turn is only the task and the text.
+        assertTrue(prompt.endsWith("<|turn>user\n${StylePrompt.user(Style.GEN_Z, null, "text")}<turn|>\n<|turn>model\n"))
+    }
+
+    @Test
     fun `user message is the task and the trimmed text, as in the bake-off`() {
         assertEquals(
             "Task: ${Style.CASUAL.task(null)}\nText: hello there",
