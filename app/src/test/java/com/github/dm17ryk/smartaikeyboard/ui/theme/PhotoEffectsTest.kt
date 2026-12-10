@@ -83,6 +83,47 @@ class PhotoEffectsTest {
     }
 
     @Test
+    fun `every EXIF orientation has its turn and mirror`() {
+        val expected = mapOf(
+            1 to PhotoEffects.Upright(0, false), 2 to PhotoEffects.Upright(0, true),
+            3 to PhotoEffects.Upright(180, false), 4 to PhotoEffects.Upright(180, true),
+            5 to PhotoEffects.Upright(90, true), 6 to PhotoEffects.Upright(90, false),
+            7 to PhotoEffects.Upright(270, true), 8 to PhotoEffects.Upright(270, false),
+        )
+        for ((exif, upright) in expected) assertEquals("EXIF $exif", upright, PhotoEffects.Upright.of(exif))
+        for (exif in 1..8) assertEquals("EXIF $exif swaps sides", exif >= 5, PhotoEffects.Upright.of(exif).swapsSides)
+        assertEquals(PhotoEffects.Upright.NONE, PhotoEffects.Upright.of(0))
+        assertEquals(PhotoEffects.Upright.NONE, PhotoEffects.Upright.of(9))
+    }
+
+    @Test
+    fun `a picture stored in any EXIF orientation comes out upright`() {
+        // An upright 2 x 3 picture with a different value in every pixel.
+        val uw = 2; val uh = 3
+        fun u(x: Int, y: Int) = 10 * y + x + 1
+        val upright = IntArray(uw * uh) { u(it % uw, it / uw) }
+        // How each orientation stores it, from the EXIF definitions (not from the code under test).
+        val stored: Map<Int, Triple<Int, Int, (Int, Int) -> Int>> = mapOf(
+            1 to Triple(uw, uh) { x, y -> u(x, y) },
+            2 to Triple(uw, uh) { x, y -> u(uw - 1 - x, y) }, // mirrored
+            3 to Triple(uw, uh) { x, y -> u(uw - 1 - x, uh - 1 - y) }, // upside down
+            4 to Triple(uw, uh) { x, y -> u(x, uh - 1 - y) }, // mirrored top to bottom
+            5 to Triple(uh, uw) { x, y -> u(y, x) }, // transposed
+            6 to Triple(uh, uw) { x, y -> u(uw - 1 - y, x) }, // turned a quarter left
+            7 to Triple(uh, uw) { x, y -> u(uw - 1 - y, uh - 1 - x) }, // transversed
+            8 to Triple(uh, uw) { x, y -> u(y, uh - 1 - x) }, // turned a quarter right
+        )
+        for ((exif, s) in stored) {
+            val (sw, sh, at) = s
+            val pixels = IntArray(sw * sh) { at(it % sw, it / sw) }
+            val (out, w, h) = PhotoEffects.apply(pixels, sw, sh, PhotoEffects.Upright.of(exif))
+            assertEquals("EXIF $exif width", uw, w)
+            assertEquals("EXIF $exif height", uh, h)
+            assertArrayEquals("EXIF $exif pixels", upright, out)
+        }
+    }
+
+    @Test
     fun `the average color is the mean of each channel`() {
         assertEquals(0xFF7F7F7F.toInt(), PhotoEffects.mean(intArrayOf(white, black)))
     }

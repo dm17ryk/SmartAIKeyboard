@@ -80,6 +80,52 @@ object PhotoEffects {
         return s
     }
 
+    /**
+     * How a picture stored with an EXIF orientation is made upright: turned clockwise by [degrees],
+     * then mirrored left to right if [mirror]. Below Android 9 the decoder leaves this to us.
+     */
+    data class Upright(val degrees: Int, val mirror: Boolean) {
+        /** The upright picture is as tall as the stored one is wide. */
+        val swapsSides: Boolean get() = degrees % 180 != 0
+
+        companion object {
+            val NONE = Upright(0, false)
+
+            /** For EXIF orientation values 1 to 8; anything else is taken as already upright. */
+            fun of(exif: Int): Upright = when (exif) {
+                2 -> Upright(0, true) // flipped left to right
+                3 -> Upright(180, false)
+                4 -> Upright(180, true) // flipped top to bottom
+                5 -> Upright(90, true) // transposed
+                6 -> Upright(90, false)
+                7 -> Upright(270, true) // transversed
+                8 -> Upright(270, false)
+                else -> NONE
+            }
+        }
+    }
+
+    /**
+     * [pixels] of a [w] x [h] picture made [upright], the way [BackdropPhoto] does it with a Matrix
+     * (turn, then mirror). Returns the new pixels and size; for tests.
+     */
+    internal fun apply(pixels: IntArray, w: Int, h: Int, upright: Upright): Triple<IntArray, Int, Int> {
+        val nw = if (upright.swapsSides) h else w
+        val nh = if (upright.swapsSides) w else h
+        val out = IntArray(pixels.size)
+        for (y in 0 until h) for (x in 0 until w) {
+            var (tx, ty) = when (upright.degrees) {
+                90 -> (h - 1 - y) to x
+                180 -> (w - 1 - x) to (h - 1 - y)
+                270 -> y to (w - 1 - x)
+                else -> x to y
+            }
+            if (upright.mirror) tx = nw - 1 - tx
+            out[ty * nw + tx] = pixels[y * w + x]
+        }
+        return Triple(out, nw, nh)
+    }
+
     /** The average color, opaque. */
     fun mean(pixels: IntArray): Int = BackdropKeys.Range.of(pixels).mean
 

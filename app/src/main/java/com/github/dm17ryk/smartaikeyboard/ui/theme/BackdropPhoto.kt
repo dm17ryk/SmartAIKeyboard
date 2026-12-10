@@ -100,15 +100,16 @@ object BackdropPhoto {
         if (!opened || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val opts = BitmapFactory.Options().apply { inSampleSize = PhotoEffects.sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }
         val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-        val degrees = resolver.openInputStream(uri)?.use {
-            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
-            }
-        } ?: 0f
-        if (degrees == 0f) return raw
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
+        val exif = resolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+        // The saved copy has no EXIF: turn (and mirror) it upright now, or it stays wrong for good.
+        val upright = PhotoEffects.Upright.of(exif)
+        if (upright == PhotoEffects.Upright.NONE) return raw
+        val m = Matrix().apply {
+            postRotate(upright.degrees.toFloat())
+            if (upright.mirror) postScale(-1f, 1f)
+        }
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
     }
 }
