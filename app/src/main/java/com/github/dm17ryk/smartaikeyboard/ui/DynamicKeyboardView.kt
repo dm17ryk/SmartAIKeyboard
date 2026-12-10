@@ -29,6 +29,7 @@ import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.sound.KeySound
 import com.github.dm17ryk.smartaikeyboard.sound.KeySoundPlayer
 import com.github.dm17ryk.smartaikeyboard.sound.SoundRules
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Backlight
 import com.github.dm17ryk.smartaikeyboard.ui.theme.CaseDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
@@ -36,6 +37,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
+import com.github.dm17ryk.smartaikeyboard.ui.theme.functionLegend
+import com.github.dm17ryk.smartaikeyboard.ui.theme.hintLegend
+import com.github.dm17ryk.smartaikeyboard.ui.theme.letterLegend
 import java.util.Locale
 
 class DynamicKeyboardView(
@@ -118,6 +122,14 @@ class DynamicKeyboardView(
 
     /** Resumes the light animation when the keyboard is shown again. */
     fun resumeLights() = lights.start()
+
+    /** A soft glow around a letter [legend] on [palette] when the backlight is up (#161). */
+    private fun glow(tv: TextView, palette: KeyPalette, legend: Int) {
+        val pct = style.lighting.backlightPct
+        val color = Backlight.glow(palette.top, legend, pct)
+        // No glow clears one left from an earlier style, so the legend always matches the current one.
+        if (color != 0) tv.setShadowLayer(Backlight.glowRadiusDp(pct) * density, 0f, 0f, color) else tv.setShadowLayer(0f, 0f, 0f, 0)
+    }
 
     private fun legendSp(base: Float) = base * style.legendPct / 100f
 
@@ -376,6 +388,7 @@ class DynamicKeyboardView(
         haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f
+        lights.backlightPct = style.lighting.backlightPct
         popup.setColors(style.theme.popup, style.theme.popupText)
     }
 
@@ -494,16 +507,19 @@ class DynamicKeyboardView(
         val cap = keycap(palette, lit = false)
         val buttonBg = View(context).apply { background = cap }
         val cell = FrameLayout(context)
+        val legend = style.letterLegend(palette)
+        val hint = style.hintLegend(palette, style.theme.hintFor(palette))
         val tvMain = TextView(context).apply {
-            setTextColor(palette.legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
+            setTextColor(legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
             typeface = legendFont(); text = k.label; gravity = Gravity.CENTER
             includeFontPadding = false
+            glow(this, palette, legend)
         }
         // A round typewriter cap has no free corner: like the real ones, it carries the letter only.
         val corners = !style.shape.rimmed
         val tvAlt = altHint?.takeIf { style.showHints && corners }?.let {
             TextView(context).apply {
-                setTextColor(style.theme.hintFor(palette)); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(10f))
+                setTextColor(hint); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(10f))
                 typeface = legendFont(); text = it
                 includeFontPadding = false
             }
@@ -513,9 +529,10 @@ class DynamicKeyboardView(
             ImageView(context).apply {
                 setImageResource(res)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                imageTintList = ColorStateList.valueOf(style.theme.hintFor(palette))
+                imageTintList = ColorStateList.valueOf(hint)
             }
         } ?: tvAlt
+        // The theme's own legend: the animator lights it and applies the backlight last (#161).
         lights.register(cap, palette, tvMain)
         // Labels sit on the top surface of the keycap and sink with it.
         // The corner already sits on the resting face, so it moves only by the press travel.
@@ -697,7 +714,13 @@ class DynamicKeyboardView(
         spaceBar = null
         spaceBar = SpaceBarView(context).also {
             it.setLanguageName(langLabel)
-            it.applyKeycap(keycap(style.theme.letter, isSpaceBar = true, sound = KeySound.SPACE), style.theme.letter.legend, style.theme.hint, legendSp(14f))
+            val letter = style.theme.letter
+            it.applyKeycap(
+                keycap(letter, isSpaceBar = true, sound = KeySound.SPACE),
+                style.letterLegend(letter),
+                style.hintLegend(letter, style.theme.hint),
+                legendSp(14f),
+            )
         }
 
         val controller = SpaceSwipeController(
@@ -853,7 +876,7 @@ class DynamicKeyboardView(
         background = keycap(palette, sound = sound)
         // The key sounds come from the keycap (#20): no extra system click when a click is performed.
         isSoundEffectsEnabled = false
-        imageTintList = ColorStateList.valueOf(palette.legend)
+        imageTintList = ColorStateList.valueOf(style.functionLegend(palette))
         setPadding(dp(6), dp(6), dp(6), dp(6))
         setImageResource(R.drawable.ic_key_shift)
     }
@@ -871,7 +894,7 @@ class DynamicKeyboardView(
     /** A function key with a text label (mode switches such as "123"). */
     private fun textFunctionButton(label: String): Button = Button(context).apply {
         text = label
-        setTextColor(style.theme.function.legend)
+        setTextColor(style.functionLegend(style.theme.function))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(14f))
         typeface = legendFont()
         isAllCaps = false
