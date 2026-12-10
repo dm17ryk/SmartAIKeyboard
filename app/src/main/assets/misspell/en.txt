@@ -11,7 +11,7 @@
 # - thankyou: "thank-you" (a thank-you note) is a word; taking "thankyou" out would let the
 #   dictionary prefer "thank-you" to "thank you";
 # - real words that are also a common mistake for another word: wether, therefor, calender,
-#   lightening, defiantly, sargent;
+#   lightening, defiantly, sargent, incase (a variant of the verb "encase", next to "in case");
 # - spellings whose right form depends on the writer: realise, judgement, jewelery, allright;
 # - contractions typed without the apostrophe (dont, youre, im): the dictionary has no
 #   apostrophe forms to put in.
@@ -23,7 +23,6 @@ aswell	as well
 atleast	at least
 eachother	each other
 everytime	every time
-incase	in case
 infact	in fact
 ofcourse	of course
 
