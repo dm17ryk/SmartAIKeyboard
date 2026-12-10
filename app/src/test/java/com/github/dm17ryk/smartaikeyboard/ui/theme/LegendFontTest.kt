@@ -77,7 +77,8 @@ class LegendFontTest {
     fun `every letter of the shipped layouts is in a script every font covers`() {
         val dir = listOf("src/main/res/xml", "app/src/main/res/xml").map(::File).firstOrNull { it.isDirectory }
         assertNotNull("res/xml not found from ${File(".").absolutePath}", dir)
-        val label = Regex("""\bl="([^"]*)"""")
+        // A key's label attribute: l="...".
+        val label = Regex("\\bl=\"([^\"]*)\"")
         // listFiles gives null when the folder cannot be read: that counts as no layouts.
         val layouts = dir?.listFiles { f -> f.name.startsWith("layout_") }.orEmpty().toList()
         assertTrue("expected at least 3 layout_*.xml in ${dir?.absolutePath}, found ${layouts.size}", layouts.size >= 3)

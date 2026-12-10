@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.MainThread
 import androidx.core.provider.FontRequest
 import androidx.core.provider.FontsContractCompat
 import com.github.dm17ryk.smartaikeyboard.R
@@ -32,7 +33,8 @@ object FontDownloads {
     fun providerPresent(context: Context): Boolean =
         context.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName == PROVIDER_PACKAGE
 
-    fun isDownloading(font: LegendFont): Boolean = font in running
+    @MainThread
+    fun isDownloading(font: LegendFont): Boolean = onMain { font in running }
 
     /** Whether any weight of [font] is on the phone, so it can be shown even without the provider. */
     fun anyOnPhone(context: Context, font: LegendFont): Boolean =
@@ -48,16 +50,23 @@ object FontDownloads {
      * - otherwise when this download ends.
      * [onDone] is held until then, so it must not hold a screen: reach one through a weak reference.
      */
-    fun download(context: Context, font: LegendFont, needed: LegendWeight, onDone: (Boolean) -> Unit) {
+    @MainThread
+    fun download(context: Context, font: LegendFont, needed: LegendWeight, onDone: (Boolean) -> Unit): Unit = onMain {
         val app = context.applicationContext
         val done = { onDone(LegendTypefaces.isOnPhone(app, font, needed)) }
-        if (!font.downloadable) { main.post(done); return }
-        running[font]?.let { it += done; return }
+        if (!font.downloadable) { main.post(done); return@onMain }
+        running[font]?.let { it += done; return@onMain }
         running[font] = mutableListOf(done)
         worker.execute {
             font.weights.forEach { fetch(app, font, it) }
             main.post { running.remove(font)?.forEach { it() } }
         }
+    }
+
+    /** Runs [block] after making sure this is the main thread: [running] has no lock of its own. */
+    private inline fun <T> onMain(block: () -> T): T {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "FontDownloads is main thread only" }
+        return block()
     }
 
     /** One weight: asks the provider for the file and copies it next to the others. */
@@ -72,7 +81,7 @@ object FontDownloads {
             val fonts: Array<FontsContractCompat.FontInfo>? = result.fonts
             val info = fonts?.firstOrNull { it.resultCode == FontsContractCompat.Columns.RESULT_CODE_OK }
             if (result.statusCode != FontsContractCompat.FontFamilyResult.STATUS_OK || info == null) {
-                DebugLog.event("font_download_failed", "font" to font.name, "status" to result.statusCode)
+                DebugLog.event("font_download_failed", "font" to font.name, "weight" to weight.value, "status" to result.statusCode)
                 return false
             }
             target.parentFile?.mkdirs()
@@ -82,7 +91,7 @@ object FontDownloads {
             // Renamed only when whole, so the keyboard never reads a half-written file.
             copied > 0 && part.renameTo(target)
         } catch (e: Exception) {
-            DebugLog.event("font_download_failed", "font" to font.name, "error" to e.javaClass.simpleName)
+            DebugLog.event("font_download_failed", "font" to font.name, "weight" to weight.value, "error" to e.javaClass.simpleName)
             false
         } finally {
             // Gone after a rename; a failed or broken copy leaves nothing behind.
