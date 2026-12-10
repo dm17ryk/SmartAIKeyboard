@@ -47,7 +47,7 @@ class OneHandedTest {
         val split = OneHanded.split(OneHandedMode.OFF, 1080, 3f)
         assertEquals(1080, split.keysPx)
         assertEquals(0, split.stripPx)
-        assertEquals(1f, split.keysScale, 0f)
+        assertEquals("off rates letters against the whole screen, as before", 0, split.keysWidthPx)
         assertEquals(1f, split.bottomKeyScale, 0f)
     }
 
@@ -57,7 +57,7 @@ class OneHandedTest {
         val right = OneHanded.split(OneHandedMode.RIGHT, 1080, 3f)
         assertEquals(864, right.keysPx)
         assertEquals(216, right.stripPx)
-        assertEquals(0.8f, right.keysScale, 0.001f)
+        assertEquals("letters are rated against the keys' own share", right.keysPx, right.keysWidthPx)
         assertEquals(0.8f, right.bottomKeyScale, 0.001f)
         assertTrue("keys on the right put the strip first", right.stripFirst)
 

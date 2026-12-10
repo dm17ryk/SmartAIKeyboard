@@ -81,10 +81,12 @@ class OneHandedController(private val context: Context, private val keys: Dynami
         val row = row ?: return
         val body = body ?: return
         val strip = strip ?: return
+        // The IME window spans the display's width (also in split screen), so the row is the screen
+        // less its padding. The strip shares the row by weight, so the layout follows its real width.
         val metrics = context.resources.displayMetrics
         val width = metrics.widthPixels - row.paddingLeft - row.paddingRight
         val split = OneHanded.split(mode, width, metrics.density)
-        keys.keysScale = split.keysScale
+        keys.keysWidthPx = split.keysWidthPx
         keys.bottomKeyScale = split.bottomKeyScale
         strip.place(row, body, split)
     }

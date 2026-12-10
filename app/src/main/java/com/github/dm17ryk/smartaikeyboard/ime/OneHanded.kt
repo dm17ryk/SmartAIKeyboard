@@ -66,20 +66,24 @@ object OneHanded {
      * @property keysPx the width of the keys (and the toolbar and panels above and in place of them).
      * @property stripPx the width of the side strip with the buttons; 0 when the mode is off.
      * @property stripFirst true when the strip is on the left, that is, the keys dock to the right.
-     * @property keysScale [keysPx] as a share of [widthPx]; 1 when off.
      * @property bottomKeyScale how much the fixed-width bottom-row keys shrink; 1 when off.
      */
     data class Split(
         val keysPx: Int,
         val stripPx: Int,
         val stripFirst: Boolean,
-        val keysScale: Float,
         val bottomKeyScale: Float,
-    )
+    ) {
+        /**
+         * The row the keyboard view rates its letters against (gaps, vibration): the same [keysPx]
+         * the strip leaves the keys when one-handed, 0 (the whole screen, as without the mode) when off.
+         */
+        val keysWidthPx: Int get() = if (stripPx > 0) keysPx else 0
+    }
 
     /** Shares [widthPx] (a screen [density] px per dp) between the keys and the side strip. */
     fun split(mode: OneHandedMode, widthPx: Int, density: Float): Split {
-        if (mode == OneHandedMode.OFF || widthPx <= 0) return Split(widthPx.coerceAtLeast(0), 0, false, 1f, 1f)
+        if (mode == OneHandedMode.OFF || widthPx <= 0) return Split(widthPx.coerceAtLeast(0), 0, false, 1f)
         val minStrip = (MIN_STRIP_DP * density).roundToInt()
         val maxKeys = (MAX_KEYS_DP * density).roundToInt()
         // The strip never takes more than half: the keys stay the bigger part on any screen.
@@ -91,7 +95,6 @@ object OneHanded {
             keysPx = keys,
             stripPx = strip,
             stripFirst = mode == OneHandedMode.RIGHT,
-            keysScale = keys.toFloat() / widthPx,
             bottomKeyScale = (keysDp / PHONE_WIDTH_DP).coerceAtMost(1f),
         )
     }

@@ -34,6 +34,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class DynamicKeyboardView(
     private val context: Context,
@@ -87,16 +88,18 @@ class DynamicKeyboardView(
     var bottomInsetPx: Int = 0
 
     /**
-     * One-handed mode (#30): the share of the screen width the keys get (1 = all of it). Gaps and
-     * vibration are rated against a letter of this narrower row; takes effect on the next build.
+     * One-handed mode (#30): the width in px the keys get, the same share the side strip leaves them
+     * ([com.github.dm17ryk.smartaikeyboard.ime.OneHanded.Split.keysWidthPx]); 0 = the whole screen width.
+     * Gaps and vibration are rated against a letter of this narrower row; takes effect on the next build.
      */
-    var keysScale: Float = 1f
+    var keysWidthPx: Int = 0
 
     /** One-handed mode (#30): how much the fixed-width bottom-row keys shrink (1 = not at all). */
     var bottomKeyScale: Float = 1f
 
     /** The width of one letter's cell in a full row of keys. */
-    private fun letterCellPx(): Int = (context.resources.displayMetrics.widthPixels * keysScale).toInt() / LETTERS_PER_ROW
+    private fun letterCellPx(): Int =
+        (keysWidthPx.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels) / LETTERS_PER_ROW
 
     /** The case frame thickness in px for the current style. */
     fun caseFramePx(): Int = dp(style.case.frameDp)
@@ -806,7 +809,7 @@ class DynamicKeyboardView(
      * and by [bottomKeyScale] in one-handed mode, so the space bar keeps its share of a narrower row.
      */
     private fun bottomKeyWidth(fixedDp: Int): Int =
-        ((dp(context, fixedDp) * bottomKeyScale).toInt() - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
+        ((dp(context, fixedDp) * bottomKeyScale).roundToInt() - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
