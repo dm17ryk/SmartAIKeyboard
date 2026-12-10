@@ -1301,7 +1301,7 @@ class LlmKeyboardService : InputMethodService() {
      * Paste and Select all are the editor's own commands; the rest are keys (see [EditKeys]).
      */
     private fun editAction(action: EditAction) {
-        val ic = currentInputConnection ?: return
+        val ic = connection ?: return // marks the tracked cursor stale (#188)
         ic.finishComposingText()
         session.reset()
         lastSpaceAt = 0L
