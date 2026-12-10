@@ -11,6 +11,13 @@ Name and logo
 Apache License does not grant permission to use them (see section 6 of the
 license). A fork or a modified build must use its own name and icon.
 
+Key sounds
+----------
+Every key sound except the phone's own click is made at run time by the code
+in app/src/main/java/com/github/dm17ryk/smartaikeyboard/sound. That code is
+their source, under the Apache License 2.0 like the rest of the code. No
+recordings or third-party sounds are used.
+
 Third-party material shipped in the app
 ---------------------------------------
 Word frequency lists (app/src/main/assets/dict/{en,ru,he}.txt)

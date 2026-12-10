@@ -40,6 +40,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Long-press grids with accents and symbols, the same layout in every language.
 - An emoji panel with recent emoji, and a toolbar above the keys.
 - One-handed mode: narrower keys at the left or right edge, from the tools panel or Settings.
+- A clipboard history: copied texts as cards to paste with a tap, pin the ones to keep, and Clear the rest. Unpinned copies go after 15 minutes, 1 hour or 6 hours.
 - Vibration you can tune, with an optional second tick on release, like a mechanical switch.
 
 **Look**
@@ -63,7 +64,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 More detail is on the wiki page [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
 
 ## Privacy
-There is no account, no analytics and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. Learned words and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
+There is no account, no analytics and no ads. What the keyboard learns is kept in the app's private storage, and **Forget everything learned** erases it. The clipboard history is kept there too and is read only while the keyboard is on screen; copies marked as sensitive, such as passwords from a password manager, are never kept, and turning the history off erases it. Learned words, the clipboard history and debug data are also left out of Android's device backup and phone-to-phone transfer (backups made by builds before this change may still hold them until the next backup replaces them).
 The only network use is the opt-in **Debug mode** for testers, which is off by default. With a tester's GitHub token saved, it uploads typing logs, including keys, where on each key it was touched and for how long, and field text. The check for dev builds runs whenever a token is saved, even with Debug mode off; delete the token to stop all network use.
 See [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy).
 
