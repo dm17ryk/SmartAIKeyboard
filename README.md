@@ -39,6 +39,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 **Keys**
 - Long-press grids with accents and symbols, the same layout in every language.
 - An emoji panel with recent emoji, and a toolbar above the keys.
+- One-handed mode: narrower keys at the left or right edge, from the tools panel or Settings.
 - A clipboard history: copied texts as cards to paste with a tap, pin the ones to keep, and Clear the rest. Unpinned copies go after 15 minutes, 1 hour or 6 hours.
 - Vibration you can tune, with an optional second tick on release, like a mechanical switch.
 

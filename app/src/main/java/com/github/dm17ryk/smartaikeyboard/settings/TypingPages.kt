@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
@@ -53,9 +54,19 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Hold space and slide to move the cursor", style.spaceCursor) { host.update(host.style.copy(spaceCursor = it)) })
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
         addStartLanguage(ctx)
+        addOneHanded(ctx)
         addClipboard(ctx)
     }
     return PageContent(root)
+}
+
+/** One-handed mode (#30): off, or the keys docked to the left or right. */
+private fun LinearLayout.addOneHanded(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val modes = OneHandedMode.entries
+    addView(ctx.section("One-handed mode"))
+    addView(ctx.choiceRow(modes.map { it.title }, modes.indexOf(prefs.oneHanded)) { i -> prefs.oneHanded = modes[i] })
+    addView(ctx.note("Narrower keys at one side of the screen, for typing with one thumb. The buttons beside them move the keys to the other side or back to full width. Also in the tools panel."))
 }
 
 /** The clipboard history (#22): on or off, and how long unpinned copies stay. */
