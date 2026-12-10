@@ -175,14 +175,15 @@ object KeyLights {
 
     /**
      * The corner symbol of a key drawn with [palette] whose theme hint is [hint], under the reflections in
-     * [shine] at [offset] (see [Reflections.under]; [sides] is the corner): kept readable on the face as drawn
-     * there, darker when [down], with the backlight at [backlightPct] applied as [backlitLegend] does it, so a
-     * reflection cannot undo a dimmed hint. With nothing reflected there it is the hint the key is built with.
+     * [shine] at [offset], each reaching the symbol with its [share] of the edge's strength (see
+     * [Reflections.under]): kept readable on the face as drawn there, darker when [down], with the backlight at
+     * [backlightPct] applied as [backlitLegend] does it, so a reflection cannot undo a dimmed hint. With nothing
+     * reflected there it is the hint the key is built with.
      */
-    fun reflectedHint(palette: KeyPalette, hint: Int, backlightPct: Int, down: Boolean, shine: IntArray, offset: Int, sides: Int): Int {
+    fun reflectedHint(palette: KeyPalette, hint: Int, backlightPct: Int, down: Boolean, shine: IntArray, offset: Int, share: FloatArray): Int {
         val built = Backlight.legend(palette.top, hint, backlightPct)
         val top = if (down) ThemeColors.mix(palette.top, palette.side, PRESS_DARKEN) else palette.top
-        val face = Reflections.under(top, shine, offset, sides)
+        val face = Reflections.under(top, shine, offset, share)
         if (face == top) return built
         return if (backlightPct >= Backlight.NEUTRAL) {
             ThemeColors.legendOn(face, built)

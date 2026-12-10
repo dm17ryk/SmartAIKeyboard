@@ -33,8 +33,9 @@ class KeyLightAnimator {
         val palette: KeyPalette,
         val glow: Int,
         val function: Boolean,
-        /** The theme's corner-symbol color (before the backlight) and who sets it; see [register]. */
+        /** The theme's corner-symbol color (before the backlight), how much of each wash reaches it, and who sets it; see [register]. */
         val hint: Int,
+        val hintShare: FloatArray,
         val onHint: ((Int) -> Unit)?,
     ) {
         /** Center as a share of the keyboard, for the effects; -1 until laid out. */
@@ -121,8 +122,10 @@ class KeyLightAnimator {
     /**
      * Adds a key. [palette] holds the theme's own legend; [onLegend], if given, gets the legend color whenever
      * the light changes it (a label's text color, an icon's tint). A [function] key's legend keeps the
-     * function-legend strength. [onHint], if given, does the same for the symbol in the key's top right corner,
-     * whose theme color is [hint]: it follows the reflections there, where they are strongest.
+     * function-legend strength. [onHint], if given, does the same for the key's corner symbol, whose theme
+     * color is [hint], against the reflections that reach it: [hintShare] holds, per side (left, top, right,
+     * bottom), the share of that side's wash at the symbol ([KeycapDrawable.washShares]); the caller keeps it
+     * up to date as the symbol is laid out, and all zero means no reflection reaches it.
      */
     fun register(
         cap: KeycapDrawable,
@@ -130,10 +133,11 @@ class KeyLightAnimator {
         function: Boolean = false,
         onLegend: ((Int) -> Unit)? = null,
         hint: Int = 0,
+        hintShare: FloatArray = FloatArray(4),
         onHint: ((Int) -> Unit)? = null,
     ) {
         val glow = if (palette == accent) Reflections.surfaceGlow(palette.top) else 0
-        val lit = Lit(cap, onLegend, palette, glow, function, hint, onHint)
+        val lit = Lit(cap, onLegend, palette, glow, function, hint, hintShare, onHint)
         lit.legend = legendOf(lit, 0)
         lit.hintShown = builtHint(lit)
         if (glow != 0) hasGlow = true
@@ -236,8 +240,8 @@ class KeyLightAnimator {
                 val k = keys[i]
                 k.cap.setReflection(shine, 4 * i)
                 k.onHint?.let { set ->
-                    // The wash is strongest at the edges, where the corner symbol sits: keep it readable there.
-                    val c = KeyLights.reflectedHint(k.palette, k.hint, lighting.backlightPct, k.down, shine, 4 * i, Reflections.TOP_END)
+                    // The wash is strongest at the edges, near the corner symbol: keep it readable where it sits.
+                    val c = KeyLights.reflectedHint(k.palette, k.hint, lighting.backlightPct, k.down, shine, 4 * i, k.hintShare)
                     if (c != k.hintShown) { k.hintShown = c; set(c) }
                 }
             }

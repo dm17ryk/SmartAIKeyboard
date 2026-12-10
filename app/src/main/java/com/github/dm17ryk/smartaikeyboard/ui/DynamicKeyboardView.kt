@@ -576,13 +576,14 @@ class DynamicKeyboardView(
             }
         } ?: tvAlt
         // The theme's own legend: the animator lights it and applies the backlight last (#161). The corner
-        // symbol follows the reflections washing over the corner, so it stays readable too.
+        // symbol follows the reflections as much of them as reaches where it sits, so it stays readable too.
         val onHint: ((Int) -> Unit)? = when (corner) {
             is TextView -> corner::setTextColor
             is ImageView -> { c -> corner.imageTintList = ColorStateList.valueOf(c) }
             else -> null
         }
-        lights.register(cap, palette, onLegend = { tvMain.setTextColor(it) }, hint = themeHint, onHint = onHint)
+        val hintShare = FloatArray(4)
+        lights.register(cap, palette, onLegend = { tvMain.setTextColor(it) }, hint = themeHint, hintShare = hintShare, onHint = onHint)
         // Labels sit on the top surface of the keycap and sink with it.
         // The corner already sits on the resting face, so it moves only by the press travel.
         cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy - cap.restingFaceOffset() }
@@ -595,6 +596,10 @@ class DynamicKeyboardView(
             // Keep it on the face of the keycap, whatever the key's shape and width.
             cell.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
                 if (r - l != or - ol || b - t != ob - ot) placeInCorner(view, cap, r - l, b - t)
+            }
+            // Where it ends up (in the corner, or top centre on round keys) sets how much of each wash reaches it.
+            view.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                if (cell.width > 0) cap.washShares(cell.width, cell.height, l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), hintShare)
             }
         }
 

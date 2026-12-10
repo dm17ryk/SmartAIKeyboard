@@ -426,14 +426,26 @@ class KeycapDrawable(
             val c = reflected[s]
             if (c ushr 24 == 0) continue
             // Across a wide key (the space bar) the wash keeps to about a key's height from the edge.
-            val reach = if (s == Reflections.LEFT || s == Reflections.RIGHT) {
-                min(face.width() * WASH_REACH, face.height() * WASH_ACROSS)
-            } else {
-                face.height() * WASH_REACH
-            }
-            drawRamp(canvas, shader, s, reach, c, r)
+            drawRamp(canvas, shader, s, Reflections.washReach(s, face.width(), face.height()), c, r)
         }
     }
+
+    /**
+     * How much of each side's wash (left, top, right, bottom) reaches a symbol in the box [l], [t], [r], [b] on
+     * this key at rest, [w] x [h] px, as a share of the wash at the face's edge, as [drawReflections] draws it
+     * (see [Reflections.shares]). Written to [out].
+     */
+    fun washShares(w: Int, h: Int, l: Float, t: Float, r: Float, b: Float, out: FloatArray) {
+        val bd = bounds
+        val saved = android.graphics.Rect(bd)
+        bd.set(0, 0, w, h) // a drawable gets its bounds only when drawn: measure the face for this size
+        restingFace(washFace, keepToCurve = false)
+        bd.set(saved)
+        val f = washFace
+        Reflections.shares(f.left, f.top, f.right, f.bottom, l, t, r, b, out)
+    }
+
+    private val washFace = RectF()
 
     /** A mechanical keycap's wall facing [side] (the current [wallShape]) in that side's reflected color. */
     private fun tintWall(canvas: Canvas, side: Int) {
@@ -675,16 +687,12 @@ class KeycapDrawable(
         /** How far the light around a rimmed key reaches, in cap radii from its center. */
         const val HALO_REACH = 1.45f
         const val SQRT_HALF = 0.70710677f
-        /** How far a reflection washes into the face, as a share of the face across it. */
-        const val WASH_REACH = 0.6f
-        /** On a wide key, how far a side reflection reaches, in face heights. */
-        const val WASH_ACROSS = 0.9f
         /** Walls and the skirt face the neighbour: they take this share of its reflection (more than the face's edge). */
         const val WALL_SHARE = 0.9f
         const val RAMP_PX = 64
 
-        /** Reflection profile: strong at the edge, gone well before the middle. */
-        val WASH_RAMP: Bitmap by lazy { ramp { t -> (1f - t) * (1f - t) } }
+        /** Reflection profile ([Reflections.wash]), which the corner symbols' colors count on. */
+        val WASH_RAMP: Bitmap by lazy { ramp(Reflections::wash) }
         /** Key light profile ([KeyLights.glow]), which the legend colors count on. */
         val GLOW_RAMP: Bitmap by lazy { ramp(KeyLights::glow) }
 

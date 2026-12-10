@@ -124,21 +124,49 @@ object Reflections {
         }
     }
 
-    /** The corner a key's symbol sits in, top right (the keyboard is laid out left to right), as a mask for [under]. */
-    const val TOP_END = (1 shl TOP) or (1 shl RIGHT)
+    /** How far a wash reaches into a key's face, as a share of the face across it. */
+    const val WASH_REACH = 0.6f
+    /** On a wide key, how far a side wash reaches, in face heights. */
+    const val WASH_ACROSS = 0.9f
+
+    /** How far the wash from [side] reaches into a face [faceW] x [faceH] px, as the keycap draws it. */
+    fun washReach(side: Int, faceW: Float, faceH: Float): Float =
+        if (side == LEFT || side == RIGHT) min(faceW * WASH_REACH, faceH * WASH_ACROSS) else faceH * WASH_REACH
+
+    /** The wash profile: its share of the edge's strength at [t] (0 at the edge, 1 at its reach); strong at the edge, gone well before the middle. */
+    fun wash(t: Float): Float {
+        val u = 1f - t.coerceIn(0f, 1f)
+        return u * u
+    }
 
     /**
-     * [face] with the washes of the [sides] (a mask of `1 shl side`) from [shine] at [offset] laid over it at
-     * their strength at the edge, in the order the keycap draws them: the face by those edges, where a corner
-     * symbol sits. [face] itself when none of them is lit.
+     * How much of each side's wash reaches a symbol in the box [l], [t], [r], [b] on a face [fl], [ft], [fr],
+     * [fb] (px), as a share of the wash at that edge: [wash] at the box's centre, the middle of the symbol the
+     * eye reads. Written to [out] (left, top, right, bottom).
      */
-    fun under(face: Int, shine: IntArray, offset: Int, sides: Int): Int {
+    fun shares(fl: Float, ft: Float, fr: Float, fb: Float, l: Float, t: Float, r: Float, b: Float, out: FloatArray) {
+        val fw = fr - fl
+        val fh = fb - ft
+        if (fw <= 0f || fh <= 0f) { out.fill(0f, 0, 4); return }
+        val cx = (l + r) / 2f
+        val cy = (t + b) / 2f
+        out[LEFT] = wash((cx - fl) / washReach(LEFT, fw, fh))
+        out[TOP] = wash((cy - ft) / washReach(TOP, fw, fh))
+        out[RIGHT] = wash((fr - cx) / washReach(RIGHT, fw, fh))
+        out[BOTTOM] = wash((fb - cy) / washReach(BOTTOM, fw, fh))
+    }
+
+    /**
+     * [face] with the four washes from [shine] at [offset] laid over it, each at [share] of its strength at the
+     * edge (see [wash]), in the order the keycap draws them: the face where a symbol sits. [face] itself when
+     * nothing reaches it.
+     */
+    fun under(face: Int, shine: IntArray, offset: Int, share: FloatArray): Int {
         var c = face
         for (s in 0..3) {
-            if (sides and (1 shl s) == 0) continue
             val wash = shine[offset + s]
-            val a = wash ushr 24
-            if (a != 0) c = ThemeColors.mix(c, wash, a / 255f)
+            val a = (wash ushr 24) / 255f * share[s]
+            if (a > 0f) c = ThemeColors.mix(c, wash, a)
         }
         return c
     }

@@ -86,34 +86,80 @@ class LightingTest {
         assertEquals(0x2060FF, blue and 0x00FFFFFF)
     }
 
+    /**
+     * A letter face 100 x 124 px (about 36 x 45 dp) with a 10 sp corner symbol (a box 16 x 36 px) 12 px below
+     * its top and 14 px in from its right, as the keyboard places it.
+     */
+    private fun cornerShares(): FloatArray = FloatArray(4).also { Reflections.shares(0f, 0f, 100f, 124f, 70f, 12f, 86f, 48f, it) }
+
+    /** [top] with [wash] (ARGB, alpha = strength at the edge) laid over it as drawn [share] of the way in, top then right. */
+    private fun drawnFace(top: Int, wash: Int, share: FloatArray): Int {
+        val a = (wash ushr 24) / 255f
+        val afterTop = ThemeColors.mix(top, wash, a * share[Reflections.TOP])
+        return ThemeColors.mix(afterTop, wash, a * share[Reflections.RIGHT])
+    }
+
+    @Test
+    fun `the wash reaching a symbol fades with its distance from each edge, as drawn`() {
+        // The profile the keycap draws: full at the edge, gone at its reach.
+        assertEquals(1f, Reflections.wash(0f), 0f)
+        assertEquals(0.25f, Reflections.wash(0.5f), 1e-6f)
+        assertEquals(0f, Reflections.wash(1f), 0f)
+        val corner = cornerShares()
+        // The symbol's middle is 30 of 74.4 px of reach from the top and 22 of 60 px from the right: well under
+        // the edge's strength. The left and bottom washes do not reach it.
+        assertEquals((1f - 30f / 74.4f).let { it * it }, corner[Reflections.TOP], 1e-5f)
+        assertEquals((1f - 22f / 60f).let { it * it }, corner[Reflections.RIGHT], 1e-5f)
+        assertTrue(corner[Reflections.TOP] < 0.5f && corner[Reflections.RIGHT] < 0.5f)
+        assertEquals(0f, corner[Reflections.LEFT], 0f)
+        assertEquals(0f, corner[Reflections.BOTTOM], 0f)
+        // On round keys the symbol sits top centre, out of reach of the side washes.
+        val onTop = FloatArray(4).also { Reflections.shares(0f, 0f, 100f, 124f, 42f, 12f, 58f, 48f, it) }
+        assertTrue(onTop[Reflections.TOP] > 0.3f)
+        assertTrue(onTop[Reflections.RIGHT] < 0.05f && onTop[Reflections.LEFT] < 0.05f)
+        // Washes are laid over the face at their share.
+        val shine = intArrayOf(0, 0x80FFFFFF.toInt(), 0, 0)
+        val half = floatArrayOf(0f, 0.5f, 0f, 0f)
+        assertEquals(ThemeColors.mix(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0x80 / 255f * 0.5f), Reflections.under(0xFF000000.toInt(), shine, 0, half))
+    }
+
     @Test
     fun `corner symbols stay readable under a bright reflection and keep a dimmed backlight`() {
-        val shine = IntArray(4)
-        // A bright reflection washes the top and right edges, where the corner symbol sits.
-        shine[Reflections.TOP] = 0xCCFFFF66.toInt()
-        shine[Reflections.RIGHT] = 0xCCFFFF66.toInt()
-        val corner = Reflections.TOP_END
+        val wash = 0xCCFFFF66.toInt() // a bright yellow reflection at full strength
+        val shine = IntArray(4).also { it[Reflections.TOP] = wash; it[Reflections.RIGHT] = wash }
+        val share = cornerShares()
         for (t in Themes.ALL) {
             val p = t.letter
             val hint = t.hintFor(p)
             // Nothing reflected: the hint the key is built with, at any backlight.
             for (pct in listOf(0, 50, 100)) {
-                assertEquals(Backlight.legend(p.top, hint, pct), KeyLights.reflectedHint(p, hint, pct, false, IntArray(4), 0, corner))
+                assertEquals(Backlight.legend(p.top, hint, pct), KeyLights.reflectedHint(p, hint, pct, false, IntArray(4), 0, share))
             }
             for (down in listOf(false, true)) {
                 val top = if (down) ThemeColors.mix(p.top, p.side, KeyLights.PRESS_DARKEN) else p.top
-                val face = Reflections.under(top, shine, 0, corner)
-                val shown = KeyLights.reflectedHint(p, hint, 50, down, shine, 0, corner)
+                val face = drawnFace(top, wash, share)
+                val shown = KeyLights.reflectedHint(p, hint, 50, down, shine, 0, share)
                 val contrast = ThemeColors.contrast(shown, face)
                 assertTrue("${t.id} down=$down contrast $contrast", contrast >= 4.5)
                 // A switched-off backlight stays off: a reflection cannot make the hint readable again.
-                val dim = ThemeColors.contrast(KeyLights.reflectedHint(p, hint, 0, down, shine, 0, corner), face)
+                val dim = ThemeColors.contrast(KeyLights.reflectedHint(p, hint, 0, down, shine, 0, share), face)
                 assertTrue("${t.id} down=$down dim contrast $dim", dim < 1.6)
             }
         }
-        // The bottom and left washes do not reach the top right corner.
-        val far = IntArray(4).also { it[Reflections.BOTTOM] = 0xFFFF0000.toInt(); it[Reflections.LEFT] = 0xFFFF0000.toInt() }
-        assertEquals(0xFF202020.toInt(), Reflections.under(0xFF202020.toInt(), far, 0, corner))
+    }
+
+    @Test
+    fun `a light hint on a dark key stays light under a moderate reflection`() {
+        // Graphite letters with a warm white light reflected at 30%.
+        val p = Themes.ALL.first { it.letter.top == 0xFF3A3A37.toInt() }.letter
+        val hint = 0xFFC4C0B6.toInt()
+        val wash = KeyLights.scaled(0xFFFFF1DC.toInt(), 0.3f * Reflections.MAX_ALPHA)
+        val shine = IntArray(4).also { it[Reflections.TOP] = wash; it[Reflections.RIGHT] = wash }
+        val share = cornerShares()
+        val face = drawnFace(p.top, wash, share)
+        val shown = KeyLights.reflectedHint(p, hint, 50, false, shine, 0, share)
+        assertTrue(Integer.toHexString(shown), ThemeColors.luminance(shown) > ThemeColors.luminance(face))
+        assertTrue(ThemeColors.contrast(shown, face) >= maxOf(4.5, ThemeColors.contrast(hint, face)))
     }
 
     // ---- pressed-key color
