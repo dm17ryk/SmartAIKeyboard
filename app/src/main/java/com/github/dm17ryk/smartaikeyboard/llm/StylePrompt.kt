@@ -1,7 +1,23 @@
 package com.github.dm17ryk.smartaikeyboard.llm
 
-/** The styles of #127. Each one is a task the model gets in plain English, whatever the text's language. */
-enum class Style(val label: String, private val task: String) {
+/**
+ * What the panel does to the text (#127, #137): two fixes, then the styles. Each one is a task the model
+ * gets in plain English, whatever the text's language. A fix with a target language is a plain,
+ * correct translation.
+ */
+enum class Style(val label: String, private val task: String, val fixes: Boolean = false) {
+    FIX(
+        "Fix errors",
+        "Correct the spelling, grammar and punctuation of this text. Change nothing else: keep the words, " +
+            "the style and the language of the text.",
+        fixes = true,
+    ),
+    PUNCTUATION(
+        "Punctuation",
+        "Correct only the punctuation of this text: commas, periods, question marks, dashes and quotes. " +
+            "Keep every word as it is.",
+        fixes = true,
+    ),
     LITERARY("Literary", "in rich, figurative literary language, as in a novel"),
     CLASSIC("Classic", "in old-fashioned, elegant language, as in a 19th-century letter"),
     MODERN("Modern", "in plain, current everyday language"),
@@ -11,11 +27,25 @@ enum class Style(val label: String, private val task: String) {
     GEN_Z("Gen Z", "in the slang young people write today (Gen Z), with current words of that language, not English slang translated word by word"),
     PLAIN("Plain language", "in plain, neutral words, replacing any slang");
 
-    /** "Rewrite this text in …" or "Translate this text into Russian, writing it in …". */
-    fun task(targetLanguage: String?): String = if (targetLanguage == null) {
-        "Rewrite this text $task. Keep the meaning and the language of the text."
-    } else {
-        "Translate this text into $targetLanguage, writing it $task. Keep the meaning."
+    /** "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. */
+    fun task(targetLanguage: String?): String = when {
+        targetLanguage != null && fixes ->
+            "Translate this text into $targetLanguage. Keep the meaning and the tone, and write it correctly."
+        targetLanguage != null -> "Translate this text into $targetLanguage, writing it $task. Keep the meaning."
+        fixes -> task
+        else -> "Rewrite this text $task. Keep the meaning and the language of the text."
+    }
+
+    /** The panel's main button: Translate, Fix or Rewrite. */
+    fun action(translating: Boolean) = when {
+        translating -> "Translate"
+        fixes -> "Fix"
+        else -> "Rewrite"
+    }
+
+    companion object {
+        /** What the panel picks before the user has chosen anything. */
+        val DEFAULT = FIX
     }
 }
 
