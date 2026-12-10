@@ -41,6 +41,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - It translates the selection or the field's text. **Type** lets you type a new text on the keys without touching the field. **Copy** copies the answer; **Use** puts it in place of exactly the text it came from, and says so if that text has changed.
 - Google ML Kit translates on the phone once its language pack (about 30 MB per language) is downloaded. Nothing is downloaded until you tap Download, and Wi-Fi only is on by default. Settings > On-device AI lists every language, to download or delete its pack.
 - Languages ML Kit does not cover, or any pair when you pick **AI**, use the optional on-device AI model.
+- For fun, To also offers fan and constructed languages on the AI model, marked "for fun, may be inexact", and exact encoders that need no model and work offline: runes, Morse code, Braille, leet and upside-down text. The **Fix & style** row adds playful styles and slangs, each slang only for text in its own language.
 
 **Keys**
 - Long-press grids with accents and symbols, the same layout in every language.

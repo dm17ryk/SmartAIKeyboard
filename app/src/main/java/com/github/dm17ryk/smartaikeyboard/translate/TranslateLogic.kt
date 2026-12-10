@@ -29,6 +29,8 @@ object TranslateLogic {
     sealed interface Route {
         data object Fast : Route
         data object Ai : Route
+        /** An exact encoder (#150): no engine, no model, no language packs. */
+        data class Encode(val encoder: Encoder) : Route
         data class Missing(val why: Why) : Route
     }
 
@@ -89,6 +91,7 @@ object TranslateLogic {
      * it found ([detected]); with nothing found there is nothing to swap and the result is null.
      */
     fun swap(pair: LangPair, detected: String?): LangPair? {
+        if (FunTargets.isExtra(pair.to)) return null
         val from = if (pair.from == DETECT) detected ?: return null else pair.from
         return LangPair(pair.to, from)
     }
@@ -97,9 +100,13 @@ object TranslateLogic {
     fun chooseFrom(pair: LangPair, code: String): LangPair =
         if (code == pair.to && pair.from != DETECT) LangPair(code, pair.from) else LangPair(code, pair.to)
 
-    /** A new To; Detect is never one. Picking the From language swaps the two. */
+    /**
+     * A new To; Detect is never one. Picking the From language swaps the two, except when To is a fan
+     * language or an encoder: those are To-only, so From becomes Detect instead.
+     */
     fun chooseTo(pair: LangPair, code: String): LangPair = when {
         code == DETECT -> pair
+        code == pair.from && FunTargets.isExtra(pair.to) -> LangPair(DETECT, code)
         code == pair.from -> LangPair(pair.to, code)
         else -> LangPair(pair.from, code)
     }
@@ -113,13 +120,17 @@ object TranslateLogic {
 
     /**
      * A menu: the recent pairs first, then Detect (From only), then the keyboard's languages, then the
-     * rest of [all] in its order. Each language once.
+     * rest of [all] in its order. Each language once. The To menu ends with the fan languages and the
+     * encoders (#150, [FunTargets]); they are never a From language.
      */
     fun menu(forFrom: Boolean, keyboardCodes: List<String>, recent: List<LangPair>, all: List<String>): List<MenuItem> {
         val items = ArrayList<MenuItem>()
         recent.forEach { items += MenuItem.Recent(it) }
         if (forFrom) items += MenuItem.Detect
-        (keyboardCodes.map { it.lowercase() } + all).distinct().forEach { items += MenuItem.Language(it) }
+        val extras = if (forFrom) emptyList() else FunTargets.CODES
+        (keyboardCodes.map { it.lowercase() } + all + extras).distinct()
+            .filter { !forFrom || !FunTargets.isExtra(it) }
+            .forEach { items += MenuItem.Language(it) }
         return items
     }
 
@@ -131,6 +142,8 @@ object TranslateLogic {
      * and only when it is downloaded ([aiReady]).
      */
     fun route(from: String?, to: String, choice: Engine, fast: Set<String>, aiReady: Boolean): Route {
+        // An encoder needs neither the text's language nor any engine (#150).
+        Encoder.of(to)?.let { return Route.Encode(it) }
         if (from != null && from == to) return Route.Missing(Why.SAME_LANGUAGE)
         val fastOk = from != null && from in fast && to in fast
         return when {
@@ -140,6 +153,20 @@ object TranslateLogic {
             from == null -> Route.Missing(Why.UNKNOWN_SOURCE)
             else -> Route.Missing(Why.AI_MODEL_FOR_LANGUAGE)
         }
+    }
+
+    /** Whether the text's language must be found first: From is Detect, and To is not an encoder. */
+    fun needsDetect(pair: LangPair) = pair.from == DETECT && !FunTargets.isEncoder(pair.to)
+
+    /**
+     * The translator that runs [route]: [fast] (ML Kit), [ai] (the AI model) or [encoders]; null when
+     * nothing can. An encoder route never gets the AI model, whatever the engine choice.
+     */
+    fun <T> engineFor(route: Route, fast: T, ai: T, encoders: T): T? = when (route) {
+        Route.Fast -> fast
+        Route.Ai -> ai
+        is Route.Encode -> encoders
+        is Route.Missing -> null
     }
 
     /**
@@ -196,19 +223,30 @@ object TranslateLogic {
         else -> AfterDownload.SHOW_ERROR
     }
 
-    /** A language's English name ("Russian"; "Russian (Latin)" for a tag with a script), or the code. */
+    /**
+     * A language's English name ("Russian"; "Russian (Latin)" for a tag with a script), a fan language's
+     * or encoder's menu name ("High Valyrian", "Morse code"), or the code.
+     */
     fun englishName(code: String): String {
+        FunTargets.name(code)?.let { return it }
         val locale = Locale.forLanguageTag(code)
         val name = if ('-' in code) locale.getDisplayName(Locale.ENGLISH) else locale.getDisplayLanguage(Locale.ENGLISH)
         return name.ifEmpty { code }
     }
 
-    /** A language's name in that language ("Русский"), or the code. */
+    /** A language's name in that language ("Русский", "tlhIngan Hol"), or the code. */
     fun nativeName(code: String): String {
+        FunTargets.nativeName(code)?.let { return it }
         val locale = Locale.forLanguageTag(code)
         val name = if ('-' in code) locale.getDisplayName(locale) else locale.getDisplayLanguage(locale)
         return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
     }
+
+    /** The name the AI model gets for a target: a fan language's fuller name, or the English name. */
+    fun promptName(code: String): String = FunTargets.fan(code)?.prompt ?: englishName(code)
+
+    /** "EN" for the typing line; an extra by its name ("Morse code"). */
+    fun shortName(code: String): String = FunTargets.name(code) ?: code.uppercase(Locale.ROOT)
 
     // ------------------------------------------------------------------ flags
 
@@ -229,8 +267,9 @@ object TranslateLogic {
 
     const val GLOBE = "🌐"
 
-    /** The flag emoji (two regional indicator letters) for a language, or [GLOBE]. */
+    /** The flag emoji (two regional indicator letters) for a language, an extra's icon, or [GLOBE]. */
     fun flag(code: String): String {
+        FunTargets.icon(code)?.let { return it }
         val country = FLAG_COUNTRY[code.lowercase()] ?: return GLOBE
         return country.map { String(Character.toChars(REGIONAL_A + (it - 'A'))) }.joinToString("")
     }

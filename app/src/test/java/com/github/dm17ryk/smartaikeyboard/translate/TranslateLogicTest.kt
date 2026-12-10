@@ -83,6 +83,14 @@ class TranslateLogicTest {
     }
 
     @Test
+    fun `picking the From language as To never moves a fan language or an encoder into From`() {
+        for (extra in listOf("x-morse", "x-klingon")) {
+            assertEquals(LangPair(DETECT, "en"), TranslateLogic.chooseTo(LangPair("en", extra), "en"))
+            assertEquals(LangPair("en", "ru"), TranslateLogic.chooseTo(LangPair("en", extra), "ru"))
+        }
+    }
+
+    @Test
     fun `Detect can be chosen as From but not as To`() {
         assertEquals(LangPair(DETECT, "ru"), TranslateLogic.chooseFrom(LangPair("en", "ru"), DETECT))
         assertEquals(LangPair("en", "ru"), TranslateLogic.chooseTo(LangPair("en", "ru"), DETECT))
