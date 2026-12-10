@@ -695,9 +695,13 @@ class LlmKeyboardService : InputMethodService() {
         return text.substring(start).takeIf { it.isNotEmpty() }
     }
 
-    /** The emoji chip for the toolbar: the word just finished by a space has one, and no panel is open. */
+    /**
+     * The emoji chip for the toolbar: the word just finished by a space has one, no panel is open,
+     * and nothing is selected (the emoji would replace the selection instead of following the word).
+     */
     private fun emojiAfterSpace(): String? {
         if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen) return null
+        if (selStart != selEnd) return null
         return emojiFor(currentLangCode(), wordBeforeSpace())
     }
 
@@ -715,7 +719,9 @@ class LlmKeyboardService : InputMethodService() {
     /** The toolbar's emoji was tapped after a space: the emoji goes after the word, then a space. */
     private fun addEmojiAfterWord(emoji: String) {
         // The chip may be older than the text: add it only while the word it was offered for still ends there.
-        if (emojiAfterSpace() != emoji) {
+        // The selection is asked from the editor too: the last reported one may be older than the text.
+        val selected = currentInputConnection?.getSelectedText(0)
+        if (emojiAfterSpace() != emoji || !selected.isNullOrEmpty()) {
             toolbar?.showEmoji(null)
             return
         }
