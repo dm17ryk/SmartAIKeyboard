@@ -16,14 +16,16 @@ import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
 import com.github.dm17ryk.smartaikeyboard.ui.StylePanelView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * Runs the Translate & style panel (#127, #133): reads the selection or the whole field, runs the chosen
+ * Runs the Fix & style panel (#127, #133): reads the selection or the whole field, runs the chosen
  * style on the on-device model, streams the answer into the panel, and puts it into the field (Insert
  * replaces the text, Add goes after it, Undo takes the last one back). Everything runs on the phone.
- * A hot phone (#148, ThermalPolicy) slows the model down or pauses it.
+ * A hot phone (#148, ThermalPolicy) slows the model down or pauses it. The answer language and the style
+ * are chosen in two drop-down menus (#207, [StylePanelMenus]).
  */
 class StylePanelController(private val context: Context, private val host: Host) {
 
@@ -39,6 +41,10 @@ class StylePanelController(private val context: Context, private val host: Host)
         fun openAiSettings()
         fun feedback(v: View)
         fun close()
+        /** Shows the keys with the menus' search line above them; until [stopTyping], keys type the search. */
+        fun startTyping()
+        /** Puts the panel back in place of the keys, as it was. */
+        fun stopTyping()
     }
 
     private class Applied(val edit: Edit, val original: String, val scopeBefore: Scope)
@@ -52,8 +58,6 @@ class StylePanelController(private val context: Context, private val host: Host)
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
     private var target = 0
     private var style = Style.DEFAULT
-    /** The styles the row shows now: the slangs only for text in their language (#150, [StylePanelLogic.styles]). */
-    private var shownStyles = StylePanelLogic.styles(null, null)
     private var scope: Scope? = null
     private var answer = ""
     private var running = false
@@ -64,23 +68,53 @@ class StylePanelController(private val context: Context, private val host: Host)
 
     val view = StylePanelView(context).also { v ->
         v.onAbc = { host.close() }
-        v.onTarget = { i -> chooseTarget(i) }
-        v.onStyle = { i -> shownStyles.getOrNull(i)?.let { chooseStyle(it) } }
         v.onAction = { if (running) stop("Stopped") else run() }
         v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
         v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
         v.onUndo = { undo() }
         v.feedback = { host.feedback(it) }
-        v.setStyles(shownStyles.map { StylePanelLogic.chipLabel(it) }, -1)
     }
+
+    /** The language and style drop-downs (#207). */
+    private val menus = StylePanelMenus(context, view, object : StylePanelMenus.Host {
+        override fun startTyping() = host.startTyping()
+        override fun stopTyping() = host.stopTyping()
+        override fun feedback(v: View) = host.feedback(v)
+    }).also { m ->
+        m.currentTarget = { targets[target] }
+        m.currentStyle = { style }
+        m.onTarget = { t -> chooseTarget(t) }
+        m.onStyle = { s -> chooseStyle(s) }
+    }
+
+    /** The line the menus' search is typed into, over the suggestions while the keys type it. */
+    val inputBar get() = menus.inputBar
+
+    /** The keys type into the language search (see [StylePanelMenus]). */
+    val searching get() = menus.searching
+
+    fun type(text: String) = menus.type(text)
+    fun backspace() = menus.backspace()
+    fun deleteWord() = menus.deleteWord()
+    fun doneTyping() = menus.doneTyping()
+
+    /** Back: ends the search or closes an open menu; false when there was none. */
+    fun back(): Boolean = menus.back()
+
+    /** Whether Back has something to close here: the search or an open menu. */
+    val canGoBack get() = menus.searching || view.openMenu != null
 
     /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
     fun open(keyboardCodes: List<String>) {
         targets = StylePanelLogic.targets(keyboardCodes)
+        menus.targets = targets
+        menus.close()
+        // Saved as the code; older versions saved the English name.
         val saved = prefs.getString(KEY_TARGET, null)
-        target = targets.indexOfFirst { it.language == saved }.coerceAtLeast(0)
-        style = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) } ?: Style.DEFAULT
-        view.setTargets(targets.map { it.label }, target)
+        target = targets.indexOfFirst { it.code == saved || (it.code != null && it.language == saved) }.coerceAtLeast(0)
+        val savedStyle = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) } ?: Style.DEFAULT
+        style = StyleMenu.styleAfterTarget(savedStyle, targets[target].code)
+        showChoices()
         answer = ""
         applied = null
         host.finishWord()
@@ -92,9 +126,10 @@ class StylePanelController(private val context: Context, private val host: Host)
         refresh()
     }
 
-    /** The panel is going away: stop a running style. */
+    /** The panel is going away: stop a running style, close the menus. */
     fun close() {
         if (running) stop(null)
+        menus.close()
     }
 
     /** The keyboard hid: on a warm or hot phone the model is unloaded now, so it holds no memory or power. */
@@ -107,7 +142,10 @@ class StylePanelController(private val context: Context, private val host: Host)
         c.unload()
     }
 
-    fun applyTheme(theme: KeyboardTheme) = view.applyTheme(theme)
+    fun applyTheme(theme: KeyboardTheme) {
+        view.applyTheme(theme)
+        menus.inputBar.applyTheme(theme)
+    }
 
     fun destroy() {
         close()
@@ -120,7 +158,6 @@ class StylePanelController(private val context: Context, private val host: Host)
         val field = readField()
         if (field == null) {
             view.showAnswer("This field's text cannot be read.", hint = true)
-            updateStyles()
             return
         }
         when (val pick = RewriteEdit.pick(field)) {
@@ -133,7 +170,6 @@ class StylePanelController(private val context: Context, private val host: Host)
                 "The text is too long. Select a part of it, up to ${RewriteEdit.MAX_CHARS} characters.", hint = true,
             )
         }
-        updateStyles()
     }
 
     /** The field around the cursor, [window] characters on each side (more when checking a long answer). */
@@ -147,35 +183,40 @@ class StylePanelController(private val context: Context, private val host: Host)
         return RewriteEdit.Field(before, selected, after, start, start + selected.length)
     }
 
-    private fun chooseTarget(index: Int) {
-        target = index
-        prefs.edit().putString(KEY_TARGET, targets[index].language).apply()
-        view.selectTarget(index)
-        updateStyles()
+    /** Another answer language: a slang that does not write it gives way to the default style (#207). */
+    private fun chooseTarget(chosen: StylePanelLogic.Target) {
+        target = targets.indexOf(chosen).coerceAtLeast(0)
+        style = StyleMenu.styleAfterTarget(style, targets[target].code)
+        saveChoices()
         rerunIfShown()
     }
 
-    /** A chip only selects; the main button runs it. */
+    /** A pick only selects; the main button runs it. A slang brings its own answer language (#207). */
     private fun chooseStyle(chosen: Style) {
         style = chosen
-        prefs.edit().putString(KEY_STYLE, chosen.name).apply()
-        view.selectStyle(shownStyles.indexOf(chosen))
+        val code = StyleMenu.targetAfterStyle(chosen, targets[target].code)
+        if (code != targets[target].code) {
+            target = targets.indexOfFirst { it.code == code }.takeIf { it >= 0 } ?: target
+        }
+        saveChoices()
         rerunIfShown()
     }
 
-    /**
-     * The style row for the text and target now (#150): a slang shows only for text in its language.
-     * A chosen slang that no longer fits gives way to the default, for now; the saved choice stays.
-     */
-    private fun updateStyles() {
-        val fits = StylePanelLogic.styles(StylePanelLogic.guessLanguage(scope?.text), targets[target].code)
-        if (fits != shownStyles) {
-            shownStyles = fits
-            view.setStyles(fits.map { StylePanelLogic.chipLabel(it) }, -1)
-        }
-        if (style !in fits) style = Style.DEFAULT
-        view.selectStyle(fits.indexOf(style))
+    private fun saveChoices() {
+        prefs.edit().putString(KEY_TARGET, targets[target].code).putString(KEY_STYLE, style.name).apply()
+        showChoices()
     }
+
+    /** The two drop-down buttons: "Same language ▾" or "🇷🇺 Русский ▾", and "Fix errors ▾". */
+    private fun showChoices() {
+        val t = targets[target]
+        val language = t.code?.let { "${TranslateLogic.flag(it)} ${t.label}" } ?: t.label
+        view.setChoices(language, StylePanelLogic.chipLabel(style))
+    }
+
+    /** The language the prompt asks for (null: a rewrite in the text's language); see [StylePanelLogic.promptTarget]. */
+    private fun promptTarget(text: String?): String? =
+        StylePanelLogic.promptTarget(style, targets[target], StylePanelLogic.guessLanguage(text))
 
     /** With an answer on screen (or on its way), a new choice runs at once, so answers are easy to compare. */
     private fun rerunIfShown() {
@@ -198,8 +239,9 @@ class StylePanelController(private val context: Context, private val host: Host)
         val heat = thermal.status()
         val maxTokens = StylePanelLogic.maxTokens(text)
         val limits = ThermalPolicy.limits(heat, maxTokens)
+        val into = promptTarget(text)
         DebugLog.event(
-            "llm_run", "style" to chosen.name, "translate" to (targets[target].language != null),
+            "llm_run", "style" to chosen.name, "translate" to (into != null),
             "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
         )
@@ -218,7 +260,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         view.showAnswer("")
         view.showStatus("Starting…")
         refresh()
-        val prompt = StylePrompt.prompt(model.format, chosen, targets[target].language, text)
+        val prompt = StylePrompt.prompt(model.format, chosen, into, text)
         val c = client ?: LlmClient(context).also { client = it }
         requestId = c.generate(
             store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
@@ -314,7 +356,6 @@ class StylePanelController(private val context: Context, private val host: Host)
         if (edit.start != edit.end) {
             scope = Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
                 .takeIf { edit.replacement.length <= RewriteEdit.MAX_CHARS }
-            updateStyles()
         }
         view.showStatus(if (edit.start == edit.end) "Added after the text" else "Inserted")
         refresh()
@@ -328,7 +369,6 @@ class StylePanelController(private val context: Context, private val host: Host)
             view.showStatus("The text has changed since, so there is nothing to undo.")
         } else if (write(RewriteEdit.undo(last.edit, last.original))) {
             scope = last.scopeBefore
-            updateStyles()
             view.showStatus("Undone")
         }
         refresh()
@@ -351,7 +391,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         canUndo = applied != null,
     )
 
-    private fun actionLabel() = style.action(translating = targets[target].language != null)
+    private fun actionLabel() = style.action(translating = promptTarget(scope?.text) != null)
 
     private fun onPhone(device: String): String {
         val engine = StylePanelLogic.engineName(device)

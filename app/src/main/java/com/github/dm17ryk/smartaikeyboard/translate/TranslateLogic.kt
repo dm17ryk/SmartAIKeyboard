@@ -16,9 +16,19 @@ object TranslateLogic {
 
     /**
      * Languages offered only through the on-device AI model: ML Kit has no pack for them. The model's
-     * quality in each was not measured; the panel says which engine answered.
+     * quality in each was not measured; the panel says which engine answered. Yiddish ("yi") is written in
+     * Hebrew letters, right to left like Hebrew.
      */
-    val AI_ONLY = listOf("hy", "az", "kk", "uz", "ne", "si", "pa", "km", "my", "am", "ps", "so", "eu", "la")
+    val AI_ONLY = listOf("hy", "az", "kk", "uz", "ne", "si", "pa", "km", "my", "am", "ps", "so", "eu", "la", "yi")
+
+    /** Own names the phone's locale data may lack, by code. */
+    private val NATIVE_NAMES = mapOf("yi" to "ייִדיש")
+
+    /** More names the search finds a real language by: here Yiddish's names in Russian and in Hebrew. */
+    private val ALIASES = mapOf("yi" to listOf("идиш", "אידיש"))
+
+    /** What the AI model is asked to write, where the English name alone is not enough. */
+    private val PROMPT_NAMES = mapOf("yi" to "Yiddish, in Hebrew letters (YIVO spelling)")
 
     data class LangPair(val from: String, val to: String)
 
@@ -237,13 +247,17 @@ object TranslateLogic {
     /** A language's name in that language ("Русский", "tlhIngan Hol"), or the code. */
     fun nativeName(code: String): String {
         FunTargets.nativeName(code)?.let { return it }
+        NATIVE_NAMES[code]?.let { return it }
         val locale = Locale.forLanguageTag(code)
         val name = if ('-' in code) locale.getDisplayName(locale) else locale.getDisplayLanguage(locale)
         return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
     }
 
-    /** The name the AI model gets for a target: a fan language's fuller name, or the English name. */
-    fun promptName(code: String): String = FunTargets.fan(code)?.prompt ?: englishName(code)
+    /** The name the AI model gets for a target: a fan language's fuller name, Yiddish's script, or the English name. */
+    fun promptName(code: String): String = FunTargets.fan(code)?.prompt ?: PROMPT_NAMES[code] ?: englishName(code)
+
+    /** More names the search finds a language by (see [LanguageSearch]): an extra's, or a real language's ("идиш"). */
+    fun aliases(code: String): List<String> = FunTargets.aliases(code) + ALIASES[code].orEmpty()
 
     /** "EN" for the typing line; an extra by its name ("Morse code"). */
     fun shortName(code: String): String = FunTargets.name(code) ?: code.uppercase(Locale.ROOT)

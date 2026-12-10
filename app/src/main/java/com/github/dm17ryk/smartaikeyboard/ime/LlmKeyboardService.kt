@@ -86,6 +86,10 @@ class LlmKeyboardService : InputMethodService() {
     private var translateOpen = false
     /** Type for Translate: the keys are shown, and what they type goes into the panel, not the field. */
     private var translateTyping = false
+    /** The Fix & style panel's language search (#207): the keys are shown, and type the search, not the field. */
+    private var styleSearching = false
+    /** Back went down while the Fix & style panel had a menu or search to close: its up closes it. */
+    private var backClosesStyleMenu = false
     /** Every tool as a tile (#24); made the first time it opens. */
     private var toolsPanel: ToolsPanelView? = null
     private var toolsOpen = false
@@ -473,6 +477,11 @@ class LlmKeyboardService : InputMethodService() {
             dyn.setAutoShift(dyn.style.autoCaps && mode == Mode.ALPHA && translatePanel?.startsSentence() == true)
             return
         }
+        if (styleSearching) {
+            // The style panel's language search: no capitals.
+            dyn.setAutoShift(false)
+            return
+        }
         if (info == null || ic == null || !dyn.style.autoCaps || mode != Mode.ALPHA) { dyn.setAutoShift(false); return }
         var modes = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
             InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -672,8 +681,9 @@ class LlmKeyboardService : InputMethodService() {
         emojiPanel?.dismiss()
         emojiPanel = null
         emojiOpen = false
-        stylePanel?.close()
+        stylePanel?.let { p -> p.close(); (p.inputBar.parent as? android.view.ViewGroup)?.removeView(p.inputBar) }
         styleOpen = false
+        styleSearching = false
         translatePanel?.let { p -> p.close(); (p.inputBar.parent as? android.view.ViewGroup)?.removeView(p.inputBar) }
         translateOpen = false
         translateTyping = false
@@ -745,6 +755,7 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         if (translateTyping && typeIntoTranslate(ev)) return
+        if (styleSearching && typeIntoStyleSearch(ev)) return
         val ic = connection ?: return
         val key = "k" to (ev.text ?: ev.special?.name)
         val touch = ev.touch
@@ -936,7 +947,7 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun emojiAfterSpace(): String? {
         // Not while editing (#28) either: the arrows stop after spaces all the time.
-        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || translateOpen || translateTyping || toolsOpen || editOpen) return null
+        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || styleSearching || translateOpen || translateTyping || toolsOpen || editOpen) return null
         if (selStart != selEnd) return null
         return emojiFor(currentLangCode(), wordBeforeSpace())
     }
@@ -991,7 +1002,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         // The toolbar shows the suggestions only while there is a word to suggest for.
-        toolbar?.setTyping(!(emojiOpen || styleOpen || translateOpen || translateTyping || toolsOpen || clipOpen || editOpen || !session.correctionEnabled || word.isEmpty()))
+        toolbar?.setTyping(!(emojiOpen || styleOpen || styleSearching || translateOpen || translateTyping || toolsOpen || clipOpen || editOpen || !session.correctionEnabled || word.isEmpty()))
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
@@ -1143,6 +1154,11 @@ class LlmKeyboardService : InputMethodService() {
             showTranslateBar(false)
             translatePanel?.close()
         }
+        if (styleSearching && !keepTyping) {
+            styleSearching = false
+            showInputBar(stylePanel?.inputBar, false)
+            stylePanel?.close()
+        }
         toolsOpen = false
         if (clipOpen) {
             clipOpen = false
@@ -1156,7 +1172,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun markActive() {
         val tool = when {
             emojiOpen -> Tool.EMOJI
-            styleOpen -> Tool.STYLE
+            styleOpen || styleSearching -> Tool.STYLE
             translateOpen || translateTyping -> Tool.TRANSLATE
             clipOpen -> Tool.CLIPBOARD
             editOpen -> Tool.EDIT
@@ -1222,7 +1238,7 @@ class LlmKeyboardService : InputMethodService() {
     private fun useTool(tool: Tool) {
         toolbar?.collapse()
         when (tool) {
-            Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
+            Tool.STYLE -> if (styleOpen || styleSearching) closeStyle() else openStyle()
             Tool.TRANSLATE -> if (translateOpen || translateTyping) closeTranslate() else openTranslate()
             Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
             Tool.CLIPBOARD -> if (clipOpen) closeClipboard() else openClipboard()
@@ -1453,11 +1469,56 @@ class LlmKeyboardService : InputMethodService() {
         showSuggestions(session.currentWord)
     }
 
-    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding), from the panel or its search. */
     private fun closeStyle() {
-        if (!styleOpen) return
-        rerender()
+        when {
+            styleOpen -> rerender()
+            styleSearching -> leavePanels()
+            else -> return
+        }
         showSuggestions(session.currentWord)
+    }
+
+    /**
+     * The language search of the Fix & style panel (#207): letters, space, backspace and Enter edit the
+     * query, never the field, and are not logged. False for the keys the keyboard keeps handling.
+     */
+    private fun typeIntoStyleSearch(ev: DynamicKeyboardView.KeyEvent): Boolean {
+        val panel = stylePanel ?: return false
+        when (ev.special) {
+            null -> ev.text?.let { panel.type(it) }
+            SpecialKey.SPACE -> panel.type(" ")
+            SpecialKey.DELETE -> panel.backspace()
+            SpecialKey.DELETE_WORD -> panel.deleteWord()
+            SpecialKey.ENTER -> panel.doneTyping()
+            SpecialKey.CURSOR_LEFT, SpecialKey.CURSOR_RIGHT, SpecialKey.EMOJI -> Unit
+            else -> return false
+        }
+        return true
+    }
+
+    /**
+     * Back closes the Fix & style panel's open menu, or ends its search, instead of hiding the keyboard
+     * (#207). The down is taken and tracked; the up does the closing, as Android's own Back does.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0 && (styleOpen || styleSearching) &&
+            stylePanel?.canGoBack == true
+        ) {
+            backClosesStyleMenu = true
+            event.startTracking()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && backClosesStyleMenu) {
+            backClosesStyleMenu = false
+            if (!event.isCanceled) stylePanel?.back()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private inner class StyleHost : StylePanelController.Host {
@@ -1480,6 +1541,25 @@ class LlmKeyboardService : InputMethodService() {
         }
         override fun feedback(v: View) = tapFeedback(v)
         override fun close() = closeStyle()
+
+        override fun startTyping() {
+            // The panel gives way to the keys and keeps its state (a style may be running); the keys type
+            // into its search line.
+            styleOpen = false
+            styleSearching = true
+            showInputBar(stylePanel?.inputBar, true)
+            rerender()
+            updateAutoCaps()
+        }
+
+        override fun stopTyping() {
+            val panel = stylePanel ?: return
+            styleSearching = false
+            showInputBar(panel.inputBar, false)
+            showInPlaceOfKeys(panel.view)
+            styleOpen = true
+            markActive()
+        }
     }
 
     // ------------------------------------------------------------------ Translate panel (#149)
@@ -1511,8 +1591,11 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     /** The panel's typing line, over the suggestions while Type is on. */
-    private fun showTranslateBar(shown: Boolean) {
-        val bar = translatePanel?.inputBar ?: return
+    private fun showTranslateBar(shown: Boolean) = showInputBar(translatePanel?.inputBar, shown)
+
+    /** A panel's typing line ([bar]), over the suggestions while the keys type into it. */
+    private fun showInputBar(bar: View?, shown: Boolean) {
+        if (bar == null) return
         if (!shown) {
             bar.visibility = View.GONE
             return
