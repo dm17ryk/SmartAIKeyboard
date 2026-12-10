@@ -12,17 +12,6 @@ enum class Metal(val light: Int, val mid: Int, val dark: Int) {
     BRASS(0xFFF2E2A6.toInt(), 0xFFB0903C.toInt(), 0xFF5A4616.toInt()),
 }
 
-/** Font of the key legends. [family] is an Android system font family. */
-enum class LegendFont(val title: String, val family: String, val bold: Boolean) {
-    SANS("Sans", "sans-serif-medium", false),
-    SERIF("Serif", "serif", true),
-    TYPEWRITER("Typewriter", "serif-monospace", true);
-
-    companion object {
-        fun byName(name: String?): LegendFont = entries.firstOrNull { it.name == name } ?: SANS
-    }
-}
-
 /**
  * The key shape, legend font and case a theme is designed for. Choosing the theme in the gallery
  * picks them too (see [KeyboardStyle.withTheme]); each can still be changed on its own afterwards.
