@@ -82,8 +82,28 @@ class AbbreviationsTest {
         )) {
             val result = corrector.correct(typed)
             assertNotEquals(typed, form, result.autoCorrection)
-            assertTrue(typed, result.suggestions.any { it.text == form })
+            assertTrue(typed, form in shownOnStrip(result))
         }
+    }
+
+    @Test
+    fun `a prefixed abbreviation stays offered after it was turned back`() {
+        val c = TestData.corrector("he", withAbbreviations = true)
+        assertEquals("בצה״ל", c.correct("בצהל").autoCorrection)
+        c.addUserWord("בצהל")
+        val result = c.correct("בצהל")
+        assertNotEquals("בצה״ל", result.autoCorrection)
+        assertTrue("בצה״ל" in shownOnStrip(result))
+    }
+
+    /**
+     * What the suggestion strip shows besides the typed word (LlmKeyboardService.renderSuggestions):
+     * with an auto-correction, it and the first other suggestion; otherwise the first two suggestions.
+     */
+    private fun shownOnStrip(result: Corrector.Result): List<String> {
+        val auto = result.autoCorrection
+        val others = result.suggestions.map { it.text }.filter { it != auto && it != result.typed }
+        return listOfNotNull(auto) + others.take(if (auto != null) 1 else 2)
     }
 
     @Test
@@ -99,8 +119,8 @@ class AbbreviationsTest {
         assertEquals("usa", editor.toString())
         type(" usa ")
         assertEquals("usa usa ", editor.toString())
-        // Still offered, so it is one tap away.
-        assertEquals("USA", c.correct("usa").suggestions.last().text)
+        // Still offered on the strip, so it is one tap away.
+        assertTrue("USA" in shownOnStrip(c.correct("usa")))
     }
 
     @Test

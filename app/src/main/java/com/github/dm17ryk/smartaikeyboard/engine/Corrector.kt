@@ -263,13 +263,14 @@ class Corrector(
             ?: return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore)
         // An abbreviation is written one way whatever the case typed. It replaces the word and leads
         // the suggestions, unless it is also an ordinary word ("us") or the user turned it back
-        // before: then it is only offered, last, after the usual suggestions.
+        // before: then it is only offered, second. The strip shows the first two suggestions next to
+        // the word itself (see LlmKeyboardService.renderSuggestions), so second is always in view.
         val offered = Suggestion(abbreviation.form, 0.0, 0.0, Kind.CORRECTION)
         val others = shown.filter { it.text != abbreviation.form }
         val sure = !abbreviation.ambiguous && lower !in userWords && lower !in keptWords
         val suggestions =
             if (sure) (listOf(offered) + others).take(config.maxResults)
-            else others.take(config.maxResults - 1) + offered
+            else (others.take(OFFERED_AT) + offered + others.drop(OFFERED_AT)).take(config.maxResults)
         val replaced = if (sure) abbreviation.form else auto?.let { matchCase(typed, it) }
         return Result(typed, suggestions, replaced, known, typedScore)
     }
@@ -281,7 +282,9 @@ class Corrector(
     private fun abbreviationOf(typed: String, lower: String): Abbreviations.Entry? {
         val exact = abbreviations.lookup(lower)
         if (exact != null) return exact.takeIf { it.form != typed }
-        if (lexicon.contains(lower) || lower in userWords) return null
+        // A word the user kept as typed still gets its abbreviation offered; [compute] only stops
+        // putting it in by itself.
+        if (lexicon.contains(lower)) return null
         for (prefix in wordPrefixes.sortedByDescending { it.length }) {
             val rest = lower.removePrefix(prefix)
             if (rest.length == lower.length || rest.length < MIN_ABBREVIATION) continue
@@ -602,6 +605,8 @@ class Corrector(
         private const val MIN_TRUNCATED = 3
         /** Shortest abbreviation recognised after a Hebrew prefix ("בצהל"). */
         private const val MIN_ABBREVIATION = 2
+        /** Where an abbreviation that is only offered goes among the suggestions: second, always shown. */
+        private const val OFFERED_AT = 1
         /** Bottom-row letters sit about 1.45 key widths above the space bar. */
         private const val NEAR_SPACE = 2.0
 
