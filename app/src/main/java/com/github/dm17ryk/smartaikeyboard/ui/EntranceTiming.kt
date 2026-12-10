@@ -40,6 +40,20 @@ object EntranceTiming {
     /** When the middle keycap of [row] seats: that row's snap sounds then. */
     fun seatMs(row: Int): Long = capDelayMs(row, 0.5f) + (CAP_MS * SEAT_AT).roundToLong()
 
+    /** A frame's snap: [seated] rows have seated by now, and [plays] says whether this frame sounds a snap. */
+    data class Snap(val seated: Int, val plays: Boolean)
+
+    /**
+     * The snap of a frame at [t] ms, when [before] of the [rows] rows had seated by the frame before.
+     * Every row seated by [t] counts as snapped, but a frame plays one snap at most: a late frame (a stall
+     * on the main thread, or an animator jumping to its end) can seat several rows at once, and their
+     * snaps must not stack into one loud burst.
+     */
+    fun snap(t: Float, rows: Int, before: Int): Snap {
+        val seated = (0 until rows).count { t >= seatMs(it) }.coerceAtLeast(before)
+        return Snap(seated, seated > before)
+    }
+
     /** A keycap's look while it drops: [alpha], [scale], and [drop], the share of [DROP] it is still above its place. */
     data class Cap(val alpha: Float, val scale: Float, val drop: Float)
 

@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
 import com.github.dm17ryk.smartaikeyboard.sound.SoundProfile
+import com.github.dm17ryk.smartaikeyboard.ui.EntranceTiming.Snap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -31,6 +32,42 @@ class EntranceTimingTest {
         assertTrue(EntranceTiming.capDelayMs(0, 0.5f) < EntranceTiming.capDelayMs(0, 0.8f))
         assertTrue(EntranceTiming.capDelayMs(0, 0.8f) < EntranceTiming.capDelayMs(0, 1f))
         assertEquals(EntranceTiming.capDelayMs(2, 0f), EntranceTiming.capDelayMs(2, 1f))
+    }
+
+    @Test
+    fun `smooth frames play one snap per row as it seats`() {
+        val rows = 5
+        var seated = 0
+        var snaps = 0
+        val seatFrames = mutableListOf<Long>()
+        for (t in 0L..EntranceTiming.totalMs(rows) step 16) {
+            val s = EntranceTiming.snap(t.toFloat(), rows, seated)
+            assertTrue(s.seated >= seated)
+            seated = s.seated
+            if (s.plays) { snaps++; seatFrames += t }
+        }
+        assertEquals(rows, seated)
+        assertEquals(rows, snaps)
+        seatFrames.forEachIndexed { row, t -> assertTrue(t >= EntranceTiming.seatMs(row)) }
+    }
+
+    @Test
+    fun `a late frame seats every row past its time but plays one snap`() {
+        val rows = 5
+        // A stall over one row's time: rows 0 and 1 seat in the same frame.
+        val stall = EntranceTiming.snap(EntranceTiming.seatMs(1).toFloat(), rows, 0)
+        assertEquals(Snap(2, true), stall)
+        // The animator jumping to its end (animators off): every row seats, one snap.
+        assertEquals(Snap(rows, true), EntranceTiming.snap(EntranceTiming.totalMs(rows).toFloat(), rows, 0))
+        // Rows already seated play nothing again.
+        assertEquals(Snap(rows, false), EntranceTiming.snap(EntranceTiming.totalMs(rows).toFloat(), rows, rows))
+    }
+
+    @Test
+    fun `no snap before the first row seats`() {
+        assertEquals(Snap(0, false), EntranceTiming.snap(0f, 5, 0))
+        assertEquals(Snap(0, false), EntranceTiming.snap(EntranceTiming.seatMs(0) - 1f, 5, 0))
+        assertEquals(Snap(1, true), EntranceTiming.snap(EntranceTiming.seatMs(0).toFloat(), 5, 0))
     }
 
     @Test

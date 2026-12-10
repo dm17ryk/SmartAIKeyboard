@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -37,7 +38,7 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
     private var animator: ValueAnimator? = null
     /** Bumped by every play and finish, so a late start of an older entrance does nothing. */
     private var generation = 0
-    /** Set while [finish] jumps to the end: the rows not yet landed do not all snap at once. */
+    /** Set while [finish] jumps to the end: the rows not yet landed make no snap. */
     private var quiet = false
 
     /** Plays the entrance on the keys in [container] (rows of [GapFrame]s), with stems in [stemColor]. */
@@ -82,11 +83,18 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
             RectF(rect)
         }
         val total = EntranceTiming.totalMs(rowCount)
-        val snapped = BooleanArray(rowCount)
+        var seated = 0
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = total
             interpolator = LinearInterpolator()
-            addUpdateListener { frame(it.animatedFraction * total, p, delays, snapped) }
+            addUpdateListener {
+                val t = it.animatedFraction * total
+                frame(t, p, delays)
+                // One snap per frame at most, however many rows seated since the last one.
+                val snap = EntranceTiming.snap(t, rowCount, seated)
+                seated = snap.seated
+                if (snap.plays && !quiet) sounds.play(KeySound.SNAP, SNAP_GAIN)
+            }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) = cleanUp()
             })
@@ -94,7 +102,7 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         }
     }
 
-    private fun frame(t: Float, p: SwitchPlate, delays: LongArray, snapped: BooleanArray) {
+    private fun frame(t: Float, p: SwitchPlate, delays: LongArray) {
         p.rise = EntranceTiming.rise(t / EntranceTiming.RISE_MS)
         keys.forEachIndexed { i, k ->
             val c = EntranceTiming.cap((t - delays[i]) / EntranceTiming.CAP_MS)
@@ -102,11 +110,6 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
             k.view.scaleX = c.scale
             k.view.scaleY = c.scale
             k.view.translationY = -EntranceTiming.DROP * k.view.height * c.drop
-        }
-        for (row in snapped.indices) {
-            if (snapped[row] || t < EntranceTiming.seatMs(row)) continue
-            snapped[row] = true
-            if (!quiet) sounds.play(KeySound.SNAP, SNAP_GAIN)
         }
     }
 
@@ -156,8 +159,14 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         /** The snaps are softer than typing: one per row, and five rows in half a second. */
         const val SNAP_GAIN = 0.6f
 
-        /** Whether the system plays animations ("Remove animations" turns the duration scale to 0). */
+        /**
+         * Whether the system plays animations. "Remove animations" turns the duration scale to 0. On
+         * Android 8+ Battery Saver and some makers' power modes turn app animators off and leave the
+         * scale alone; only [ValueAnimator.areAnimatorsEnabled] tells. An animator would then jump to its
+         * end at once, so there is no entrance to play.
+         */
         fun animationsOn(context: Context): Boolean =
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
     }
 }
