@@ -48,7 +48,11 @@ class CrashStore(private val dir: File) {
     fun unsent(): List<File> = files().filter { it.name.endsWith(NEW) }.sortedBy { it.name }
 
     /** Marks [file] as sent to the debug repository; it stays until it is reported or dismissed. */
-    fun markSent(file: File): Boolean = file.renameTo(File(dir, file.name + SENT_MARK))
+    fun markSent(file: File): Boolean {
+        val sent = File(dir, idOf(file) + NEW + SENT_MARK)
+        if (file == sent || (sent.exists() && !file.exists())) return true // already marked
+        return file.renameTo(sent)
+    }
 
     /** Deletes the crash with [id], sent or not; true when a file was there. */
     fun delete(id: String): Boolean {

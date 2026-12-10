@@ -52,6 +52,15 @@ class ExitMarkTest {
     }
 
     @Test
+    fun `skipping up to a time also skips exits in that same millisecond`() {
+        val mark = ExitMark.allUpTo(5_000)
+        assertFalse(mark.isNew(5_000, 1))
+        assertFalse(mark.isNew(4_999, 1))
+        assertTrue(mark.isNew(5_001, 1))
+        assertTrue(mark.isNew(5_002, 1))
+    }
+
+    @Test
     fun `the mark reads back as it was written`() {
         listOf(ExitMark(0), ExitMark(1_765_000_000_000), ExitMark(42, setOf(3, 1, 2))).forEach {
             assertEquals(it, ExitMark.parse(it.serialize()))

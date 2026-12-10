@@ -21,6 +21,12 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
     fun serialize(): String = if (pids.isEmpty()) "$time" else "$time:" + pids.sorted().joinToString(",")
 
     companion object {
+        /**
+         * A mark past every exit up to and including [time]: an exit in that same millisecond is
+         * old too (an empty pid set at [time] would still let it through).
+         */
+        fun allUpTo(time: Long): ExitMark = ExitMark(time + 1)
+
         /** Reads what [serialize] wrote; null when there is no mark yet (or it is damaged). */
         fun parse(text: String?): ExitMark? {
             if (text.isNullOrBlank()) return null

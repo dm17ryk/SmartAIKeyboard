@@ -73,6 +73,18 @@ class CrashStoreTest {
     }
 
     @Test
+    fun `marking a crash as sent twice changes nothing`() {
+        val file = assertNotNullFile(store.save(crash(1_000)))
+        assertTrue(store.markSent(file))
+        assertTrue(store.markSent(file)) // the old name again
+        val sentFile = dir.listFiles().orEmpty().single()
+        assertTrue(store.markSent(sentFile)) // the new name
+        assertEquals(sentFile.name, dir.listFiles().orEmpty().single().name)
+        assertTrue(store.unsent().isEmpty())
+        assertEquals(1, store.pending().size)
+    }
+
+    @Test
     fun `turning offers off keeps only what a tester's log still has to take`() {
         val sent = assertNotNullFile(store.save(crash(1_000)))
         store.markSent(sent)

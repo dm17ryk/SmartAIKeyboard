@@ -110,7 +110,7 @@ object CrashCatcher {
      */
     @Synchronized
     fun skipExitsUntilNow(context: Context) {
-        CrashPrefs(context).exitsMark = ExitMark(System.currentTimeMillis())
+        CrashPrefs(context).exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
     }
 
     /**
@@ -121,7 +121,7 @@ object CrashCatcher {
     private fun collectExitsR(context: Context): Boolean {
         val prefs = CrashPrefs(context)
         var mark = prefs.exitsMark ?: run {
-            prefs.exitsMark = ExitMark(System.currentTimeMillis())
+            prefs.exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
             return false
         }
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
