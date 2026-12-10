@@ -36,10 +36,19 @@ object BackdropPhoto {
     class Saved(val tint: Int, val rev: Long)
 
     /**
-     * Copies the picture at [uri] into the private folder, or returns null if it cannot be read.
-     * Slow: call off the main thread.
+     * Copies the picture at [uri] into the private folder, or returns null if it cannot be read or
+     * does not fit in memory. Slow: call off the main thread.
      */
-    fun save(ctx: Context, uri: Uri): Saved? {
+    fun save(ctx: Context, uri: Uri): Saved? = try {
+        copy(ctx, uri)
+    } catch (e: OutOfMemoryError) {
+        // A huge picture must not take the app (and the keyboard in it) down: it is just not used.
+        DebugLog.event("backdrop_photo_failed", "error" to e.javaClass.simpleName)
+        File(file(ctx).parentFile, "$NAME.part").delete()
+        null
+    }
+
+    private fun copy(ctx: Context, uri: Uri): Saved? {
         val bitmap = try {
             decode(ctx, uri)
         } catch (e: IOException) {
@@ -86,9 +95,8 @@ object BackdropPhoto {
             // ImageDecoder turns the picture upright by itself and scales while it decodes.
             val source = ImageDecoder.createSource(ctx.contentResolver, uri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                val (w, h) = info.size.width to info.size.height
-                val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(w, h))
-                decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                val (w, h) = PhotoEffects.fitWithin(info.size.width, info.size.height, MAX_SIDE)
+                decoder.setTargetSize(w, h)
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         }
@@ -105,11 +113,17 @@ object BackdropPhoto {
         } ?: ExifInterface.ORIENTATION_NORMAL
         // The saved copy has no EXIF: turn (and mirror) it upright now, or it stays wrong for good.
         val upright = PhotoEffects.Upright.of(exif)
-        if (upright == PhotoEffects.Upright.NONE) return raw
-        val m = Matrix().apply {
-            postRotate(upright.degrees.toFloat())
-            if (upright.mirror) postScale(-1f, 1f)
+        val turned = if (upright == PhotoEffects.Upright.NONE) raw else {
+            val m = Matrix().apply {
+                postRotate(upright.degrees.toFloat())
+                if (upright.mirror) postScale(-1f, 1f)
+            }
+            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also { if (it !== raw) raw.recycle() }
         }
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        // The sample size only halves and never goes under MAX_SIDE (a 3199 px photo is read whole):
+        // bring it down to MAX_SIDE as Android 9+ does while decoding.
+        val (w, h) = PhotoEffects.fitWithin(turned.width, turned.height, MAX_SIDE)
+        if (w == turned.width && h == turned.height) return turned
+        return Bitmap.createScaledBitmap(turned, w, h, true).also { if (it !== turned) turned.recycle() }
     }
 }

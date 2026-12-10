@@ -63,6 +63,24 @@ class BackdropTest {
     }
 
     @Test
+    fun `rimmed keys over a dark and a light background keep 4_5 to 1 on their metal rim`() {
+        // A rimmed key's face is drawn on its metal rim, so the rim, not the background, is under it.
+        val themes = listOf(Backdrop.EBONY, Backdrop.MARBLE).map(BackdropKeys::forBackdrop) +
+            listOf(0, 85).map { BackdropKeys.forPhoto(0xFF808080.toInt(), it) }
+        assertTrue(ThemeColors.isLight(BackdropKeys.forBackdrop(Backdrop.MARBLE).deck))
+        assertFalse(ThemeColors.isLight(BackdropKeys.forBackdrop(Backdrop.EBONY).deck))
+        for (t in themes) for (p in listOf(t.letter, t.function)) for (darken in listOf(0f, 0.12f)) {
+            val face = p.rimmedFace(darken)
+            assertEquals("${t.id} face is solid", 0xFF, face ushr 24)
+            for (metal in Metal.entries) for (under in listOf(metal.light, metal.mid, metal.dark)) {
+                val seen = BackdropKeys.over(face, (face ushr 24) / 255f, under)
+                val c = ThemeColors.contrast(p.legend, seen)
+                assertTrue("${t.id} ${metal.name}: legend contrast $c", c >= ThemeColors.MIN_CONTRAST)
+            }
+        }
+    }
+
+    @Test
     fun `keys on the user's photo stay readable whatever the photo holds`() {
         val random = Random(163)
         val photo = IntArray(400) { random.nextInt() or (0xFF shl 24) } + intArrayOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt())

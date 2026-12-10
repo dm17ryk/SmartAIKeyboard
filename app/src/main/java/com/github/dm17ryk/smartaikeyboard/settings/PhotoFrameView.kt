@@ -99,8 +99,13 @@ internal class PhotoFrameView(
                 parent?.requestDisallowInterceptTouchEvent(true) // the page must not scroll while the frame moves
                 lastX = e.x; lastY = e.y
             }
-            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_POINTER_DOWN -> {
+            MotionEvent.ACTION_POINTER_DOWN -> {
                 lastX = e.x; lastY = e.y
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // The drag goes on from a finger that stays down, not from the one being lifted.
+                val keep = FrameGesture.keptPointer(e.actionIndex)
+                lastX = e.getX(keep); lastY = e.getY(keep)
             }
             MotionEvent.ACTION_MOVE -> if (!pinch.isInProgress && e.pointerCount == 1 && image.width() > 0) {
                 // Moves only as far as the photo reaches, so dragging back responds at once.
@@ -139,4 +144,14 @@ internal class PhotoFrameView(
     private companion object {
         const val MAX_HEIGHT_DP = 260
     }
+}
+
+/** The touch rules of [PhotoFrameView] that need no Android view, so they can be tested on the JVM. */
+internal object FrameGesture {
+    /**
+     * The pointer index the drag goes on from when the pointer at [liftedIndex] goes up: the first
+     * other finger. Taking index 0 when that finger is the one lifting would make the next one-finger
+     * move jump by the distance between the two fingers.
+     */
+    fun keptPointer(liftedIndex: Int): Int = if (liftedIndex == 0) 1 else 0
 }

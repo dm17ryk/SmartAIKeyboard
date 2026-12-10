@@ -1,7 +1,15 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
 /** Colors of one kind of key: the top surface, the side (skirt) under it and the legend. */
-data class KeyPalette(val top: Int, val side: Int, val legend: Int)
+data class KeyPalette(val top: Int, val side: Int, val legend: Int) {
+    /**
+     * The face of a rimmed key (see [KeyShape.rimmed]), [darken] of the way toward the side (a press):
+     * always solid. That face lies on the key's metal rim, not on the background, so the see-through
+     * glass of a background's keys (#163) would show the rim's bright or dark metal under the legend,
+     * which the legend was not chosen for; the solid glass color is.
+     */
+    fun rimmedFace(darken: Float): Int = ThemeColors.mix(top, side, darken)
+}
 
 /**
  * Colors of the whole keyboard. Pure data (ARGB ints), no Android types, so it can be tested on the JVM.

@@ -120,7 +120,7 @@ internal class BackdropGallery(private val host: SettingsHost) {
             else -> {
                 face.background = BackdropDrawable(ctx, s.copy(backdrop = b), BackdropDrawable.CARD_SIDE)
                 // The matching colors are worked out from the picture: off the main thread.
-                BackdropRenderer.work({ BackdropKeys.forBackdrop(b) }) { t -> if (!ctx.isDestroyed) addKeys(face, t, s) }
+                BackdropRenderer.work({ BackdropKeys.forBackdrop(b) }) { t -> if (t != null && !ctx.isDestroyed) addKeys(face, t, s) }
             }
         }
         val chosen = b == s.backdrop

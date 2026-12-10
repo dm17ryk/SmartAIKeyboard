@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -70,10 +71,21 @@ object BackdropRenderer {
         }
     }
 
-    /** Runs [task] on the worker thread and hands its result to [done] on the main thread. */
-    fun <T> work(task: () -> T, done: (T) -> Unit) {
+    /**
+     * Runs [task] on the worker thread and hands its result to [done] on the main thread: null when the
+     * task ran out of memory or failed, so a bad picture leaves no background instead of an uncaught
+     * error on this thread, which would end the app and the keyboard with it.
+     */
+    fun <T : Any> work(task: () -> T?, done: (T?) -> Unit) {
         worker.execute {
-            val result = task()
+            val result = try {
+                task()
+            } catch (e: OutOfMemoryError) {
+                cache.evictAll()
+                DebugLog.event("backdrop_work_failed", "error" to e.javaClass.simpleName); null
+            } catch (e: RuntimeException) {
+                DebugLog.event("backdrop_work_failed", "error" to e.javaClass.simpleName); null
+            }
             main.post { done(result) }
         }
     }

@@ -83,6 +83,24 @@ class PhotoEffectsTest {
     }
 
     @Test
+    fun `a saved photo is at most 1600 pixels on its longest side, in its own proportions`() {
+        // Read whole by the sample size before Android 9, then brought down to the limit.
+        assertEquals(1, PhotoEffects.sampleSize(3199, 2400, 1600))
+        assertArrayEquals(intArrayOf(1600, 1200), PhotoEffects.fitWithin(3199, 2400, 1600))
+        assertArrayEquals(intArrayOf(1200, 1600), PhotoEffects.fitWithin(2400, 3199, 1600))
+        assertArrayEquals(intArrayOf(1600, 1000), PhotoEffects.fitWithin(3200, 2000, 1600))
+        // Already small enough: unchanged, never made bigger.
+        assertArrayEquals(intArrayOf(1600, 900), PhotoEffects.fitWithin(1600, 900, 1600))
+        assertArrayEquals(intArrayOf(640, 480), PhotoEffects.fitWithin(640, 480, 1600))
+        // A very thin picture keeps at least one pixel across.
+        assertArrayEquals(intArrayOf(1600, 1), PhotoEffects.fitWithin(20000, 3, 1600))
+        for ((w, h) in listOf(3199 to 2400, 4032 to 3024, 1601 to 1601, 9000 to 100)) {
+            val (fw, fh) = PhotoEffects.fitWithin(w, h, 1600)
+            assertEquals("$w x $h", 1600, maxOf(fw, fh))
+        }
+    }
+
+    @Test
     fun `every EXIF orientation has its turn and mirror`() {
         val expected = mapOf(
             1 to PhotoEffects.Upright(0, false), 2 to PhotoEffects.Upright(0, true),

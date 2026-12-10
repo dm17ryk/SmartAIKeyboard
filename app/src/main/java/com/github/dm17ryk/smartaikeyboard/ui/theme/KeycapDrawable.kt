@@ -241,7 +241,7 @@ class KeycapDrawable(
         canvas.drawRoundRect(cap, r, r, metalPaint)
 
         val fr = radius(face)
-        fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * p)
+        fill.color = palette.rimmedFace(PRESS_DARKEN * p)
         canvas.drawRoundRect(face, fr, fr, fill)
         surfaceShader()?.let { shade.shader = it; canvas.drawRoundRect(face, fr, fr, shade) }
         if (shape.surface == Surface.GLOSS) drawGloss(canvas, fr)

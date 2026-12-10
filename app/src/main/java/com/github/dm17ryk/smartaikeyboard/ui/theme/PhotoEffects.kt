@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
+import kotlin.math.roundToInt
+
 /**
  * What the dim and blur sliders do to the user's photo behind the keys (#163), on ARGB pixels row by
  * row. Pure Kotlin, so it is tested on the JVM.
@@ -78,6 +80,17 @@ object PhotoEffects {
         var s = 1
         while (maxSide > 0 && maxOf(w, h) / (s * 2) >= maxSide) s *= 2
         return s
+    }
+
+    /**
+     * The size of a [w] x [h] picture shrunk, in its own proportions, so its longest side is at most
+     * [maxSide]: the same size when it already fits. Each side is at least 1 pixel.
+     */
+    fun fitWithin(w: Int, h: Int, maxSide: Int): IntArray {
+        val longest = maxOf(w, h)
+        if (maxSide <= 0 || longest <= maxSide) return intArrayOf(w, h)
+        val scale = maxSide.toFloat() / longest
+        return intArrayOf((w * scale).roundToInt().coerceIn(1, maxSide), (h * scale).roundToInt().coerceIn(1, maxSide))
     }
 
     /**
