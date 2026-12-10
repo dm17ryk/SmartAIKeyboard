@@ -50,7 +50,7 @@ internal fun LinearLayout.addSoundSection(host: SettingsHost) {
         prefs.muteWhenSilent = it
         showStatus()
     })
-    addView(ctx.note("On silent or vibrate, the keys make no sound."))
+    addView(ctx.note("On: on silent or vibrate, the keys make no sound. Off: the keys always sound, at the media volume."))
 
     addView(ctx.subheading("Try it"))
     val tries = listOf("Letter" to KeySound.LETTER, "Space" to KeySound.SPACE, "Delete" to KeySound.DELETE, "Enter" to KeySound.ENTER)

@@ -867,6 +867,8 @@ class DynamicKeyboardView(
     private fun iconButton(palette: KeyPalette = style.theme.function, sound: KeySound = KeySound.FUNCTION): AppCompatImageButton = AppCompatImageButton(context).apply {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         background = keycap(palette, sound = sound)
+        // The key sounds come from the keycap (#20): no extra system click when a click is performed.
+        isSoundEffectsEnabled = false
         imageTintList = ColorStateList.valueOf(palette.legend)
         setPadding(dp(6), dp(6), dp(6), dp(6))
         setImageResource(R.drawable.ic_key_shift)
@@ -893,6 +895,7 @@ class DynamicKeyboardView(
         minWidth = 0; minimumWidth = 0
         setPadding(0, 0, 0, 0)
         background = keycap(style.theme.function, sound = KeySound.FUNCTION)
+        isSoundEffectsEnabled = false // the keycap sounds (#20)
     }
 
     private fun legendFont(): Typeface = LEGEND_FONTS.getValue(style.font)
