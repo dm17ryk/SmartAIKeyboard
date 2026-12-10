@@ -49,8 +49,11 @@ object Backlight {
         return if (a == 0) 0 else (legend and 0x00FFFFFF) or (a shl 24)
     }
 
-    /** Radius of [glow] in dp at [pct]. */
-    fun glowRadiusDp(pct: Int): Float = GLOW_MIN_DP + (GLOW_MAX_DP - GLOW_MIN_DP) * up(pct.coerceIn(0, 100))
+    /** Radius of [glow] in dp at [pct]: 0 at or below [NEUTRAL], where there is no glow. */
+    fun glowRadiusDp(pct: Int): Float {
+        val p = pct.coerceIn(0, 100)
+        return if (p <= NEUTRAL) 0f else GLOW_MIN_DP + (GLOW_MAX_DP - GLOW_MIN_DP) * up(p)
+    }
 
     /** How far above [NEUTRAL] the backlight is, 0..1. */
     private fun up(p: Int) = ((p - NEUTRAL) / (100f - NEUTRAL)).coerceIn(0f, 1f)

@@ -17,13 +17,22 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.PressFrom
 
 fun lightsPage(host: SettingsHost): PageContent {
     val ctx = host.activity
-    val start = host.style.lighting
+    val start = host.style
     fun set(change: (LightingStyle) -> LightingStyle) = host.update(host.style.copy(lighting = change(host.style.lighting)))
 
     val previews = mutableListOf<Pair<LightPreviewView, LightEffect>>()
     val cards = LightEffect.entries.map { effect -> ctx.lightCard(effect, host, previews) }
+    val backlightSlider = ctx.slider("Backlight brightness", LightingStyle.PCT_RANGE, start.lighting.backlightPct, "%") { v ->
+        set { it.copy(backlightPct = v) }
+    }
+    val functionSlider = ctx.slider("Function key legends", LightingStyle.PCT_RANGE, start.lighting.functionLegendPct, "%") { v ->
+        set { it.copy(functionLegendPct = v) }
+    }
+    val lightSlider = ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, start.lightPct, "%") {
+        host.update(host.style.copy(lightPct = it))
+    }
 
-    val strength = ctx.slider("Reflection strength", LightingStyle.PCT_RANGE, start.reflectionPct, "%") { v -> set { it.copy(reflectionPct = v) } }
+    val strength = ctx.slider("Reflection strength", LightingStyle.PCT_RANGE, start.lighting.reflectionPct, "%") { v -> set { it.copy(reflectionPct = v) } }
     val swatches = SwatchGridView(ctx, PressColors.SWATCHES) { i -> set { it.copy(pressSwatch = i, pressFrom = PressFrom.SWATCH) } }
     // The accent and the app color are alternatives to the swatches: turning one on turns the other off,
     // and turning it off goes back to the swatch.
@@ -34,26 +43,26 @@ fun lightsPage(host: SettingsHost): PageContent {
             else -> it
         }
     }
-    val accentSwitch = ctx.switch("Use the theme's accent color", start.pressFrom == PressFrom.ACCENT) { from(PressFrom.ACCENT, it) }
-    val appSwitch = ctx.switch("Use the color of the app you type in", start.pressFrom == PressFrom.APP) { from(PressFrom.APP, it) }
-    val shiftSwitch = ctx.switch("Keep Shift lit while it is on", start.keepShiftLit) { on -> set { it.copy(keepShiftLit = on) } }
+    val accentSwitch = ctx.switch("Use the theme's accent color", start.lighting.pressFrom == PressFrom.ACCENT) { from(PressFrom.ACCENT, it) }
+    val appSwitch = ctx.switch("Use the color of the app you type in", start.lighting.pressFrom == PressFrom.APP) { from(PressFrom.APP, it) }
+    val shiftSwitch = ctx.switch("Keep Shift lit while it is on", start.lighting.keepShiftLit) { on -> set { it.copy(keepShiftLit = on) } }
     val pressGroup = listOf<View>(swatches, accentSwitch, appSwitch, shiftSwitch)
 
     val root = ctx.column {
         addView(ctx.section("Backlight"))
-        addView(ctx.slider("Backlight brightness", LightingStyle.PCT_RANGE, start.backlightPct, "%") { v -> set { it.copy(backlightPct = v) } })
+        addView(backlightSlider)
         addView(ctx.note("Up: the letters get whiter and glow. Down: they fade until the light looks off."))
-        addView(ctx.slider("Function key legends", LightingStyle.PCT_RANGE, start.functionLegendPct, "%") { v -> set { it.copy(functionLegendPct = v) } })
+        addView(functionSlider)
         addView(ctx.note("Shift, Delete, Enter and the page keys. Lower blends their symbols into the key."))
 
         addView(ctx.section("RGB effects"))
         addView(ctx.twoColumns(cards))
-        addView(ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, host.style.lightPct, "%") { host.update(host.style.copy(lightPct = it)) })
+        addView(lightSlider)
 
         addView(ctx.section("Reflections and pressed key"))
-        addView(ctx.switch("Reflections", start.reflections) { on -> set { it.copy(reflections = on) } })
+        addView(ctx.switch("Reflections", start.lighting.reflections) { on -> set { it.copy(reflections = on) } })
         addView(strength)
-        addView(ctx.switch("Color the pressed key", start.pressColor) { on -> set { it.copy(pressColor = on) } })
+        addView(ctx.switch("Color the pressed key", start.lighting.pressColor) { on -> set { it.copy(pressColor = on) } })
         addView(ctx.subheading("Pressed key color"))
         addView(swatches, LinearLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(accentSwitch)
@@ -62,9 +71,14 @@ fun lightsPage(host: SettingsHost): PageContent {
         addView(ctx.note("Light comes from colored keys. With no pressed-key color and no effect, only Enter casts it."))
     }
 
+    // The sliders follow the style too, so they stay true if it changes from elsewhere.
     fun sync(s: KeyboardStyle) {
         val l = s.lighting
         previews.forEach { (v, e) -> v.theme = s.theme; v.chosen = e == s.lights }
+        backlightSlider.setSlider(l.backlightPct)
+        functionSlider.setSlider(l.functionLegendPct)
+        lightSlider.setSlider(s.lightPct)
+        strength.setSlider(l.reflectionPct)
         strength.setEnabledAll(l.reflections)
         pressGroup.forEach { it.setEnabledAll(l.pressColor) }
         swatches.ringColor = s.theme.accent.top

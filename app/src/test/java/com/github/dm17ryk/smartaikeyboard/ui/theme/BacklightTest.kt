@@ -19,6 +19,8 @@ class BacklightTest {
         assertEquals(darkLegend, Backlight.legend(darkTop, darkLegend, 50))
         assertEquals(lightLegend, Backlight.legend(lightTop, lightLegend, 50))
         assertEquals(0, Backlight.glow(darkTop, darkLegend, 50))
+        assertEquals(0f, Backlight.glowRadiusDp(50), 0f)
+        assertEquals(0f, Backlight.glowRadiusDp(0), 0f)
     }
 
     @Test
