@@ -187,7 +187,8 @@ class LlmService : Service() {
         ) { utf8 ->
             // The native engine clears its own cancel flag when it starts, so a cancel that lands
             // just then is caught here on the next piece. A client that went away stops it too.
-            id !in cancelled && !synchronized(lock) { running.stoppedByHeat(id) } &&
+            // stoppedByHeat() is a lock-free read (see RunningRequest), so streaming never waits for the lock.
+            id !in cancelled && !running.stoppedByHeat(id) &&
                 send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
         }
     }
