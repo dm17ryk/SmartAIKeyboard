@@ -86,6 +86,26 @@ class RewriteEditTest {
     }
 
     @Test
+    fun `an answer is written only while the field still holds the text it was made from`() {
+        val scope = Scope(4, 9, "hello")
+        assertTrue(RewriteEdit.stillHolds(field("Say hello!", 10), scope))
+        // A paste over the text since the panel read it.
+        assertFalse(RewriteEdit.stillHolds(field("Say PASTED TEXT!", 16), scope))
+    }
+
+    @Test
+    fun `undo of a long answer reads far enough back to see all of it`() {
+        val answer = "z".repeat(RewriteEdit.MAX_CHARS + 500)
+        val text = "Start: $answer"
+        val edit = Edit(7, 7 + answer.length, answer)
+        val window = RewriteEdit.windowFor(answer.length)
+        assertTrue(window > answer.length)
+        // The cursor sits after the answer; read [window] characters before it, as the panel does.
+        val read = Field(text.takeLast(window), "", "", text.length, text.length)
+        assertTrue(RewriteEdit.canUndo(read, edit))
+    }
+
+    @Test
     fun `undo is offered only while the field still holds the answer`() {
         val edit = Edit(4, 8, "abcd")
         assertTrue(RewriteEdit.canUndo(field("xyz abcd!", 9), edit))

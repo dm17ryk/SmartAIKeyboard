@@ -117,13 +117,14 @@ class StylePanelController(private val context: Context, private val host: Host)
         }
     }
 
-    private fun readField(): RewriteEdit.Field? {
+    /** The field around the cursor, [window] characters on each side (more when checking a long answer). */
+    private fun readField(window: Int = RewriteEdit.WINDOW): RewriteEdit.Field? {
         val ic = host.inputConnection ?: return null
         val start = minOf(host.selStart, host.selEnd)
         if (start < 0) return null
-        val before = ic.getTextBeforeCursor(RewriteEdit.WINDOW, 0)?.toString() ?: return null
+        val before = ic.getTextBeforeCursor(window, 0)?.toString() ?: return null
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
-        val after = ic.getTextAfterCursor(RewriteEdit.WINDOW, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(window, 0)?.toString().orEmpty()
         return RewriteEdit.Field(before, selected, after, start, start + selected.length)
     }
 
@@ -204,11 +205,26 @@ class StylePanelController(private val context: Context, private val host: Host)
         val s = scope ?: return
         val text = model.format.clean(answer).trim()
         if (text.isEmpty() || running) return
+        // The field may have changed since the panel read it (a paste from the toolbar, another app):
+        // write only over the text the answer was made from.
+        val field = readField(RewriteEdit.windowFor(s.text.length))
+        if (field == null || !RewriteEdit.stillHolds(field, s)) {
+            answer = ""
+            applied = null
+            readScope()
+            view.showStatus("The text has changed. Pick a style again.")
+            refresh()
+            return
+        }
         val edit = make(s, text)
         if (!write(edit)) return
         applied = Applied(edit, RewriteEdit.replaced(s, edit), s)
-        // After Insert the answer is the text the next style works on; after Add the text stays.
-        if (edit.start != edit.end) scope = Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
+        // After Insert the answer is the text the next style works on (if it is not too long for one);
+        // after Add the text stays.
+        if (edit.start != edit.end) {
+            scope = Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
+                .takeIf { edit.replacement.length <= RewriteEdit.MAX_CHARS }
+        }
         view.showStatus(if (edit.start == edit.end) "Added after the text" else "Inserted")
         refresh()
     }
@@ -216,7 +232,7 @@ class StylePanelController(private val context: Context, private val host: Host)
     private fun undo() {
         val last = applied ?: return
         applied = null
-        val field = readField()
+        val field = readField(RewriteEdit.windowFor(last.edit.replacement.length))
         if (field == null || !RewriteEdit.canUndo(field, last.edit)) {
             view.showStatus("The text has changed since, so there is nothing to undo.")
         } else if (write(RewriteEdit.undo(last.edit, last.original))) {

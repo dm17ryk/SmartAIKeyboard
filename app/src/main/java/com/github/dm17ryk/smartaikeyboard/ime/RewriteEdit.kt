@@ -67,10 +67,19 @@ object RewriteEdit {
     fun replaced(scope: Scope, edit: Edit): String = if (edit.start == edit.end) "" else scope.text
 
     /** Undo is safe only while the field still holds exactly what [edit] put there. */
-    fun canUndo(field: Field, edit: Edit): Boolean {
-        val from = edit.start - field.offset
-        val to = from + edit.replacement.length
-        val text = field.text
-        return from >= 0 && to <= text.length && text.substring(from, to) == edit.replacement
+    fun canUndo(field: Field, edit: Edit) = holds(field, edit.start, edit.replacement)
+
+    /** Insert and Add are safe only while the field still holds the text the answer was made from. */
+    fun stillHolds(field: Field, scope: Scope) = holds(field, scope.start, scope.text)
+
+    /** Whether the part of the field read in [field] has exactly [text] at absolute position [start]. */
+    fun holds(field: Field, start: Int, text: String): Boolean {
+        val from = start - field.offset
+        val to = from + text.length
+        val read = field.text
+        return from >= 0 && to <= read.length && read.substring(from, to) == text
     }
+
+    /** How much to read on each side of the cursor to see [length] characters ending or starting there. */
+    fun windowFor(length: Int) = maxOf(WINDOW, length + 1)
 }
