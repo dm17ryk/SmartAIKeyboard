@@ -80,6 +80,18 @@ class RewriteEditTest {
     }
 
     @Test
+    fun `a second insert of the same answer changes nothing, so it keeps the first undo`() {
+        val scope = Scope(5, 14, "hi there!")
+        val first = RewriteEdit.insert(scope, "Good day.")
+        assertFalse(RewriteEdit.changesNothing(scope, first))
+        // After the first Insert the answer is the text the panel works on.
+        val inserted = Scope(first.start, first.start + first.replacement.length, first.replacement)
+        assertTrue(RewriteEdit.changesNothing(inserted, RewriteEdit.insert(inserted, "Good day.")))
+        // Add always changes the field.
+        assertFalse(RewriteEdit.changesNothing(inserted, RewriteEdit.add(inserted, "Good day.")))
+    }
+
+    @Test
     fun `add starts a new line when the text has several lines`() {
         val scope = Scope(0, 9, "One\nTwo 3")
         assertEquals("\nУно\nДва", RewriteEdit.add(scope, "Уно\nДва").replacement)

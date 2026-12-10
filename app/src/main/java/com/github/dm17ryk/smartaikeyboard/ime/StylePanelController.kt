@@ -219,6 +219,11 @@ class StylePanelController(private val context: Context, private val host: Host)
             return
         }
         val edit = make(s, text)
+        // A second Insert of the same answer changes nothing; keep the undo record of the first.
+        if (RewriteEdit.changesNothing(s, edit)) {
+            view.showStatus("Already inserted")
+            return
+        }
         if (!write(edit)) return
         applied = Applied(edit, RewriteEdit.replaced(s, edit), s)
         // After Insert the answer is the text the next style works on (if it is not too long for one);

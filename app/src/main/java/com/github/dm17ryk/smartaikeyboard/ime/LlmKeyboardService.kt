@@ -183,9 +183,12 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        if (!restarting) { closeEmoji(); closeStyle() }
-        // Text from password and private fields never goes to the model.
-        toolbar?.setAiVisible(info != null && !isPrivateField(info))
+        // Text from password and private fields never goes to the model, so the panel closes when the
+        // field becomes private too, even on a restart of the same field.
+        val noAi = info == null || isPrivateField(info)
+        if (!restarting) closeEmoji()
+        if (!restarting || noAi) closeStyle()
+        toolbar?.setAiVisible(!noAi)
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED

@@ -66,6 +66,10 @@ object RewriteEdit {
     /** The text [edit] replaced: the scope's text for Insert, nothing for Add. */
     fun replaced(scope: Scope, edit: Edit): String = if (edit.start == edit.end) "" else scope.text
 
+    /** Whether [edit] would leave the field as it is (an Insert of the text that is already there). */
+    fun changesNothing(scope: Scope, edit: Edit) =
+        edit.start == scope.start && edit.end == scope.end && edit.replacement == scope.text
+
     /** Undo is safe only while the field still holds exactly what [edit] put there. */
     fun canUndo(field: Field, edit: Edit) = holds(field, edit.start, edit.replacement)
 
