@@ -38,7 +38,6 @@ class LlmClient(context: Context) {
     private val pending = ArrayList<Message>()
     private var service: Messenger? = null
     private var bound = false
-    private var nextId = 1
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -54,16 +53,19 @@ class LlmClient(context: Context) {
     }
 
     fun status(callback: (Status) -> Unit) {
-        val id = nextId++
+        val id = RequestIds.next()
         statusCallbacks[id] = callback
         send(Message.obtain(null, LlmProtocol.STATUS, id, 0))
     }
 
-    /** Starts an answer to a formatted prompt; returns the request id for cancel(). */
+    /**
+     * Starts an answer to a formatted prompt; returns the request id for cancel(). Ids come from
+     * [RequestIds], so no other client's request has the same one.
+     */
     fun generate(
         modelPath: String, device: NativeLlm.Device, prompt: String, maxTokens: Int, temperature: Float, listener: Listener,
     ): Int {
-        val id = nextId++
+        val id = RequestIds.next()
         listeners[id] = listener
         send(Message.obtain(null, LlmProtocol.GENERATE, id, 0).apply {
             data = Bundle().apply {

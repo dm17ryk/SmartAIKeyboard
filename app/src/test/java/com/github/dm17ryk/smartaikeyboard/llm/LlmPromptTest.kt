@@ -62,6 +62,19 @@ class LlmPromptTest {
     }
 
     @Test
+    fun `a translation names the text's language when it is known, and lets the model find it otherwise`() {
+        assertEquals(
+            "Translate this text from French into German. Keep the meaning and the tone, and write it correctly.",
+            Style.FIX.task("German", "French"),
+        )
+        assertTrue(Style.FIX.task("German").startsWith("Translate this text into German."))
+        assertEquals(Style.FIX.task("German"), Style.FIX.task("German", null))
+        assertTrue(StylePrompt.user(Style.FIX, "German", "pain", "English").contains("from English into German"))
+        // The language of the text means nothing without a target: the fixes stay as they are.
+        assertEquals(Style.FIX.task(null), Style.FIX.task(null, "French"))
+    }
+
+    @Test
     fun `the main button says Translate, Fix or Rewrite`() {
         assertEquals("Translate", Style.FIX.action(translating = true))
         assertEquals("Translate", Style.GEN_Z.action(translating = true))

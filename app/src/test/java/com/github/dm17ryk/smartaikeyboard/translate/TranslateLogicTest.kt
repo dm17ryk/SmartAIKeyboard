@@ -215,6 +215,68 @@ class TranslateLogicTest {
     }
 
     @Test
+    fun `after Use the original text is still what is translated, and the next answer replaces the one put in`() {
+        // Use puts the Russian answer in place of "Say hi to Anna".
+        val first = TranslateLogic.use(TranslateLogic.useTarget(source, null), unchanged, "Передай привет Анне")
+        val applied = TranslateLogic.applied((first as Use.Replace).edit)
+        assertEquals(RewriteEdit.Scope(10, 29, "Передай привет Анне"), applied)
+        // Use again: the field already holds the answer.
+        val after = RewriteEdit.Field("Dear Bob. Передай привет Анне", "", " Thanks", 29, 29)
+        assertEquals(Use.Unchanged, TranslateLogic.use(TranslateLogic.useTarget(source, applied), after, "Передай привет Анне"))
+        // A new pair translates the original English again (the source is unchanged), and Use puts the
+        // German answer in place of the Russian one.
+        assertEquals("Say hi to Anna", source.text)
+        assertEquals(
+            Use.Replace(RewriteEdit.Edit(10, 29, "Grüß Anna")),
+            TranslateLogic.use(TranslateLogic.useTarget(source, applied), after, "Grüß Anna"),
+        )
+    }
+
+    @Test
+    fun `before any Use, Use writes where the text came from`() {
+        assertEquals(source, TranslateLogic.useTarget(source, null))
+        assertEquals(Source.Typed("Hello"), TranslateLogic.useTarget(Source.Typed("Hello"), null))
+    }
+
+    @Test
+    fun `English is built into ML Kit, so it is never a pack to check, download or delete`() {
+        assertEquals(listOf("ru"), TranslateLogic.remotePacks(listOf("en", "ru")))
+        assertEquals(listOf("de"), TranslateLogic.remotePacks(listOf("de", "en")))
+        assertEquals(listOf("fr", "de"), TranslateLogic.remotePacks(listOf("fr", "de", "fr")))
+        assertEquals(emptyList<String>(), TranslateLogic.remotePacks(listOf("en")))
+    }
+
+    @Test
+    fun `a finished download acts only while its ask for packs is still on screen`() {
+        assertEquals(TranslateLogic.AfterDownload.TRANSLATE, TranslateLogic.afterDownload(askedIn = 4, now = 4, error = null))
+        assertEquals(TranslateLogic.AfterDownload.SHOW_ERROR, TranslateLogic.afterDownload(4, 4, "no network"))
+        // Another pair or engine, Stop, Type or close started a newer run: the download leaves it alone.
+        assertEquals(TranslateLogic.AfterDownload.IGNORE, TranslateLogic.afterDownload(4, 5, null))
+        assertEquals(TranslateLogic.AfterDownload.IGNORE, TranslateLogic.afterDownload(4, 5, "no network"))
+        // Nothing asked for packs yet.
+        assertEquals(TranslateLogic.AfterDownload.IGNORE, TranslateLogic.afterDownload(-1, 0, null))
+    }
+
+    @Test
+    fun `ending Type runs again what it stopped, unless a text was typed`() {
+        assertEquals(TranslateLogic.TypingEnd.TRANSLATE_TYPED, TranslateLogic.typingEnd("Hello", interrupted = true))
+        assertEquals(TranslateLogic.TypingEnd.TRANSLATE_TYPED, TranslateLogic.typingEnd("Hello", interrupted = false))
+        // Cancel, or Translate with nothing typed, after Type stopped a detection or translation.
+        assertEquals(TranslateLogic.TypingEnd.RESUME, TranslateLogic.typingEnd(null, interrupted = true))
+        assertEquals(TranslateLogic.TypingEnd.RESUME, TranslateLogic.typingEnd("", interrupted = true))
+        // Nothing was running: the panel stays as it was.
+        assertEquals(TranslateLogic.TypingEnd.KEEP, TranslateLogic.typingEnd(null, interrupted = false))
+        assertEquals(TranslateLogic.TypingEnd.KEEP, TranslateLogic.typingEnd("  ", interrupted = false))
+    }
+
+    @Test
+    fun `English names name the language, with the script for a romanized tag`() {
+        assertEquals("Russian", TranslateLogic.englishName("ru"))
+        assertEquals("French", TranslateLogic.englishName("fr"))
+        assertTrue(TranslateLogic.englishName("ru-latn").startsWith("Russian"))
+    }
+
+    @Test
     fun `a typed text goes in at the cursor and deletes nothing`() {
         assertEquals(Use.Insert("Привет"), TranslateLogic.use(Source.Typed("Hello"), unchanged, " Привет "))
         assertEquals(Use.Insert("Привет"), TranslateLogic.use(Source.Typed("Hello"), null, "Привет"))

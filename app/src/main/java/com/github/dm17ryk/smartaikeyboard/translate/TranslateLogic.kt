@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.translate
 
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit
+import java.util.Locale
 
 /**
  * The pure parts of the Translate panel (#149): the language pair and its memory, the menus, which engine
@@ -163,6 +164,45 @@ object TranslateLogic {
     fun downloadLabel(names: List<String>) =
         "Download ${names.joinToString(" and ")} (about ${PACK_MB * names.size} MB)"
 
+    // ------------------------------------------------------------------ ML Kit packs
+
+    /**
+     * English is built into ML Kit: it has no pack to check, download or delete, and ML Kit's reference
+     * says not to make a TranslateRemoteModel for it.
+     */
+    const val BUILT_IN_PACK = "en"
+
+    /** The packs [codes] need on the phone: each language once, without built-in English. */
+    fun remotePacks(codes: List<String>): List<String> = codes.distinct().filter { it != BUILT_IN_PACK }
+
+    /** What a pack download that ended does to the panel. */
+    enum class AfterDownload {
+        /** The packs are there: translate again. */
+        TRANSLATE,
+        /** Say what went wrong under the Download button. */
+        SHOW_ERROR,
+        /** The panel has moved on (another pair, engine, Stop, Type or close): leave it as it is. */
+        IGNORE,
+    }
+
+    /**
+     * A pack download ended ([error] null: it worked). It changes the panel only while the panel still
+     * shows the request for packs: [askedIn] is the run that last asked for them, [now] the current run
+     * (a new one starts with every translation, Stop, Type and close).
+     */
+    fun afterDownload(askedIn: Int, now: Int, error: String?): AfterDownload = when {
+        askedIn != now -> AfterDownload.IGNORE
+        error == null -> AfterDownload.TRANSLATE
+        else -> AfterDownload.SHOW_ERROR
+    }
+
+    /** A language's English name ("Russian"; "Russian (Latin)" for a tag with a script), or the code. */
+    fun englishName(code: String): String {
+        val locale = Locale.forLanguageTag(code)
+        val name = if ('-' in code) locale.getDisplayName(Locale.ENGLISH) else locale.getDisplayLanguage(Locale.ENGLISH)
+        return name.ifEmpty { code }
+    }
+
     // ------------------------------------------------------------------ flags
 
     /** The country whose flag stands for a language; languages without one show a globe. */
@@ -204,6 +244,26 @@ object TranslateLogic {
         return trimmed.substring(0, trimmed.indexOfLast { it.isWhitespace() } + 1)
     }
 
+    /** What the panel does when Type ends. */
+    enum class TypingEnd {
+        /** Translate the typed text. */
+        TRANSLATE_TYPED,
+        /** Nothing typed, but Type stopped a detection or translation: run it again. */
+        RESUME,
+        /** Nothing typed, nothing stopped: the panel is as it was. */
+        KEEP,
+    }
+
+    /**
+     * Type ended with [typed] (null: Cancel). [interrupted]: Type stopped a detection or translation that
+     * had not finished, so without a new text it must run again, or the panel would wait for it forever.
+     */
+    fun typingEnd(typed: String?, interrupted: Boolean): TypingEnd = when {
+        !typed.isNullOrBlank() -> TypingEnd.TRANSLATE_TYPED
+        interrupted -> TypingEnd.RESUME
+        else -> TypingEnd.KEEP
+    }
+
     /** Whether the next letter starts a sentence: at the start, or after . ! ? and a space or new line. */
     fun startsSentence(text: String): Boolean {
         if (text.isBlank()) return true
@@ -237,6 +297,18 @@ object TranslateLogic {
         /** No answer yet. */
         data object Empty : Use
     }
+
+    /**
+     * Where Use writes: the field text the last Use wrote ([applied]), else the text [source] came from.
+     * The translation input stays [source], so another pair or engine still translates the original text,
+     * and its answer replaces the one put in before.
+     */
+    fun useTarget(source: Source, applied: RewriteEdit.Scope?): Source =
+        if (applied != null) Source.FromField(applied) else source
+
+    /** The field text a Use [edit] wrote: the next Use's target (see [useTarget]). */
+    fun applied(edit: RewriteEdit.Edit) =
+        RewriteEdit.Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
 
     /**
      * Use: put [answer] in place of the text it came from, and nothing else. [field] is the field as read

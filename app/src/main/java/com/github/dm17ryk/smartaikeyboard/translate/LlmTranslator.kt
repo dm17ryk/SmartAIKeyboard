@@ -11,7 +11,6 @@ import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
-import java.util.Locale
 
 /**
  * Translation on the on-device AI model (#149), for languages ML Kit has no pack for, or when the user
@@ -21,7 +20,7 @@ import java.util.Locale
 class LlmTranslator(private val context: Context) : Translator {
     private val model = LlmModel.GEMMA4_E4B
     private val store by lazy { ModelStore(context) }
-    private val thermal = ThermalWatch(context)
+    private val thermal = ThermalWatch.create(context)
     private var client: LlmClient? = null
     private var requestId = 0
     private var generation = 0
@@ -42,8 +41,11 @@ class LlmTranslator(private val context: Context) : Translator {
             return
         }
         val run = ++generation
-        val target = Locale.forLanguageTag(to).getDisplayLanguage(Locale.ENGLISH)
-        val prompt = StylePrompt.prompt(model.format, Style.FIX, target, text)
+        // The text's language (chosen in From, or found by Detect) goes in the task, so a word spelled the
+        // same in two languages is read in the right one; when it is unknown the model finds it itself.
+        val prompt = StylePrompt.prompt(
+            model.format, Style.FIX, TranslateLogic.englishName(to), text, from?.let { TranslateLogic.englishName(it) },
+        )
         val c = client ?: LlmClient(context).also { client = it }
         var answer = ""
         var device = ""

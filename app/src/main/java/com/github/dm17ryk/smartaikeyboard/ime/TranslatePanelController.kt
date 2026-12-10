@@ -12,12 +12,14 @@ import com.github.dm17ryk.smartaikeyboard.translate.LlmTranslator
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitTranslator
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.AfterDownload
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.DETECT
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Engine
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.LangPair
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.MenuItem
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Route
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Source
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.TypingEnd
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Use
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic.Why
 import com.github.dm17ryk.smartaikeyboard.translate.Translator
@@ -67,16 +69,26 @@ class TranslatePanelController(private val context: Context, private val host: H
     private var recent = emptyList<LangPair>()
     private var engine = Engine.FAST
     private var wifiOnly = true
+    /** The text being translated. Use never changes it: see [applied]. */
     private var source: Source? = null
+    /** The field text the last Use wrote (the answer in place of [source]); the next Use replaces it. */
+    private var applied: RewriteEdit.Scope? = null
     /** What Detect found in the text; null before, or when it was not sure. */
     private var detected: String? = null
     private var answer = ""
     /** The answer last put in at the cursor (a typed text), so a second Use does not add it twice. */
     private var insertedAnswer: String? = null
+    /** The answer is being written (Stop shows; Copy and Use wait). */
     private var running = false
+    /** A detection or translation has started and not ended (done, failed, asked for packs, or explained). */
+    private var busy = false
+    /** Type stopped an unfinished detection or translation, to run again if nothing is typed. */
+    private var interruptedByTyping = false
     private var active: Translator? = null
     /** Bumped for every run and stop, so the callbacks of an older run are ignored. */
     private var generation = 0
+    /** The run that last asked for packs: a finished download acts only while that ask is on screen. */
+    private var askingRun = NO_RUN
     private var shown = false
     private var typing = false
     private var typed = ""
@@ -120,6 +132,7 @@ class TranslatePanelController(private val context: Context, private val host: H
         wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, true)
         shown = true
         typing = false
+        interruptedByTyping = false
         detected = null
         answer = ""
         insertedAnswer = null
@@ -133,6 +146,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     fun close() {
         shown = false
         typing = false
+        interruptedByTyping = false
         stopRun()
         view.hideMenu()
     }
@@ -159,6 +173,7 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     private fun readSource() {
         source = null
+        applied = null
         val field = readField()
         if (field == null) {
             view.showSource("This field's text cannot be read. Tap Type to type a text.", hint = true)
@@ -202,6 +217,7 @@ class TranslatePanelController(private val context: Context, private val host: H
             view.showStatus("")
             return
         }
+        busy = true
         val run = generation
         if (pair.from != DETECT) return route(run, src, pair.from)
         view.showAnswer("", hint = true)
@@ -218,7 +234,7 @@ class TranslatePanelController(private val context: Context, private val host: H
         when (val r = TranslateLogic.route(from, pair.to, engine, fast, llm.ready())) {
             Route.Fast -> mlkit.missing(listOf(from!!, pair.to)) { missing ->
                 if (run != generation) return@missing
-                if (missing.isEmpty()) start(run, mlkit, from, src, "fast") else askDownload(from, missing)
+                if (missing.isEmpty()) start(run, mlkit, from, src, "fast") else askDownload(run, from, missing)
             }
             Route.Ai -> start(run, llm, from, src, "ai")
             is Route.Missing -> explain(r.why, from)
@@ -246,6 +262,7 @@ class TranslatePanelController(private val context: Context, private val host: H
             override fun onDone(answer: String, note: String) {
                 if (run != generation) return
                 running = false
+                busy = false
                 this@TranslatePanelController.answer = answer
                 view.showAnswer(answer)
                 view.showStatus(note)
@@ -257,6 +274,7 @@ class TranslatePanelController(private val context: Context, private val host: H
             override fun onError(message: String) {
                 if (run != generation) return
                 running = false
+                busy = false
                 view.showStatus(message)
                 refresh()
             }
@@ -276,10 +294,13 @@ class TranslatePanelController(private val context: Context, private val host: H
         detector.cancel()
         generation++
         running = false
+        busy = false
     }
 
     /** ML Kit has the pair, but its packs are not on the phone: ask before downloading anything. */
-    private fun askDownload(from: String, missing: List<String>) {
+    private fun askDownload(run: Int, from: String, missing: List<String>) {
+        busy = false
+        askingRun = run
         missingPacks = missing
         rowAction = RowAction.PACKS
         val names = missing.map { englishName(it) }
@@ -305,12 +326,15 @@ class TranslatePanelController(private val context: Context, private val host: H
         view.showStatus(downloadingNote())
         mlkit.download(packs, wifiOnly) { error ->
             downloading = false
-            if (!shown || typing) return@download
-            if (error == null) {
-                translate()
-            } else {
-                showDownloadRow()
-                view.showStatus("The download failed: $error")
+            // Only while the ask for packs is still on screen: after another pair, engine, Stop, Type or
+            // close, the panel belongs to a newer run, which this download must not restart or change.
+            when (TranslateLogic.afterDownload(askingRun, generation, error)) {
+                AfterDownload.TRANSLATE -> translate()
+                AfterDownload.SHOW_ERROR -> {
+                    showDownloadRow()
+                    view.showStatus("The download failed: $error")
+                }
+                AfterDownload.IGNORE -> Unit
             }
         }
     }
@@ -325,6 +349,7 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     /** Nothing can translate this pair now: say what is missing. */
     private fun explain(why: Why, from: String?) {
+        busy = false
         val text = when (why) {
             Why.SAME_LANGUAGE ->
                 if (pair.from == DETECT) "The text is already in ${englishName(pair.to)}."
@@ -399,6 +424,8 @@ class TranslatePanelController(private val context: Context, private val host: H
     // ------------------------------------------------------------------ Type
 
     private fun startTyping() {
+        // Stopped here, so it must run again if Type ends with nothing typed (see endTyping()).
+        interruptedByTyping = busy
         stopRun()
         view.hideMenu()
         typing = true
@@ -430,22 +457,35 @@ class TranslatePanelController(private val context: Context, private val host: H
     /** Translate (or Enter): back to the panel, translating the typed text. */
     fun doneTyping() {
         if (!typing) return
-        val text = typed.trim()
-        typing = false
-        host.stopTyping()
-        if (text.isEmpty()) {
-            refresh()
-            return
-        }
-        source = Source.Typed(text)
-        view.showSource(text, hint = false)
-        translate()
+        endTyping(typed.trim())
     }
 
     private fun cancelTyping() {
+        if (!typing) return
+        endTyping(null)
+    }
+
+    /**
+     * Back to the panel: translates [text] (null: Cancel). With nothing typed, a detection or translation
+     * that Type stopped runs again, so the panel never waits for an answer that is not coming, nor offers
+     * Copy and Use for half an answer.
+     */
+    private fun endTyping(text: String?) {
         typing = false
         host.stopTyping()
-        refresh()
+        val interrupted = interruptedByTyping
+        interruptedByTyping = false
+        when (TranslateLogic.typingEnd(text, interrupted)) {
+            TypingEnd.TRANSLATE_TYPED -> {
+                val typedText = text.orEmpty()
+                source = Source.Typed(typedText)
+                applied = null
+                view.showSource(typedText, hint = false)
+                translate()
+            }
+            TypingEnd.RESUME -> translate()
+            TypingEnd.KEEP -> refresh()
+        }
     }
 
     // ------------------------------------------------------------------ Copy and Use
@@ -461,16 +501,18 @@ class TranslatePanelController(private val context: Context, private val host: H
     private fun use() {
         val src = source ?: return
         if (running) return
-        val field = readField(RewriteEdit.windowFor(maxOf(src.text.length, answer.length)))
-        when (val result = TranslateLogic.use(src, field, answer)) {
+        val target = TranslateLogic.useTarget(src, applied)
+        val field = readField(RewriteEdit.windowFor(maxOf(target.text.length, answer.length)))
+        when (val result = TranslateLogic.use(target, field, answer)) {
             Use.Empty -> Unit
             Use.Unchanged -> view.showStatus("Already in the field")
             Use.Gone -> view.showStatus("The text in the field has changed, so nothing was replaced. Copy the translation instead.")
             is Use.Replace -> {
                 val edit = result.edit
                 if (!replace(edit)) return
-                // The answer is now the field's text: a second Use finds it there and changes nothing.
-                source = Source.FromField(RewriteEdit.Scope(edit.start, edit.start + edit.replacement.length, edit.replacement))
+                // The answer is now the field's text: a second Use finds it there and changes nothing, and
+                // after another pair or engine Use replaces it. What is translated stays the original text.
+                applied = TranslateLogic.applied(edit)
                 view.showStatus("Put in the field")
             }
             is Use.Insert -> {
@@ -551,12 +593,11 @@ class TranslatePanelController(private val context: Context, private val host: H
         return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
     }
 
-    private fun englishName(code: String): String {
-        val locale = Locale.forLanguageTag(code)
-        return (if ('-' in code) locale.getDisplayName(Locale.ENGLISH) else locale.getDisplayLanguage(Locale.ENGLISH)).ifEmpty { code }
-    }
+    private fun englishName(code: String) = TranslateLogic.englishName(code)
 
     private companion object {
+        /** No run has asked for packs yet (runs count up from 0). */
+        const val NO_RUN = -1
         const val PREFS = "translate_panel"
         const val KEY_PAIR = "pair"
         const val KEY_RECENT = "recent"

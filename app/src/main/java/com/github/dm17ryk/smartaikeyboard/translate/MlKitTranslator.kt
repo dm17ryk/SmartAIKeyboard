@@ -54,9 +54,12 @@ class MlKitTranslator : Translator {
         return Translation.getClient(options).also { client = it; clientPair = pair }
     }
 
-    /** Which of [codes] have no pack on the phone yet; [done] gets them in order (empty: ready). */
+    /**
+     * Which of [codes] have no pack on the phone yet; [done] gets them in order (empty: ready). English is
+     * built in, so it is never checked or missing.
+     */
     fun missing(codes: List<String>, done: (List<String>) -> Unit) {
-        val wanted = codes.distinct()
+        val wanted = TranslateLogic.remotePacks(codes)
         if (wanted.isEmpty()) return done(emptyList())
         val have = BooleanArray(wanted.size)
         var left = wanted.size
@@ -74,11 +77,12 @@ class MlKitTranslator : Translator {
      * [done] gets null when all of them are on the phone, or what went wrong.
      */
     fun download(codes: List<String>, wifiOnly: Boolean, done: (String?) -> Unit) {
-        if (codes.isEmpty()) return done(null)
+        val packs = TranslateLogic.remotePacks(codes)
+        if (packs.isEmpty()) return done(null)
         val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-        var left = codes.size
+        var left = packs.size
         var error: String? = null
-        for (code in codes) {
+        for (code in packs) {
             manager.download(model(code), conditions)
                 .addOnFailureListener { e -> error = e.message ?: "the download failed" }
                 .addOnCompleteListener { if (--left == 0) done(error) }
@@ -92,10 +96,13 @@ class MlKitTranslator : Translator {
         /** The languages ML Kit has packs for, as lower-case codes. */
         fun languages(): Set<String> = TranslateLanguage.getAllLanguages().map { it.lowercase() }.toSet()
 
-        /** The packs on the phone; [done] gets their language codes, or null when the list cannot be read. */
+        /**
+         * The packs on the phone; [done] gets their language codes, or null when the list cannot be read.
+         * ML Kit lists built-in English too; it is left out, since it cannot be deleted.
+         */
         fun downloaded(done: (List<String>?) -> Unit) {
             RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java)
-                .addOnSuccessListener { models -> done(models.map { it.language }.sorted()) }
+                .addOnSuccessListener { models -> done(TranslateLogic.remotePacks(models.map { it.language }).sorted()) }
                 .addOnFailureListener { done(null) }
         }
 
@@ -106,6 +113,7 @@ class MlKitTranslator : Translator {
                 .addOnFailureListener { e -> done(e.message ?: "could not delete it") }
         }
 
+        /** Never for English ([TranslateLogic.BUILT_IN_PACK]): ML Kit's reference says not to make one. */
         private fun model(code: String) = TranslateRemoteModel.Builder(code).build()
     }
 }
