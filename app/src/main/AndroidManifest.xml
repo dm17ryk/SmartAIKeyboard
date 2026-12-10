@@ -15,7 +15,9 @@
         <provider android:authorities="com.google.android.gms.fonts" />
     </queries>
 
+    <!-- TypegrainApp keeps crashes for a report (#171), in every process. -->
     <application
+        android:name="com.github.dm17ryk.smartaikeyboard.TypegrainApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
