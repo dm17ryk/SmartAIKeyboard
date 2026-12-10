@@ -89,7 +89,7 @@ The report holds what went wrong in the app's code, the app version, and your ph
 
 ### 5. Links
 
-Links to help pages, the source code and these documents open in your browser. The app sends nothing with them.
+Links to help pages, the source code and these documents open in your browser, some in a browser tab shown over the app. The app sends nothing with them, with one exception: **Report a bug** on the Help & feedback page opens GitHub's bug form with the app version and your phone's maker, model and Android version filled in, and nothing else. As with a crash report, these are part of the web address, so GitHub receives them as soon as the page opens; they become public only if you post the issue.
 
 ### 6. No Debug mode on Google Play
 

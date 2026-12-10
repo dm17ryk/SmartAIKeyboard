@@ -64,6 +64,7 @@ Declare only these two:
 | Text given to the on-device AI or to ML Kit translation (S10, N2) | Processed on the phone. Google says ML Kit does not send input or output to Google. |
 | Background photo (S13) | Only on the phone. The app gets only the one photo the user picks, through Android's photo picker. |
 | Crash reports (S14, N6) | Kept on the phone, and the app makes no network request with them (Build A has no Debug mode. In build C, Debug mode uploads them with its logs, N7; see [Build C](#build-c-debug-mode-kept-not-recommended)). But tapping Report hands the report to the browser inside a GitHub URL, so GitHub receives it as soon as the page opens, before the user posts anything. Whether that is collection or sharing is a separate question with its own reasoning: see [Crash report links](#crash-report-links). It is an open point for the lawyer, not a settled "not collected". |
+| Help & feedback links (N10) | The user's browser opens a GitHub page; the app makes no network request. Only **Report a bug** carries data: the app version and the phone maker, model and Android version, in the URL, so GitHub receives them when the page opens. Same reasoning as [Crash report links](#crash-report-links), with less data and no crash log. |
 | AI model download (N1) | A file download that the user starts. No user data is sent; Hugging Face sees only what any web server sees. |
 | Translation pack download (N2) | A download that the user starts. The ML Kit metrics around it are declared above. |
 | Fonts (N5) | Google Play services, another app on the phone, fetches them. Our app sends it only a font name. |
@@ -146,6 +147,6 @@ From the User Data policy:
 - [ ] At a public, active URL that is not geofenced, not a PDF, and not editable by visitors. Options: GitHub Pages for `docs/legal/`, or the GitHub file view of `privacy-policy.md` on `master` (public, read-only for visitors). `[DECISION: which URL.]`
 - [ ] Clearly titled as a privacy policy. Names the app (Typegrain) and the developer name shown on the Play listing.
 - [ ] Says who the developer is and how to contact them about privacy. `[DECISION: contact channel; GitHub issues are public.]`
-- [ ] Lists the data accessed, collected, used and shared, and with whom (ML Kit to Google; downloads from Hugging Face, Google and Google Play services; crash reports that reach GitHub when the user opens the Report page, and become public when the user posts them).
+- [ ] Lists the data accessed, collected, used and shared, and with whom (ML Kit to Google; downloads from Hugging Face, Google and Google Play services; crash reports that reach GitHub when the user opens the Report page, and become public when the user posts them; the same for the app version and phone in the **Report a bug** form).
 - [ ] Describes secure handling, retention and deletion (private storage, HTTPS, clipboard expiry, delete buttons, uninstall).
 - [ ] Matches these Data safety answers.
