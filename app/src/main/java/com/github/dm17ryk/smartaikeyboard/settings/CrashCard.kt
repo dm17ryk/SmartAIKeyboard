@@ -35,12 +35,16 @@ internal fun crashCard(host: SettingsHost): View {
         })
     }
     render()
+    box.tag = Runnable { render() } // for refreshCrashCard()
     // Engine crashes and freezes are only known from the system's records, read off the main thread.
     crashWork.execute {
         if (CrashCatcher.collectExits(ctx)) ctx.runOnUiThread { if (!ctx.isDestroyed) render() }
     }
     return box
 }
+
+/** Redraws a [crashCard] (after the crash setting changed). */
+internal fun View.refreshCrashCard() = (tag as? Runnable)?.run()
 
 private fun android.content.Context.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
     val info = crash.info

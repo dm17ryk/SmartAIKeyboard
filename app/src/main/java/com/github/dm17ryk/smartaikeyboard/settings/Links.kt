@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsIntent
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 // Opening GitHub pages from Settings, and copying text, with the no-browser case handled.
@@ -15,6 +16,18 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 /** Opens [url] in the browser. Without one, says so and offers to copy the link. True when it opened. */
 internal fun Context.openLink(url: String): Boolean = try {
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+    true
+} catch (e: ActivityNotFoundException) {
+    noBrowser(url)
+    false
+}
+
+/**
+ * Opens [url] in a Custom Tab, so a help page reads like part of the app (the browser's own tab
+ * when it has no Custom Tabs). Without a browser, says so and offers to copy the link.
+ */
+internal fun Context.openInTab(url: String): Boolean = try {
+    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, Uri.parse(url))
     true
 } catch (e: ActivityNotFoundException) {
     noBrowser(url)
