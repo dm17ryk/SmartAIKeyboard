@@ -6,12 +6,19 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
 /**
  * The settings categories, in the order the home list shows them. [preview] says whether the live
- * keyboard stays pinned under the page (pages that change how the keyboard looks or feels).
+ * keyboard stays pinned to the page (pages that change how the keyboard looks or feels);
+ * [previewOnTop] pins it above the page instead of under it (#161), where small details show best.
  */
-enum class SettingsPage(val glyph: String, val title: String, val description: String, val preview: Boolean) {
+enum class SettingsPage(
+    val glyph: String,
+    val title: String,
+    val description: String,
+    val preview: Boolean,
+    val previewOnTop: Boolean = false,
+) {
     THEMES("🎨", "Themes", "Color themes, in collections", true),
-    KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true),
-    LIGHTS("💡", "Lights", "Lighting effects under the keys", true),
+    KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true, previewOnTop = true),
+    LIGHTS("💡", "Lights", "Backlight and lighting effects", true, previewOnTop = true),
     VIBRATION("🔊", "Sound & vibration", "Key sounds, and how strongly the keys vibrate", true),
     TYPING("✍️", "Typing", "Capitals, double-space period, cursor control, key preview", true),
     AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),

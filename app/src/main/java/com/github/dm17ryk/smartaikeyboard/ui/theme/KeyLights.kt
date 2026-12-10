@@ -129,11 +129,25 @@ object KeyLights {
     }
 
     /** A legend tinted by [light] that stays readable on the lit face (see [litFace]). */
-    fun litLegend(palette: KeyPalette, light: Int): Int {
+    fun litLegend(palette: KeyPalette, light: Int): Int = litLegend(palette.top, palette.legend, light)
+
+    private fun litLegend(top: Int, legend: Int, light: Int): Int {
         val a = light ushr 24
-        if (a == 0) return palette.legend
-        val tinted = ThemeColors.mix(palette.legend, light or OPAQUE, a / 255f * 0.85f)
-        return ThemeColors.legendOn(litFace(palette.top, light), tinted)
+        if (a == 0) return legend
+        val tinted = ThemeColors.mix(legend, light or OPAQUE, a / 255f * 0.85f)
+        return ThemeColors.legendOn(litFace(top, light), tinted)
+    }
+
+    /**
+     * A letter legend under [light] with the legend backlight at [backlightPct] (#161); [palette] holds the
+     * theme's own legend. Down from [Backlight.NEUTRAL] the legend is lit first and dimmed last, into the lit
+     * face, so a light cannot make a dimmed legend readable again. From NEUTRAL up the backlit legend is lit
+     * as [litLegend] does. With no light it is the backlit legend.
+     */
+    fun backlitLegend(palette: KeyPalette, light: Int, backlightPct: Int): Int {
+        val top = palette.top
+        if (backlightPct >= Backlight.NEUTRAL) return litLegend(top, Backlight.legend(top, palette.legend, backlightPct), light)
+        return Backlight.legend(litFace(top, light), litLegend(top, palette.legend, light), backlightPct)
     }
 
     /** Whether reactive [presses] still light anything at [t]. */

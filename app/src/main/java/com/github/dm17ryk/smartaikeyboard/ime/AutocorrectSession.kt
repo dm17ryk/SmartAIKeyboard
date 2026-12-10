@@ -23,7 +23,8 @@ interface TextTarget {
  *
  * - Letters build the current word as composing text.
  * - Space and punctuation finish the word; the space may auto-correct it.
- * - An accidental space inside a word ("пр ивет") is undone when the next word finishes.
+ * - An accidental space inside a word ("пр ивет") is undone when the next word finishes, and a
+ *   space or a dash typed for a hyphen ("кто то", "кто–то") becomes the dictionary's hyphen.
  * - Backspace right after an auto-correction restores what was typed and remembers that word.
  * - The word before the current one (read from the editor) is passed to the corrector as context.
  */
@@ -280,6 +281,7 @@ class AutocorrectSession(
         if (!correctable) previousWords = emptyList()
 
         if (c != null && autoCorrectEnabled && mergeAccidentalSpaces(c, typed, trailing)) return
+        if (c != null && autoCorrectEnabled && joinWrongDash(c, typed, trailing)) return
 
         val started = System.nanoTime()
         val result = c?.correct(typed, context, touched)
@@ -362,8 +364,38 @@ class AutocorrectSession(
         return false
     }
 
+    /**
+     * "кто–то": a dash typed in place of a hyphen (an en or em dash, a minus sign) between the word
+     * before and the one being finished, when the dictionary has them as one hyphenated word (#177).
+     */
+    private fun joinWrongDash(c: Corrector, typed: String, trailing: String): Boolean {
+        val before = target.textBefore(CONTEXT_CHARS + typed.length)?.toString() ?: return false
+        if (!before.endsWith(typed)) return false
+        val head = before.substring(0, before.length - typed.length)
+        if (head.length < 2 || head.last() !in WRONG_DASHES) return false
+        var start = head.length - 1
+        while (start > 0 && head[start - 1].isLetter()) start--
+        // The word may be cut off by the start of what the editor returned.
+        if (start == 0 && before.length == CONTEXT_CHARS + typed.length) return false
+        val first = head.substring(start, head.length - 1)
+        if (first.isEmpty()) return false
+        val word = c.hyphenWord(listOf(first, typed)) ?: return false
+        val original = first + head.last() + typed
+        trace("dash_join", listOf("typed" to original, "joined" to word))
+        target.setComposing("")
+        target.deleteBefore(first.length + 1)
+        target.commit(word + trailing)
+        undo = Undo(word + trailing, original, learnWord = null)
+        // Replaces the journal entry of the word before the dash.
+        onCommitted(CommittedWord(original, word, corrected = true, touches = null, replaces = 1))
+        previousWords = emptyList()
+        return true
+    }
+
     companion object {
         private const val CONTEXT_CHARS = 48
+        /** Dashes typed where a word's hyphen belongs: figure, en and em dash, horizontal bar, minus. */
+        private const val WRONG_DASHES = "‒–—―−"
         private const val NANOS_PER_MS = 1_000_000L
         /** At most this many tokens are joined into one word. */
         private const val MAX_MERGED = 3
