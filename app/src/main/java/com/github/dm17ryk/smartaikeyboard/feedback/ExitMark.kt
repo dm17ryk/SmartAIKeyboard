@@ -41,6 +41,12 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
         return mark
     }
 
+    /**
+     * The mark with every exit up to and including [time] handled too. It never moves back, so
+     * exits a look has already handled after [time] are not handled twice.
+     */
+    fun skipUpTo(time: Long): ExitMark = if (this.time > time) this else allUpTo(time)
+
     /** `time` or `time:pid,pid`, for a preference. */
     fun serialize(): String = if (pids.isEmpty()) "$time" else "$time:" + pids.sorted().joinToString(",")
 
@@ -50,6 +56,13 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
          * old too (an empty pid set at [time] would still let it through).
          */
         fun allUpTo(time: Long): ExitMark = ExitMark(time + 1)
+
+        /**
+         * The mark before the very first look: exits up to when the installed build was installed
+         * or updated ([updatedAt]) are old, and those since then are read on this look. When
+         * [updatedAt] is unknown (0) or later than [now], only exits after [now] count.
+         */
+        fun firstLook(updatedAt: Long, now: Long): ExitMark = allUpTo(if (updatedAt in 1..now) updatedAt else now)
 
         /** Reads what [serialize] wrote; null when there is no mark yet (or it is damaged). */
         fun parse(text: String?): ExitMark? {

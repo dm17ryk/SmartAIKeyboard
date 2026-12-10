@@ -98,14 +98,19 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
         addView(ctx.note(
             "When ${ctx.getString(R.string.app_name)} stops unexpectedly, Settings offers to report it on GitHub " +
                 "the next time it opens. A report holds the build, the phone model and the lines of code that failed, " +
-                "never what you typed. Nothing is sent by itself: only when you tap Report does GitHub receive it."
+                "never what you typed. Nothing is sent by itself: GitHub receives a report only when you tap Report. " +
+                "The one exception is Debug mode, for testers: while it is on and a token is saved, kept reports are " +
+                "also sent with the debug logs to the developer's private repository, even with this switch off."
         ))
         addView(ctx.switch("Offer to report crashes", prefs.offer) { on ->
+            // When the switch moved, not when the job below runs: an earlier look may still be
+            // running, and an exit in between belongs to the new choice.
+            val changedAt = System.currentTimeMillis()
             prefs.offer = on
             val debug = DebugPrefs(ctx).enabled
             crashWork.execute {
                 // Exits from while offers were off are never offered later.
-                CrashCatcher.skipExitsUntilNow(ctx)
+                CrashCatcher.skipExitsUntil(ctx, changedAt)
                 // Off: forget the kept crashes, except those a tester's debug log still has to take.
                 if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = debug)
                 ctx.runOnUiThread { if (!ctx.isDestroyed) changed() }

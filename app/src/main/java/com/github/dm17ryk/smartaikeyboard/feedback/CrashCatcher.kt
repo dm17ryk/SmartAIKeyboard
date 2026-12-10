@@ -94,8 +94,10 @@ object CrashCatcher {
 
     /**
      * Reads the system's records of engine crashes and "not responding" closes since the last look
-     * (Android 11+) and keeps them. The first look only notes the time, so old exits from before
-     * this feature are not offered. True when something new was kept. Off the main thread.
+     * (Android 11+) and keeps them. The first look reads only exits since the installed build was
+     * installed or updated ([ExitMark.firstLook]): older builds' exits are not offered, but an engine
+     * crash on this build before Settings first opened is. True when something new was kept. Off
+     * the main thread.
      */
     @Synchronized
     fun collectExits(context: Context): Boolean {
@@ -109,12 +111,14 @@ object CrashCatcher {
     }
 
     /**
-     * Exits from before now are never offered: used when crash offers are turned off or on, so
-     * exits that happened while they were off do not show up later.
+     * Exits up to [time] are never offered: used when crash offers are turned off or on, with the
+     * time the switch moved, so exits that happened while they were off do not show up later, and
+     * exits after the switch moved are still read. The mark never moves back.
      */
     @Synchronized
-    fun skipExitsUntilNow(context: Context) {
-        CrashPrefs(context).exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
+    fun skipExitsUntil(context: Context, time: Long) {
+        val prefs = CrashPrefs(context)
+        prefs.exitsMark = prefs.exitsMark?.skipUpTo(time) ?: ExitMark.allUpTo(time)
     }
 
     /**
@@ -124,15 +128,13 @@ object CrashCatcher {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun collectExitsR(context: Context): Boolean {
         val prefs = CrashPrefs(context)
-        val mark = prefs.exitsMark ?: run {
-            prefs.exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
-            return false
-        }
+        val updatedAt by lazy { lastUpdateTime(context) }
+        val mark = prefs.exitsMark
+            ?: ExitMark.firstLook(updatedAt, System.currentTimeMillis()).also { prefs.exitsMark = it }
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
         val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, ALL_EXITS)
         val record = shouldRecord(context)
         val store by lazy { store(context) }
-        val updatedAt by lazy { lastUpdateTime(context) }
         var added = false
         mark.advance(exits, { it.timestamp }, { it.pid }, onMark = { prefs.exitsMark = it }) { exit ->
             val info = if (record) toInfo(context, exit, updatedAt) else null

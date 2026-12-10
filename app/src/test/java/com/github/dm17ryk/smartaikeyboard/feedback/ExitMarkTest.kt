@@ -116,6 +116,48 @@ class ExitMarkTest {
     }
 
     @Test
+    fun `the first look reads exits since the update, not older ones`() {
+        // Updated at 5_000, Settings first opened at 9_000: an engine crash at 7_000 is still offered.
+        val mark = ExitMark.firstLook(updatedAt = 5_000, now = 9_000)
+        assertTrue(mark.isNew(7_000, 1))
+        assertTrue(mark.isNew(5_001, 1))
+        assertFalse(mark.isNew(5_000, 1)) // the update's own kill
+        assertFalse(mark.isNew(4_000, 1)) // the build before
+    }
+
+    @Test
+    fun `the first look without a usable update time reads only exits from now on`() {
+        listOf(0L, -1L, 10_000L).forEach { updatedAt ->
+            val mark = ExitMark.firstLook(updatedAt, now = 9_000)
+            assertFalse(mark.isNew(9_000, 1))
+            assertFalse(mark.isNew(7_000, 1))
+            assertTrue(mark.isNew(9_001, 1))
+        }
+    }
+
+    @Test
+    fun `turning offers on skips exits up to the switch, not those right after it`() {
+        // The switch moved at 5_000; its job ran later. A crash at 5_500 must still be read.
+        val mark = ExitMark(3_000, setOf(4)).skipUpTo(5_000)
+        assertFalse(mark.isNew(4_000, 1))
+        assertFalse(mark.isNew(5_000, 1))
+        assertTrue(mark.isNew(5_500, 1))
+    }
+
+    @Test
+    fun `skipping never moves the mark back past exits already handled`() {
+        // A look that ran after the switch moved already handled the exit at 6_000.
+        val handled = ExitMark(6_000, setOf(8))
+        assertEquals(handled, handled.skipUpTo(5_000))
+        assertFalse(handled.skipUpTo(5_000).isNew(6_000, 8))
+        // Handled pids one millisecond after the skip time are kept too.
+        val edge = ExitMark(5_001, setOf(3))
+        assertEquals(edge, edge.skipUpTo(5_000))
+        // A mark at the skip time itself moves past every exit in that millisecond.
+        assertEquals(ExitMark.allUpTo(5_000), ExitMark(5_000, setOf(3)).skipUpTo(5_000))
+    }
+
+    @Test
     fun `the mark reads back as it was written`() {
         listOf(ExitMark(0), ExitMark(1_765_000_000_000), ExitMark(42, setOf(3, 1, 2))).forEach {
             assertEquals(it, ExitMark.parse(it.serialize()))

@@ -49,7 +49,7 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.note(
             "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
                 "and the text of the field when you close the keyboard, and sends it to the developer's private " +
-                "repository. Never in password fields. Updates come from the same place."
+                "repository, with the crash reports kept on the phone. Never in password fields. Updates come from the same place."
         ))
         addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))

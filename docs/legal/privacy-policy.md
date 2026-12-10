@@ -155,7 +155,7 @@ Nothing is recorded in password or private fields, or while **learning from typi
 
 - the app uploads the logs automatically when the keyboard hides, at most every 2 minutes, but only while Debug mode is on;
 - the **Send logs** button uploads them at once, **even when Debug mode is off**;
-- an upload sends every log on the phone, including logs recorded before the token was saved. While Debug mode is on, it also sends the crash reports kept on the phone.
+- an upload sends every log on the phone, including logs recorded before the token was saved. While Debug mode is on, it also sends the crash reports kept on the phone, even when **Offer to report crashes** is off: in Debug mode the app keeps crash reports for this upload either way.
 
 Logs go to the developer's private GitHub repository, over HTTPS. The upload's folder name holds your phone's model and the date. A log file is deleted from the phone after GitHub has stored it. `[DECISION: how long logs are kept in the debug repository, and who can read it.]`
 
