@@ -10,6 +10,7 @@ import androidx.annotation.RequiresApi
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The typeface of a [LegendFont] in a [LegendWeight] (#162). A system font is made from its family;
@@ -20,7 +21,11 @@ import java.util.Locale
  */
 object LegendTypefaces {
     private const val DIR = "fonts"
-    private val cache = HashMap<String, Typeface>()
+    /**
+     * Made typefaces. No lock is held while a file is read: the gallery reads fonts on a worker thread,
+     * and the keyboard and the gallery's cards must not wait on that read to look up a made one.
+     */
+    private val cache = ConcurrentHashMap<String, Typeface>()
 
     /**
      * Where a downloaded font's [weight] lives: in the no-backup folder, as it is a copy of a public
@@ -34,21 +39,19 @@ object LegendTypefaces {
         !font.downloadable || file(context, font, font.nearest(wanted)).exists()
 
     /** The typeface if it was made already, so it can be drawn without reading a file. */
-    @Synchronized
     fun cached(font: LegendFont, wanted: LegendWeight): Typeface? = cache["${font.name}-${font.nearest(wanted).name}"]
 
-    @Synchronized
     fun get(context: Context, font: LegendFont, wanted: LegendWeight): Typeface {
         val weight = font.nearest(wanted)
         val key = "${font.name}-${weight.name}"
         cache[key]?.let { return it }
+        // Two threads may make the same typeface at once; the first one stored is the one kept.
         val family = font.systemFamily
-        if (family != null) return system(family, weight).also { cache[key] = it }
+        if (family != null) return system(family, weight).let { cache.putIfAbsent(key, it) ?: it }
         // Only a typeface read from its file is kept: until the file is there the fallback is used,
         // and the next call looks for the file again.
         val loaded = fromFile(file(context, font, weight), font, weight) ?: return system(font.fallback.family, weight)
-        cache[key] = loaded
-        return loaded
+        return cache.putIfAbsent(key, loaded) ?: loaded
     }
 
     /** A system [family] in [weight]; before Android 9 only bold or not (and Roboto's medium family). */
