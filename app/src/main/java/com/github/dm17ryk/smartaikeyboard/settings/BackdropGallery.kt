@@ -37,6 +37,7 @@ fun backgroundPage(host: SettingsHost): PageContent {
  */
 internal class BackdropGallery(private val host: SettingsHost) {
     private val ctx = host.activity
+    private val typing = TypingPrefs(ctx)
     private val plain = ctx.column()
     private val materials = ctx.column()
     private val moods = ctx.column()
@@ -189,7 +190,7 @@ internal class BackdropGallery(private val host: SettingsHost) {
         BackdropRenderer.work({ BackdropPhoto.load(app, FRAME_PHOTO_SIDE) }) { photo ->
             if (photo == null || ctx.isDestroyed || controlsFor != version) return@work
             val st = host.style
-            val v = PhotoFrameView(ctx, photo, keyboardAspect(st), st.photoZoomPct, st.photoXPct, st.photoYPct) { z, x, y ->
+            val v = PhotoFrameView(ctx, photo, { keyboardAspect(host.style) }, st.photoZoomPct, st.photoXPct, st.photoYPct) { z, x, y ->
                 host.update(host.style.copy(photoZoomPct = z, photoXPct = x, photoYPct = y))
             }
             frame = v
@@ -226,7 +227,8 @@ internal class BackdropGallery(private val host: SettingsHost) {
         // The keyboard keeps room for the navigation bar under its keys, and its background covers it.
         val nav = ViewCompat.getRootWindowInsets(ctx.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.density, nav)
+        // One-handed mode (#30) narrows the keys, and the background behind them, to one side.
+        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.density, nav, typing.oneHanded)
     }
 
     /**

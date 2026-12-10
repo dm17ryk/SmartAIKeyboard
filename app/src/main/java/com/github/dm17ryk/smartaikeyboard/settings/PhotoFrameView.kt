@@ -26,14 +26,18 @@ import kotlin.math.roundToInt
 internal class PhotoFrameView(
     context: Context,
     private val photo: Bitmap,
-    /** Width over height of the keyboard the frame stands for. */
-    private var aspect: Float,
+    /**
+     * Width over height of the keyboard the frame stands for, now. Asked again when the screen comes
+     * back into focus: one-handed mode may have been switched on the keyboard meanwhile.
+     */
+    private val keyboardAspect: () -> Float,
     private var zoomPct: Int,
     private var xPct: Int,
     private var yPct: Int,
     private val onChange: (zoomPct: Int, xPct: Int, yPct: Int) -> Unit,
 ) : View(context) {
     private val density = resources.displayMetrics.density
+    private var aspect = keyboardAspect()
     private val image = RectF()
     private val frame = RectF()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -102,6 +106,13 @@ internal class PhotoFrameView(
         // A thicker edge shows that the D-pad and arrow keys move the frame now.
         edge.strokeWidth = (if (isFocused) FOCUSED_EDGE_DP else EDGE_DP) * density
         canvas.drawRect(frame, edge)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) return
+        val now = keyboardAspect()
+        if (now != aspect) { aspect = now; invalidate() }
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {

@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
 /**
@@ -26,8 +28,16 @@ object KeyboardSize {
     fun pageHeightPx(style: KeyboardStyle, density: Float): Int =
         4 * keyRowPx(style, density) + bottomRowPx(style, density) + 4 * rowGapPx(style, density)
 
-    /** Width of the area behind the keys on a screen [screenWidthPx] wide. */
-    fun backdropWidthPx(screenWidthPx: Int, density: Float): Int = screenWidthPx - 2 * px(SIDE_PADDING_DP, density)
+    /** The side padding in px, rounded as Android rounds a layout's dp padding. */
+    private fun sidePaddingPx(density: Float) = (SIDE_PADDING_DP * density + 0.5f).toInt()
+
+    /**
+     * Width of the area behind the keys on a screen [screenWidthPx] wide: the row inside the side
+     * padding, or in one-handed mode (#30) the share of it the side strip leaves the keys, as
+     * [com.github.dm17ryk.smartaikeyboard.ime.OneHandedController] lays it out.
+     */
+    fun backdropWidthPx(screenWidthPx: Int, density: Float, oneHanded: OneHandedMode = OneHandedMode.OFF): Int =
+        OneHanded.split(oneHanded, screenWidthPx - 2 * sidePaddingPx(density), density).keysPx
 
     /**
      * Height of the area behind the keys (the suggestion strip above it is not part of it): the page,
@@ -37,6 +47,11 @@ object KeyboardSize {
         pageHeightPx(style, density) + 2 * px(style.case.frameDp, density) + bottomInsetPx
 
     /** Width over height of the area behind the keys. */
-    fun backdropAspect(style: KeyboardStyle, screenWidthPx: Int, density: Float, bottomInsetPx: Int): Float =
-        backdropWidthPx(screenWidthPx, density) / backdropHeightPx(style, density, bottomInsetPx).toFloat()
+    fun backdropAspect(
+        style: KeyboardStyle,
+        screenWidthPx: Int,
+        density: Float,
+        bottomInsetPx: Int,
+        oneHanded: OneHandedMode = OneHandedMode.OFF,
+    ): Float = backdropWidthPx(screenWidthPx, density, oneHanded) / backdropHeightPx(style, density, bottomInsetPx).toFloat()
 }

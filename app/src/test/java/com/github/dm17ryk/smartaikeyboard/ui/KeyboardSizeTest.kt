@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import org.junit.Assert.assertEquals
@@ -25,6 +27,24 @@ class KeyboardSizeTest {
         assertEquals(266 + 2 * KeyboardCase.WOOD.frameDp, KeyboardSize.backdropHeightPx(cased, 1f, 0))
         // The keyboard's side padding is not behind the keys.
         assertEquals(1080 - 2 * 18, KeyboardSize.backdropWidthPx(1080, 3f))
+    }
+
+    @Test
+    fun `one-handed, the area behind the keys is the share the side strip leaves them`() {
+        val density = 2.625f
+        val row = 1080 - 2 * 16 // the screen less the 6dp side padding, rounded as Android does
+        val full = KeyboardSize.backdropWidthPx(1080, density)
+        assertEquals(row, full)
+        assertEquals(full, KeyboardSize.backdropWidthPx(1080, density, OneHandedMode.OFF))
+        for (side in listOf(OneHandedMode.LEFT, OneHandedMode.RIGHT)) {
+            val narrow = KeyboardSize.backdropWidthPx(1080, density, side)
+            // The same width the keyboard gives its keys (OneHandedController.apply).
+            assertEquals(OneHanded.split(side, row, density).keysPx, narrow)
+            assertTrue("$side: $narrow of $full", narrow < full)
+        }
+        val s = KeyboardStyle()
+        assertTrue(KeyboardSize.backdropAspect(s, 1080, density, 0, OneHandedMode.LEFT) <
+            KeyboardSize.backdropAspect(s, 1080, density, 0))
     }
 
     @Test
