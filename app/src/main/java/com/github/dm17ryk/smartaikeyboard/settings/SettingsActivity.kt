@@ -141,6 +141,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     /** Pins the live keyboard above the scrolling page or under it (see [SettingsPage.previewOnTop]). */
     private fun placePreview(onTop: Boolean) {
         val screen = preview.parent as? LinearLayout ?: return
+        // Both sit in the same screen (see the screen layout); if not, there is no order to change.
+        if (scroll.parent !== screen) return
         val above = screen.indexOfChild(preview) < screen.indexOfChild(scroll)
         if (above == onTop) return
         val lp = preview.layoutParams
