@@ -9,6 +9,15 @@ import org.junit.Test
 class ClipChipTest {
 
     @Test
+    fun `a cut never splits an emoji`() {
+        val text = "ab😀cd" // a, b, one emoji (two chars), c, d
+        assertEquals("ab", ClipChip.cut(text, 3))
+        assertEquals("ab😀", ClipChip.cut(text, 4))
+        assertEquals(text, ClipChip.cut(text, 10))
+        assertEquals("", ClipChip.cut(text, 0))
+    }
+
+    @Test
     fun `the chip shows the copied text on one line`() {
         assertEquals("Привет, как дела?", ClipChip.label("  Привет,\n  как   дела?\t", sensitive = false))
     }
@@ -70,5 +79,23 @@ class ClipChipTest {
         assertTrue(ClipChip.isFresh(copied, copied + ClipChip.FRESH_MS - 1))
         assertFalse(ClipChip.isFresh(copied, copied + ClipChip.FRESH_MS))
         assertFalse(ClipChip.isFresh(copied, copied - 1)) // a clock that went back
+    }
+
+    @Test
+    fun `the chip is never offered longer than the history keeps the copy`() {
+        val quarter = ClipKeep.MIN_15.ms
+        assertEquals(quarter, ClipChip.window(historyOn = true, keepMs = quarter))
+        assertEquals(ClipChip.FRESH_MS, ClipChip.window(historyOn = true, keepMs = ClipKeep.HOURS_6.ms))
+        assertEquals(ClipChip.FRESH_MS, ClipChip.window(historyOn = false, keepMs = quarter))
+        val copied = 1_000_000L
+        assertFalse(ClipChip.isFresh(copied, copied + quarter, ClipChip.window(true, quarter)))
+    }
+
+    @Test
+    fun `a deleted or cleared copy leaves the chip until it is copied again`() {
+        assertFalse(ClipChip.offered("k1", dismissedKey = "k1", copied = false))
+        assertTrue(ClipChip.offered("k2", dismissedKey = "k1", copied = false))
+        assertTrue(ClipChip.offered("k1", dismissedKey = "k1", copied = true))
+        assertTrue(ClipChip.offered("k1", dismissedKey = null, copied = false))
     }
 }

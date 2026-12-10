@@ -16,10 +16,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
-// Pages about how the keyboard looks: themes, keys, lights.
+// Pages about how the keyboard looks: themes and keys (the Lights page is in LightsPage.kt).
 
 fun themesPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -176,36 +175,5 @@ private fun Context.shapeCard(shape: KeyShape, style: KeyboardStyle, host: Setti
         })
         contentDescription = shape.title
         setOnClickListener { host.update(host.style.withShape(shape)) }
-    }
-}
-
-fun lightsPage(host: SettingsHost): PageContent {
-    val ctx = host.activity
-    val previews = mutableListOf<Pair<LightPreviewView, LightEffect>>()
-    val cards = LightEffect.entries.map { effect -> ctx.lightCard(effect, host, previews) }
-    val root = ctx.column {
-        addView(ctx.section("Lights and effects"))
-        addView(ctx.twoColumns(cards))
-        addView(ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, host.style.lightPct, "%") { host.update(host.style.copy(lightPct = it)) })
-    }
-    return PageContent(root) { s -> previews.forEach { (v, e) -> v.theme = s.theme; v.chosen = e == s.lights } }
-}
-
-/** An effect card animating its own effect. */
-private fun Context.lightCard(effect: LightEffect, host: SettingsHost, previews: MutableList<Pair<LightPreviewView, LightEffect>>): View {
-    val preview = LightPreviewView(this, effect).apply {
-        theme = host.style.theme
-        chosen = effect == host.style.lights
-    }
-    previews += preview to effect
-    return column {
-        addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, dp(64)))
-        addView(TextView(context).apply {
-            text = effect.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(4), 0, dp(6))
-        })
-        contentDescription = effect.title
-        setOnClickListener { host.update(host.style.copy(lights = effect)) }
     }
 }
