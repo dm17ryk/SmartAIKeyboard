@@ -72,7 +72,7 @@ android {
         // libraries must be extracted on install rather than read from inside the APK (#131).
         jniLibs.useLegacyPackaging = true
     }
-    sourceSets["main"].jniLibs.srcDir(llmNativeDir.map { it.dir("jniLibs") })
+    sourceSets["main"].jniLibs.srcDir(llmNativeDir.get().dir("jniLibs").asFile)
 }
 
 // The on-device model's native libraries (native/llm, #131): built by native/llm/build.sh in Qualcomm's
