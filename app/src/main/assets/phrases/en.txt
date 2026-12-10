@@ -1,0 +1,44 @@
+# Phrases offered while their first words are typed (#140). One per line, most common first.
+# Written as in the middle of a sentence; no comma inside a phrase (a typed comma ends the match).
+good morning
+good night
+good evening
+good afternoon
+good luck
+how are you?
+how are you doing?
+how was your day?
+how is it going?
+thank you so much
+thanks a lot
+see you soon
+see you later
+see you tomorrow
+talk to you later
+have a nice day
+have a good weekend
+happy birthday
+happy new year
+merry christmas
+I love you
+I miss you
+I'm on my way
+I'll call you later
+on my way
+no problem
+no worries
+sounds good
+let me know
+what's up?
+what are you doing?
+where are you?
+be right back
+take care
+get well soon
+sorry I'm late
+running late
+you're welcome
+nice to meet you
+of course
+never mind
+just a moment
