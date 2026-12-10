@@ -19,7 +19,8 @@ import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The tools panel (#24), shown in place of the keys by the toolbar's grid button: every tool as a tile.
+ * The tools panel (#24), shown in place of the keys by More on the tool row (or by the grid when the
+ * tools are not grouped, #160): every tool as a tile.
  * A tap uses the tool; touch and hold pins it to the toolbar or takes it off. Pinned tiles have an
  * accent outline. ABC goes back to the keys.
  */

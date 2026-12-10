@@ -52,8 +52,20 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
         addStartLanguage(ctx)
         addClipboard(ctx)
+        addToolbar(ctx)
     }
     return PageContent(root)
+}
+
+/** The bar above the keys (#160): tools behind the grid button, or always on the bar. */
+private fun LinearLayout.addToolbar(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    addView(ctx.section("Toolbar"))
+    addView(ctx.switch("Group the tools", prefs.groupTools) { prefs.groupTools = it })
+    addView(ctx.note(
+        "On: the bar above the keys shows a grid button; tap it to see your tools. While you type, " +
+            "the suggestions and the grid share the bar. Off: your pinned tools are always on the bar."
+    ))
 }
 
 /** The clipboard history (#22): on or off, and how long unpinned copies stay. */

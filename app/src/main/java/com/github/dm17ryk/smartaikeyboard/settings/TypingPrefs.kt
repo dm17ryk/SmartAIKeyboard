@@ -65,6 +65,11 @@ class TypingPrefs(context: Context) {
         get() = ClipKeep.byName(prefs.getString(KEY_CLIPBOARD_KEEP, null))
         set(v) = prefs.edit().putString(KEY_CLIPBOARD_KEEP, v.name).apply()
 
+    /** Keep the tools behind the toolbar's grid button (#160); off shows the pinned tools all the time. */
+    var groupTools: Boolean
+        get() = prefs.getBoolean(KEY_GROUP_TOOLS, true)
+        set(v) = prefs.edit().putBoolean(KEY_GROUP_TOOLS, v).apply()
+
     /**
      * When the saved words last changed in the settings (a word removed, everything forgotten;
      * epoch ms, 0 = never). The keyboard drops what it holds in memory and reloads when it changes.
@@ -86,5 +91,6 @@ class TypingPrefs(context: Context) {
         const val KEY_FIXED_LANGUAGE = "fixed_language"
         const val KEY_CLIPBOARD = "clipboard_history"
         const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
+        const val KEY_GROUP_TOOLS = "group_tools"
     }
 }
