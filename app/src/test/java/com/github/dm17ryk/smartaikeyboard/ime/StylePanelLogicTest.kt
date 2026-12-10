@@ -12,7 +12,27 @@ class StylePanelLogicTest {
         assertEquals(listOf("Russian", "Hebrew", "English"), targets.subList(1, 4).map { it.language })
         val languages = targets.drop(1).map { it.language }
         assertEquals(languages.distinct(), languages)
-        assertEquals(1 + StylePanelLogic.COMMON.size, targets.size)
+        assertEquals(1 + (StylePanelLogic.COMMON + StylePanelLogic.MORE).distinct().size, targets.size)
+    }
+
+    @Test
+    fun `the most used languages come before the rest, the rest by English name`() {
+        val targets = StylePanelLogic.targets(emptyList()).drop(1)
+        assertEquals(StylePanelLogic.COMMON, targets.take(StylePanelLogic.COMMON.size).map { it.code })
+        val rest = targets.drop(StylePanelLogic.COMMON.size).map { it.language!! }
+        assertEquals(rest.sortedBy { it.lowercase() }, rest.map { it })
+    }
+
+    @Test
+    fun `the search keeps every language for a blank query and filters by name or code`() {
+        val targets = StylePanelLogic.targets(listOf("ru", "en"))
+        assertEquals(targets, StylePanelLogic.searchTargets(targets, "  "))
+        assertEquals("ru", StylePanelLogic.searchTargets(targets, "русс").first().code)
+        assertEquals("he", StylePanelLogic.searchTargets(targets, "hebrew").first().code)
+        assertEquals("de", StylePanelLogic.searchTargets(targets, "de").first().code)
+        // Same language is not a language: a query leaves it out.
+        assertTrue(StylePanelLogic.searchTargets(targets, "same").none { it.code == null })
+        assertEquals(emptyList<StylePanelLogic.Target>(), StylePanelLogic.searchTargets(targets, "xyzzy"))
     }
 
     @Test

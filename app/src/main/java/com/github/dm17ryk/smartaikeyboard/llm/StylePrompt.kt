@@ -1,57 +1,68 @@
 package com.github.dm17ryk.smartaikeyboard.llm
 
+/** The groups of the style menu (#207), in the menu's order. */
+enum class StyleGroup { BASIC, TONE, FUN, SLANG }
+
 /**
- * What the panel does to the text (#127, #137): two fixes, then the styles. Each one is a task the model
- * gets in plain English, whatever the text's language. A fix with a target language is a plain,
- * correct translation.
+ * What the panel does to the text (#127, #137): two fixes and plain language, the tones, then the
+ * playful styles and the slangs. Each one is a task the model gets in plain English, whatever the
+ * text's language. A fix with a target language is a plain, correct translation.
  *
- * After Plain language come the playful styles and the slangs (#150), marked [forFun]: a small model
- * knows them poorly. A slang has a [base] language (a code: "ru", "en", "he") and shows only for text
- * in it; its label is in that language. Adding one is one line here: a label, a task, its base.
+ * The playful styles and the slangs (#150) are marked [forFun]: a small model knows them poorly. A slang
+ * has a [base] language (a code: "ru", "en", "he"); its label is in that language, and picking it makes
+ * the answer come in that language (#207). A slang the one-line task describes too weakly has a [guide]
+ * (#208, [SlangGuides]). Adding a style is one line here: a label, a task, its group, its base.
  */
 enum class Style(
     val label: String,
     private val task: String,
+    val group: StyleGroup,
     val fixes: Boolean = false,
     val forFun: Boolean = false,
     val base: String? = null,
+    /** The features, rules and examples that go with the task, for a slang that needs them (#208). */
+    val guide: String? = null,
 ) {
     FIX(
         "Fix errors",
         "Correct the spelling, grammar and punctuation of this text. Change nothing else: keep the words, " +
             "the style and the language of the text.",
+        StyleGroup.BASIC,
         fixes = true,
     ),
     PUNCTUATION(
         "Punctuation",
         "Correct only the punctuation of this text: commas, periods, question marks, dashes and quotes. " +
             "Keep every word as it is.",
+        StyleGroup.BASIC,
         fixes = true,
     ),
-    LITERARY("Literary", "in rich, figurative literary language, as in a novel"),
-    CLASSIC("Classic", "in old-fashioned, elegant language, as in a 19th-century letter"),
-    MODERN("Modern", "in plain, current everyday language"),
-    FORMAL("Formal", "in a formal style for work and official letters"),
-    CASUAL("Casual", "in a casual style, the way friends write to each other"),
-    SLANG("Slang", "in street slang and informal words"),
-    GEN_Z("Gen Z", "in the slang young people write today (Gen Z), with current words of that language, not English slang translated word by word"),
-    PLAIN("Plain language", "in plain, neutral words, replacing any slang"),
+    PLAIN("Plain language", "in plain, neutral words, replacing any slang", StyleGroup.BASIC),
+
+    // Tones (#207): how formal, how old, how young.
+    FORMAL("Formal", "in a formal style for work and official letters", StyleGroup.TONE),
+    CASUAL("Casual", "in a casual style, the way friends write to each other", StyleGroup.TONE),
+    MODERN("Modern", "in plain, current everyday language", StyleGroup.TONE),
+    CLASSIC("Classic", "in old-fashioned, elegant language, as in a 19th-century letter", StyleGroup.TONE),
+    LITERARY("Literary", "in rich, figurative literary language, as in a novel", StyleGroup.TONE),
+    SLANG("Slang", "in street slang and informal words", StyleGroup.TONE),
+    GEN_Z("Gen Z", "in the slang young people write today (Gen Z), with current words of that language, not English slang translated word by word", StyleGroup.TONE),
 
     // Playful styles (#150): any language.
-    YODA("Yoda", "the way Yoda speaks: the verb and object first, the subject last, short and wise", forFun = true),
-    PIRATE("Pirate", "like an old-time pirate, with pirate words and exclamations of that language (arr, matey, ahoy in English)", forFun = true),
-    SHAKESPEARE("Shakespearean", "in the lofty, theatrical style of Shakespeare's plays (thou, thee, hath, doth in English; the same old, poetic stage style in other languages)", forFun = true),
+    YODA("Yoda", "the way Yoda speaks: the verb and object first, the subject last, short and wise", StyleGroup.FUN, forFun = true),
+    PIRATE("Pirate", "like an old-time pirate, with pirate words and exclamations of that language (arr, matey, ahoy in English)", StyleGroup.FUN, forFun = true),
+    SHAKESPEARE("Shakespearean", "in the lofty, theatrical style of Shakespeare's plays (thou, thee, hath, doth in English; the same old, poetic stage style in other languages)", StyleGroup.FUN, forFun = true),
 
-    // Slangs and dialects (#150): only for text in their base language.
-    FENYA("Феня", "in Russian thieves' cant (феня, блатная музыка), with words like ксива, малява, шмон, фраер, хаза, шухер", forFun = true, base = "ru"),
-    ODESSA("Одесский говор", "in Odessa Jewish speech (одесский говор): its humour, Yiddish turns and word order, like «шоб я так жил», «таки да», «не делайте мне нервы»", forFun = true, base = "ru"),
-    PADONKI("Олбанский", "in the 2000s Russian internet slang олбанский (язык падонков), with deliberate misspellings like «превед», «аффтар жжот», «зачот», «йа креведко»", forFun = true, base = "ru"),
-    COCKNEY("Cockney", "in Cockney rhyming slang, replacing words with rhyming phrases like apples and pears (stairs), dog and bone (phone), plates of meat (feet)", forFun = true, base = "en"),
-    SCOTS("Scots", "in Scots, with words like aye, wee, ken, bairn, dinnae, cannae, braw, lassie", forFun = true, base = "en"),
-    AUSSIE("Aussie slang", "in Australian slang, with words like arvo, brekkie, mate, reckon, heaps, no worries, fair dinkum", forFun = true, base = "en"),
-    JAZZ("1920s jazz", "in 1920s American jazz-age slang, with words like the bee's knees, swell, the cat's pajamas, ritzy, giggle water", forFun = true, base = "en"),
-    ARMY("סלנג צבאי", "in Israeli army slang (סלנג צבאי), with words like ג׳ובניק, חפ״ש, פזצט״א, סגירה, יציאה הביתה", forFun = true, base = "he"),
-    YIDDISH("בטעם יידיש", "in Hebrew with a Yiddish flavour, with the Yiddish words Hebrew speakers use, like נו, נודניק, שלומיאל, שמאטע, פרצוף, חוצפה", forFun = true, base = "he");
+    // Slangs and dialects (#150): the answer is in their base language (#207).
+    FENYA("Феня", "in Russian thieves' cant (феня, блатная музыка)", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.FENYA),
+    ODESSA("Одесский говор", "in Odessa Jewish speech (одесский говор) of the old Odessa streets: lively, ironic and warm, full of turns of phrase", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.ODESSA),
+    PADONKI("Олбанский", "in the 2000s Russian internet slang олбанский (язык падонков), with deliberate misspellings like «превед», «аффтар жжот», «зачот», «йа креведко»", StyleGroup.SLANG, forFun = true, base = "ru"),
+    COCKNEY("Cockney", "in Cockney rhyming slang, replacing words with rhyming phrases like apples and pears (stairs), dog and bone (phone), plates of meat (feet)", StyleGroup.SLANG, forFun = true, base = "en"),
+    SCOTS("Scots", "in Scots, with words like aye, wee, ken, bairn, dinnae, cannae, braw, lassie", StyleGroup.SLANG, forFun = true, base = "en"),
+    AUSSIE("Aussie slang", "in Australian slang, with words like arvo, brekkie, mate, reckon, heaps, no worries, fair dinkum", StyleGroup.SLANG, forFun = true, base = "en"),
+    JAZZ("1920s jazz", "in 1920s American jazz-age slang, with words like the bee's knees, swell, the cat's pajamas, ritzy, giggle water", StyleGroup.SLANG, forFun = true, base = "en"),
+    ARMY("סלנג צבאי", "in Israeli army slang (סלנג צבאי), with words like ג׳ובניק, חפ״ש, פזצט״א, סגירה, יציאה הביתה", StyleGroup.SLANG, forFun = true, base = "he"),
+    YIDDISH("בטעם יידיש", "in Hebrew with a Yiddish flavour, with the Yiddish words Hebrew speakers use, like נו, נודניק, שלומיאל, שמאטע, פרצוף, חוצפה", StyleGroup.SLANG, forFun = true, base = "he");
 
     /**
      * "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. A
@@ -109,8 +120,11 @@ object StylePrompt {
             "Text: יאללה בוא נזוז, מאחרים\n" +
             "Answer: בוא נצא לדרך, אנחנו מאחרים."
 
-    fun user(style: Style, targetLanguage: String?, text: String, sourceLanguage: String? = null) =
-        "Task: ${style.task(targetLanguage, sourceLanguage)}\nText: ${text.trim()}"
+    /** The task, the style's guide when it has one (#208), and the text. */
+    fun user(style: Style, targetLanguage: String?, text: String, sourceLanguage: String? = null): String {
+        val guide = style.guide?.let { "$it\n\n" }.orEmpty()
+        return "Task: ${style.task(targetLanguage, sourceLanguage)}\n${guide}Text: ${text.trim()}"
+    }
 
     /** [sourceLanguage]: the text's language for a translation, when known (see [Style.task]). */
     fun prompt(format: ChatFormat, style: Style, targetLanguage: String?, text: String, sourceLanguage: String? = null) =

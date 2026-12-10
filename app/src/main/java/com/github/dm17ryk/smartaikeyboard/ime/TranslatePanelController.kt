@@ -420,7 +420,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     }
 
     /** What the search matches a language by: its own name and its English name (and its code); an extra's aliases too. */
-    private fun searchNames(code: String) = listOf(name(code), englishName(code)) + FunTargets.aliases(code)
+    private fun searchNames(code: String) = listOf(name(code), englishName(code)) + TranslateLogic.aliases(code)
 
     // ------------------------------------------------------------------ searching the menu (#198)
 

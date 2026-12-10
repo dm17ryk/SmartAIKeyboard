@@ -29,6 +29,18 @@
     <string name="translate_encoder_note">Exact: no AI model, works offline</string>
     <string name="translate_extra_only_to">%1$s can only be a To choice.</string>
 
+    <!-- Fix & style panel: the language and style drop-downs (#207) -->
+    <string name="style_language_desc">Answer language. Tap to choose</string>
+    <string name="style_style_desc">Style. Tap to choose</string>
+    <string name="style_menu_language">Answer in</string>
+    <string name="style_menu_style">Style</string>
+    <string name="style_group_basic">Basic</string>
+    <string name="style_group_tone">Tone</string>
+    <string name="style_group_fun">For fun ✨</string>
+    <string name="style_group_slang">Slangs ✨</string>
+    <string name="menu_close">Close</string>
+    <string name="menu_close_desc">Close the list</string>
+
     <!-- Settings > On-device AI > Translation language packs (#199) -->
     <string name="packs_title">Translation language packs</string>
     <string name="packs_about">The Translate panel uses Google ML Kit for the languages it covers. Each language needs a pack of about %1$d MB, downloaded from Google only when you tap Download, here or in the panel. English is built in. The translation itself runs on the phone. ML Kit starts only once you open the Translate panel or tap Download here; from then on it sends Google usage and diagnostics data (not your text). See Privacy in the README.</string>

@@ -1,13 +1,16 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
 import com.github.dm17ryk.smartaikeyboard.llm.Style
+import com.github.dm17ryk.smartaikeyboard.translate.LanguageSearch
+import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
 import java.util.Locale
 
 /** The pure parts of the Translate & style panel (#133): its target languages, budgets and labels. */
 object StylePanelLogic {
     /**
-     * A language to translate into: [label] in that language for the chip, [language] in English for the
-     * prompt, [code] the language code ("ru"); [language] and [code] are null for Same language.
+     * A language to translate into: [label] in that language for the menu, [language] in English for the
+     * prompt (see TranslateLogic.promptName), [code] the language code ("ru"); [language] and [code] are
+     * null for Same language.
      */
     data class Target(val label: String, val language: String?, val code: String? = null)
 
@@ -16,45 +19,63 @@ object StylePanelLogic {
     /** Languages offered after the keyboard's own, the most used ones first. */
     val COMMON = listOf("en", "es", "fr", "de", "it", "pt", "ru", "uk", "he", "ar", "tr", "pl", "hi", "zh", "ja", "ko")
 
-    /** Same language first, then the keyboard's languages, then [COMMON]; each language once. */
+    /**
+     * More languages the on-device model writes, offered after [COMMON] in the order of their English
+     * names; the menu's search finds them (#207).
+     */
+    val MORE = listOf(
+        "af", "be", "bg", "bn", "ca", "cs", "da", "el", "et", "fa", "fi", "hr", "hu", "hy", "id", "ka", "kk",
+        "la", "lt", "lv", "ms", "nl", "no", "ro", "sk", "sl", "sr", "sv", "sw", "ta", "th", "tl", "ur", "uz",
+        "vi", "yi",
+    )
+
+    /** Same language first, then the keyboard's languages, then [COMMON], then [MORE]; each language once. */
     fun targets(keyboardCodes: List<String>): List<Target> {
-        val codes = (keyboardCodes.map { it.lowercase(Locale.ROOT) } + COMMON).distinct()
+        val more = MORE.sortedBy { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }
+        val codes = (keyboardCodes.map { it.lowercase(Locale.ROOT) } + COMMON + more).distinct()
         return listOf(SAME_LANGUAGE) + codes.map { code ->
-            val locale = Locale.forLanguageTag(code)
-            Target(
-                locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) },
-                locale.getDisplayLanguage(Locale.ENGLISH),
-                code,
-            )
+            Target(TranslateLogic.nativeName(code), TranslateLogic.promptName(code), code)
         }
     }
 
-    // ------------------------------------------------------------------ the style row (#150)
+    /**
+     * The language menu as its search field filters it (#207, the search of #198): a blank [query] keeps
+     * every target, Same language first; otherwise only the languages that match by their own name, their
+     * English name or their code are left, best first (see LanguageSearch).
+     */
+    fun searchTargets(targets: List<Target>, query: String): List<Target> {
+        if (LanguageSearch.fold(query).isBlank()) return targets
+        val byCode = targets.filter { it.code != null }.associateBy { it.code!! }
+        return LanguageSearch.filter(query, byCode.keys.toList()) { code ->
+            listOf(byCode.getValue(code).label, TranslateLogic.englishName(code)) + TranslateLogic.aliases(code)
+        }.map { byCode.getValue(it) }
+    }
 
-    /** The mark of a playful style or slang on its chip: a small model may get it wrong. */
+    /**
+     * The language the prompt asks for, as its English name; null asks for a rewrite in the text's own
+     * language. A slang's answer is in its base language (#207): on text already in it, that is a rewrite
+     * (Феня on Russian text), else a translation into it (Cockney on Russian text). [textLanguage] is the
+     * text's language as [guessLanguage] finds it.
+     */
+    fun promptTarget(style: Style, target: Target, textLanguage: String?): String? =
+        if (style.base != null && target.code == style.base && textLanguage == style.base) null else target.language
+
+    // ------------------------------------------------------------------ the style button (#150, #207)
+
+    /** The mark of a playful style or slang on its button: a small model may get it wrong. */
     const val FUN_MARK = "✨"
 
     fun chipLabel(style: Style) = if (style.forFun) "${style.label} $FUN_MARK" else style.label
 
     /**
-     * The style row for a text in [textLanguage] (see [guessLanguage]; null: not known) and a [targetCode]
-     * (null: Same language). Every style without a base language shows. A slang shows only when it can
-     * rewrite the text in its own way of speaking: the text is in its base language and the answer stays
-     * in it (Same language, or a translation into that same language).
-     */
-    fun styles(textLanguage: String?, targetCode: String?): List<Style> = Style.entries.filter { style ->
-        val base = style.base ?: return@filter true
-        base == textLanguage && (targetCode == null || targetCode == base)
-    }
-
-    /**
-     * The text's language for the slangs, from its letters alone. This panel does not use ML Kit's language
-     * identification: ML Kit starts only from Translate (see MlKitStart and the privacy policy), and the
-     * three slang languages have their own scripts or, for English, plain ASCII words.
+     * The text's language, from its letters alone: whether a slang rewrites the text or translates it into
+     * its base language ([promptTarget]). This panel does not use ML Kit's language identification: ML Kit
+     * starts only from Translate (see MlKitStart and the privacy policy), and the three slang languages
+     * have their own scripts or, for English, plain ASCII words.
      * - Mostly Hebrew letters: "he".
      * - Mostly Cyrillic letters: "ru", unless a letter only Ukrainian or Belarusian uses is there.
      * - Only plain Latin letters (no accents) with at least one common English word: "en".
-     * - Anything else, or a text with no letters: null, and no slang shows.
+     * - Anything else, or a text with no letters: null, and a slang translates.
      */
     fun guessLanguage(text: String?): String? {
         if (text.isNullOrBlank()) return null
