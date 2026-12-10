@@ -12,6 +12,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
+import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
@@ -672,7 +673,34 @@ class LlmKeyboardService : InputMethodService() {
         val letterRows = spec.rows.drop(1).map { row -> row.keys.map { it.label } } // row 0 = digits
         val code = currentLangCode()
         correctors.request(code, letterRows)
-        suggestionWorker.execute { emojiHintsFor(code) } // so the main thread never reads the file
+        // So the main thread never reads the files.
+        suggestionWorker.execute { emojiHintsFor(code); phrasesFor(code) }
+    }
+
+    // ------------------------------------------------------------------ phrase suggestions (#140)
+
+    /** Phrase lists per language (assets/phrases), loaded on first use. */
+    private val phrases = java.util.concurrent.ConcurrentHashMap<String, Phrases>()
+
+    private fun phrasesFor(lang: String): Phrases = phrases.getOrPut(lang) {
+        try {
+            if ("$lang.txt" !in assets.list(PHRASES_DIR).orEmpty()) Phrases.EMPTY
+            else assets.open("$PHRASES_DIR/$lang.txt").bufferedReader(Charsets.UTF_8).use { Phrases.load(it) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w(TAG, "cannot read the phrase list of $lang", e)
+            Phrases.EMPTY
+        }
+    }
+
+    /**
+     * The words of the sentence before [word], the word being typed, read from the editor (see
+     * [Phrases.wordsBefore]); null when they cannot be told.
+     */
+    private fun wordsBeforeTyped(word: String): List<String>? {
+        val want = Phrases.CONTEXT_CHARS + word.length
+        val before = currentInputConnection?.getTextBeforeCursor(want, 0)?.toString() ?: return null
+        if (!before.endsWith(word)) return null
+        return Phrases.wordsBefore(before.dropLast(word.length), cutOff = before.length >= want)
     }
 
     // ------------------------------------------------------------------ emoji suggestions (#42)
@@ -779,7 +807,9 @@ class LlmKeyboardService : InputMethodService() {
             corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
             corrector == null || word.isEmpty() -> s.show(emptyList())
             else -> {
-                val context = session.contextWord() // read the editor on the main thread
+                // Read the editor on the main thread.
+                val context = session.contextWord()
+                val wordsBefore = wordsBeforeTyped(word)
                 // The same touches Space will use, so the middle suggestion is what Space commits.
                 val touches = session.currentTouches()
                 val lang = currentLangCode()
@@ -787,14 +817,20 @@ class LlmKeyboardService : InputMethodService() {
                     if (suggestionGeneration.get() != generation) return@execute
                     val result = corrector.correct(word, context, touches)
                     val emoji = emojiFor(lang, word)
-                    mainHandler.post { if (suggestionGeneration.get() == generation) renderSuggestions(word, result, emoji) }
+                    val phrase = wordsBefore?.let { phrasesFor(lang).complete(it, word) }
+                    mainHandler.post {
+                        if (suggestionGeneration.get() == generation) renderSuggestions(word, result, emoji, phrase)
+                    }
                 }
             }
         }
     }
 
-    /** Middle slot = what space will commit; highlighted when that is a correction. */
-    private fun renderSuggestions(word: String, result: Corrector.Result, emoji: String?) {
+    /**
+     * Middle slot = what space will commit; highlighted when that is a correction. A [phrase] the
+     * word starts takes the right slot.
+     */
+    private fun renderSuggestions(word: String, result: Corrector.Result, emoji: String?, phrase: String?) {
         strip?.showEmoji(emoji)
         val auto = result.autoCorrection?.takeIf { session.autoCorrectEnabled }
         val onSpace = auto ?: word
@@ -805,7 +841,8 @@ class LlmKeyboardService : InputMethodService() {
         } else {
             others.getOrNull(0)?.let { SuggestionStripView.Item(it) } ?: empty
         }
-        val right = others.getOrNull(if (auto != null) 0 else 1)?.let { SuggestionStripView.Item(it) } ?: empty
+        val right = phrase?.let { SuggestionStripView.Item(it, phrase = true) }
+            ?: others.getOrNull(if (auto != null) 0 else 1)?.let { SuggestionStripView.Item(it) } ?: empty
         val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
         strip?.show(listOf(left, middle, right))
         suggestionsWord = word
@@ -816,6 +853,14 @@ class LlmKeyboardService : InputMethodService() {
         val typed = session.currentWord
         // A tap on suggestions computed for an older word would replace letters typed since.
         if (suggestionsWord != typed) return
+        if (item.phrase) {
+            // Finishing a phrase is not a spelling fix: nothing is learned from it.
+            DebugLog.event("phrase", "typed" to typed, "phrase" to item.text, "lang" to currentLangCode())
+            lastSpaceAt = 0L
+            val ic = currentInputConnection ?: return
+            sessionEdit(ic) { session.replaceWord(item.text) }
+            return
+        }
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
         if (item.text == typed && session.learningEnabled) currentCorrector()?.addUserWord(typed)
         DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
@@ -1064,6 +1109,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val SNAPSHOT_DELAY_MS = 150L
         /** Emoji suggestion lists: assets/emoji/<lang>.txt. */
         private const val EMOJI_DIR = "emoji"
+        /** Phrase suggestion lists: assets/phrases/<lang>.txt. */
+        private const val PHRASES_DIR = "phrases"
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor is read for one word (Backspace-slide, the emoji chip). */
