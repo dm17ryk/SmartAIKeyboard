@@ -33,7 +33,9 @@ object ClipStore {
     /**
      * Reads the history file on the background thread, then hands it over on the main thread and runs
      * [then] there, so the keyboard's first look at the history does not wait for the disk. A use
-     * before that still reads it at once ([ClipBook.items]); the late result is then ignored.
+     * before that still reads it at once ([ClipBook.items]); the late result is then ignored. [then]
+     * runs only when the history is in memory: after a failed read it would read again at once, on
+     * the main thread.
      */
     fun preload(context: Context, then: () -> Unit) {
         val book = book(context)
@@ -45,8 +47,7 @@ object ClipStore {
                 Result.failure(e)
             }
             main.post {
-                book.preloaded(read)
-                then()
+                if (book.preloaded(read)) then()
             }
         }
     }
@@ -238,11 +239,12 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
     /**
      * Takes a read made ahead of time on another thread ([ClipStore.preload]). Ignored once the history
      * is loaded: it was then read again here, or changed since. A failed read is reported and the
-     * next use tries again.
+     * next use tries again. Returns whether the history is now in memory.
      */
-    fun preloaded(read: Result<String?>) {
-        if (loaded) return
+    fun preloaded(read: Result<String?>): Boolean {
+        if (loaded) return true
         read.fold(onSuccess = { apply(it) }, onFailure = { e -> if (e is IOException) onReadError(e) else throw e })
+        return loaded
     }
 
     /** Reads the saved history once; after a read error it tries again on the next use. */

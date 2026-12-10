@@ -189,7 +189,7 @@ class ClipBookTest {
     fun `a history read ahead of time is used without reading again`() {
         val storage = FakeStorage(saved = "@\n1000\t0\tearly\n")
         val book = ClipBook(storage)
-        book.preloaded(Result.success(storage.read()))
+        assertTrue(book.preloaded(Result.success(storage.read())))
         assertEquals(listOf("early"), book.items().map { it.text })
         assertEquals(1, storage.reads) // only the read made ahead of time
     }
@@ -200,7 +200,7 @@ class ClipBookTest {
         val stale = Result.success(storage.read())
         val book = ClipBook(storage)
         book.update { ClipHistory.delete(it, "old") } // read here, at once
-        book.preloaded(stale)
+        assertTrue(book.preloaded(stale)) // already in memory
         assertTrue(book.items().isEmpty())
     }
 
@@ -209,7 +209,9 @@ class ClipBookTest {
         val storage = FakeStorage(saved = "@\n1000\t0\tkept\n")
         val errors = mutableListOf<IOException>()
         val book = ClipBook(storage) { errors += it }
-        book.preloaded(Result.failure(IOException("disk busy")))
+        // Not in memory, so the keyboard does not prune (and read again on the main thread) right away.
+        assertFalse(book.preloaded(Result.failure(IOException("disk busy"))))
+        assertEquals(0, storage.reads)
         assertEquals(1, errors.size)
         assertEquals(listOf("kept"), book.items().map { it.text })
     }

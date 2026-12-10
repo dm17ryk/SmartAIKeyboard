@@ -126,10 +126,12 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             dp(3),
         )
         // The whole card pastes, padding included; Pin and Delete keep their own taps. The spoken
-        // description never carries the copied text.
+        // description never carries the copied text, and the preview is kept out of the accessibility
+        // tree so no service reads the text from it either.
         contentDescription = ClipCard.describe(item)
         setOnClickListener { feedback(it); onPaste(item) }
         addView(TextView(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             text = ClipCard.preview(item.text)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
