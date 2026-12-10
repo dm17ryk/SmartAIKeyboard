@@ -166,8 +166,8 @@ Logs go to the developer's private GitHub repository, over HTTPS. The upload's f
 - **To stop recording:** turn Debug mode off.
 - **To stop all uploads and updates:** delete the token. Turning Debug mode off stops only the automatic uploads; **Send logs** still works while a token is saved.
 - **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. There is no delete button. They go only when they are uploaded, when you clear the app's storage in Android's settings, or when you uninstall the app.
-- **Crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them, so they cannot be dismissed there. They are deleted after an upload. Up to 3 can stay on the phone until then, or until you clear the app's storage or uninstall the app.
-- **To delete logs that were uploaded:** ask the developer through the contact channel below.
+- **To delete crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them. Turn **Offer to report crashes** on: the card then lists them, and you can dismiss them there. An upload made while Debug mode is on also deletes them, but **Send logs** with Debug mode off does not take them. Otherwise up to 3 stay on the phone until you clear the app's storage or uninstall the app.
+- **To delete logs or crash reports that were uploaded:** ask the developer through the contact channel below.
 
 The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
 
