@@ -75,15 +75,23 @@ class DynamicKeyboardView(
     private val lights = KeyLightAnimator()
 
     /**
-     * A keycap; unless [lit] is false it is registered for lights here (letters register with their label).
+     * A keycap; unless [lit] is false it is registered for lights here (letters register with their label),
+     * with [onLegend] taking its legend color as the light changes it ([function] keys keep their legend strength).
      * [sound] is the kind of key it sounds like when pressed (#20).
      */
-    private fun keycap(palette: KeyPalette, lit: Boolean = true, isSpaceBar: Boolean = false, sound: KeySound = KeySound.LETTER) = KeycapDrawable(
+    private fun keycap(
+        palette: KeyPalette,
+        lit: Boolean = true,
+        isSpaceBar: Boolean = false,
+        sound: KeySound = KeySound.LETTER,
+        function: Boolean = false,
+        onLegend: ((Int) -> Unit)? = null,
+    ) = KeycapDrawable(
         palette, style.shape, style.theme.dark, context.resources.displayMetrics.density,
         KeyboardStyle.releaseMs(style.springPct), style.theme.morph, style.mechanical, style.theme.metal,
         cornerRatio = style.cornerRatio, depthDp = style.depthDp,
     ).also { cap ->
-        if (lit) lights.register(cap, palette)
+        if (lit) lights.register(cap, palette, function, onLegend)
         // Every key vibrates on its own press and release, by its own size; the space bar may have its own strength.
         cap.onPressChange = { down ->
             sounds.key(sound, down)
@@ -153,6 +161,11 @@ class DynamicKeyboardView(
 
     /** Resumes the light animation when the keyboard is shown again. */
     fun resumeLights() = lights.start()
+
+    /** The color of the app being typed in, for the pressed-key color (#48); null when it has none. */
+    var appColor: Int?
+        get() = lights.appColor
+        set(value) { lights.appColor = value }
 
     /** A soft glow around a letter [legend] on [palette] when the backlight is up (#161). */
     private fun glow(tv: TextView, palette: KeyPalette, legend: Int) {
@@ -418,9 +431,7 @@ class DynamicKeyboardView(
         haptics.onRelease = style.releaseHaptic
         // About ten letters across a row; other keys are rated against one letter's width.
         haptics.letterWidthPx = letterCellPx()
-        lights.effect = style.lights
-        lights.brightness = style.lightPct / 100f
-        lights.backlightPct = style.lighting.backlightPct
+        lights.setUp(style)
         popup.setColors(style.theme.popup, style.theme.popupText)
     }
 
@@ -542,7 +553,8 @@ class DynamicKeyboardView(
         val buttonBg = View(context).apply { background = cap }
         val cell = FrameLayout(context)
         val legend = style.letterLegend(palette)
-        val hint = style.hintLegend(palette, style.theme.hintFor(palette))
+        val themeHint = style.theme.hintFor(palette)
+        val hint = style.hintLegend(palette, themeHint)
         val tvMain = TextView(context).apply {
             setTextColor(legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
             typeface = legendFont(); text = k.label; gravity = Gravity.CENTER
@@ -566,8 +578,15 @@ class DynamicKeyboardView(
                 imageTintList = ColorStateList.valueOf(hint)
             }
         } ?: tvAlt
-        // The theme's own legend: the animator lights it and applies the backlight last (#161).
-        lights.register(cap, palette, tvMain)
+        // The theme's own legend: the animator lights it and applies the backlight last (#161). The corner
+        // symbol follows the reflections as much of them as reaches where it sits, so it stays readable too.
+        val onHint: ((Int) -> Unit)? = when (corner) {
+            is TextView -> corner::setTextColor
+            is ImageView -> { c -> corner.imageTintList = ColorStateList.valueOf(c) }
+            else -> null
+        }
+        val hintShare = FloatArray(4)
+        lights.register(cap, palette, onLegend = { tvMain.setTextColor(it) }, hint = themeHint, hintShare = hintShare, onHint = onHint)
         // Labels sit on the top surface of the keycap and sink with it.
         // The corner already sits on the resting face, so it moves only by the press travel.
         cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy - cap.restingFaceOffset() }
@@ -580,6 +599,10 @@ class DynamicKeyboardView(
             // Keep it on the face of the keycap, whatever the key's shape and width.
             cell.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
                 if (r - l != or - ol || b - t != ob - ot) placeInCorner(view, cap, r - l, b - t)
+            }
+            // Where it ends up (in the corner, or top centre on round keys) sets how much of each wash reaches it.
+            view.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                if (cell.width > 0) cap.washShares(cell.width, cell.height, l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), hintShare)
             }
         }
 
@@ -750,7 +773,7 @@ class DynamicKeyboardView(
             it.setLanguageName(langLabel)
             val letter = style.theme.letter
             it.applyKeycap(
-                keycap(letter, isSpaceBar = true, sound = KeySound.SPACE),
+                keycap(letter, isSpaceBar = true, sound = KeySound.SPACE, onLegend = it::setLegendColor),
                 style.letterLegend(letter),
                 style.hintLegend(letter, style.theme.hint),
                 legendSp(14f),
@@ -910,7 +933,8 @@ class DynamicKeyboardView(
     /** A function key with an icon; [palette] is the function or the accent (Enter) palette, [sound] its kind of key sound. */
     private fun iconButton(palette: KeyPalette = style.theme.function, sound: KeySound = KeySound.FUNCTION): AppCompatImageButton = AppCompatImageButton(context).apply {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        background = keycap(palette, sound = sound)
+        // The light retints the icon, kept readable on the lit face (#48).
+        background = keycap(palette, sound = sound, function = true) { imageTintList = ColorStateList.valueOf(it) }
         // The key sounds come from the keycap (#20): no extra system click when a click is performed.
         isSoundEffectsEnabled = false
         imageTintList = ColorStateList.valueOf(style.functionLegend(palette))
@@ -938,7 +962,7 @@ class DynamicKeyboardView(
         stateListAnimator = null
         minWidth = 0; minimumWidth = 0
         setPadding(0, 0, 0, 0)
-        background = keycap(style.theme.function, sound = KeySound.FUNCTION)
+        background = keycap(style.theme.function, sound = KeySound.FUNCTION, function = true) { setTextColor(it) }
         isSoundEffectsEnabled = false // the keycap sounds (#20)
     }
 
@@ -982,10 +1006,13 @@ class DynamicKeyboardView(
         spaceBar?.setLanguageName(langLabel)
     }
     private fun applyShiftVisual(shiftBtn: AppCompatImageButton) {
-        (shiftBtn.background as? KeycapDrawable)?.led = when (shiftMode) {
-            ShiftMode.OFF -> null
-            ShiftMode.ONE_SHOT -> LED_ON
-            ShiftMode.LOCKED -> LED_LOCK
+        (shiftBtn.background as? KeycapDrawable)?.let { cap ->
+            cap.led = when (shiftMode) {
+                ShiftMode.OFF -> null
+                ShiftMode.ONE_SHOT -> LED_ON
+                ShiftMode.LOCKED -> LED_LOCK
+            }
+            lights.keepLit(cap, shiftMode != ShiftMode.OFF)
         }
         when (shiftMode) {
             ShiftMode.OFF -> shiftBtn.setImageResource(R.drawable.ic_key_shift)

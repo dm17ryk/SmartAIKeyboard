@@ -3,14 +3,17 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Context
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightingStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.PressColors
+import com.github.dm17ryk.smartaikeyboard.ui.theme.PressFrom
 
-// The Lights page (#161): the legend backlight and the RGB effects.
+// The Lights page (#161): the legend backlight, the RGB effects, and reflections with the pressed-key color (#48).
 
 fun lightsPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -29,6 +32,22 @@ fun lightsPage(host: SettingsHost): PageContent {
         host.update(host.style.copy(lightPct = it))
     }
 
+    val strength = ctx.slider("Reflection strength", LightingStyle.PCT_RANGE, start.lighting.reflectionPct, "%") { v -> set { it.copy(reflectionPct = v) } }
+    val swatches = SwatchGridView(ctx, PressColors.SWATCHES, PressColors.SWATCH_NAMES) { i -> set { it.copy(pressSwatch = i, pressFrom = PressFrom.SWATCH) } }
+    // The accent and the app color are alternatives to the swatches: turning one on turns the other off,
+    // and turning it off goes back to the swatch.
+    fun from(source: PressFrom, on: Boolean) = set {
+        when {
+            on -> it.copy(pressFrom = source)
+            it.pressFrom == source -> it.copy(pressFrom = PressFrom.SWATCH)
+            else -> it
+        }
+    }
+    val accentSwitch = ctx.switch("Use the theme's accent color", start.lighting.pressFrom == PressFrom.ACCENT) { from(PressFrom.ACCENT, it) }
+    val appSwitch = ctx.switch("Use the color of the app you type in", start.lighting.pressFrom == PressFrom.APP) { from(PressFrom.APP, it) }
+    val shiftSwitch = ctx.switch("Keep Shift lit while it is on", start.lighting.keepShiftLit) { on -> set { it.copy(keepShiftLit = on) } }
+    val pressGroup = listOf<View>(swatches, accentSwitch, appSwitch, shiftSwitch)
+
     val root = ctx.column {
         addView(ctx.section("Backlight"))
         addView(backlightSlider)
@@ -39,17 +58,47 @@ fun lightsPage(host: SettingsHost): PageContent {
         addView(ctx.section("RGB effects"))
         addView(ctx.twoColumns(cards))
         addView(lightSlider)
+
+        addView(ctx.section("Reflections and pressed key"))
+        addView(ctx.switch("Reflections", start.lighting.reflections) { on -> set { it.copy(reflections = on) } })
+        addView(strength)
+        addView(ctx.switch("Color the pressed key", start.lighting.pressColor) { on -> set { it.copy(pressColor = on) } })
+        addView(ctx.subheading("Pressed key color"))
+        addView(swatches, LinearLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(accentSwitch)
+        addView(appSwitch)
+        addView(shiftSwitch)
+        addView(ctx.note("Light comes from colored keys. With no pressed-key color and no effect, only Enter casts it."))
     }
 
     // The sliders follow the style too, so they stay true if it changes from elsewhere.
     fun sync(s: KeyboardStyle) {
+        val l = s.lighting
         previews.forEach { (v, e) -> v.theme = s.theme; v.chosen = e == s.lights }
-        backlightSlider.setSlider(s.lighting.backlightPct)
-        functionSlider.setSlider(s.lighting.functionLegendPct)
+        backlightSlider.setSlider(l.backlightPct)
+        functionSlider.setSlider(l.functionLegendPct)
         lightSlider.setSlider(s.lightPct)
+        strength.setSlider(l.reflectionPct)
+        strength.setEnabledAll(l.reflections)
+        pressGroup.forEach { it.setEnabledAll(l.pressColor) }
+        swatches.ringColor = s.theme.accent.top
+        swatches.chosen = if (l.pressFrom == PressFrom.SWATCH) l.pressSwatch else -1
+        // A switch calls its listener only on a real change, so this does not loop back.
+        accentSwitch.isChecked = l.pressFrom == PressFrom.ACCENT
+        appSwitch.isChecked = l.pressFrom == PressFrom.APP
     }
+    sync(host.style)
     return PageContent(root) { s -> sync(s) }
 }
+
+/** Enables or greys out a setting together with everything inside it. */
+private fun View.setEnabledAll(on: Boolean) {
+    isEnabled = on
+    alpha = if (on) 1f else DISABLED_ALPHA
+    if (this is ViewGroup) for (i in 0 until childCount) getChildAt(i).isEnabled = on
+}
+
+private const val DISABLED_ALPHA = 0.45f
 
 /** An effect card animating its own effect. */
 private fun Context.lightCard(effect: LightEffect, host: SettingsHost, previews: MutableList<Pair<LightPreviewView, LightEffect>>): View {

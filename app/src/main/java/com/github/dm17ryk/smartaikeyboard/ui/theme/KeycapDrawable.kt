@@ -2,6 +2,8 @@ package com.github.dm17ryk.smartaikeyboard.ui.theme
 
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
@@ -58,8 +60,35 @@ class KeycapDrawable(
     var light: Int = 0
         set(value) { if (field != value) { field = value; invalidateSelf() } }
 
-    /** Called when the key goes down, for reactive lights. */
-    var onPress: (() -> Unit)? = null
+    /** Called when the key goes down (true) and comes back up (false), for the key lights. */
+    var onLightPress: ((Boolean) -> Unit)? = null
+
+    /**
+     * Light reflected onto this key by its neighbours (#48): one ARGB color per side, in the order of
+     * [Reflections.LEFT], TOP, RIGHT, BOTTOM; the alpha is how strong the wash is.
+     */
+    private val reflected = IntArray(4)
+    private var reflectedAny = false
+
+    /** Takes the four reflection colors at [offset] in [colors]; redraws only when they changed. */
+    fun setReflection(colors: IntArray, offset: Int) {
+        var changed = false
+        var any = false
+        for (s in 0..3) {
+            val c = colors[offset + s]
+            if (reflected[s] != c) { reflected[s] = c; changed = true }
+            if (c ushr 24 != 0) any = true
+        }
+        reflectedAny = any
+        if (changed) invalidateSelf()
+    }
+
+    fun clearReflection() {
+        if (!reflectedAny) return
+        reflected.fill(0)
+        reflectedAny = false
+        invalidateSelf()
+    }
 
     /** Called when the key goes down (true) and comes back up (false), e.g. for key vibration. */
     var onPressChange: ((Boolean) -> Unit)? = null
@@ -75,8 +104,13 @@ class KeycapDrawable(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    /** Paints light with a ramp shader colored by the paint (see [drawRamp]). */
+    private val ramp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var washShader: Shader? = null
+    private var glowShader: Shader? = null
+    private val rampMatrix = Matrix()
+    private val rampValues = FloatArray(9)
     private val rect = RectF()
     private val face = RectF()
     private val body = RectF()
@@ -115,6 +149,9 @@ class KeycapDrawable(
             rect.set(b.left.toFloat(), b.top + shift, b.right.toFloat(), skirtBottom)
             fill.color = palette.side
             canvas.drawRoundRect(rect, radius(rect), radius(rect), fill)
+            // The front of the skirt, under the face, catches light from the row below.
+            val front = tint(reflected[Reflections.BOTTOM], WALL_SHARE)
+            if (front != 0) { fill.color = front; canvas.drawRoundRect(rect, radius(rect), radius(rect), fill) }
         }
 
         face.set(b.left + inset, b.top + shift + inset * 0.5f, b.right - inset, skirtBottom - (depth - shift))
@@ -122,6 +159,7 @@ class KeycapDrawable(
         fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press)
         canvas.drawRoundRect(face, r, r, fill)
         drawSurface(canvas, r)
+        drawReflections(canvas, r)
 
         lip.strokeWidth = density
         lip.color = if (darkTheme) 0x1AFFFFFF else 0x80FFFFFF.toInt()
@@ -244,6 +282,7 @@ class KeycapDrawable(
         canvas.drawRoundRect(face, fr, fr, fill)
         drawSurface(canvas, fr)
         if (shape.surface == Surface.GLASS && !palette.glass) drawGlass(canvas)
+        drawReflections(canvas, fr)
         lip.strokeWidth = density
         lip.color = ColorUtils.setAlphaComponent(metal.dark, 0x99)
         canvas.drawRoundRect(face, fr, fr, lip)
@@ -329,14 +368,19 @@ class KeycapDrawable(
         canvas.clipPath(bodyPath)
         fill.color = palette.side
         canvas.drawRect(body, fill)
+        // A neighbour's light falls on the wall facing it, the wall nearest to it.
         wallPath(body.left, body.top, face.left, face.top, face.left, face.bottom, body.left, body.bottom)
         fill.color = ThemeColors.lighten(palette.side, 0.10f); canvas.drawPath(wallShape, fill)
+        tintWall(canvas, Reflections.LEFT)
         wallPath(body.right, body.top, face.right, face.top, face.right, face.bottom, body.right, body.bottom)
         fill.color = ThemeColors.darken(palette.side, 0.10f); canvas.drawPath(wallShape, fill)
+        tintWall(canvas, Reflections.RIGHT)
         wallPath(body.left, body.bottom, face.left, face.bottom, face.right, face.bottom, body.right, body.bottom)
         fill.color = ThemeColors.darken(palette.side, 0.22f); canvas.drawPath(wallShape, fill)
+        tintWall(canvas, Reflections.BOTTOM)
         wallPath(body.left, body.top, face.left, face.top, face.right, face.top, body.right, body.top)
         fill.color = ThemeColors.lighten(palette.side, 0.18f); canvas.drawPath(wallShape, fill)
+        tintWall(canvas, Reflections.TOP)
         canvas.restore()
 
         // Top face with its dish, gloss, a lit edge, the light and the LED.
@@ -344,6 +388,7 @@ class KeycapDrawable(
         fill.color = ColorUtils.blendARGB(palette.top, palette.side, PRESS_DARKEN * press.coerceIn(0f, 1f))
         canvas.drawRoundRect(face, r, r, fill)
         drawSurface(canvas, r)
+        drawReflections(canvas, r)
         lip.strokeWidth = density
         lip.color = if (darkTheme) 0x22FFFFFF else 0x99FFFFFF.toInt()
         canvas.drawRoundRect(face, r, r, lip)
@@ -359,16 +404,82 @@ class KeycapDrawable(
 
     /** The light shines up through the bottom of the face and outlines its edge. */
     private fun drawLight(canvas: Canvas, r: Float) {
-        val a = light ushr 24
-        if (a == 0) return
-        val rgb = light and 0x00FFFFFF
-        glow.shader = LinearGradient(0f, face.bottom, 0f, face.top,
-            intArrayOf(rgb or ((a * 0.75f).toInt() shl 24), rgb or ((a * 0.25f).toInt() shl 24), rgb),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(face, r, r, glow)
+        if (light ushr 24 == 0) return
+        val shader = glowShader ?: BitmapShader(GLOW_RAMP, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { glowShader = it }
+        drawRamp(canvas, shader, Reflections.BOTTOM, face.height(), light, r)
         lip.strokeWidth = 1.5f * density
         lip.color = light
         canvas.drawRoundRect(face, r, r, lip)
+    }
+
+    /**
+     * Light from the neighbours on plastic: a soft wash of each side's color from that edge of the face,
+     * fading out before it reaches the legend in the middle.
+     */
+    private fun drawReflections(canvas: Canvas, r: Float) {
+        if (!reflectedAny) return
+        val shader = washShader ?: BitmapShader(WASH_RAMP, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { washShader = it }
+        for (s in 0..3) {
+            val c = reflected[s]
+            if (c ushr 24 == 0) continue
+            // Across a wide key (the space bar) the wash keeps to about a key's height from the edge.
+            drawRamp(canvas, shader, s, Reflections.washReach(s, face.width(), face.height()), c, r)
+        }
+    }
+
+    /**
+     * How much of each side's wash (left, top, right, bottom) reaches a symbol in the box [l], [t], [r], [b] on
+     * this key at rest, [w] x [h] px, as a share of the wash at the face's edge, as [drawReflections] draws it
+     * (see [Reflections.shares]). Written to [out].
+     */
+    fun washShares(w: Int, h: Int, l: Float, t: Float, r: Float, b: Float, out: FloatArray) {
+        val bd = bounds
+        val saved = android.graphics.Rect(bd)
+        bd.set(0, 0, w, h) // a drawable gets its bounds only when drawn: measure the face for this size
+        restingFace(washFace, keepToCurve = false)
+        bd.set(saved)
+        val f = washFace
+        Reflections.shares(f.left, f.top, f.right, f.bottom, l, t, r, b, out)
+    }
+
+    private val washFace = RectF()
+
+    /** A mechanical keycap's wall facing [side] (the current [wallShape]) in that side's reflected color. */
+    private fun tintWall(canvas: Canvas, side: Int) {
+        val c = tint(reflected[side], WALL_SHARE)
+        if (c == 0) return
+        fill.color = c
+        canvas.drawPath(wallShape, fill)
+    }
+
+    /** [color] with its alpha scaled by [share]; 0 when nothing would show (a plain Int: no boxing while drawing). */
+    private fun tint(color: Int, share: Float): Int {
+        val a = ((color ushr 24) * share).toInt()
+        return if (a == 0) 0 else (color and 0x00FFFFFF) or (a shl 24)
+    }
+
+    /**
+     * Fills the face with [color] through a ramp [shader] (an alpha-only bitmap, so the paint gives the
+     * color) running from the [side] edge inwards over [reach] px. Nothing is allocated: the shader is
+     * placed by a matrix.
+     */
+    private fun drawRamp(canvas: Canvas, shader: Shader, side: Int, reach: Float, color: Int, r: Float) {
+        val k = reach / RAMP_PX
+        val v = rampValues
+        v.fill(0f)
+        v[Matrix.MPERSP_2] = 1f
+        // The ramp runs along the bitmap's x; its single row is stretched across the face.
+        when (side) {
+            Reflections.LEFT -> { v[Matrix.MSCALE_X] = k; v[Matrix.MTRANS_X] = face.left; v[Matrix.MSCALE_Y] = face.height(); v[Matrix.MTRANS_Y] = face.top }
+            Reflections.RIGHT -> { v[Matrix.MSCALE_X] = -k; v[Matrix.MTRANS_X] = face.right; v[Matrix.MSCALE_Y] = face.height(); v[Matrix.MTRANS_Y] = face.top }
+            Reflections.TOP -> { v[Matrix.MSKEW_X] = face.width(); v[Matrix.MTRANS_X] = face.left; v[Matrix.MSKEW_Y] = k; v[Matrix.MTRANS_Y] = face.top }
+            else -> { v[Matrix.MSKEW_X] = face.width(); v[Matrix.MTRANS_X] = face.left; v[Matrix.MSKEW_Y] = -k; v[Matrix.MTRANS_Y] = face.bottom }
+        }
+        rampMatrix.setValues(v)
+        shader.setLocalMatrix(rampMatrix)
+        ramp.shader = shader
+        ramp.color = color
+        canvas.drawRoundRect(face, r, r, ramp)
     }
 
     private fun drawLed(canvas: Canvas) {
@@ -411,6 +522,7 @@ class KeycapDrawable(
                 ColorUtils.setAlphaComponent(palette.side, (0x60 * press).toInt()), 0, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(face, r, r, shade)
         }
+        drawReflections(canvas, r)
         drawLight(canvas, r)
         drawLed(canvas)
     }
@@ -521,7 +633,7 @@ class KeycapDrawable(
         val now = state.contains(android.R.attr.state_pressed)
         if (now == pressed) return false
         pressed = now
-        if (now) onPress?.invoke()
+        onLightPress?.invoke(now)
         onPressChange?.invoke(now)
         animateTo(if (now) 1f else 0f, if (now) PRESS_MS else releaseMs)
         return true
@@ -556,7 +668,8 @@ class KeycapDrawable(
         const val SHADOW_DP = 1.5f
         /** Share of the depth the top surface sinks when pressed. */
         const val PRESS_TRAVEL = 0.75f
-        const val PRESS_DARKEN = 0.12f
+        /** The legend colors count on it (see [KeyLights.litFace]). */
+        const val PRESS_DARKEN = KeyLights.PRESS_DARKEN
         const val PRESS_MS = 35L
         const val MORPH_MARGIN_DP = 3f
         const val LED_DP = 2f
@@ -581,5 +694,23 @@ class KeycapDrawable(
         /** How far the light around a rimmed key reaches, in cap radii from its center. */
         const val HALO_REACH = 1.45f
         const val SQRT_HALF = 0.70710677f
+        /** Walls and the skirt face the neighbour: they take this share of its reflection (more than the face's edge). */
+        const val WALL_SHARE = 0.9f
+        const val RAMP_PX = 64
+
+        /** Reflection profile ([Reflections.wash]), which the corner symbols' colors count on. */
+        val WASH_RAMP: Bitmap by lazy { ramp(Reflections::wash) }
+        /** Key light profile ([KeyLights.glow]), which the legend colors count on. */
+        val GLOW_RAMP: Bitmap by lazy { ramp(KeyLights::glow) }
+
+        /** A [RAMP_PX] x 1 alpha-only bitmap of [profile] (0..1 along it); drawn, it takes the paint's color. */
+        fun ramp(profile: (Float) -> Float): Bitmap {
+            val px = IntArray(RAMP_PX) { i ->
+                val a = (profile(i / (RAMP_PX - 1f)).coerceIn(0f, 1f) * 255).toInt()
+                (a shl 24) or 0x00FFFFFF
+            }
+            val argb = Bitmap.createBitmap(px, RAMP_PX, 1, Bitmap.Config.ARGB_8888)
+            return argb.extractAlpha().also { argb.recycle() }
+        }
     }
 }
