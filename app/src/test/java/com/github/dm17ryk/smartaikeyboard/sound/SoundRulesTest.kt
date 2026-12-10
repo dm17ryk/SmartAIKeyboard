@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.sound
 
+import android.media.AudioAttributes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,6 +10,14 @@ import org.junit.Test
 import kotlin.random.Random
 
 class SoundRulesTest {
+
+    @Test
+    fun `keys sound on the system stream only while silent mode may mute them`() {
+        // Assistance sonification plays on the system stream, which silent and vibrate mode mute;
+        // a game sound plays on the media stream, which the ringer mode leaves alone (review of #167).
+        assertEquals(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, KeySoundPlayer.usageFor(muteWhenSilent = true))
+        assertEquals(AudioAttributes.USAGE_GAME, KeySoundPlayer.usageFor(muteWhenSilent = false))
+    }
 
     @Test
     fun `None makes no sound for any key`() {

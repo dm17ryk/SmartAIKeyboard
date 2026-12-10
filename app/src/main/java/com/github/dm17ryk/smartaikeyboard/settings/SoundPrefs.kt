@@ -25,7 +25,11 @@ class SoundPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_MUTE_SILENT, true)
         set(v) = prefs.edit().putBoolean(KEY_MUTE_SILENT, v).apply()
 
-    /** Calls [listener] after each change. SharedPreferences holds it weakly: the caller must keep it. */
+    /**
+     * Calls [listener] after each change. Android keeps the registered listeners in a WeakHashMap
+     * (SharedPreferencesImpl.mListeners), so the caller must keep its own strong reference to [listener]
+     * (KeySoundPlayer keeps it in a field), or it may be collected and stop being called.
+     */
     fun listen(listener: SharedPreferences.OnSharedPreferenceChangeListener) =
         prefs.registerOnSharedPreferenceChangeListener(listener)
 

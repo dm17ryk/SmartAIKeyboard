@@ -39,9 +39,13 @@ class KeySoundPlayer private constructor(context: Context) {
     private var muteWhenSilent = prefs.muteWhenSilent
 
     private var pool: SoundPool? = null
-    /** The profile whose sounds are in [pool] or on their way there. */
+    /** The audio usage [pool] plays with (see [usageFor]). */
+    private var poolUsage = 0
+    /** The profile whose sounds are in [pool]: set only once they were made and handed to it. */
     private var loadedProfile: SoundProfile? = null
-    /** Bumped on each profile change, so a late load of an older profile is dropped. */
+    /** The profile and usage being made on the worker now, so a second request does not start it again. */
+    private var making: Pair<SoundProfile, Int>? = null
+    /** Bumped on each new request, so a late load of an older one is dropped. */
     private var generation = 0
     /** Sound ids of the loaded profile, by kind: one per take. */
     private var ids: Map<KeySound, IntArray> = emptyMap()
@@ -70,7 +74,11 @@ class KeySoundPlayer private constructor(context: Context) {
             audio?.playSoundEffect(systemEffect(kind), volume)
             return
         }
-        val takes = ids[kind] ?: return
+        val takes = ids[kind]
+        if (takes == null) {
+            prepare() // the sounds could not be made before (e.g. a full disk): try again
+            return
+        }
         val take = SoundRules.variant(random, takes.size, lastTake[kind.ordinal])
         lastTake[kind.ordinal] = take
         val id = takes[take]
@@ -91,6 +99,8 @@ class KeySoundPlayer private constructor(context: Context) {
         profile == SoundProfile.NONE -> "Choose a sound above."
         volumePct == 0 -> "The volume is at 0%."
         muteWhenSilent && phoneSilent() -> "The phone is on silent or vibrate, so the keys are quiet."
+        // The phone's own click plays on the system stream, which silent mode always mutes.
+        profile == SoundProfile.SYSTEM && phoneSilent() -> "The phone click is quiet on silent or vibrate."
         else -> null
     }
 
@@ -103,22 +113,38 @@ class KeySoundPlayer private constructor(context: Context) {
         prepare()
     }
 
-    /** Makes and loads the chosen profile's sounds if they are not loaded yet; frees them when none are needed. */
+    /**
+     * Makes and loads the chosen profile's sounds, with the usage the silent-mode setting needs, if they
+     * are not loaded or on their way yet; frees them when no sounds are needed.
+     */
     private fun prepare() {
         val wanted = profile.takeIf { it.synthesized }
-        if (wanted == loadedProfile) return
-        generation++
-        unloadAll()
-        loadedProfile = wanted
         if (wanted == null) {
+            generation++
+            making = null
+            unloadAll()
+            loadedProfile = null
             pool?.release()
             pool = null
             return
         }
-        val gen = generation
+        val usage = usageFor(muteWhenSilent)
+        val request = wanted to usage
+        if ((wanted == loadedProfile && usage == poolUsage && pool != null) || request == making) return
+        // Another profile: its old sounds stop at once rather than play for the new one meanwhile.
+        if (wanted != loadedProfile) {
+            unloadAll()
+            loadedProfile = null
+        }
+        val gen = ++generation
+        making = request
         worker.execute {
             val files = writeFiles(wanted)
-            main.post { if (gen == generation) load(files) }
+            main.post {
+                if (gen != generation) return@post
+                making = null
+                if (files.isNotEmpty()) load(wanted, usage, files) // else the next key press tries again
+            }
         }
     }
 
@@ -129,35 +155,47 @@ class KeySoundPlayer private constructor(context: Context) {
         lastTake.fill(-1)
     }
 
-    private fun load(files: Map<KeySound, List<File>>) {
-        val p = pool ?: newPool().also { pool = it }
-        ids = files.mapValues { (_, list) -> IntArray(list.size) { p.load(list[it].path, 1) } }
+    /** Hands the [files] of [p] to a pool playing with [usage] (a new pool when the usage changed). */
+    private fun load(p: SoundProfile, usage: Int, files: Map<KeySound, List<File>>) {
+        unloadAll()
+        if (pool == null || poolUsage != usage) {
+            pool?.release()
+            pool = newPool(usage)
+            poolUsage = usage
+        }
+        val sp = pool ?: return
+        ids = files.mapValues { (_, list) -> IntArray(list.size) { sp.load(list[it].path, 1) } }
+        loadedProfile = p
     }
 
-    private fun newPool(): SoundPool = SoundPool.Builder()
+    private fun newPool(usage: Int): SoundPool = SoundPool.Builder()
         .setMaxStreams(MAX_STREAMS)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build(),
         )
         .build()
         .apply {
-            // Made on the main thread, so this is called there too.
-            setOnLoadCompleteListener { _, id, status ->
-                if (status != 0) {
-                    Log.w(TAG, "key sound $id did not load ($status)")
-                    return@setOnLoadCompleteListener
-                }
-                ready += id
-                val wanted = pending
-                if (wanted != null && ids[wanted]?.all { it in ready } == true) {
-                    pending = null
-                    play(wanted)
-                }
-            }
+            // SoundPool calls back on the thread whose looper made it (here the main one), or on the
+            // main looper; posting keeps every change to the state on the main thread either way.
+            setOnLoadCompleteListener { pool, id, status -> main.post { loaded(pool, id, status) } }
         }
+
+    private fun loaded(from: SoundPool, id: Int, status: Int) {
+        if (from !== pool) return // a pool released since
+        if (status != 0) {
+            Log.w(TAG, "key sound $id did not load ($status)")
+            return
+        }
+        ready += id
+        val wanted = pending
+        if (wanted != null && ids[wanted]?.all { it in ready } == true) {
+            pending = null
+            play(wanted)
+        }
+    }
 
     /** Makes the WAV files of [p] that are not in the cache yet (on the worker thread). */
     private fun writeFiles(p: SoundProfile): Map<KeySound, List<File>> {
@@ -198,6 +236,16 @@ class KeySoundPlayer private constructor(context: Context) {
         /** The app's player; call it on the main thread. */
         fun get(context: Context): KeySoundPlayer =
             instance ?: synchronized(this) { instance ?: KeySoundPlayer(context).also { instance = it } }
+
+        /**
+         * The audio usage of the key sounds. With "Mute when the phone is silent" on: assistance
+         * sonification, which Android plays on the system stream (the touch sounds' volume); silent and
+         * vibrate mode mute that stream, and [play] checks the ringer too. With it off the user wants the
+         * keys heard on silent as well, so they play as a game sound, on the media stream, which the
+         * ringer mode does not mute (at the media volume).
+         */
+        fun usageFor(muteWhenSilent: Boolean): Int =
+            if (muteWhenSilent) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION else AudioAttributes.USAGE_GAME
 
         /** The phone's own click for [kind] (the "Phone click" profile). */
         fun systemEffect(kind: KeySound): Int = when (kind) {
