@@ -266,6 +266,9 @@ class DynamicKeyboardView(
         // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
         val cell = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
         val halfGap = gap / 2 + cell * (100 - style.widthPct) / 200
+        // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
+        // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
+        bottomNarrowPx = 2 * (halfGap - gap / 2)
 
         // Ряд 0 (цифры) — как в текущей логике проекта: это spec.rows.first()
         if (spec.rows.isNotEmpty()) {
@@ -650,7 +653,7 @@ class DynamicKeyboardView(
                 false
             }
         }
-        val lp = LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        val lp = LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
@@ -668,7 +671,7 @@ class DynamicKeyboardView(
             }
             true
         }
-        val lp = LinearLayout.LayoutParams(dp(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        val lp = LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM; rightMargin = rightM
         }
         parent.addView(b, lp)
@@ -698,10 +701,17 @@ class DynamicKeyboardView(
     /* ---------- Вспомогательные мини-утилиты (локально, без влияния на проект) ---------- */
 
     private fun fixedLp(context: Context, fixedDp: Int, leftM: Int, rightM: Int): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(dp(context, fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+        LinearLayout.LayoutParams(bottomKeyWidth(fixedDp), ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = leftM
             rightMargin = rightM
         }
+
+    /** Extra space between bottom-row keys taken from each fixed-width key there (#138). */
+    private var bottomNarrowPx = 0
+
+    /** A fixed-width bottom-row key, narrowed by [bottomNarrowPx] so its footprint stays [fixedDp] plus the gap. */
+    private fun bottomKeyWidth(fixedDp: Int): Int =
+        (dp(context, fixedDp) - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
@@ -794,6 +804,8 @@ class DynamicKeyboardView(
         const val CORNER_GAP_DP = 2
         /** About ten letters across a row: the cell other key sizes are rated against. */
         const val LETTERS_PER_ROW = 10
+        /** The narrowest a fixed-width bottom-row key (comma, dot, Enter) gets with narrow keys. */
+        const val MIN_BOTTOM_KEY_DP = 16
     }
 
     // ---------- перерисовка ----------
