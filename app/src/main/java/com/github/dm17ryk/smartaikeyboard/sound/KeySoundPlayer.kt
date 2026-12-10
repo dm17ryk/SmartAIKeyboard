@@ -73,6 +73,9 @@ class KeySoundPlayer private constructor(context: Context) {
         if (!SoundRules.mayPlay(profile, volumePct, muteWhenSilent, muteWhenSilent && phoneSilent())) return
         val volume = SoundRules.volume(volumePct) * gain
         if (profile == SoundProfile.SYSTEM) {
+            // The phone's click plays on the system stream, which silent and vibrate mode always mute
+            // (see quietReason): skip the call that could not be heard.
+            if (phoneSilent()) return
             audio?.playSoundEffect(systemEffect(kind), volume)
             return
         }
