@@ -15,7 +15,8 @@ import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
 /**
  * Translation on the on-device AI model (#149), for languages ML Kit has no pack for, or when the user
  * picks the AI model. It uses the same prompt as a plain translation in the Translate & style panel, and
- * the same heat limits (#148): a warm phone gets a slower, shorter run, a hot one none.
+ * the same heat limits (#148), which the model process applies: a warm phone gets a slower, shorter run,
+ * a hot one none.
  */
 class LlmTranslator(private val context: Context) : Translator {
     private val model = LlmModel.GEMMA4_E4B
@@ -30,8 +31,12 @@ class LlmTranslator(private val context: Context) : Translator {
 
     override fun translate(from: String?, to: String, text: String, listener: Translator.Listener) {
         cancel()
+        // As in the style panel: the model process applies the limits, read again when the model has
+        // loaded, and the request asks for the full answer so a phone that cooled down meanwhile gets it.
+        // These limits are only the check that keeps a hot phone from starting the model, and the log.
         val heat = thermal.status()
-        val limits = ThermalPolicy.limits(heat, StylePanelLogic.maxTokens(text))
+        val maxTokens = StylePanelLogic.maxTokens(text)
+        val limits = ThermalPolicy.limits(heat, maxTokens)
         DebugLog.event(
             "llm_run", "tool" to "translate", "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
@@ -51,7 +56,7 @@ class LlmTranslator(private val context: Context) : Translator {
         var device = ""
         listener.onStatus("Starting the AI model…")
         requestId = c.generate(
-            store.file(model).path, NativeLlm.Device.AUTO, prompt, limits.maxTokens, TEMPERATURE,
+            store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
             object : LlmClient.Listener {
                 override fun onLoading() {
                     if (run == generation) listener.onStatus("Loading the AI model…")
@@ -68,8 +73,9 @@ class LlmTranslator(private val context: Context) : Translator {
                     listener.onPiece(model.format.clean(answer))
                 }
 
-                override fun onDone(stats: NativeLlm.Stats?) {
-                    if (run == generation) listener.onDone(model.format.clean(answer).trim(), note(device, limits.slowed))
+                // [slowed] is what the service applied, not the reading above, taken before the model loaded.
+                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
+                    if (run == generation) listener.onDone(model.format.clean(answer).trim(), note(device, slowed))
                 }
 
                 override fun onError(message: String) {
