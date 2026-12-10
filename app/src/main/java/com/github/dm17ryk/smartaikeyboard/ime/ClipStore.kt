@@ -50,8 +50,11 @@ object ClipStore {
             main.post {
                 when {
                     book.preloaded(read) -> then()
-                    // The app context: the retry must not keep a destroyed service alive.
-                    retries > 0 -> main.postDelayed({ preload(context.applicationContext, retries - 1, then) }, RETRY_MS)
+                    // [then] holds the caller (the keyboard service) until the retry runs: at most RETRY_MS.
+                    retries > 0 -> {
+                        val app = context.applicationContext
+                        main.postDelayed({ preload(app, retries - 1, then) }, RETRY_MS)
+                    }
                 }
             }
         }
