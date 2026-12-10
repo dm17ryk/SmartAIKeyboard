@@ -224,6 +224,8 @@ object CrashReport {
 
     /** Reads what [serialize] wrote; null when it is not a crash file. */
     fun parse(text: String): CrashInfo? {
+        // serialize() always writes the blank line, even for an empty trace: without it the file is cut short.
+        if (!text.contains("\n\n")) return null
         val head = text.substringBefore("\n\n")
         val fields = head.lines().mapNotNull { line ->
             val colon = line.indexOf(": ")
@@ -238,7 +240,7 @@ object CrashReport {
             device = fields["device"].orEmpty(),
             process = fields["process"].orEmpty(),
             title = fields["title"].orEmpty(),
-            trace = if (text.contains("\n\n")) text.substringAfter("\n\n") else "",
+            trace = text.substringAfter("\n\n"),
         )
     }
 

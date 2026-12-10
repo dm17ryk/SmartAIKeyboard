@@ -17,6 +17,30 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
         else -> this
     }
 
+    /**
+     * Handles the new ones among [exits] oldest first and returns the mark past the last one
+     * handled. [exits] may come in any order and include exits already handled. [save] keeps an
+     * exit's report and returns false when it could not: the mark then stops before that exit, so
+     * it and every later one are tried again next time. [onMark] gets the mark after each exit, so
+     * progress is kept even if the process dies midway.
+     */
+    fun <T> advance(
+        exits: Iterable<T>,
+        timeOf: (T) -> Long,
+        pidOf: (T) -> Int,
+        onMark: (ExitMark) -> Unit = {},
+        save: (T) -> Boolean,
+    ): ExitMark {
+        var mark = this
+        val pending = exits.filter { isNew(timeOf(it), pidOf(it)) }.sortedWith(compareBy(timeOf, pidOf))
+        for (exit in pending) {
+            if (!save(exit)) break
+            mark = mark.after(timeOf(exit), pidOf(exit))
+            onMark(mark)
+        }
+        return mark
+    }
+
     /** `time` or `time:pid,pid`, for a preference. */
     fun serialize(): String = if (pids.isEmpty()) "$time" else "$time:" + pids.sorted().joinToString(",")
 

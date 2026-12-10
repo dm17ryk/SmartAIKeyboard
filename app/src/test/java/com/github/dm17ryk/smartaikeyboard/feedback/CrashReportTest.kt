@@ -214,6 +214,20 @@ class CrashReportTest {
     }
 
     @Test
+    fun `a file cut off before its trace is not read`() {
+        val whole = CrashReport.serialize(info("x.A\n    at b"))
+        val headOnly = whole.substringBefore("\n\n")
+        assertNull(CrashReport.parse(headOnly))
+        assertNull(CrashReport.parse("$headOnly\n"))
+    }
+
+    @Test
+    fun `a crash with an empty trace still reads back`() {
+        val empty = info("")
+        assertEquals(empty, CrashReport.parse(CrashReport.serialize(empty)))
+    }
+
+    @Test
     fun `the copied text has everything a report needs`() {
         val text = CrashReport.text(info("x.A\n    at b"))
         assertTrue(text.startsWith("Typegrain: Crash: IllegalStateException\n"))
