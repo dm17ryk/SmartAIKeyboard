@@ -72,24 +72,57 @@ class MlKitTranslator : Translator {
         }
     }
 
-    /**
-     * Downloads the packs for [codes] from Google: only on the user's tap. [wifiOnly] waits for Wi-Fi.
-     * [done] gets null when all of them are on the phone, or what went wrong.
-     */
-    fun download(codes: List<String>, wifiOnly: Boolean, done: (String?) -> Unit) {
-        val packs = TranslateLogic.remotePacks(codes)
-        if (packs.isEmpty()) return done(null)
-        val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-        var left = packs.size
-        var error: String? = null
-        for (code in packs) {
-            manager.download(model(code), conditions)
-                .addOnFailureListener { e -> error = e.message ?: "the download failed" }
-                .addOnCompleteListener { if (--left == 0) done(error) }
-        }
-    }
+    /** See [MlKitTranslator.Companion.download]. */
+    fun download(codes: List<String>, wifiOnly: Boolean, done: (String?) -> Unit) = Companion.download(codes, wifiOnly, done)
 
     companion object {
+        /**
+         * The downloads running now, per pack (the panel and Settings may both ask for one). They run in
+         * one process and share it.
+         */
+        private val downloading = HashMap<String, Int>()
+        private val watchers = LinkedHashSet<() -> Unit>()
+
+        /** The packs being downloaded now, from the panel or from Settings. */
+        fun downloadingNow(): Set<String> = downloading.keys.toSet()
+
+        /** [watcher] is called on the main thread when a pack download starts or ends. */
+        fun watch(watcher: () -> Unit) {
+            watchers += watcher
+        }
+
+        fun unwatch(watcher: () -> Unit) {
+            watchers -= watcher
+        }
+
+        private fun changed() = watchers.toList().forEach { it() }
+
+        /**
+         * Downloads the packs for [codes] from Google: only on the user's tap, in the panel or in Settings.
+         * [wifiOnly] waits for Wi-Fi. [done] gets null when all of them are on the phone, or what went
+         * wrong. ML Kit reports no progress and cannot cancel a download.
+         */
+        fun download(codes: List<String>, wifiOnly: Boolean, done: (String?) -> Unit) {
+            val packs = TranslateLogic.remotePacks(codes)
+            if (packs.isEmpty()) return done(null)
+            val manager = RemoteModelManager.getInstance()
+            val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
+            var left = packs.size
+            var error: String? = null
+            for (code in packs) downloading[code] = (downloading[code] ?: 0) + 1
+            changed()
+            for (code in packs) {
+                manager.download(model(code), conditions)
+                    .addOnFailureListener { e -> error = e.message ?: "the download failed" }
+                    .addOnCompleteListener {
+                        val runs = (downloading[code] ?: 1) - 1
+                        if (runs > 0) downloading[code] = runs else downloading.remove(code)
+                        if (--left == 0) done(error)
+                        changed()
+                    }
+            }
+        }
+
         /** What the status line shows next to an ML Kit answer, as Google's attribution rules ask. */
         const val ATTRIBUTION = "Powered by Google Translate · on this phone"
 

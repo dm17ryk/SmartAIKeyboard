@@ -18,7 +18,7 @@ This policy covers the Typegrain app as published on Google Play by `[developer 
 - **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else.
 - We have **no server**, **no accounts**, **no ads** and **no analytics of our own**. We never sell data. We have no data to sell.
 - What the keyboard learns from your typing is saved only on your phone, is left out of backups, and can be erased with one button.
-- The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate. After that, opening Settings > On-device AI starts it too. Details are below.
+- The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate or downloaded a translation pack in Settings. After that, opening Settings > On-device AI starts it too. Details are below.
 
 A keyboard sees everything you type, including passwords and private messages. You are right to ask what it does with them. This policy answers that.
 
@@ -58,10 +58,11 @@ The keyboard works without the internet. It goes online only in the cases below.
 
 ### 2. Google ML Kit for Translate
 
-- **Language packs (only when you tap Download).** Each translation language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download** in the Translate panel. By default it waits for Wi-Fi.
-- **When ML Kit starts.** ML Kit is a Google library inside the app. It does not start when the app starts. It starts in two places:
+- **Language packs (only when you tap Download).** Each translation language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download**, in the Translate panel or next to that language in Settings > On-device AI. By default it waits for Wi-Fi.
+- **When ML Kit starts.** ML Kit is a Google library inside the app. It does not start when the app starts. It starts in three places:
   - the **Translate panel**, when you open it;
-  - **Settings > On-device AI**, when you open it, because that page lists the translation packs on the phone. This page starts ML Kit only if Translate was opened before. That includes Translate opened on another phone, if you restored Typegrain's settings from an Android backup of that phone.
+  - **Download** next to a language in Settings > On-device AI, when you tap it;
+  - **Settings > On-device AI**, when you open it, because that page shows which translation packs are on the phone. This page starts ML Kit only if ML Kit ran before (Translate opened, or a pack downloaded). That includes ML Kit run on another phone, if you restored Typegrain's settings from an Android backup of that phone.
 - **Technical data that ML Kit sends to Google.** Once ML Kit has started, it can send Google technical usage data, for example:
   - device information: maker, model, Android version, and the chip used for machine learning;
   - app information: the app's name and version;

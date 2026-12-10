@@ -21,8 +21,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * The Translate panel shown in place of the keys (#149). At the top the From and To pickers (flag and
  * name) with the swap button between them and the engine chip (Fast or AI); then the text to translate,
  * the answer as it comes, a Download row when a language pack is missing, and a status line; at the bottom
- * ABC, Type, Copy and Use. A picker opens its language menu in the middle of the panel. The panel only
- * shows things; TranslatePanelController decides.
+ * ABC, Type, Copy and Use. A picker opens its language menu in the middle of the panel, with a search
+ * field over it (#198). The panel only shows things; TranslatePanelController decides.
  */
 class TranslatePanelView(context: Context) : LinearLayout(context) {
 
@@ -40,6 +40,9 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
     /** A line of the open menu, by its index in the list given to [showMenu]. */
     var onMenuPick: (Int) -> Unit = {}
     var onMenuClose: () -> Unit = {}
+    /** The menu's search field was tapped: the keys type the query (#198). */
+    var onMenuSearch: () -> Unit = {}
+    var onMenuSearchClear: () -> Unit = {}
     /** Plays the tap vibration if the keyboard's vibration is on. */
     var feedback: (View) -> Unit = {}
 
@@ -106,6 +109,20 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         maxLines = 1
     }
     private val menuDone = barButton("Close", "Close the list") { onMenuClose() }
+    /** Looks like a text field; the keys type into it through the typing line, never into the app's field. */
+    private val menuSearch = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        textAlignment = TEXT_ALIGNMENT_VIEW_START
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPaddingRelative(dp(10), 0, dp(10), 0)
+        contentDescription = context.getString(R.string.translate_search_desc)
+        isFocusable = false
+        setOnClickListener { feedback(it); onMenuSearch() }
+    }
+    private val menuSearchClear = barButton("✕", context.getString(R.string.translate_search_clear)) { onMenuSearchClear() }
+    private var menuQuery = ""
     private val menuList = LinearLayout(context).apply { orientation = VERTICAL }
     private val menuRows = ArrayList<TextView>()
     private val menu = LinearLayout(context).apply {
@@ -113,9 +130,12 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         visibility = GONE
         addView(LinearLayout(context).apply {
             orientation = HORIZONTAL
-            addView(menuTitle, LayoutParams(0, MATCH, 1f))
+            gravity = Gravity.CENTER_VERTICAL
+            addView(menuTitle, LayoutParams(WRAP, MATCH))
+            addView(menuSearch, LayoutParams(0, MATCH, 1f).apply { setMargins(0, dp(4), 0, dp(4)) })
+            addView(menuSearchClear, LayoutParams(WRAP, MATCH))
             addView(menuDone, LayoutParams(WRAP, MATCH))
-        }, LayoutParams(MATCH, dp(STATUS_DP + 12)))
+        }, LayoutParams(MATCH, dp(MENU_HEADER_DP)))
         addView(ScrollView(context).apply {
             overScrollMode = OVER_SCROLL_NEVER
             addView(menuList, ViewGroup.LayoutParams(MATCH, WRAP))
@@ -214,11 +234,26 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         enable(this.wifiOnly, !downloading)
     }
 
-    /** Opens a language menu over the text: [rows] in order, [selected] marked. */
-    fun showMenu(title: String, rows: List<String>, selected: Int) {
+    /**
+     * Opens a language menu over the text: [rows] in order, [selected] marked. [query] is what the search
+     * field holds (#198); the rows are the ones that match it.
+     */
+    fun showMenu(title: String, rows: List<String>, selected: Int, query: String) {
         menuTitle.text = title
+        menuQuery = query
+        paintSearch()
+        menuSearchClear.visibility = if (query.isEmpty()) GONE else VISIBLE
         menuList.removeAllViews()
         menuRows.clear()
+        if (rows.isEmpty() && query.isNotEmpty()) {
+            menuList.addView(TextView(context).apply {
+                text = context.getString(R.string.translate_search_none, query)
+                setTextColor(hintColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPaddingRelative(dp(16), 0, dp(16), 0)
+            }, LayoutParams(MATCH, dp(MENU_ROW_DP)))
+        }
         rows.forEachIndexed { i, label ->
             val row = TextView(context).apply {
                 text = label
@@ -237,8 +272,20 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         menu.visibility = VISIBLE
         content.visibility = INVISIBLE
         (menuList.parent as? ScrollView)?.post {
-            val target = menuRows.getOrNull(selected) ?: return@post
-            (menuList.parent as ScrollView).scrollTo(0, maxOf(0, target.top - dp(MENU_ROW_DP)))
+            val scroll = menuList.parent as ScrollView
+            val target = menuRows.getOrNull(selected) ?: return@post scroll.scrollTo(0, 0)
+            scroll.scrollTo(0, maxOf(0, target.top - dp(MENU_ROW_DP)))
+        }
+    }
+
+    /** The search field: the query, or its hint. */
+    private fun paintSearch() {
+        val empty = menuQuery.isEmpty()
+        menuSearch.text = if (empty) "🔍  " + context.getString(R.string.translate_search_hint) else "🔍  $menuQuery"
+        menuSearch.setTextColor(if (empty) hintColor else textColor)
+        menuSearch.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), hintColor)
         }
     }
 
@@ -269,7 +316,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         divider.setBackgroundColor(hintColor)
         divider.alpha = DIVIDER_ALPHA
         swap.setColorFilter(textColor)
-        for (b in listOf(abc, stop, type, copy, menuDone, download, wifiOnly, from, to)) b.setTextColor(textColor)
+        for (b in listOf(abc, stop, type, copy, menuDone, menuSearchClear, download, wifiOnly, from, to)) b.setTextColor(textColor)
+        paintSearch()
         engine.setTextColor(textColor)
         engine.background = chip(filled = false)
         // Use is the one filled button: it is what the panel is for.
@@ -332,6 +380,7 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         const val STATUS_DP = 20
         const val BAR_DP = 44
         const val MENU_ROW_DP = 44
+        const val MENU_HEADER_DP = 40
         const val DISABLED_ALPHA = 0.35f
         const val SOURCE_ALPHA = 0.75f
         const val DIVIDER_ALPHA = 0.4f

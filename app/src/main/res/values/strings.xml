@@ -10,4 +10,35 @@
 
     <!-- Полоса подсказок -->
     <string name="dictionary_loading">Загружаю словарь…</string>
+
+    <!-- Translate panel: the search field of the From and To lists (#198) -->
+    <string name="translate_search_hint">Search</string>
+    <string name="translate_search_desc">Search the languages by name or code</string>
+    <string name="translate_search_clear">Clear the search</string>
+    <string name="translate_search_none">No language matches “%1$s”.</string>
+    <string name="translate_search_typing_hint">Type a language or its code</string>
+    <string name="translate_search_no_match">No match</string>
+    <string name="translate_search_done">Done</string>
+    <string name="translate_search_done_desc">Back to the list of languages</string>
+    <string name="translate_search_cancel_desc">Cancel the search</string>
+
+    <!-- Settings > On-device AI > Translation language packs (#199) -->
+    <string name="packs_title">Translation language packs</string>
+    <string name="packs_about">The Translate panel uses Google ML Kit for the languages it covers. Each language needs a pack of about %1$d MB, downloaded from Google only when you tap Download, here or in the panel. English is built in. The translation itself runs on the phone. ML Kit starts only once you open the Translate panel or tap Download here; from then on it sends Google usage and diagnostics data (not your text). See Privacy in the README.</string>
+    <string name="packs_wifi_only">Download only on Wi-Fi</string>
+    <string name="packs_search_hint">Search languages</string>
+    <string name="packs_reading">Reading the list…</string>
+    <string name="packs_unreadable">The list of downloaded packs cannot be read right now.</string>
+    <string name="packs_no_match">No language matches “%1$s”.</string>
+    <string name="packs_download">Download</string>
+    <string name="packs_download_desc">Download %1$s, about %2$d MB</string>
+    <string name="packs_delete">Delete</string>
+    <string name="packs_delete_desc">Delete %1$s</string>
+    <string name="packs_on_phone">On the phone</string>
+    <string name="packs_size">About %1$d MB</string>
+    <string name="packs_size_waits">About %1$d MB · no Wi-Fi now, so a download waits for Wi-Fi</string>
+    <string name="packs_downloading">Downloading…</string>
+    <string name="packs_waiting_wifi">Waiting for Wi-Fi…</string>
+    <string name="packs_download_failed">The download failed: %1$s</string>
+    <string name="packs_delete_failed">Could not delete it: %1$s</string>
 </resources>

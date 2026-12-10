@@ -203,6 +203,13 @@ object TranslateLogic {
         return name.ifEmpty { code }
     }
 
+    /** A language's name in that language ("Русский"), or the code. */
+    fun nativeName(code: String): String {
+        val locale = Locale.forLanguageTag(code)
+        val name = if ('-' in code) locale.getDisplayName(locale) else locale.getDisplayLanguage(locale)
+        return name.replaceFirstChar { it.titlecase(locale) }.ifEmpty { code }
+    }
+
     // ------------------------------------------------------------------ flags
 
     /** The country whose flag stands for a language; languages without one show a globe. */

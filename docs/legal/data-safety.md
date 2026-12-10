@@ -48,12 +48,12 @@ Declare only these two:
 
 | Category > type | Collected | Shared | Processed ephemerally | Required or optional | Purposes | Why |
 |---|---|---|---|---|---|---|
-| **Device or other IDs** | Yes | No | No | **Optional** (only after the user opens Translate) | **Analytics** | ML Kit sends a per-installation identifier, and Translate uses Firebase installations (N3). Google's definition of this type names the Firebase installation ID as an example. |
+| **Device or other IDs** | Yes | No | No | **Optional** (only after the user opens Translate or downloads a pack) | **Analytics** | ML Kit sends a per-installation identifier, and Translate uses Firebase installations (N3). Google's definition of this type names the Firebase installation ID as an example. |
 | **App info and performance > Diagnostics** | Yes | No | No | **Optional** | **Analytics** | ML Kit sends performance metrics, error codes, API configuration, event types, device model and OS version, and the languages used (N3). Google says this is "used for diagnostics and usage analytics". |
 
 **Why "Shared: No"?** The app sends nothing to Google; the ML Kit library inside it does. Google's disclosure says ML Kit "does not transfer this data to third-parties", and Google receives it as the SDK provider. The ML Kit Terms say Google uses the metrics to maintain and improve ML Kit. `[Lawyer: decide whether that makes Google a third party that receives the data. If so, mark both types as Shared, purpose Analytics.]`
 
-**Optional, not required:** the keyboard works fully without Translate. ML Kit starts first when the user opens the Translate panel. After that, opening Settings > On-device AI starts it too, because that page lists the packs (N3). On a phone restored from backup, the Settings page can start it before Translate is opened there.
+**Optional, not required:** the keyboard works fully without Translate. ML Kit starts first when the user opens the Translate panel, or taps Download for a language in Settings > On-device AI. After that, opening Settings > On-device AI starts it too, because that page shows which packs are on the phone (N3). On a phone restored from backup, the Settings page can start it before Translate is opened there.
 
 ### Declared as not collected, and why
 
