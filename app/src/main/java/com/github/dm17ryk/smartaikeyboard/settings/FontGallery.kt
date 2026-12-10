@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
@@ -189,11 +190,10 @@ internal class FontGallery(private val host: SettingsHost) {
         card.name.text = font.title + mark
         val chosen = font == s.font
         card.view.background = ctx.outline(if (chosen) s.theme.accent.top else OUTLINE, if (chosen) 2 else 1)
-        card.view.contentDescription = listOfNotNull(
-            font.title, font.category.title,
-            "selected".takeIf { chosen },
-            when { downloading -> "downloading"; !onPhone -> "download needed"; else -> null },
-        ).joinToString(", ")
+        // Selection and download state as node properties, so TalkBack reads them as states.
+        card.view.isSelected = chosen
+        card.view.contentDescription = "${font.title}, ${font.category.title}"
+        ViewCompat.setStateDescription(card.view, when { downloading -> "downloading"; !onPhone -> "download needed"; else -> null })
     }
 
     /**
@@ -225,6 +225,11 @@ internal class FontGallery(private val host: SettingsHost) {
     private fun whenOnPhone(ticket: FontPicks.Ticket) {
         val font = ticket.font
         if (LegendTypefaces.isOnPhone(ctx, font, ticket.weight)) { apply(ticket); return }
+        if (!provider) {
+            // Without the provider a download cannot succeed: say so now, and keep what the keys have.
+            Toast.makeText(ctx, "This ${font.title} weight is not on the phone, and downloading fonts needs Google Play services.", Toast.LENGTH_LONG).show()
+            return
+        }
         // A second pick of a font already downloading takes the first one's place.
         val alreadyWaiting = font in waiting
         waiting[font] = ticket

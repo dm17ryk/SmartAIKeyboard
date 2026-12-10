@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import androidx.annotation.MainThread
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendWeight
@@ -23,10 +24,12 @@ internal class FontPicks {
     private var latest = 0
 
     /** A new pick; every earlier one is no longer wanted. */
+    @MainThread
     fun pick(font: LegendFont, weight: LegendWeight, current: KeyboardStyle): Ticket =
         Ticket(++latest, font, weight, current.font, current.legendWeight)
 
     /** Whether [ticket] should still be applied to [current]. */
+    @MainThread
     fun stillWanted(ticket: Ticket, current: KeyboardStyle): Boolean =
         ticket.id == latest && current.font == ticket.fromFont && current.legendWeight == ticket.fromWeight
 }
