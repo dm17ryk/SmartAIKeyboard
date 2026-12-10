@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Horizontal so that one-handed mode (#30) can put its side strip next to the keyboard body. -->
+<!-- Horizontal so that one-handed mode (#30) can put its side strip next to the keyboard body.
+     Always left-to-right, so "left" and "right" mean the physical sides in RTL languages too;
+     the body below follows the phone's language direction again. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ime_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="horizontal"
+    android:layoutDirection="ltr"
     android:background="@color/keyboard_background"
     android:padding="6dp">
 
@@ -13,6 +16,7 @@
         android:id="@+id/keyboard_body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layoutDirection="locale"
         android:orientation="vertical">
 
         <!-- Полоса подсказок автокоррекции (SuggestionStripView добавляется из кода) -->
