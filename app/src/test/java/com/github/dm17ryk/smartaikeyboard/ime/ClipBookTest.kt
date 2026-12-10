@@ -75,6 +75,35 @@ class ClipBookTest {
     }
 
     @Test
+    fun `a history read ahead of time is used without reading again`() {
+        val storage = FakeStorage(saved = "@\n1000\t0\tearly\n")
+        val book = ClipBook(storage)
+        book.preloaded(Result.success(storage.read()))
+        assertEquals(listOf("early"), book.items().map { it.text })
+        assertEquals(1, storage.reads) // only the read made ahead of time
+    }
+
+    @Test
+    fun `a late read ahead of time does not undo changes made since`() {
+        val storage = FakeStorage(saved = "@\n1000\t0\told\n")
+        val stale = Result.success(storage.read())
+        val book = ClipBook(storage)
+        book.update { ClipHistory.delete(it, "old") } // read here, at once
+        book.preloaded(stale)
+        assertTrue(book.items().isEmpty())
+    }
+
+    @Test
+    fun `a failed read ahead of time is reported and the next use reads again`() {
+        val storage = FakeStorage(saved = "@\n1000\t0\tkept\n")
+        val errors = mutableListOf<IOException>()
+        val book = ClipBook(storage) { errors += it }
+        book.preloaded(Result.failure(IOException("disk busy")))
+        assertEquals(1, errors.size)
+        assertEquals(listOf("kept"), book.items().map { it.text })
+    }
+
+    @Test
     fun `a copy without a key saves no identity and is always recorded`() {
         val storage = FakeStorage(saved = "@c7:12345\n") // a fingerprint an earlier build saved
         val book = ClipBook(storage)

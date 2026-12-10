@@ -60,8 +60,10 @@ fun typingPage(host: SettingsHost): PageContent {
 private fun LinearLayout.addClipboard(ctx: Context) {
     val prefs = TypingPrefs(ctx)
     val keeps = ClipKeep.entries
-    val keepRow = ctx.choiceRow(keeps.map { it.title }, keeps.indexOf(prefs.clipboardKeep)) { i -> prefs.clipboardKeep = keeps[i] }
-        .apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
+    val keepRow = ctx.choiceRow(keeps.map { it.title }, keeps.indexOf(prefs.clipboardKeep)) { i ->
+        prefs.clipboardKeep = keeps[i] // the keyboard reschedules its expiry when it sees this change
+        ClipStore.prune(ctx, System.currentTimeMillis(), keeps[i].ms) // copies already past the new time go now
+    }.apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
     addView(ctx.section("Clipboard"))
     addView(ctx.switch("Keep a clipboard history", prefs.clipboardHistory) { on ->
         prefs.clipboardHistory = on

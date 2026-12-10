@@ -49,7 +49,7 @@ object ClipHistory {
         if (unpinned.size <= MAX_UNPINNED) return items
         val kept = unpinned.count { it.text == keep }
         val dropped = unpinned.filter { it.text != keep }.sortedByDescending { it.at }
-            .drop(MAX_UNPINNED - kept).toSet()
+            .drop((MAX_UNPINNED - kept).coerceAtLeast(0)).toSet()
         return items.filter { it !in dropped }
     }
 
@@ -109,7 +109,7 @@ object ClipHistory {
         }
     }
 
-    /** Reads what [encode] wrote; damaged lines are skipped. */
+    /** Reads what [encode] wrote; damaged lines are skipped, and a text is kept once (its first line wins). */
     fun decode(saved: String): List<ClipItem> = saved.split('\n').mapNotNull { line ->
         val parts = line.split('\t', limit = 3)
         if (parts.size != 3) return@mapNotNull null
@@ -120,7 +120,7 @@ object ClipHistory {
             else -> return@mapNotNull null
         }
         ClipItem(unescape(parts[2]), at, pinned)
-    }
+    }.distinctBy { it.text }
 
     private fun escape(text: String): String = buildString(text.length) {
         for (c in text) when (c) {

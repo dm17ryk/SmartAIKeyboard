@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -150,10 +151,26 @@ class LlmKeyboardService : InputMethodService() {
             }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
         }
-        pruneClipStore() // copies that expired while the keyboard was not running
+        // Copies that expired while the keyboard was not running; the file is read off the main thread.
+        ClipStore.preload(this) { if (!destroyed) pruneClipStore() }
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(clipPrefsListener)
+    }
+
+    private var destroyed = false
+
+    /**
+     * The settings screen (same process) changed the history's on/off or keep time: expire by the new
+     * time now and wake up for the next expiry, not the one planned under the old time.
+     */
+    private val clipPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != TypingPrefs.KEY_CLIPBOARD && key != TypingPrefs.KEY_CLIPBOARD_KEEP) return@OnSharedPreferenceChangeListener
+        pruneClipStore()
+        if (clipOpen) refreshClipPanel() // the chip follows when the keys come back (onStartInputView)
     }
 
     override fun onDestroy() {
+        destroyed = true
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(clipPrefsListener)
         MainThreadWatch.update(false)
         watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)

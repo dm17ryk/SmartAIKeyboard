@@ -110,6 +110,18 @@ class ClipHistoryTest {
     }
 
     @Test
+    fun `a damaged file with one text many times is read once and unpinning it does not crash`() {
+        val line = "1000\t1\tsame\n"
+        val items = ClipHistory.decode(line.repeat(ClipHistory.MAX_UNPINNED + 5) + "2000\t0\tother\n")
+        assertEquals(listOf("same", "other"), items.map { it.text })
+        // Even if duplicates reach cap() some other way, a negative drop count is clamped.
+        val dupes = List(ClipHistory.MAX_UNPINNED + 5) { ClipItem("same", it.toLong(), pinned = true) } + ClipItem("other", 0)
+        val unpinned = ClipHistory.togglePin(dupes, "same")
+        assertTrue(unpinned.none { it.text == "other" })
+        assertTrue(unpinned.all { it.text == "same" && !it.pinned })
+    }
+
+    @Test
     fun `pinning does not drop any other card`() {
         var items = emptyList<ClipItem>()
         for (i in 1..ClipHistory.MAX_UNPINNED) items = ClipHistory.add(items, "t$i", i.toLong())
