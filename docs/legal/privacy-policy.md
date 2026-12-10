@@ -1,0 +1,181 @@
+# Typegrain Privacy Policy
+
+> **Draft, to be reviewed by a lawyer before release.**
+> Text in `[square brackets]` is a decision still open for the developer. Each statement here is backed by the code; see the [data inventory](data-inventory.md).
+
+**Version 0.1 (draft) · 10 December 2026**
+
+## Typegrain in one paragraph
+
+Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free and open source: anyone can read the code at <https://github.com/dm17ryk/SmartAIKeyboard>.
+
+This policy covers the Typegrain app as published on Google Play by `[developer name exactly as shown on the Google Play listing]` ("we"). **The Google Play version has no Debug mode.** This policy describes the Google Play version, except for one section near the end, [Test builds with Debug mode](#test-builds-with-debug-mode). Test builds that the developer gives to testers outside Google Play can include Debug mode, which records typing and can send it to the developer. That section describes it.
+
+`[RELEASE CONDITION: publish this policy only with a Google Play build that leaves out Debug mode and the development updater (issue #180). If Debug mode stays in the Play build, the statements below that typing never leaves the phone are false and this policy must be rewritten.]`
+
+## The short version
+
+- **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else.
+- We have **no server**, **no accounts**, **no ads** and **no analytics of our own**. We never sell data. We have no data to sell.
+- What the keyboard learns from your typing is saved only on your phone, is left out of backups, and can be erased with one button.
+- The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate. After that, opening Settings > On-device AI starts it too. Details are below.
+
+A keyboard sees everything you type, including passwords and private messages. You are right to ask what it does with them. This policy answers that.
+
+## What happens to what you type
+
+- Autocorrect, suggestions and learning run on your phone. The text goes nowhere.
+- In **password fields** and in fields that ask for privacy (for example a browser's incognito mode), the keyboard does not learn and does not store anything. The AI features are switched off there.
+- The **on-device AI** (styles and AI translation) runs on your phone. Text you give it stays in the phone's memory while it works and is not saved.
+- **Translate with Google ML Kit** also translates on your phone. Google says ML Kit does not send the text or the translation to Google.
+
+## What is kept on your phone
+
+All of this is kept in the app's private storage on your phone. Other apps cannot read it. We cannot read it either. Uninstalling the app deletes all of it, and so does **Clear storage** in Android's settings for the app.
+
+| What | Why | How to delete it |
+|---|---|---|
+| **Words you use and your own typos**, how you tap the keys, and how strong autocorrect should be for you | Better corrections and suggestions | Settings > Dictionary & learning: remove a word, or **Forget everything learned**. You can also turn learning off there. |
+| **The language you last used in each app** (the app's name and a language code) | So the keyboard opens in the right language | Uninstall the app or clear its storage. |
+| **Clipboard history**: texts you copy, with the time | So you can paste them again from the Clipboard tool | Unpinned copies are deleted automatically after 1 hour (you can choose 15 minutes or 6 hours). Pinned copies stay until you remove them. Delete or Clear in the Clipboard panel. Turning **Keep a clipboard history** off erases everything. Copies marked as sensitive (for example by a password manager), copies made while a password field is open, and very long copies are never kept. |
+| **Your background photo**, if you choose one | Your keyboard background | **Remove photo** in the backgrounds gallery. The app keeps a smaller copy without the photo's details, such as where it was taken. It never sees your other photos. |
+| **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. |
+| **Downloaded files**: the AI model, translation packs, fonts | So these features work offline | Settings > On-device AI: delete the model and each translation pack. |
+| **Settings** and recent emoji | Your choices | Change them in Settings. |
+
+**Backups.** If you turned on Android backup to your Google account, Android may back up your Typegrain **settings and recent emoji** there. Your learned words, per-app languages, clipboard history, photo, crash reports and downloads are **never** included. Google stores that backup for you, and we cannot see it.
+
+## When the app uses the internet
+
+The keyboard works without the internet. It goes online only in the cases below.
+
+### 1. Downloading the on-device AI model (only when you tap Download)
+
+- **What:** the Gemma 4 E4B language model, about 4.8 GB.
+- **From whom:** Hugging Face (`huggingface.co`), a public site that hosts AI models.
+- **What is sent:** an ordinary download request. Like any website, Hugging Face can see your IP address and the time. Nothing about you or your typing is sent.
+- **When:** only when you tap **Download** in Settings > On-device AI. Android shows the download in a notification.
+
+### 2. Google ML Kit for Translate
+
+- **Language packs (only when you tap Download).** Each translation language needs a pack of about 30 MB from Google. The app downloads one only when you tap **Download** in the Translate panel. By default it waits for Wi-Fi.
+- **When ML Kit starts.** ML Kit is a Google library inside the app. It does not start when the app starts. It starts in two places:
+  - the **Translate panel**, when you open it;
+  - **Settings > On-device AI**, when you open it, because that page lists the translation packs on the phone. This page starts ML Kit only if Translate was opened before. That includes Translate opened on another phone, if you restored Typegrain's settings from an Android backup of that phone.
+- **Technical data that ML Kit sends to Google.** Once ML Kit has started, it can send Google technical usage data, for example:
+  - device information: maker, model, Android version, and the chip used for machine learning;
+  - app information: the app's name and version;
+  - an identifier for this installation of the app, which is not meant to identify you or your phone;
+  - performance and error data, such as how long a translation took or which error occurred;
+  - the languages you translate between and the languages it detected.
+- **What is not sent:** the text you translate and the translation. Google says that ML Kit processes them on the device.
+- **Who decides how this data is used:** Google. Google says it uses the data to measure, debug, maintain and improve ML Kit and to detect misuse, that it sends the data over an encrypted connection, and that it does not pass it to third parties. See [ML Kit Terms & Privacy](https://developers.google.com/ml-kit/terms) and [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure). Google's own [Privacy Policy](https://policies.google.com/privacy) applies to it.
+- **How to avoid it:** do not open the Translate panel. Until you do, ML Kit does not start, and Settings > On-device AI does not start it either (unless your settings were restored from a phone where Translate was used). Once Translate has been opened, Settings > On-device AI also starts ML Kit, so avoiding the panel is no longer enough. The app has no switch to stop these metrics. Clearing the app's storage, or uninstalling it, resets this: ML Kit then stays off until you open Translate again.
+
+### 3. Fonts for the keys (only when you pick one)
+
+When you pick a key font that is not on your phone yet, the app asks **Google Play services** on your phone for it. Google Play services downloads the font from Google Fonts. Only the font's name and weight are asked for. The app keeps a copy so the keyboard works offline. Google's [Privacy Policy](https://policies.google.com/privacy) covers Google Play services.
+
+### 4. Reporting a crash (only when you choose to)
+
+If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
+
+- **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
+- **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
+
+The crash card says this before you tap. It also offers **Copy**, which copies the report without opening GitHub.
+
+The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
+
+### 5. Links
+
+Links to help pages, the source code and these documents open in your browser. The app sends nothing with them.
+
+### 6. No Debug mode on Google Play
+
+The Google Play version has no Debug mode and does not update itself. It sends no typing logs anywhere. Test builds are different; see [Test builds with Debug mode](#test-builds-with-debug-mode).
+
+## What we do not do
+
+- We do not collect what you type, and we do not send it anywhere.
+- We do not have user accounts.
+- We do not show ads, and we do not use advertising or analytics services of our own.
+- We do not sell, rent or trade any data.
+- We do not use your data to train AI models. The model learns nothing from you. Only the keyboard's own small model of your words learns, and it stays on your phone.
+- We do not ask for access to your contacts, location, microphone, camera or files.
+
+## Permissions
+
+| Permission | What it is for |
+|---|---|
+| Vibration | Key vibration |
+| Internet | The downloads and the ML Kit traffic described above |
+
+`[Check the merged manifest of the Play build: ML Kit and Play services can add permissions, for example network state. The two install permissions must not be in it (issue #180).]`
+
+The background photo comes through Android's photo picker, which gives the app only the one photo you pick, without a storage permission.
+
+## Security
+
+- Everything the keyboard keeps is stored in the app's private storage, which other apps cannot read.
+- All downloads and connections use encrypted HTTPS.
+- The AI model is checked against a fixed fingerprint (SHA-256) before it is used, so a changed file is rejected.
+- The code is open, so anyone can check these statements.
+
+## Children
+
+Typegrain is a general keyboard. It is not made for children, and we do not knowingly collect any data from anyone, children included. The keyboard sends nothing about what is typed, so this does not change when a child uses it. The ML Kit technical data in section 2 is the same for every user.
+
+## Your choices and rights
+
+We hold no personal data about you on any server of ours, so there is nothing for us to look up, export or delete. Everything the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
+
+**Crash reports you posted on GitHub.** You can edit the text of an issue or comment you posted, from your own GitHub account. You cannot delete the issue yourself: on GitHub, only the owner of the repository can delete an issue. To have an issue deleted, ask the repository owner, by commenting on the issue or through the contact channel below. A report that reached GitHub only because you opened the page, without posting, never reaches us; GitHub handles it under its Privacy Statement.
+
+Depending on where you live, the law may give you rights over your personal data, such as access, correction or deletion. If you have a question about them, contact us.
+
+## Test builds with Debug mode
+
+This section is only for testers who install a test build from the developer, outside Google Play. The Google Play version has none of this.
+
+In a test build, Debug mode changes the promises above. **While Debug mode is on, what you type is recorded on your phone, and it can be sent to the developer.** "What you type stays on your phone" is then not true.
+
+Debug mode is **off** by default. It has two separate gates.
+
+**Gate 1: recording on the phone.** Recording starts as soon as you switch Debug mode on, with or without a token. The keyboard then writes a log in the app's private storage. The log holds:
+
+- the keys you press, where you touched each key and for how long;
+- what the keyboard corrected and why, and the suggestions, emoji and phrases you picked;
+- the name of the app you type in and the type of the field;
+- **the text of the field**: up to 4,000 characters before the cursor and 1,000 after it, so up to 5,000 characters. It is recorded when the keyboard closes, and when a field you typed in turns empty, which usually means the message was sent.
+
+Nothing is recorded in password or private fields, or while **learning from typing** is turned off.
+
+**Gate 2: uploading.** Uploading needs a personal GitHub access token, saved on the Debug page. With a token saved:
+
+- the app uploads the logs automatically when the keyboard hides, at most every 2 minutes, but only while Debug mode is on;
+- the **Send logs** button uploads them at once, **even when Debug mode is off**;
+- an upload sends every log on the phone, including logs recorded before the token was saved. While Debug mode is on, it also sends the crash reports kept on the phone.
+
+Logs go to the developer's private GitHub repository, over HTTPS. The upload's folder name holds your phone's model and the date. A log file is deleted from the phone after GitHub has stored it. `[DECISION: how long logs are kept in the debug repository, and who can read it.]`
+
+**Updates.** With a token saved, the app also checks that repository for new test versions and installs them, even when Debug mode is off. After the first update, later ones can install without asking.
+
+**Your controls:**
+
+- **To stop recording:** turn Debug mode off.
+- **To stop all uploads and updates:** delete the token. Turning Debug mode off stops only the automatic uploads; **Send logs** still works while a token is saved.
+- **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. There is no delete button. They go only when they are uploaded, when you clear the app's storage in Android's settings, or when you uninstall the app.
+- **To delete logs that were uploaded:** ask the developer through the contact channel below.
+
+The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
+
+## Changes to this policy
+
+When the app changes how it handles data, we update this policy first, change the version and date at the top, and describe the change in the app's release notes. All past versions stay visible in the history of this file on GitHub. If a change means that more data leaves your phone, the app will tell you in the app before the change takes effect.
+
+## Contact
+
+Questions about this policy or about privacy in Typegrain: open an issue at <https://github.com/dm17ryk/SmartAIKeyboard/issues>. GitHub issues are public, so please do not post private information there.
+
+`[DECISION: a private contact channel for matters that should not be public, for example GitHub private reporting or the contact address shown on the Google Play listing.]`

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
+import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
 import org.junit.Assert.assertEquals
@@ -29,6 +30,8 @@ class BackupRulesTest {
         "sharedpref:${AppLanguages.FILE}.xml",
         // The user's own background photo (#163).
         "file:${BackdropPhoto.DIR}",
+        // Copied texts (#22).
+        "file:${ClipStore.DIR}",
     )
 
     @Test
