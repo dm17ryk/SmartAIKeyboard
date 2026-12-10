@@ -176,6 +176,57 @@ class KeyboardThemeTest {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
+    @Test
+    fun `corner and 3D height follow the shape until set, and a new shape resets them`() {
+        val own = KeyboardStyle(shape = KeyShape.SA)
+        assertEquals(KeyShape.SA.cornerRatio, own.cornerRatio, 1e-6f)
+        assertEquals(KeyShape.SA.depthDp, own.depthDp, 1e-6f)
+        assertEquals(48, own.cornerSliderPct) // 0.24 of the side is 48% of fully round
+        assertEquals(50, own.depthSliderPct) // 5 dp of 10
+
+        val set = own.copy(cornerPct = 100, depthPct = 0)
+        assertEquals(0.5f, set.cornerRatio, 1e-6f)
+        assertEquals(0f, set.depthDp, 1e-6f)
+        assertTrue(set.hintOnTop) // fully round now, so the hint moves to the top
+        assertFalse(own.hintOnTop)
+
+        val other = set.withShape(KeyShape.MT3)
+        assertEquals(KeyboardStyle.OWN, other.cornerPct)
+        assertEquals(KeyShape.MT3.depthDp, other.depthDp, 1e-6f)
+    }
+
+    @Test
+    fun `typewriter keys keep their own round look whatever the sliders say`() {
+        val style = KeyboardStyle(shape = KeyShape.TYPEWRITER, cornerPct = 0, depthPct = 100)
+        assertFalse(style.shapeAdjustable)
+        assertEquals(KeyShape.TYPEWRITER.cornerRatio, style.cornerRatio, 1e-6f)
+        assertEquals(KeyShape.TYPEWRITER.depthDp, style.depthDp, 1e-6f)
+    }
+
+    @Test
+    fun `shape settings and key width are stored, clamped, and missing ones follow the shape`() {
+        val style = KeyboardStyle(cornerPct = 30, depthPct = 70, widthPct = 80)
+        assertEquals(style, KeyboardStyle.fromMap(style.toMap()))
+        val loaded = KeyboardStyle.fromMap(
+            mapOf(KeyboardStyle.CORNER to "500", KeyboardStyle.DEPTH to "-7", KeyboardStyle.WIDTH to "10"),
+        )
+        assertEquals(KeyboardStyle.CORNER_RANGE.last, loaded.cornerPct)
+        assertEquals(KeyboardStyle.DEPTH_RANGE.first, loaded.depthPct)
+        assertEquals(KeyboardStyle.WIDTH_RANGE.first, loaded.widthPct)
+        val old = KeyboardStyle.fromMap(emptyMap())
+        assertEquals(KeyboardStyle.OWN, old.cornerPct)
+        assertEquals(KeyboardStyle.OWN, old.depthPct)
+        assertEquals(100, old.widthPct)
+    }
+
+    @Test
+    fun `a skin theme brings its shape as designed`() {
+        val skin = Themes.ALL.first { it.skin != null }
+        val styled = KeyboardStyle(cornerPct = 0, depthPct = 0).withTheme(skin)
+        assertEquals(KeyboardStyle.OWN, styled.cornerPct)
+        assertEquals(KeyboardStyle.OWN, styled.depthPct)
+    }
+
     private fun luminance(argb: Int): Double {
         fun ch(shift: Int): Double {
             val c = ((argb shr shift) and 0xFF) / 255.0

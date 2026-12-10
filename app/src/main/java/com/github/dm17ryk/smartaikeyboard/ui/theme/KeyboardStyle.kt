@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
+import kotlin.math.roundToInt
+
 /**
  * Everything the user can set about how the keyboard looks and feels. Pure data: [toMap] and
  * [fromMap] are how it is stored (see StylePrefs), so stored values are checked and clamped here.
@@ -50,11 +52,41 @@ data class KeyboardStyle(
     val case: KeyboardCase = KeyboardCase.NONE,
     /** Font of the key legends. */
     val font: LegendFont = LegendFont.SANS,
+    /** Corner rounding, percent of fully round (#138); [OWN] keeps the [shape]'s own. */
+    val cornerPct: Int = OWN,
+    /** How tall the key's side looks, percent of [MAX_DEPTH_DP] (#138); [OWN] keeps the [shape]'s own. */
+    val depthPct: Int = OWN,
+    /** How much of its cell a key fills across (#138); the rest is extra space between keys. */
+    val widthPct: Int = 100,
 ) {
+    /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */
+    val shapeAdjustable: Boolean get() = !shape.rimmed
+
+    /** The corner as a share of the shorter key side (0.5 is fully round), after the user's setting. */
+    val cornerRatio: Float
+        get() = if (cornerPct == OWN || !shapeAdjustable) shape.cornerRatio else cornerPct * FULL_ROUND / 100f
+
+    /** The height of the key's side in dp, after the user's setting. */
+    val depthDp: Float
+        get() = if (depthPct == OWN || !shapeAdjustable) shape.depthDp else depthPct * MAX_DEPTH_DP / 100f
+
+    /** The slider positions for [cornerRatio] and [depthDp], also when they follow the shape. */
+    val cornerSliderPct: Int get() = (cornerRatio / FULL_ROUND * 100).roundToInt().coerceIn(CORNER_RANGE)
+    val depthSliderPct: Int get() = (depthDp / MAX_DEPTH_DP * 100).roundToInt().coerceIn(DEPTH_RANGE)
+
+    /**
+     * Fully rounded ends: no corner has room for a hint next to the letter, so the hint sits at the
+     * top, in the middle (see [KeyShape.hintOnTop]; this one follows the corner setting too).
+     */
+    val hintOnTop: Boolean get() = !shape.rimmed && cornerRatio >= KeyShape.ROUND_ENOUGH
+
+    /** This style with another key [shape], drawn as that shape is designed: the corner and depth settings reset. */
+    fun withShape(shape: KeyShape) = copy(shape = shape, cornerPct = OWN, depthPct = OWN)
+
     /** This style with [theme]; a theme with a [KeyboardTheme.skin] also brings its key shape, font and case. */
     fun withTheme(theme: KeyboardTheme): KeyboardStyle {
         val skin = theme.skin ?: return copy(theme = theme)
-        return copy(theme = theme, shape = skin.shape, font = skin.font, case = skin.case)
+        return withShape(skin.shape).copy(theme = theme, font = skin.font, case = skin.case)
     }
 
     fun toMap(): Map<String, String> = mapOf(
@@ -83,6 +115,9 @@ data class KeyboardStyle(
         MECHANICAL to mechanical.toString(),
         CASE to case.name,
         FONT to font.name,
+        CORNER to cornerPct.toString(),
+        DEPTH to depthPct.toString(),
+        WIDTH to widthPct.toString(),
     )
 
     /** Vibration strength for a key press: the space bar may have its own. */
@@ -122,8 +157,19 @@ data class KeyboardStyle(
         const val MECHANICAL = "mechanical"
         const val CASE = "case"
         const val FONT = "legend_font"
+        const val CORNER = "corner_pct"
+        const val DEPTH = "depth_pct"
+        const val WIDTH = "width_pct"
+
+        /** [cornerPct] and [depthPct]: follow the key shape. */
+        const val OWN = -1
+        const val FULL_ROUND = 0.5f
+        const val MAX_DEPTH_DP = 10f
 
         val HEIGHT_RANGE = 70..140
+        val CORNER_RANGE = 0..100
+        val DEPTH_RANGE = 0..100
+        val WIDTH_RANGE = 60..100
         val LEGEND_RANGE = 70..150
         val SPRING_RANGE = 0..100
         val GAP_RANGE = 0..10
@@ -136,6 +182,9 @@ data class KeyboardStyle(
             fun int(key: String, range: IntRange, default: Int) =
                 m[key]?.toIntOrNull()?.coerceIn(range) ?: default
             fun bool(key: String, default: Boolean) = m[key]?.toBooleanStrictOrNull() ?: default
+            /** A setting that may follow the shape: [OWN], or a value in [range]. */
+            fun ownOr(key: String, range: IntRange) =
+                m[key]?.toIntOrNull()?.let { if (it == OWN) OWN else it.coerceIn(range) } ?: OWN
             return KeyboardStyle(
                 theme = Themes.byId(m[THEME]),
                 shape = KeyShape.byName(m[SHAPE]),
@@ -162,6 +211,9 @@ data class KeyboardStyle(
                 mechanical = bool(MECHANICAL, d.mechanical),
                 case = KeyboardCase.byName(m[CASE]),
                 font = LegendFont.byName(m[FONT]),
+                cornerPct = ownOr(CORNER, CORNER_RANGE),
+                depthPct = ownOr(DEPTH, DEPTH_RANGE),
+                widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
             )
         }
 

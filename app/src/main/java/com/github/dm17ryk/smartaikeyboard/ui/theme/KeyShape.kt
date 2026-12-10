@@ -56,9 +56,12 @@ enum class KeyShape(
      * Fully rounded ends (Pill, Round): no corner has room for a hint next to the letter,
      * so the hint sits at the top, in the middle.
      */
-    val hintOnTop: Boolean get() = !rimmed && cornerRatio >= 0.4f
+    val hintOnTop: Boolean get() = !rimmed && cornerRatio >= ROUND_ENOUGH
 
     companion object {
+        /** A corner share from which the ends count as fully rounded (see [hintOnTop]). */
+        const val ROUND_ENOUGH = 0.4f
+
         fun byName(name: String?): KeyShape = entries.firstOrNull { it.name == name } ?: CYLINDRICAL
     }
 }

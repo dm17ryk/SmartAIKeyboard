@@ -46,6 +46,10 @@ class KeycapDrawable(
     private val mechanical: Boolean = false,
     /** Rim and wall of a [KeyShape.rimmed] keycap. */
     private val metal: Metal = Metal.CHROME,
+    /** Corner share of the shorter side; the user may set it (see [KeyboardStyle.cornerRatio]). */
+    private val cornerRatio: Float = shape.cornerRatio,
+    /** Height of the side under the top surface; the user may set it (see [KeyboardStyle.depthDp]). */
+    private val depthDp: Float = shape.depthDp,
 ) : Drawable() {
 
     var onFaceMoved: ((dy: Float) -> Unit)? = null
@@ -88,9 +92,9 @@ class KeycapDrawable(
     private val surfaceBase = Matrix()
     private val surfaceMatrix = Matrix()
 
-    private val depth get() = shape.depthDp * density
+    private val depth get() = depthDp * density
     private val inset get() = shape.insetDp * density
-    private val shadow get() = if (shape.depthDp > 0f) SHADOW_DP * density else 0f
+    private val shadow get() = if (depthDp > 0f) SHADOW_DP * density else 0f
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -288,7 +292,7 @@ class KeycapDrawable(
     }
 
     /** Wall height of a mechanical keycap: taller than the flat style so the body reads as 3D. */
-    private val wall get() = max(shape.depthDp, MIN_WALL_DP) * density * WALL_SCALE
+    private val wall get() = max(depthDp, MIN_WALL_DP) * density * WALL_SCALE
 
     /** Lays out [body] (the keycap's footprint) and [face] (its top) for the current press. */
     private fun mechanicalGeometry() {
@@ -411,7 +415,7 @@ class KeycapDrawable(
         drawLed(canvas)
     }
 
-    private fun radius(r: RectF) = shape.cornerRatio * min(r.width(), r.height())
+    private fun radius(r: RectF) = cornerRatio * min(r.width(), r.height())
 
     /**
      * A translucent overlay over the face. It is built once per face size; a press only moves the face,
