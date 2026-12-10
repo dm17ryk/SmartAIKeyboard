@@ -1,0 +1,104 @@
+# Common English misspellings found in dict/en.txt, and their right spelling (#205).
+# One "wrong<TAB>right" per line; the right form may hold a space ("alot" -> "a lot").
+# A word listed here is taken out of the dictionary: it is never suggested, and typing it
+# puts in its right form. A word the user has kept on purpose still wins.
+#
+# Found with a script (words one edit away from a far more common word, or two dictionary
+# words glued together) and checked against well-known misspelling lists, then reviewed by
+# hand. Only spellings no English word has are listed. Left out on purpose:
+# - informal spellings written on purpose: thru, nite, tonite, cuz, wat, ur, gonna, gona,
+#   okey, nothin, anyways, nevermind;
+# - thankyou: "thank-you" (a thank-you note) is a word; taking "thankyou" out would let the
+#   dictionary prefer "thank-you" to "thank you";
+# - real words that are also a common mistake for another word: wether, therefor, calender,
+#   lightening, defiantly, sargent;
+# - spellings whose right form depends on the writer: realise, judgement, jewelery, allright;
+# - contractions typed without the apostrophe (dont, youre, im): the dictionary has no
+#   apostrophe forms to put in.
+
+# Glued words
+alot	a lot
+abit	a bit
+aswell	as well
+atleast	at least
+eachother	each other
+everytime	every time
+incase	in case
+infact	in fact
+ofcourse	of course
+
+# Spelling mistakes
+accross	across
+adress	address
+affraid	afraid
+appartment	apartment
+arguement	argument
+beautifull	beautiful
+begining	beginning
+beleive	believe
+belive	believe
+bussiness	business
+carefull	careful
+cemetary	cemetery
+collegue	colleague
+comming	coming
+commited	committed
+concious	conscious
+definately	definitely
+embarass	embarrass
+embarassed	embarrassed
+embarassing	embarrassing
+enviroment	environment
+everthing	everything
+excercise	exercise
+existance	existence
+finaly	finally
+foriegn	foreign
+goverment	government
+grammer	grammar
+happend	happened
+harrass	harass
+immediatly	immediately
+independant	independent
+interupt	interrupt
+liason	liaison
+millenium	millennium
+neccessary	necessary
+occassion	occasion
+occured	occurred
+occurence	occurrence
+pavillion	pavilion
+persistant	persistent
+posession	possession
+potatos	potatoes
+prefered	preferred
+publically	publicly
+realy	really
+recieve	receive
+recieved	received
+recieving	receiving
+refered	referred
+rember	remember
+rythm	rhythm
+seige	siege
+seperate	separate
+similiar	similar
+someting	something
+sory	sorry
+speach	speech
+stil	still
+succesful	successful
+suprise	surprise
+surprize	surprise
+tatoo	tattoo
+tommorow	tomorrow
+tommorrow	tomorrow
+tomorow	tomorrow
+tounge	tongue
+truely	truly
+unfortunatly	unfortunately
+untill	until
+wellcome	welcome
+wich	which
+wierd	weird
+writting	writing

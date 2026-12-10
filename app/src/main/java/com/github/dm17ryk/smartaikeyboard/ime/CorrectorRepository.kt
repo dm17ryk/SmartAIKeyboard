@@ -9,6 +9,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Languages
 import com.github.dm17ryk.smartaikeyboard.engine.Lexicon
+import com.github.dm17ryk.smartaikeyboard.engine.Misspellings
 import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import com.github.dm17ryk.smartaikeyboard.settings.UserWords
 import java.io.File
@@ -116,14 +117,20 @@ class CorrectorRepository(
         if ("$lang.txt" !in files) return null
         val started = System.currentTimeMillis()
         corrector = null // let the previous language be collected before building the next one
-        val lexicon = context.assets.open(path).bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
+        val misspellings = "$lang.txt".takeIf { it in context.assets.list(MISSPELL_DIR).orEmpty() }?.let { name ->
+            context.assets.open("$MISSPELL_DIR/$name").bufferedReader(Charsets.UTF_8).use { Misspellings.load(it) }
+        } ?: Misspellings.EMPTY
+        // The misspellings are left out of the dictionary: never suggested, always put right.
+        val lexicon = context.assets.open(path).bufferedReader(Charsets.UTF_8).use { Lexicon.load(it, misspellings.words) }
         val bigrams = "$lang.bigrams.txt".takeIf { it in files }?.let { name ->
             context.assets.open("dict/$name").bufferedReader(Charsets.UTF_8).use { BigramModel.load(it, lexicon) }
         }
         val abbreviations = "$lang.txt".takeIf { it in context.assets.list(ABBREV_DIR).orEmpty() }?.let { name ->
             context.assets.open("$ABBREV_DIR/$name").bufferedReader(Charsets.UTF_8).use { Abbreviations.load(it) }
         } ?: Abbreviations.EMPTY
-        val built = Languages.buildCorrector(lang, lexicon, letterRows, bigrams = bigrams, abbreviations = abbreviations)
+        val built = Languages.buildCorrector(
+            lang, lexicon, letterRows, bigrams = bigrams, abbreviations = abbreviations, misspellings = misspellings,
+        )
         val saved = userDictFile(lang)
         if (saved.isFile) saved.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.forEach(built::addUserWord)
         // Set after loading: only new words are appended.
@@ -197,5 +204,7 @@ class CorrectorRepository(
         const val TAG = "CorrectorRepository"
         /** Known abbreviations per language: assets/abbrev/<lang>.txt (see [Abbreviations]). */
         const val ABBREV_DIR = "abbrev"
+        /** Known misspellings per language: assets/misspell/<lang>.txt (see [Misspellings]). */
+        const val MISSPELL_DIR = "misspell"
     }
 }
