@@ -46,6 +46,8 @@ class DynamicKeyboardView(
         MODE_NUM, MODE_SYM, MODE_ALPHA,
         /** Opens the emoji panel (the key next to the mode switch). */
         EMOJI,
+        /** Opens the digit pad of a number, phone or date field (#146). */
+        MODE_PAD,
     }
     /** [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector). */
     /** [touch]: where a letter key was hit; [holdMs]: how long it was held, from down to up (debug log). */
@@ -237,6 +239,112 @@ class DynamicKeyboardView(
     private var spaceBar: SpaceBarView? = null
 
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
+        startBuild(container, spec)
+        val (rowTop, keyH, halfGap) = rowMetrics()
+
+        // Ряд 0 (цифры) — как в текущей логике проекта: это spec.rows.first()
+        if (spec.rows.isNotEmpty()) {
+            val numbers = spec.rows.first()
+            val row0 = LinearLayout(context).apply {
+                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyH)
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            numbers.keys.forEachIndexed { i, k ->
+                val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, letterPalette(0, i + 0.5f, numbers.keys.size.toFloat()))
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = halfGap; rightMargin = halfGap
+                }
+                row0.addView(cell.root, lp); letterViews.add(cell)
+            }
+            container.addView(row0)
+        }
+        buildLetterRows(container, spec, rowTop, keyH, halfGap)
+        buildBottomRow(container, rowTop, halfGap)
+        finishBuild(container)
+    }
+
+    /**
+     * Builds a digit pad (#146): every row of [spec] in equal key widths, with the function keys
+     * where the page puts them ([KeySpec.special]), and no space-bar row below. The rows share the
+     * height of the letter page, so the keyboard keeps its size when a pad opens.
+     */
+    fun buildPadInto(container: LinearLayout, spec: KeyboardSpec) {
+        startBuild(container, spec)
+        val (rowTop, keyH, halfGap) = rowMetrics()
+        // The letter page: a digit row, three letter rows and a slightly taller bottom row.
+        val pageH = 4 * keyH + dp(50 * style.heightPct / 100) + 4 * rowTop
+        val rows = spec.rows.size.coerceAtLeast(1)
+        val padH = (pageH - (rows - 1) * rowTop) / rows
+        spec.rows.forEachIndexed { r, row ->
+            val rowView = LinearLayout(context).apply {
+                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, padH)
+                    .apply { if (r > 0) topMargin = rowTop }
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            row.keys.forEachIndexed { i, k -> addPadKey(rowView, k, r, i, row.keys.size, halfGap) }
+            container.addView(rowView)
+        }
+        finishBuild(container)
+    }
+
+    private fun addPadKey(row: LinearLayout, k: KeySpec, r: Int, i: Int, count: Int, halfGap: Int) {
+        val weighted = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+            leftMargin = halfGap; rightMargin = halfGap
+        }
+        when (k.special) {
+            PAD_DELETE -> addDeleteColumn(row, halfGap)
+            PAD_ENTER -> {
+                val b = iconButton(style.theme.accent).apply {
+                    setImageResource(enterIcon(enterAction))
+                    setOnClickListener { onKey(KeyEvent(special = SpecialKey.ENTER)) }
+                }
+                row.addView(b, weighted); specialIconButtons[SpecialKey.ENTER] = b
+            }
+            PAD_SPACE -> {
+                val b = iconButton(style.theme.function).apply {
+                    setImageResource(R.drawable.ic_key_space)
+                    contentDescription = "Space"
+                    setOnClickListener { onKey(KeyEvent(special = SpecialKey.SPACE)) }
+                }
+                row.addView(b, weighted)
+            }
+            PAD_ABC -> {
+                val b = textFunctionButton(k.label.ifEmpty { "ABC" })
+                b.setOnClickListener { onKey(KeyEvent(special = SpecialKey.MODE_ALPHA)) }
+                row.addView(b, weighted); specialTextButtons[SpecialKey.MODE_ALPHA] = b
+            }
+            else -> {
+                val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, letterPalette(r, i + 0.5f, count.toFloat()))
+                cell.mainLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(PAD_LEGEND_SP))
+                row.addView(cell.root, weighted); letterViews.add(cell)
+            }
+        }
+    }
+
+    /** The gap above a row, the height of a key row and the side margin of a key. */
+    private fun rowMetrics(): Triple<Int, Int, Int> {
+        val rowTop = dp(style.gapDp + 2)
+        val keyH = dp(48 * style.heightPct / 100)
+        val gap = dp(style.gapDp)
+        // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
+        val cell = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
+        val halfGap = gap / 2 + cell * (100 - style.widthPct) / 200
+        // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
+        // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
+        bottomNarrowPx = 2 * (halfGap - gap / 2)
+        return Triple(rowTop, keyH, halfGap)
+    }
+
+    private fun finishBuild(container: LinearLayout) {
+        fillGaps(container)
+        refreshLabels()
+        container.post { lights.start() }
+    }
+
+    /** Clears [container] and sets up the look, lights and vibration for a new page of keys. */
+    private fun startBuild(container: LinearLayout, spec: KeyboardSpec) {
         container.removeAllViews()
         root = null
         root = container
@@ -259,35 +367,9 @@ class DynamicKeyboardView(
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f
         popup.setColors(style.theme.popup, style.theme.popupText)
+    }
 
-        val rowTop = dp(style.gapDp + 2)
-        val keyH = dp(48 * style.heightPct / 100)
-        val gap = dp(style.gapDp)
-        // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
-        val cell = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
-        val halfGap = gap / 2 + cell * (100 - style.widthPct) / 200
-        // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
-        // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
-        bottomNarrowPx = 2 * (halfGap - gap / 2)
-
-        // Ряд 0 (цифры) — как в текущей логике проекта: это spec.rows.first()
-        if (spec.rows.isNotEmpty()) {
-            val numbers = spec.rows.first()
-            val row0 = LinearLayout(context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyH)
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            numbers.keys.forEachIndexed { i, k ->
-                val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, letterPalette(0, i + 0.5f, numbers.keys.size.toFloat()))
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = halfGap; rightMargin = halfGap
-                }
-                row0.addView(cell.root, lp); letterViews.add(cell)
-            }
-            container.addView(row0)
-        }
-
+    private fun buildLetterRows(container: LinearLayout, spec: KeyboardSpec, rowTop: Int, keyH: Int, halfGap: Int) {
         // Остальные ряды: последняя строка может иметь Shift или замену (leftEdgeToggle)
         val letterRows = if (spec.rows.size > 1) spec.rows.drop(1) else emptyList()
         letterRows.forEachIndexed { idx, row ->
@@ -325,7 +407,9 @@ class DynamicKeyboardView(
             }
             container.addView(rowView)
         }
+    }
 
+    private fun buildBottomRow(container: LinearLayout, rowTop: Int, halfGap: Int) {
         // Нижний ряд: [ 123/ABC ] [ SPACE ] [ ENTER ]
         val bottom = LinearLayout(context).apply {
             layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50 * style.heightPct / 100)).apply { topMargin = rowTop }
@@ -339,10 +423,6 @@ class DynamicKeyboardView(
         addSpecialDot(bottom, fixedDp = 32, leftM = halfGap, rightM = halfGap)
         addSpecialFixedIcon(bottom, SpecialKey.ENTER, enterIcon(enterAction), fixedDp = 64, leftM = halfGap, rightM = halfGap)
         container.addView(bottom)
-        fillGaps(container)
-
-        refreshLabels()
-        container.post { lights.start() }
     }
 
     /**
@@ -806,6 +886,13 @@ class DynamicKeyboardView(
         const val LETTERS_PER_ROW = 10
         /** The narrowest a fixed-width bottom-row key (comma, dot, Enter) gets with narrow keys. */
         const val MIN_BOTTOM_KEY_DP = 16
+        /** [KeySpec.special] values on the digit pads (#146). */
+        const val PAD_DELETE = "delete"
+        const val PAD_ENTER = "enter"
+        const val PAD_SPACE = "space"
+        const val PAD_ABC = "abc"
+        /** Digits on a pad are larger than letters: the keys are wider and taller. */
+        const val PAD_LEGEND_SP = 26f
     }
 
     // ---------- перерисовка ----------

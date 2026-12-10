@@ -92,8 +92,10 @@ class LlmKeyboardService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- режимы: буквы / 123 / {&=} ---
-    private enum class Mode { ALPHA, NUM, SYM }
+    private enum class Mode { ALPHA, NUM, SYM, PAD }
     private var mode: Mode = Mode.ALPHA
+    /** The digit pad the field asks for (#146): its "123" key opens it; null in text fields. */
+    private var padKind: PadKind? = null
     
     @Volatile private var switchingLang = false
 
@@ -206,9 +208,19 @@ class LlmKeyboardService : InputMethodService() {
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
         // A new field (not a restart of the same one) opens in its own language (#147).
         val langChanged = !restarting && info != null && applyStartLanguage(info)
-        if (saved != dyn.style || action != dyn.enterAction || langChanged) {
+        // A number, phone or date field opens with its digit pad; a text field leaves the pad.
+        val pad = info?.let { PadKind.forInputType(it.inputType) }
+        val newMode = when {
+            restarting && pad == padKind -> mode
+            pad != null -> Mode.PAD
+            mode == Mode.PAD -> Mode.ALPHA
+            else -> mode
+        }
+        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind) {
             applyStyle(saved)
             dyn.enterAction = action
+            padKind = pad
+            mode = newMode
             rerender()
         }
         lastSpaceAt = 0L
@@ -529,7 +541,8 @@ class LlmKeyboardService : InputMethodService() {
 
                 // В буквенном режиме: нижний левый — "123", слева в последней строке — обычный Shift
                 dyn.bottomModeLabel = "123"
-                dyn.bottomModeToggle = SpecialKey.MODE_NUM
+                // In a number, phone or date field "123" goes back to its digit pad.
+                dyn.bottomModeToggle = if (padKind != null) SpecialKey.MODE_PAD else SpecialKey.MODE_NUM
                 dyn.leftEdgeLabel = null
                 dyn.leftEdgeToggle = null
 
@@ -557,6 +570,7 @@ class LlmKeyboardService : InputMethodService() {
 
                 dyn.buildInto(container, spec)
             }
+            Mode.PAD -> dyn.buildPadInto(container, KeyboardLoader.load(this, (padKind ?: PadKind.NUMBER).layout))
         }
     }
 
@@ -591,6 +605,7 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
             SpecialKey.MODE_SYM -> { mode = Mode.SYM; rerender() }
             SpecialKey.MODE_ALPHA -> { mode = Mode.ALPHA; rerender() }
+            SpecialKey.MODE_PAD -> { mode = Mode.PAD; rerender() }
             SpecialKey.EMOJI -> openEmoji()
 
             null -> {
