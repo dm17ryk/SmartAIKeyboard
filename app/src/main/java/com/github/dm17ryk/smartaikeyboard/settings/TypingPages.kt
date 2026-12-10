@@ -60,7 +60,7 @@ private fun LinearLayout.addOneHanded(ctx: Context) {
     val prefs = TypingPrefs(ctx)
     val modes = OneHandedMode.entries
     addView(ctx.section("One-handed mode"))
-    addView(ctx.choiceRow(modes.map { it.title }, prefs.oneHanded.ordinal) { i -> prefs.oneHanded = modes[i] })
+    addView(ctx.choiceRow(modes.map { it.title }, modes.indexOf(prefs.oneHanded)) { i -> prefs.oneHanded = modes[i] })
     addView(ctx.note("Narrower keys at one side of the screen, for typing with one thumb. The buttons beside them move the keys to the other side or back to full width. Also in the tools panel."))
 }
 

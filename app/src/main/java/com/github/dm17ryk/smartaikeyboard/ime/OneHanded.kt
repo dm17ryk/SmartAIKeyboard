@@ -17,7 +17,10 @@ object OneHanded {
     /** The share of the width the keys keep in one-handed mode. */
     const val KEYS_SHARE = 0.8f
 
-    /** The side strip is never narrower than this, so its buttons stay easy to hit. */
+    /**
+     * The side strip is at least this wide, so its buttons stay easy to hit. Only on a row narrower
+     * than twice this does it get less: then it takes half the row (see [split]).
+     */
     const val MIN_STRIP_DP = 48
 
     /**

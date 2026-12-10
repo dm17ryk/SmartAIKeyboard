@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+import kotlin.math.roundToInt
 
 /**
  * The free strip next to the keyboard in one-handed mode (#30), with two buttons: move the keyboard
@@ -73,8 +74,14 @@ class OneHandedStrip(context: Context) : LinearLayout(context) {
         // Weights, not pixels: the shares follow the row's real width after padding.
         body.layoutParams = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, split.keysPx.toFloat())
         val lp = LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, split.stripPx.toFloat())
-        if (parent === row) row.removeView(this)
-        row.addView(this, if (split.stripFirst) 0 else row.childCount, lp)
+        // Moved only when it is not already on the wanted side; otherwise only its share changes.
+        val onWantedSide = parent === row && row.indexOfChild(this) == (if (split.stripFirst) 0 else row.childCount - 1)
+        if (onWantedSide) {
+            layoutParams = lp
+        } else {
+            if (parent === row) row.removeView(this)
+            row.addView(this, if (split.stripFirst) 0 else row.childCount, lp)
+        }
         visibility = VISIBLE
         // The arrow points to the edge the keys move to: this strip's own side.
         swap.scaleX = if (split.stripFirst) 1f else -1f
@@ -89,7 +96,7 @@ class OneHandedStrip(context: Context) : LinearLayout(context) {
         setOnClickListener { feedback(it); action() }
     }
 
-    private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+    private fun dp(v: Int) = (resources.displayMetrics.density * v).roundToInt()
 
     private companion object {
         /** Fits the narrowest strip ([OneHanded.MIN_STRIP_DP]). */
