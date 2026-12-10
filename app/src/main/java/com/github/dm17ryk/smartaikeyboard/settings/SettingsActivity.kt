@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropRenderer
@@ -45,6 +46,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private lateinit var scroll: ScrollView
     private lateinit var preview: LinearLayout
     private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
+    private val appIconColors by lazy { AppIconColors(this) }
 
     /** The open category; null is the home list. Pages are one level deep, so this is the back stack. */
     private var page: SettingsPage? = null
@@ -217,6 +219,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private fun renderPreview() {
         previewKeyboard.style = style
+        // Here the app being typed in is this one: its own icon shows what "the app's color" does.
+        previewKeyboard.appColor = if (style.lighting.usesAppColor) appIconColors.of(packageName) else null
         preview.setBackgroundColor(style.theme.deck)
         previewKeyboard.buildInto(preview, KeyboardLoader.load(this, R.xml.layout_en_qwerty))
     }

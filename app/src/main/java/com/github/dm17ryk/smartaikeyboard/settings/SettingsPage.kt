@@ -19,7 +19,7 @@ enum class SettingsPage(
     THEMES("🎨", "Themes", "Color themes, in collections", true),
     BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true, previewOnTop = true),
-    LIGHTS("💡", "Lights", "Backlight and lighting effects", true, previewOnTop = true),
+    LIGHTS("💡", "Lights", "Backlight, lighting effects, reflections and the pressed key", true, previewOnTop = true),
     VIBRATION("🔊", "Sound & vibration", "Key sounds, and how strongly the keys vibrate", true),
     TYPING("✍️", "Typing", "Capitals, double-space period, cursor control, key preview", true),
     AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),
