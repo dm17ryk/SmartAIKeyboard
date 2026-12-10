@@ -78,20 +78,29 @@ object ClipHistory {
     }
 
     /**
-     * Pins or unpins. An unpinned card's clock starts again at [now]: it gets the whole keep time from
-     * the unpin, so a card pinned long ago is not dropped the moment it is unpinned. It counts toward
-     * [MAX_UNPINNED] again, and the oldest other one goes.
+     * Pins the card [text] or unpins it ([pinned]); a card already so is left as it is, so the same
+     * change made twice (made again after a failed read, [ClipBook]) gives the same result. An
+     * unpinned card's clock starts again at [now]: it gets the whole keep time from the unpin, so a
+     * card pinned long ago is not dropped the moment it is unpinned. It counts toward [MAX_UNPINNED]
+     * again, and the oldest other one goes.
      */
-    fun togglePin(items: List<ClipItem>, text: String, now: Long): List<ClipItem> = cap(
-        items.map {
-            when {
-                it.text != text -> it
-                it.pinned -> it.copy(pinned = false, at = now)
-                else -> it.copy(pinned = true)
-            }
-        },
-        keep = text,
-    )
+    fun setPin(items: List<ClipItem>, text: String, pinned: Boolean, now: Long): List<ClipItem> {
+        if (items.none { it.text == text && it.pinned != pinned }) return items
+        return cap(
+            items.map {
+                when {
+                    it.text != text || it.pinned == pinned -> it
+                    pinned -> it.copy(pinned = true)
+                    else -> it.copy(pinned = false, at = now)
+                }
+            },
+            keep = text,
+        )
+    }
+
+    /** Pins the card [text], or unpins it when it is pinned; see [setPin]. */
+    fun togglePin(items: List<ClipItem>, text: String, now: Long): List<ClipItem> =
+        setPin(items, text, items.firstOrNull { it.text == text }?.pinned != true, now)
 
     fun delete(items: List<ClipItem>, text: String): List<ClipItem> = items.filter { it.text != text }
 

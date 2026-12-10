@@ -85,18 +85,61 @@ class ClipBookTest {
             b.record("a", 1000, ClipHistory.eventKey(1000, 1), copied = false)
             b.record("b", 2000, ClipHistory.eventKey(2000, 1), copied = false)
         }.saved
-        val storage = FakeStorage(saved = original, failReads = 2)
+        val storage = FakeStorage(saved = original, failReads = 3)
         val book = ClipBook(storage)
-        book.update { ClipHistory.delete(it, "a") } // nothing to delete yet in memory, but it counts
-        book.dismiss(ClipHistory.eventKey(1000, 1))
+        val keyA = ClipHistory.eventKey(1000, 1)
+        assertTrue(book.record("a", 1000, keyA, copied = false)) // the card the panel shows meanwhile
+        book.update { ClipHistory.delete(it, "a") }
+        book.dismiss(keyA)
+        assertEquals(3, book.unsavedCount)
         assertEquals(original, storage.saved)
 
-        assertEquals(listOf("b"), book.items().map { it.text }) // the third read works
+        assertEquals(listOf("b"), book.items().map { it.text }) // the fourth read works
+        assertEquals(0, book.unsavedCount)
         val again = ClipBook(storage)
         assertEquals(listOf("b"), again.items().map { it.text })
-        assertEquals(ClipHistory.eventKey(1000, 1), again.dismissed())
-        // The last copy seen came from the file, so the copy still on the clipboard is not taken again.
-        assertFalse(again.record("b", 2000, ClipHistory.eventKey(2000, 1), copied = false))
+        assertEquals(keyA, again.dismissed())
+        assertFalse(again.record("a", 1000, keyA, copied = false)) // the deleted card stays deleted
+    }
+
+    @Test
+    fun `while the file cannot be read, edits that change nothing and prunes are not kept`() {
+        val storage = FakeStorage(saved = "@\n", failReads = Int.MAX_VALUE)
+        val book = ClipBook(storage)
+        val key = ClipHistory.eventKey(1000, 1)
+        book.record("x", 1000, key, copied = false)
+        repeat(10) {
+            assertFalse(book.record("x", 1000, key, copied = false)) // the same copy seen on each open
+            book.skip(key)
+            book.dismiss(null)
+            book.update { ClipHistory.delete(it, "not there") }
+            book.prune(1500, 60_000) // nothing expired
+        }
+        book.prune(1000 + 60_000, 60_000) // "x" expires: shown no more, but not kept to make again
+        assertTrue(book.items().isEmpty())
+        assertEquals(1, book.unsavedCount)
+    }
+
+    @Test
+    fun `at most a hundred changes wait while the file cannot be read, the newest`() {
+        val storage = FakeStorage(saved = "@\n", failReads = 151)
+        val book = ClipBook(storage)
+        book.dismiss(ClipHistory.eventKey(1, 1)) // the oldest change
+        for (i in 0 until 150) book.record("t$i", i.toLong(), null, copied = true)
+        assertEquals(100, book.unsavedCount)
+        assertEquals("t149", book.items().first().text) // the read works now
+        assertNull(book.dismissed()) // dropped from the queue, so not made again
+        assertEquals(0, book.unsavedCount)
+    }
+
+    @Test
+    fun `a pin made again on the history read later gives the same result`() {
+        val storage = FakeStorage(saved = "@\n1000\t1\tx\n", failReads = 2) // "x" is pinned in the file
+        val book = ClipBook(storage)
+        book.record("x", 2000, ClipHistory.eventKey(2000, 1), copied = true) // unpinned in memory
+        book.update { ClipHistory.setPin(it, "x", pinned = true, now = 2000) }
+        assertTrue(book.items().first().pinned) // read, and the pin made again: still pinned, not flipped
+        assertTrue(ClipBook(storage).items().first { it.text == "x" }.pinned)
     }
 
     @Test

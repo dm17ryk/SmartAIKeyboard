@@ -66,7 +66,7 @@ object ClipStore {
     fun update(context: Context, change: (List<ClipItem>) -> List<ClipItem>) = book(context).update(change)
 
     /** Drops expired copies so they do not stay on the phone after their time. */
-    fun prune(context: Context, now: Long, keepMs: Long) = update(context) { ClipHistory.prune(it, now, keepMs) }
+    fun prune(context: Context, now: Long, keepMs: Long) = book(context).prune(now, keepMs)
 
     /** See [ClipBook.dismissed]. */
     fun dismissed(context: Context): String? = book(context).dismissed()
@@ -201,16 +201,38 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
     }
 
     /**
+     * Drops the unpinned copies older than [keepMs] at [now]. Not kept in [unsaved] while the file
+     * cannot be read: pruning runs again on every look at the clipboard and after the read.
+     */
+    fun prune(now: Long, keepMs: Long) {
+        load()
+        val next = ClipHistory.prune(items, now, keepMs)
+        if (next == items) return
+        items = next
+        save()
+    }
+
+    /** How many changes wait in [unsaved]; for tests. */
+    internal val unsavedCount: Int get() = unsaved.size
+
+    /**
      * Changes made while the saved history could not be read: they show at once, and are made again
      * on the history once it is read ([apply]), so that read neither loses them nor is overwritten.
+     * Only real changes wait here (a copy seen again changes nothing), and at most [MAX_UNSAVED]: if
+     * the file stays unreadable that long, the oldest go first.
      */
-    private val unsaved = mutableListOf<() -> Boolean>()
+    private val unsaved = ArrayDeque<() -> Boolean>()
 
     /** Runs [change], which returns whether it changed anything, and saves; see [unsaved]. */
     private fun edit(change: () -> Boolean) {
         load()
-        val changed = change()
-        if (!loaded) unsaved += change else if (changed) save()
+        if (!change()) return
+        if (loaded) {
+            save()
+            return
+        }
+        unsaved.addLast(change)
+        while (unsaved.size > MAX_UNSAVED) unsaved.removeFirst()
     }
 
     /**
@@ -276,5 +298,7 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
     private companion object {
         const val SEEN = "@"
         const val DISMISSED = "!"
+        /** Changes kept at most while the file cannot be read ([unsaved]). */
+        const val MAX_UNSAVED = 100
     }
 }

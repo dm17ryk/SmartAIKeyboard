@@ -1141,7 +1141,11 @@ class LlmKeyboardService : InputMethodService() {
         leavePanels()
         val panel = clipPanel ?: ClipboardPanelView(this).also { p ->
             p.onPaste = { item -> pasteFromHistory(item) }
-            p.onPin = { item -> changeClips { ClipHistory.togglePin(it, item.text, System.currentTimeMillis()) } }
+            p.onPin = { item ->
+                val now = System.currentTimeMillis()
+                // The state the card goes to, not a flip, so making the change again gives the same result.
+                changeClips { ClipHistory.setPin(it, item.text, !item.pinned, now) }
+            }
             p.onDelete = { item ->
                 changeClips { ClipHistory.delete(it, item.text) }
                 dismissClipChip(item.text)

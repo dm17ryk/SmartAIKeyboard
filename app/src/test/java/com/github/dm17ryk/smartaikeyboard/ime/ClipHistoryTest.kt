@@ -55,6 +55,17 @@ class ClipHistoryTest {
     }
 
     @Test
+    fun `setting the pin twice gives the same result as once`() {
+        val items = ClipHistory.add(emptyList(), "a", 1000)
+        val pinned = ClipHistory.setPin(items, "a", pinned = true, now = 2000)
+        assertEquals(pinned, ClipHistory.setPin(pinned, "a", pinned = true, now = 3000))
+        val unpinned = ClipHistory.setPin(pinned, "a", pinned = false, now = 4000)
+        assertEquals(4000L, unpinned.single().at)
+        // Unpinning a card already unpinned does not restart its clock.
+        assertEquals(unpinned, ClipHistory.setPin(unpinned, "a", pinned = false, now = 5000))
+    }
+
+    @Test
     fun `a card pinned long ago and unpinned stays for the whole keep time from the unpin`() {
         var items = ClipHistory.add(emptyList(), "old", 0)
         items = ClipHistory.togglePin(items, "old", 0)
