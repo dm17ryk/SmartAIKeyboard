@@ -117,7 +117,8 @@ class DynamicKeyboardView(
     private fun glow(tv: TextView, palette: KeyPalette, legend: Int) {
         val pct = style.lighting.backlightPct
         val color = Backlight.glow(palette.top, legend, pct)
-        if (color != 0) tv.setShadowLayer(Backlight.glowRadiusDp(pct) * density, 0f, 0f, color)
+        // No glow clears one left from an earlier style, so the legend always matches the current one.
+        if (color != 0) tv.setShadowLayer(Backlight.glowRadiusDp(pct) * density, 0f, 0f, color) else tv.setShadowLayer(0f, 0f, 0f, 0)
     }
 
     private fun legendSp(base: Float) = base * style.legendPct / 100f
