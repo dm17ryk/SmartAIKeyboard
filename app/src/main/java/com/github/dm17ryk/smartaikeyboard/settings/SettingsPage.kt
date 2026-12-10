@@ -10,6 +10,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
  */
 enum class SettingsPage(val glyph: String, val title: String, val description: String, val preview: Boolean) {
     THEMES("🎨", "Themes", "Color themes, in collections", true),
+    BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true),
     LIGHTS("💡", "Lights", "Lighting effects under the keys", true),
     VIBRATION("📳", "Vibration", "How strongly the keys vibrate", true),
@@ -31,6 +32,8 @@ interface SettingsHost {
     val style: KeyboardStyle
     /** Saves [newStyle] and redraws the live keyboard. */
     fun update(newStyle: KeyboardStyle)
+    /** Opens the system photo picker; a picked photo becomes the background (see BackdropPhoto). */
+    fun pickPhoto()
 }
 
 /** A built page: its views, and how it follows a style change (to re-mark the chosen card, ...). */
@@ -39,6 +42,7 @@ class PageContent(val root: View, val onStyle: (KeyboardStyle) -> Unit = {})
 /** Builds the body of [page]. */
 fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page) {
     SettingsPage.THEMES -> themesPage(host)
+    SettingsPage.BACKGROUND -> backgroundPage(host)
     SettingsPage.KEYS -> keysPage(host)
     SettingsPage.LIGHTS -> lightsPage(host)
     SettingsPage.VIBRATION -> vibrationPage(host)

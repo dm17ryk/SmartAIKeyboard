@@ -50,6 +50,17 @@ data class KeyboardStyle(
     val mechanical: Boolean = false,
     /** The body drawn around the keys. */
     val case: KeyboardCase = KeyboardCase.NONE,
+    /** What is drawn behind the keys (#163); [Backdrop.NONE] leaves the deck or the [case]. */
+    val backdrop: Backdrop = Backdrop.NONE,
+    /** Own photo (#163): zoom in percent of "fills the keyboard", and the point of the photo at the centre, in percent. */
+    val photoZoomPct: Int = 100,
+    val photoXPct: Int = 50,
+    val photoYPct: Int = 50,
+    /** Own photo: how much darker it is drawn, and how soft. */
+    val photoDimPct: Int = 30,
+    val photoBlurPct: Int = 0,
+    /** Own photo: its average color, for the matching keys (see [BackdropKeys.forPhoto]). */
+    val photoTint: Int = DEFAULT_TINT,
     /** Font of the key legends. */
     val font: LegendFont = LegendFont.SANS,
     /** Weight of the key legends as chosen; drawn as the [font]'s nearest (see [legendWeightShown]). */
@@ -88,11 +99,42 @@ data class KeyboardStyle(
     /** This style with another key [shape], drawn as that shape is designed: the corner and depth settings reset. */
     fun withShape(shape: KeyShape) = copy(shape = shape, cornerPct = OWN, depthPct = OWN)
 
-    /** This style with [theme]; a theme with a [KeyboardTheme.skin] also brings its key shape, font and case. */
+    /**
+     * This style with [theme]; a theme with a [KeyboardTheme.skin] also brings its key shape, font and
+     * case (a case replaces the background).
+     */
     fun withTheme(theme: KeyboardTheme): KeyboardStyle {
         val skin = theme.skin ?: return copy(theme = theme)
-        return withShape(skin.shape).copy(theme = theme, font = skin.font, legendWeight = skin.font.defaultWeight, case = skin.case)
+        val bg = if (skin.case != KeyboardCase.NONE) Backdrop.NONE else backdrop
+        return withShape(skin.shape).copy(theme = theme, font = skin.font, legendWeight = skin.font.defaultWeight, case = skin.case, backdrop = bg)
     }
+
+    /**
+     * This style with [b] behind the keys and the keys in its matching colors (#163). A background
+     * replaces the case; [Backdrop.NONE] gives the keys a plain theme back if they wore a background's.
+     */
+    fun withBackdrop(b: Backdrop): KeyboardStyle = when {
+        b == Backdrop.NONE -> copy(backdrop = b, theme = if (theme.id.startsWith(BackdropKeys.PREFIX)) Themes.GRAPHITE else theme)
+        b == Backdrop.PHOTO -> copy(backdrop = b, case = KeyboardCase.NONE, theme = BackdropKeys.forPhoto(photoTint, photoDimPct))
+        else -> copy(backdrop = b, case = KeyboardCase.NONE, theme = BackdropKeys.forBackdrop(b))
+    }
+
+    /** This style with the case [c]; a case replaces the background. */
+    fun withCase(c: KeyboardCase): KeyboardStyle =
+        if (c == KeyboardCase.NONE || backdrop == Backdrop.NONE) copy(case = c) else withBackdrop(Backdrop.NONE).copy(case = c)
+
+    /**
+     * This style with the photo dimmed by [dimPct]; keys that match the photo follow, so their
+     * legends stay readable.
+     */
+    fun withPhotoDim(dimPct: Int): KeyboardStyle {
+        val s = copy(photoDimPct = dimPct.coerceIn(PHOTO_DIM_RANGE))
+        return if (theme.id == BackdropKeys.PHOTO_ID) s.copy(theme = BackdropKeys.forPhoto(photoTint, s.photoDimPct)) else s
+    }
+
+    /** This style with a newly chosen photo of average color [tint], framed whole, behind the keys. */
+    fun withNewPhoto(tint: Int): KeyboardStyle =
+        copy(photoTint = tint or (0xFF shl 24), photoZoomPct = 100, photoXPct = 50, photoYPct = 50).withBackdrop(Backdrop.PHOTO)
 
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -119,6 +161,13 @@ data class KeyboardStyle(
         SPACE_CURSOR to spaceCursor.toString(),
         MECHANICAL to mechanical.toString(),
         CASE to case.name,
+        BACKDROP to backdrop.name,
+        PHOTO_ZOOM to photoZoomPct.toString(),
+        PHOTO_X to photoXPct.toString(),
+        PHOTO_Y to photoYPct.toString(),
+        PHOTO_DIM to photoDimPct.toString(),
+        PHOTO_BLUR to photoBlurPct.toString(),
+        PHOTO_TINT to Integer.toHexString(photoTint),
         FONT to font.name,
         WEIGHT to legendWeight.name,
         CORNER to cornerPct.toString(),
@@ -162,6 +211,13 @@ data class KeyboardStyle(
         const val SPACE_CURSOR = "space_cursor"
         const val MECHANICAL = "mechanical"
         const val CASE = "case"
+        const val BACKDROP = "backdrop"
+        const val PHOTO_ZOOM = "photo_zoom_pct"
+        const val PHOTO_X = "photo_x_pct"
+        const val PHOTO_Y = "photo_y_pct"
+        const val PHOTO_DIM = "photo_dim_pct"
+        const val PHOTO_BLUR = "photo_blur_pct"
+        const val PHOTO_TINT = "photo_tint"
         const val FONT = "legend_font"
         const val WEIGHT = "legend_weight"
         const val CORNER = "corner_pct"
@@ -182,6 +238,11 @@ data class KeyboardStyle(
         val GAP_RANGE = 0..10
         val HAPTIC_RANGE = 0..100
         val LIGHT_RANGE = 10..100
+        val PHOTO_ZOOM_RANGE = 100..400
+        val PHOTO_POS_RANGE = 0..100
+        val PHOTO_DIM_RANGE = 0..85
+        val PHOTO_BLUR_RANGE = 0..100
+        const val DEFAULT_TINT = 0xFF303030.toInt()
 
         /** Missing or broken values fall back to the defaults. */
         fun fromMap(m: Map<String, String?>): KeyboardStyle {
@@ -193,8 +254,10 @@ data class KeyboardStyle(
             fun ownOr(key: String, range: IntRange) =
                 m[key]?.toIntOrNull()?.let { if (it == OWN) OWN else it.coerceIn(range) } ?: OWN
             val font = LegendFont.byName(m[FONT])
+            val tint = m[PHOTO_TINT]?.toLongOrNull(16)?.toInt()?.or(0xFF shl 24) ?: DEFAULT_TINT
+            val dim = int(PHOTO_DIM, PHOTO_DIM_RANGE, d.photoDimPct)
             return KeyboardStyle(
-                theme = Themes.byId(m[THEME]),
+                theme = BackdropKeys.byId(m[THEME], tint, dim) ?: Themes.byId(m[THEME]),
                 shape = KeyShape.byName(m[SHAPE]),
                 heightPct = int(HEIGHT, HEIGHT_RANGE, d.heightPct),
                 legendPct = int(LEGEND, LEGEND_RANGE, d.legendPct),
@@ -218,6 +281,13 @@ data class KeyboardStyle(
                 spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
                 mechanical = bool(MECHANICAL, d.mechanical),
                 case = KeyboardCase.byName(m[CASE]),
+                backdrop = Backdrop.byName(m[BACKDROP]),
+                photoZoomPct = int(PHOTO_ZOOM, PHOTO_ZOOM_RANGE, d.photoZoomPct),
+                photoXPct = int(PHOTO_X, PHOTO_POS_RANGE, d.photoXPct),
+                photoYPct = int(PHOTO_Y, PHOTO_POS_RANGE, d.photoYPct),
+                photoDimPct = dim,
+                photoBlurPct = int(PHOTO_BLUR, PHOTO_BLUR_RANGE, d.photoBlurPct),
+                photoTint = tint,
                 font = font,
                 // Saved before weights existed: the font's own weight, so the keys look as they did.
                 legendWeight = LegendWeight.byName(m[WEIGHT]) ?: font.defaultWeight,

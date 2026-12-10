@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -9,7 +10,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -17,6 +21,8 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
+import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropRenderer
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 
@@ -45,6 +51,31 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = show(null)
+    }
+
+    /** The system photo picker (#163): no gallery permission, the user hands over one picture. */
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) importPhoto(uri)
+    }
+
+    override fun pickPhoto() {
+        photoPicker.launch(PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
+    }
+
+    /** Copies the picked photo into the app's own files off the main thread, then puts it behind the keys. */
+    private fun importPhoto(uri: Uri) {
+        val app = applicationContext
+        BackdropRenderer.work({ BackdropPhoto.save(app, uri) }) { tint ->
+            if (isDestroyed) return@work
+            if (tint == null) {
+                Toast.makeText(this, "Could not open that picture. Try another one.", Toast.LENGTH_LONG).show()
+                return@work
+            }
+            style = style.withNewPhoto(tint)
+            StylePrefs.save(this, style)
+            renderPreview() // even when the style is the same, the photo is new
+            content?.onStyle?.invoke(style)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

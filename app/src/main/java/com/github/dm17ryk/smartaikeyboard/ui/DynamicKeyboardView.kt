@@ -26,6 +26,8 @@ import com.github.dm17ryk.smartaikeyboard.layout.Accents
 import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.theme.Backdrop
+import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.CaseDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
@@ -89,17 +91,18 @@ class DynamicKeyboardView(
     /** The case frame thickness in px for the current style. */
     fun caseFramePx(): Int = dp(style.case.frameDp)
 
-    /** Draws the case (or the plain deck) behind the keys and makes room for its frame. */
+    /** Draws the background, the case or the plain deck behind the keys and makes room for a case frame. */
     private fun applyCase(container: LinearLayout) {
         val base = basePadding.getOrPut(container) {
             intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight)
         }
         val frame = caseFramePx()
         container.setPadding(base[0] + frame, base[1] + frame, base[2] + frame, bottomInsetPx + frame)
-        if (style.case == KeyboardCase.NONE) {
-            container.setBackgroundColor(style.theme.deck)
-        } else {
-            container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+        when {
+            style.backdrop != Backdrop.NONE ->
+                container.background = BackdropDrawable(context, style, BackdropDrawable.KEYBOARD_SIDE)
+            style.case == KeyboardCase.NONE -> container.setBackgroundColor(style.theme.deck)
+            else -> container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
         }
     }
 

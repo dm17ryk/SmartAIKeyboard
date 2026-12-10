@@ -1,0 +1,114 @@
+package com.github.dm17ryk.smartaikeyboard.ui.theme
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import java.io.File
+import java.io.IOException
+
+/**
+ * The user's own photo behind the keys (#163). The picked picture is copied once into the app's
+ * private files, upright and no larger than the keyboard can use, so the keyboard never needs access
+ * to the gallery. The folder is left out of Android backup and device transfer (see backup_rules.xml).
+ */
+object BackdropPhoto {
+    /** The folder under the app's files that holds the photo. */
+    const val DIR = "backdrop"
+    private const val NAME = "photo.jpg"
+    /** The longest side kept: more than a keyboard's width on any phone, still a small file. */
+    private const val MAX_SIDE = 1600
+    private const val JPEG_QUALITY = 90
+
+    fun file(ctx: Context): File = File(File(ctx.filesDir, DIR), NAME)
+
+    fun exists(ctx: Context): Boolean = file(ctx).isFile
+
+    /** A key that changes whenever a new photo is saved, for caches of drawn pictures. */
+    fun version(ctx: Context): Long = file(ctx).let { if (it.isFile) it.lastModified() xor it.length() else 0L }
+
+    /**
+     * Copies the picture at [uri] into the private folder and returns its average color, or null if
+     * it cannot be read. Slow: call off the main thread.
+     */
+    fun save(ctx: Context, uri: Uri): Int? {
+        val bitmap = try {
+            decode(ctx, uri)
+        } catch (e: IOException) {
+            DebugLog.event("backdrop_photo_failed", "error" to e.javaClass.simpleName); null
+        } catch (e: RuntimeException) { // a damaged or unsupported picture
+            DebugLog.event("backdrop_photo_failed", "error" to e.javaClass.simpleName); null
+        } ?: return null
+        val target = file(ctx)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "$NAME.part")
+        val written = try {
+            part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        } catch (e: IOException) {
+            DebugLog.event("backdrop_photo_failed", "error" to e.javaClass.simpleName); false
+        }
+        // Written whole first, then put in place: the keyboard never reads half a photo.
+        if (!written || !part.renameTo(target)) {
+            part.delete()
+            return null
+        }
+        val small = Bitmap.createScaledBitmap(bitmap, 48, 48, true)
+        val pixels = IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }
+        return PhotoEffects.mean(pixels)
+    }
+
+    /** The saved photo, at about [maxSide] pixels on its longest side, or null if there is none. */
+    fun load(ctx: Context, maxSide: Int): Bitmap? {
+        val f = file(ctx)
+        if (!f.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, bounds)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
+        return BitmapFactory.decodeFile(f.path, opts)
+    }
+
+    /** Deletes the photo. */
+    fun delete(ctx: Context) {
+        file(ctx).delete()
+    }
+
+    private fun decode(ctx: Context, uri: Uri): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // ImageDecoder turns the picture upright by itself and scales while it decodes.
+            val source = ImageDecoder.createSource(ctx.contentResolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val (w, h) = info.size.width to info.size.height
+                val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(w, h))
+                decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }
+        val resolver = ctx.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }
+        val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val degrees = resolver.openInputStream(uri)?.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+        if (degrees == 0f) return raw
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
+    }
+
+    /** The power-of-two step that brings [w] x [h] down to about [maxSide] without going under it. */
+    private fun sampleSize(w: Int, h: Int, maxSide: Int): Int {
+        var s = 1
+        while (maxOf(w, h) / (s * 2) >= maxSide) s *= 2
+        return s
+    }
+}

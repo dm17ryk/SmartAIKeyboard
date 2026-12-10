@@ -3,6 +3,7 @@
    Auto Backup rules for Android 11 (API 30) and older; Android 12+ reads data_extraction_rules.xml.
    What the keyboard learns from typing, the debug logs and the debug token never leave the phone.
    The on-device model (gigabytes, far over the backup quota) and its download state stay out too.
+   So does the user's own background photo: a personal picture stays on the phone.
    Settings (theme, look, typing options, recent emoji) are still backed up.
    Keep this list in sync with data_extraction_rules.xml (BackupRulesTest checks both).
 -->
@@ -15,4 +16,5 @@
     <exclude domain="file" path="models" />
     <exclude domain="sharedpref" path="llm_models.xml" />
     <exclude domain="sharedpref" path="app_languages.xml" />
+    <exclude domain="file" path="backdrop" />
 </full-backup-content>
