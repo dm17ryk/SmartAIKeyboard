@@ -34,7 +34,9 @@ class KeySoundPlayer private constructor(context: Context) {
     }
     private val random = Random.Default
 
-    private var profile = prefs.profile
+    /** The chosen sound profile. */
+    var profile = prefs.profile
+        private set
     private var volumePct = prefs.volumePct
     private var muteWhenSilent = prefs.muteWhenSilent
 

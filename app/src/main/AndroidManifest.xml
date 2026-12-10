@@ -10,6 +10,11 @@
     <!-- Lets later self-updates (development builds) install without a confirmation prompt. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Legend fonts download on demand from the Google Fonts provider in Play services (#162). -->
+    <queries>
+        <provider android:authorities="com.google.android.gms.fonts" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
