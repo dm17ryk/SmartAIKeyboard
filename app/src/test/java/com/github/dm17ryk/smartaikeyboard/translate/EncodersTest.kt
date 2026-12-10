@@ -31,6 +31,14 @@ class EncodersTest {
         assertEquals("# a", Morse.decode("# / .-"))
     }
 
+    @Test
+    fun `Morse keeps an emoji whole, surrogate pairs and joined sequences included`() {
+        assertEquals("😀 / .-", Morse.encode("😀 a"))
+        assertEquals(".... 😀 ..", Morse.encode("h😀i"))
+        assertEquals("❤️ / 👩‍💻", Morse.encode("❤️ 👩‍💻"))
+        assertEquals("h😀i", Morse.decode(Morse.encode("h😀i")).replace(" ", ""))
+    }
+
     // ------------------------------------------------------------------ Braille
 
     @Test

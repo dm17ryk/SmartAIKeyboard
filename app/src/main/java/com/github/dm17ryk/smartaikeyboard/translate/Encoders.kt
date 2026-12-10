@@ -64,8 +64,30 @@ object Morse {
 
     private val BACK = LATIN.entries.associate { (char, code) -> code to char }
 
-    fun encode(text: String): String = text.trim().split(SPACES).filter { it.isNotEmpty() }.joinToString(WORD_GAP) { word ->
-        word.lowercase().map { LATIN[it] ?: CYRILLIC[it] ?: it.toString() }.joinToString(" ")
+    fun encode(text: String): String =
+        text.trim().split(SPACES).filter { it.isNotEmpty() }.joinToString(WORD_GAP) { encodeWord(it) }
+
+    /**
+     * One code per letter, separated by spaces. A run of characters with no code (an emoji, with its
+     * surrogate halves, joiners and variation selectors) stays together as one token, so it is not broken.
+     */
+    private fun encodeWord(word: String): String {
+        val tokens = mutableListOf<String>()
+        val other = StringBuilder()
+        for (c in word.lowercase()) {
+            val code = LATIN[c] ?: CYRILLIC[c]
+            if (code == null) {
+                other.append(c)
+                continue
+            }
+            if (other.isNotEmpty()) {
+                tokens += other.toString()
+                other.clear()
+            }
+            tokens += code
+        }
+        if (other.isNotEmpty()) tokens += other.toString()
+        return tokens.joinToString(" ")
     }
 
     /** Morse back to lower-case Latin text; a token that is not a code stays as it is. */

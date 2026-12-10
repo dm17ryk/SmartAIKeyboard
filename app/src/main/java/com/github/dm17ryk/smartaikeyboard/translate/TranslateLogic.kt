@@ -100,9 +100,13 @@ object TranslateLogic {
     fun chooseFrom(pair: LangPair, code: String): LangPair =
         if (code == pair.to && pair.from != DETECT) LangPair(code, pair.from) else LangPair(code, pair.to)
 
-    /** A new To; Detect is never one. Picking the From language swaps the two. */
+    /**
+     * A new To; Detect is never one. Picking the From language swaps the two, except when To is a fan
+     * language or an encoder: those are To-only, so From becomes Detect instead.
+     */
     fun chooseTo(pair: LangPair, code: String): LangPair = when {
         code == DETECT -> pair
+        code == pair.from && FunTargets.isExtra(pair.to) -> LangPair(DETECT, code)
         code == pair.from -> LangPair(pair.to, code)
         else -> LangPair(pair.from, code)
     }
