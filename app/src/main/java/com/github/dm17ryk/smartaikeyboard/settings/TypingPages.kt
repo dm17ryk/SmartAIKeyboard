@@ -60,7 +60,7 @@ fun typingPage(host: SettingsHost): PageContent {
 private fun LinearLayout.addClipboard(ctx: Context) {
     val prefs = TypingPrefs(ctx)
     val keeps = ClipKeep.entries
-    val keepRow = ctx.choiceRow(keeps.map { it.title }, prefs.clipboardKeep.ordinal) { i -> prefs.clipboardKeep = keeps[i] }
+    val keepRow = ctx.choiceRow(keeps.map { it.title }, keeps.indexOf(prefs.clipboardKeep)) { i -> prefs.clipboardKeep = keeps[i] }
         .apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
     addView(ctx.section("Clipboard"))
     addView(ctx.switch("Keep a clipboard history", prefs.clipboardHistory) { on ->

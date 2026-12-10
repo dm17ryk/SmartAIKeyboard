@@ -117,12 +117,21 @@ class ClipHistoryTest {
     }
 
     @Test
-    fun `a content key is the same each time and short`() {
-        assertEquals(ClipHistory.contentKey("hello"), ClipHistory.contentKey(StringBuilder("hello")))
-        assertTrue(ClipHistory.contentKey("hello") != ClipHistory.contentKey("hellp"))
-        assertTrue(ClipHistory.contentKey("hello") != ClipHistory.contentKey("hello!"))
-        val fingerprint = ClipHistory.contentKey("secret password").substringAfter(':').toInt()
-        assertTrue(fingerprint in 0..0xFFFF)
+    fun `with clip times every copy seen is recorded or marked as seen`() {
+        for (copied in listOf(true, false)) {
+            assertEquals(ClipAction.RECORD, ClipHistory.action(timed = true, copied = copied, keepable = true))
+            assertEquals(ClipAction.MARK_SEEN, ClipHistory.action(timed = true, copied = copied, keepable = false))
+        }
+    }
+
+    @Test
+    fun `without clip times only a copy just reported is recorded and nothing else is kept`() {
+        assertEquals(ClipAction.RECORD, ClipHistory.action(timed = false, copied = true, keepable = true))
+        // Seen on opening: it may be an old copy, and telling it apart would mean saving its content.
+        assertEquals(ClipAction.NONE, ClipHistory.action(timed = false, copied = false, keepable = true))
+        // Private or too long: no fingerprint of it is ever saved.
+        assertEquals(ClipAction.NONE, ClipHistory.action(timed = false, copied = true, keepable = false))
+        assertEquals(ClipAction.NONE, ClipHistory.action(timed = false, copied = false, keepable = false))
     }
 
     @Test

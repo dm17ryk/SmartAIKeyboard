@@ -15,6 +15,16 @@ enum class ClipKeep(val title: String, val ms: Long) {
     }
 }
 
+/** See [ClipHistory.action]. */
+enum class ClipAction {
+    /** Keep the copy as a card. */
+    RECORD,
+    /** Keep only its [ClipHistory.eventKey], so it is not recorded later in another field. */
+    MARK_SEEN,
+    /** Keep nothing about it. */
+    NONE,
+}
+
 /**
  * The clipboard history's rules, pure so they can be tested: a list of [ClipItem]s in, a new list out.
  * A text is kept once; copying it again moves it to the top. Pinned items stay at the top and never
@@ -51,12 +61,21 @@ object ClipHistory {
     fun eventKey(at: Long, length: Int): String = "$at:$length"
 
     /**
-     * Tells copies apart on phones whose clips carry no time (before Android 8): the length and a
-     * 16-bit fingerprint of the text. It stays the same when the keyboard restarts, unlike a time the
-     * keyboard makes up. It is this short on purpose: it is saved for private copies too, and 16 bits
-     * cannot give a password back. Two different copies of the same length share it once in 65536.
+     * What the history does with a copy the keyboard sees. [timed]: the clip carries the time it was
+     * made (Android 8 and later), so [eventKey] tells it apart without its text. [copied]: the
+     * clipboard just reported it while the keyboard was shown. [keepable]: not private and not too long.
+     *
+     * Before Android 8 clips carry no time, and the only way to know a copy seen on opening from one
+     * seen before would be to save something taken from its text, which for a private copy could give
+     * a short password back. So on those phones the history keeps only copies reported live
+     * ([copied]), timed now, and saves nothing for the others: a copy made while the keyboard was
+     * hidden does not join the history there (the toolbar chip still offers it).
      */
-    fun contentKey(text: CharSequence): String = "c${text.length}:${text.toString().hashCode() and 0xFFFF}"
+    fun action(timed: Boolean, copied: Boolean, keepable: Boolean): ClipAction = when {
+        timed -> if (keepable) ClipAction.RECORD else ClipAction.MARK_SEEN
+        copied && keepable -> ClipAction.RECORD
+        else -> ClipAction.NONE
+    }
 
     /** Pins or unpins; an unpinned card counts toward [MAX_UNPINNED] again, and the oldest other one goes. */
     fun togglePin(items: List<ClipItem>, text: String): List<ClipItem> =

@@ -9,6 +9,15 @@ import org.junit.Test
 class ClipChipTest {
 
     @Test
+    fun `a cut never splits an emoji`() {
+        val text = "ab😀cd" // a, b, one emoji (two chars), c, d
+        assertEquals("ab", ClipChip.cut(text, 3))
+        assertEquals("ab😀", ClipChip.cut(text, 4))
+        assertEquals(text, ClipChip.cut(text, 10))
+        assertEquals("", ClipChip.cut(text, 0))
+    }
+
+    @Test
     fun `the chip shows the copied text on one line`() {
         assertEquals("Привет, как дела?", ClipChip.label("  Привет,\n  как   дела?\t", sensitive = false))
     }

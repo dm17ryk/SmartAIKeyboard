@@ -241,7 +241,7 @@ class LlmKeyboardService : InputMethodService() {
     private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
     /** The text the clipboard chip pastes; null when the chip is hidden. */
     private var clipText: CharSequence? = null
-    /** The history key of the copy on the chip; null when the chip is hidden. */
+    /** The key of the copy on the chip (its history key, or before Android 8 [clipSeenKey]); null when hidden. */
     private var clipKey: String? = null
     /** The copy whose card the user deleted or cleared: the chip no longer offers it. */
     private var clipDismissedKey: String? = null
@@ -283,27 +283,22 @@ class LlmKeyboardService : InputMethodService() {
         pruneClipStore() // also when the clipboard is empty
         val now = System.currentTimeMillis()
         val desc = clip?.description
-        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
-            desc.timestamp
-        } else {
-            val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
-            if (key != null && (copied || key != clipSeenKey)) { clipSeenKey = key; clipSeenAt = now }
-            clipSeenAt
-        }
+        // Android 8 and later: the clip carries the time it was made.
+        val clipTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) desc?.timestamp else null
+        // Before Android 8 the chip times a copy from when the keyboard first saw it (now, for a copy
+        // just reported), told apart in memory only by its length and first characters; never saved.
+        val seenKey = if (clipTime == null) text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" } else null
+        if (seenKey != null && (copied || seenKey != clipSeenKey)) { clipSeenKey = seenKey; clipSeenAt = now }
+        val copiedAt = clipTime ?: clipSeenAt
         // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
         // and private fields the chip is masked too, since copies from older apps carry no such mark.
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
             currentInputEditorInfo?.let { isPrivateField(it) } == true
-        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one. Before
-        // Android 8 the time above is made up per run, so the copy is told apart by its content.
-        val key = text?.let {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
-                ClipHistory.eventKey(copiedAt, it.length)
-            } else {
-                ClipHistory.contentKey(it)
-            }
-        }
-        if (text != null && key != null) recordClip(text, copiedAt, key, copied, sensitive)
+        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one; see
+        // ClipHistory.action for phones without clip times.
+        val eventKey = if (clipTime != null) text?.let { ClipHistory.eventKey(clipTime, it.length) } else null
+        if (text != null) recordClip(text, copiedAt, eventKey, copied, sensitive)
+        val key = eventKey ?: seenKey
         if (copied) clipDismissedKey = null
         // The chip agrees with the clipboard panel: it goes when the history lets the copy go, or when
         // the user deletes or clears its card.
@@ -1065,17 +1060,23 @@ class LlmKeyboardService : InputMethodService() {
     // ------------------------------------------------------------------ clipboard panel (#22)
 
     /**
-     * Keeps a copy in the history, when the history is on; the open panel shows it at once. A
-     * [sensitive] or too long copy is only marked as seen, so it is not kept later in another field.
-     * Expired copies leave the phone in [pruneClipStore].
+     * Keeps a copy in the history, when the history is on; the open panel shows it at once. On
+     * Android 8 and later ([eventKey] set) a [sensitive] or too long copy is only marked as seen, so it
+     * is not kept later in another field. Before Android 8 (no [eventKey]) only a copy just reported
+     * ([copied]) is kept, and nothing is saved about the others ([ClipHistory.action]). Expired copies
+     * leave the phone in [pruneClipStore].
      */
-    private fun recordClip(text: CharSequence, copiedAt: Long, key: String, copied: Boolean, sensitive: Boolean) {
+    private fun recordClip(text: CharSequence, copiedAt: Long, eventKey: String?, copied: Boolean, sensitive: Boolean) {
         if (!typingPrefs.clipboardHistory) return
-        if (sensitive || text.length > ClipHistory.MAX_CHARS) {
-            ClipStore.skip(this, key)
-            return
+        val keepable = !sensitive && text.length <= ClipHistory.MAX_CHARS
+        when (ClipHistory.action(timed = eventKey != null, copied = copied, keepable = keepable)) {
+            ClipAction.NONE -> return
+            ClipAction.MARK_SEEN -> {
+                if (eventKey != null) ClipStore.skip(this, eventKey)
+                return
+            }
+            ClipAction.RECORD -> if (!ClipStore.record(this, text.toString(), copiedAt, eventKey, copied)) return
         }
-        if (!ClipStore.record(this, text.toString(), copiedAt, key, copied)) return
         pruneClipStore() // the new copy may be the next to expire
         if (clipOpen) refreshClipPanel()
     }
@@ -1133,7 +1134,10 @@ class LlmKeyboardService : InputMethodService() {
         showSuggestions(session.currentWord)
     }
 
-    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    /**
+     * Back to the keys (ABC, the toolbar button, or the keyboard hiding). [rerender] starts with
+     * [leavePanels], which clears [clipOpen], cancels [clipPanelExpiry] and unmarks the button.
+     */
     private fun closeClipboard() {
         if (!clipOpen) return
         rerender()
@@ -1142,6 +1146,7 @@ class LlmKeyboardService : InputMethodService() {
 
     private fun changeClips(change: (List<ClipItem>) -> List<ClipItem>) {
         ClipStore.update(this, change)
+        pruneClipStore() // a card just unpinned gets its expiry, even after the panel closes
         refreshClipPanel()
     }
 

@@ -38,14 +38,23 @@ object ClipChip {
      */
     fun label(text: CharSequence?, sensitive: Boolean): String? {
         if (text == null) return null
-        val head = text.subSequence(0, minOf(text.length, SCAN_CHARS)).toString()
+        val head = cut(text, SCAN_CHARS)
         val oneLine = head.trim().replace(WHITESPACE, " ")
         if (oneLine.isEmpty()) return null // a copy of only spaces, or one that starts with 200 of them
         if (sensitive) return HIDDEN
         if (oneLine.length <= MAX_LABEL && head.length == text.length) return oneLine
-        var cut = minOf(oneLine.length, MAX_LABEL - 1)
-        if (cut > 0 && oneLine[cut - 1].isHighSurrogate()) cut-- // never split an emoji in half
-        return oneLine.take(cut).trimEnd() + "…"
+        return cut(oneLine, MAX_LABEL - 1).trimEnd() + "…"
+    }
+
+    /**
+     * The first [max] chars of [text] at most, one fewer when the last would be the first half of a
+     * surrogate pair: an emoji or another character outside the basic plane is never split in half.
+     */
+    fun cut(text: CharSequence, max: Int): String {
+        if (text.length <= max) return text.toString()
+        var end = max.coerceAtLeast(0)
+        if (end > 0 && text[end - 1].isHighSurrogate()) end--
+        return text.subSequence(0, end).toString()
     }
 
     private val WHITESPACE = Regex("\\s+")

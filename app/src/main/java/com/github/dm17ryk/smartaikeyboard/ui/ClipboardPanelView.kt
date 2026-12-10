@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.ime.ClipChip
 import com.github.dm17ryk.smartaikeyboard.ime.ClipItem
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
@@ -76,7 +77,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     fun setItems(items: List<ClipItem>, emptyText: String) {
         this.items = items
         this.emptyText = emptyText
-        clear.visibility = if (items.any { !it.pinned }) View.VISIBLE else View.INVISIBLE
+        clear.visibility = if (items.any { !it.pinned }) View.VISIBLE else View.GONE // the note takes the room
         rebuild()
     }
 
@@ -124,16 +125,17 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             },
             dp(3),
         )
-        val shown = preview(item.text)
+        // The whole card pastes, padding included; Pin and Delete keep their own taps. The spoken
+        // description never carries the copied text.
+        contentDescription = ClipCard.describe(item)
+        setOnClickListener { feedback(it); onPaste(item) }
         addView(TextView(context).apply {
-            text = shown
+            text = ClipCard.preview(item.text)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(textColor)
             setPadding(dp(14), dp(12), dp(4), dp(12))
-            contentDescription = "Paste: $shown"
-            setOnClickListener { feedback(it); onPaste(item) }
         }, LayoutParams(0, WRAP, 1f))
         addView(icon(R.drawable.ic_clip_pin, if (item.pinned) "Unpin" else "Pin", if (item.pinned) accent else hintColor) {
             onPin(item)
@@ -168,16 +170,30 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         const val HOW_TO = "Tap a card to paste it. Pinned cards stay until you delete them."
         const val EMPTY = "Nothing copied yet. Copy text in any app and it shows here."
         const val OFF = "The clipboard history is off. Turn it on in Settings > Typing."
-        /** A card shows at most this much of a copy: two lines never need more, and a huge copy stays cheap. */
-        private const val PREVIEW_CHARS = 300
         private const val ICON_DP = 44
         private const val BAR_DP = 44
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+}
 
-        private val WHITESPACE = Regex("\\s+")
+/** What a clipboard card shows and says; pure, so it can be tested without Android. */
+object ClipCard {
+    /** A card shows at most this much of a copy: two lines never need more, and a huge copy stays cheap. */
+    const val PREVIEW_CHARS = 300
 
-        /** The copy on one line, cut short: what a card shows. */
-        fun preview(text: String): String = text.take(PREVIEW_CHARS).trim().replace(WHITESPACE, " ")
+    private val WHITESPACE = Regex("\\s+")
+
+    /** The copy on one line, cut short without splitting an emoji: what a card shows. */
+    fun preview(text: String): String = ClipChip.cut(text, PREVIEW_CHARS).trim().replace(WHITESPACE, " ")
+
+    /**
+     * What a screen reader says for a card: its length and whether it is pinned, never the copied text,
+     * which may be private and would reach every accessibility service.
+     */
+    fun describe(item: ClipItem): String {
+        val chars = item.text.codePointCount(0, item.text.length)
+        val what = if (item.pinned) "Pinned copied text" else "Copied text"
+        return "$what, $chars ${if (chars == 1) "character" else "characters"}. Double-tap to paste"
     }
 }
