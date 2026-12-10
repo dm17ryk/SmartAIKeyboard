@@ -81,11 +81,12 @@ class CrashStore(private val dir: File) {
     fun idOf(file: File): String = file.name.removeSuffix(SENT_MARK).removeSuffix(NEW)
 
     /**
-     * Deletes every kept crash from up to [upTo] (by default, all of them); a later one stays.
-     * With [keepUnsent], those not yet sent to the debug repository stay for it.
+     * Deletes every kept crash from no later than [upTo] (by default, all of them); a later one stays.
+     * With [keepUnsent], those not yet sent to the debug repository stay for it. Each goes under both
+     * its names, so a crash the debug sync renames to ".txt.sent" meanwhile does not stay behind.
      */
     fun deleteAll(keepUnsent: Boolean = false, upTo: Long = Long.MAX_VALUE) =
-        files().filter { timeOf(it) <= upTo && (!keepUnsent || !it.name.endsWith(NEW)) }.forEach { it.delete() }
+        files().filter { timeOf(it) <= upTo && (!keepUnsent || !it.name.endsWith(NEW)) }.forEach { delete(it) }
 
     private fun files(): List<File> =
         dir.listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(NEW) || it.name.endsWith(NEW + SENT_MARK)) }
