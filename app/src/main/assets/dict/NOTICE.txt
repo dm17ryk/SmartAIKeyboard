@@ -8,6 +8,8 @@ License: the repository code is MIT; the frequency list data is published under
 Changes made here: kept words with count >= 20; removed likely subtitle typos
 (rare words that are one edit away from a far more frequent word), English
 glued pairs of function words, and Hebrew words ending in a non-final letter form.
+Added to en.txt: a few technical terms the subtitles lack (gpt, llm, ios, sql, css,
+json, apk), with counts like those of similar terms already in the list (api, cpu, usb).
 Format: one "word<TAB>count" line per word.
 
 Word pair counts (en.bigrams.txt, ru.bigrams.txt, he.bigrams.txt)

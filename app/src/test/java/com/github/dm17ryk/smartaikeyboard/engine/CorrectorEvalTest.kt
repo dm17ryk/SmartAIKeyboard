@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.engine
 
 import java.io.File
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.github.dm17ryk.smartaikeyboard.engine.Typos.Op
@@ -56,7 +57,34 @@ class CorrectorEvalTest {
         }
     }
 
-    private fun evaluate(lang: String, config: Corrector.Config, verbose: Boolean, samples: Int = SAMPLES): LangReport {
+    /**
+     * The same typos and rare words, each typed right after a word in another script (#195): an
+     * English word after a Russian one, a Russian or Hebrew word after an English one. An English
+     * correction there needs [Corrector.Config.otherScriptLead], so fewer typos are fixed and fewer
+     * rare words changed; the report shows both. A Russian or Hebrew word after an English term is
+     * an ordinary word of the text: its results must equal those with no word before.
+     */
+    @Test
+    fun `after a word in another script`() {
+        for ((lang, previous) in OTHER_SCRIPT_BEFORE) {
+            val r = evaluate(lang, Corrector.Config(), verbose = true, previous = previous)
+            if (lang == "en") {
+                assertTrue("${r.lang}: fixed ${r.fixedPct}", r.fixedPct >= MIN_FIXED_OTHER_SCRIPT_PCT)
+                assertTrue("${r.lang}: harm ${r.harmPct}", r.harmPct <= MAX_HARM_OTHER_SCRIPT_PCT)
+            } else {
+                assertEquals(evaluate(lang, Corrector.Config(), verbose = false), r)
+            }
+        }
+    }
+
+    /** [previous]: the word typed before each typo and rare word; null for none. */
+    private fun evaluate(
+        lang: String,
+        config: Corrector.Config,
+        verbose: Boolean,
+        samples: Int = SAMPLES,
+        previous: String? = null,
+    ): LangReport {
         val lexicon = TestData.lexicon(lang)
         val geometry = TestData.geometry(lang)
         val corrector = TestData.corrector(lang, config, withContext = false)
@@ -89,7 +117,7 @@ class CorrectorEvalTest {
                     val typed = if (op == Op.MISSING_SPACE) intended + second else typo(intended, op, geometry, letters, rnd)
                     if (typed == null || corrector.isKnown(typed)) { tally.realWord++; return@repeat }
                     val t0 = System.nanoTime()
-                    val result = corrector.correct(typed)
+                    val result = corrector.correct(typed, previous)
                     timesUs += (System.nanoTime() - t0) / 1000
                     if (result.suggestions.take(3).any { it.text == expected } || result.autoCorrection == expected) tally.top3++
                     when (result.autoCorrection) {
@@ -103,7 +131,7 @@ class CorrectorEvalTest {
 
         val heldout = File(TestData.resourceDir, "eval/heldout_$lang.txt").readLines(Charsets.UTF_8)
             .filter { w -> w.isNotBlank() && !corrector.isKnown(w) }.take(samples)
-        val harmed = heldout.mapNotNull { w -> corrector.correct(w).autoCorrection?.let { "$w -> $it" } }
+        val harmed = heldout.mapNotNull { w -> corrector.correct(w, previous).autoCorrection?.let { "$w -> $it" } }
 
         val all = Tally().apply {
             byOp.values.forEach { fixed += it.fixed; wrong += it.wrong; missed += it.missed; top3 += it.top3; realWord += it.realWord }
@@ -111,7 +139,8 @@ class CorrectorEvalTest {
         val harmPct = 100.0 * harmed.size / heldout.size
         val report = LangReport(lang, 100.0 * all.fixed / all.total, 100.0 * all.wrong / all.total, harmPct)
         if (!verbose) return report
-        println("===== $lang  (dictionary ${lexicon.size} words, $samples typos, ${heldout.size} held-out rare words)")
+        val after = previous?.let { " after \"$it\"" } ?: ""
+        println("===== $lang$after  (dictionary ${lexicon.size} words, $samples typos, ${heldout.size} held-out rare words)")
         println("%-14s %6s %6s %6s %6s %6s".format("error", "n", "fixed", "wrong", "missed", "top3"))
         (byOp.entries.map { it.key.name to it.value } + ("ALL" to all)).forEach { (name, t) ->
             println("%-14s %6d %6s %6s %6s %6s".format(name, t.total, t.pct(t.fixed), t.pct(t.wrong), t.pct(t.missed), t.pct(t.top3)))
@@ -134,5 +163,11 @@ class CorrectorEvalTest {
         // Regression guards, a few points around the tuned baseline (alpha 3, oov prior 4).
         const val MIN_FIXED_PCT = 45.0
         const val MAX_HARM_PCT = 20.0
+        // After a word in another script fewer English typos are fixed by design (2026-12-10: 52%)
+        // and far fewer rare words changed (6.0%).
+        const val MIN_FIXED_OTHER_SCRIPT_PCT = 40.0
+        const val MAX_HARM_OTHER_SCRIPT_PCT = 10.0
+        /** A word in another script for each language's typos to follow. */
+        val OTHER_SCRIPT_BEFORE = listOf("en" to "про", "ru" to "about", "he" to "about")
     }
 }

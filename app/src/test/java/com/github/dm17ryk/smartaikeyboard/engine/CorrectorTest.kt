@@ -120,6 +120,66 @@ class CorrectorTest {
         assertNull(r.suggestions.toString(), r.autoCorrection)
     }
 
+    // ------------------------------------------------------------ a word in another script (#195)
+
+    @Test
+    fun `a latin term after a russian word is kept`() {
+        // "gpt" became "got" in the middle of a Russian sentence; it is a dictionary word now, and
+        // "got" stays on the strip.
+        assertTrue(en.isKnown("gpt"))
+        val r = en.correct("gpt", "про")
+        assertNull(r.suggestions.toString(), r.autoCorrection)
+        assertTrue(r.suggestions.toString(), "got" in r.suggestions.map { it.text })
+    }
+
+    @Test
+    fun `after another script only a clear correction replaces the word`() {
+        // "regex" is not in the dictionary and "reflex" leads by less than otherScriptLead: after a
+        // Russian word it is offered, not put in.
+        val config = Corrector.Config()
+        val term = en.correct("regex", "про")
+        assertEquals(term.suggestions.toString(), "reflex", term.suggestions.first().text)
+        assertNull(term.suggestions.toString(), term.autoCorrection)
+        // A typo with a lead under otherScriptLead too ("mesage"): offered, not put in.
+        val unclear = en.correct("mesage", "про")
+        assertEquals(unclear.suggestions.toString(), "message", unclear.suggestions.first().text)
+        assertTrue(unclear.suggestions.first().score - unclear.typedScore < config.otherScriptLead)
+        assertNull(unclear.suggestions.toString(), unclear.autoCorrection)
+        // A clear English typo is still fixed after a Russian word.
+        assertEquals("because", en.correct("becuase", "про").autoCorrection)
+        assertEquals("hello", en.correct("hrllo", "про").autoCorrection)
+    }
+
+    @Test
+    fun `english text with no script switch is corrected as before`() {
+        assertEquals("message", en.correct("mesage").autoCorrection)
+        assertEquals("message", en.correct("mesage", "the").autoCorrection)
+        assertEquals("reflex", en.correct("regex").autoCorrection)
+        assertEquals("because", en.correct("becuase", "said").autoCorrection)
+    }
+
+    @Test
+    fun `a russian word after an english term is corrected as usual`() {
+        // "вышел gpt 3 ...": the Russian word after the term is an ordinary word of the text.
+        assertEquals("привет", ru.correct("привкт", "gpt").autoCorrection)
+        assertEquals("пожалуйста", ru.correct("пожлуйста", "api").autoCorrection)
+    }
+
+    @Test
+    fun `only a latin word after another script counts as a script switch`() {
+        assertTrue(Corrector.isLatinAfterOtherScript("про", "gpt"))
+        assertTrue(Corrector.isLatinAfterOtherScript("שלום", "hi"))
+        assertTrue(Corrector.isLatinAfterOtherScript("Привет", "API"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("gpt", "про"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("hi", "שלום"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("the", "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(BigramModel.START, "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(BigramModel.START, "привет"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript(null, "gpt"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("про", "123"))
+        assertEquals(false, Corrector.isLatinAfterOtherScript("123", "gpt"))
+    }
+
     @Test
     fun `suggestions include completions of a word in progress`() {
         val texts = ru.correct("спаси").suggestions.map { it.text }

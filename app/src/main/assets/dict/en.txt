@@ -34535,6 +34535,8 @@ evaporates	300
 divvy	300
 castration	300
 kickbacks	300
+gpt	300
+ios	300
 conny	299
 earnestly	299
 fiberglass	299
@@ -67815,6 +67817,8 @@ concedes	80
 caesium	80
 dolokhov	80
 equanimity	80
+sql	80
+css	80
 burdening	79
 aaliya	79
 debater	79
@@ -78516,6 +78520,9 @@ sali	60
 presupposes	60
 hardrada	60
 lonnegan	60
+json	60
+apk	60
+llm	60
 allora	59
 comir	59
 contretemps	59

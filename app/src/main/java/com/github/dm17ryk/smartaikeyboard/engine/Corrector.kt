@@ -75,6 +75,18 @@ class Corrector(
          * At 3 the evals (#194) change twice as many valid rare words; "Пользователь" led by 5.8.
          */
         val longWordLead: Double = 5.0,
+        /**
+         * Score lead over the next different candidate and over keeping the typed word that a
+         * correction of a Latin word needs when the word before is written in another script ("про
+         * gpt": Cyrillic, then Latin). A Latin word inside Russian or Hebrew text is usually a name
+         * or a term the dictionary may lack, not a typo (#195), so only a clear correction replaces
+         * it; the rest are offered. The other way round ("gpt вышел") the word is an ordinary word
+         * of the text and is corrected as usual. In the evals (CorrectorEvalTest, after a word in
+         * another script) 3 halves the rare words changed (en 14.1% -> 6.0%) and cuts wrong
+         * corrections to 0.6%, while 52% of English typos are still fixed (75% with no switch);
+         * 2 keeps 61% but changes 7.8%, 5 only 34%.
+         */
+        val otherScriptLead: Double = 3.0,
         /** Cost of an intended letter that was never registered. */
         val missCost: Double = 1.4,
         /** Cost of an extra letter with no neighbouring key to explain it. */
@@ -318,18 +330,21 @@ class Corrector(
         // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
+        val afterOtherScript = isLatinAfterOtherScript(previous, lower)
         val auto = when {
             hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> hyphenated
             // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
             // like any other typed word below; its hyphenated spelling leads the suggestions.
-            !known || disowned -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
+            !known || disowned ->
+                pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true, afterOtherScript)
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
                     // Swapping a correct word for its ё spelling is not a correction.
                     val pool = ranked.filter { spellingKey(it.text) != spellingKey(lower) }
                     val typedReal = lp(id) + personalBonus(lower)
-                    pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2)
+                    pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
+                        afterOtherScript = afterOtherScript)
                 }
             else -> null
         }
@@ -386,6 +401,8 @@ class Corrector(
     /**
      * [truncated]: also accept a word one letter longer than [typed] that starts with it, for an
      * unknown word whose last letter was never registered ("можн" -> "можно").
+     * [afterOtherScript]: a Latin word after a word in another script; the correction needs
+     * [Config.otherScriptLead].
      */
     private fun pickAutoCorrection(
         typed: String,
@@ -393,6 +410,7 @@ class Corrector(
         maxCost: Double,
         typedScore: Double,
         truncated: Boolean = false,
+        afterOtherScript: Boolean = false,
     ): String? {
         val pool = ranked.filter {
             it.kind == Kind.CORRECTION || it.kind == Kind.SPLIT ||
@@ -407,6 +425,7 @@ class Corrector(
         val runnerUp = pool.drop(1).firstOrNull { spellingKey(it.text) != topKey }
         val lead = top.score - maxOf(runnerUp?.score ?: Double.NEGATIVE_INFINITY, typedScore)
         if (!habit && (top.cost > maxCost || top.cost > autoMaxCostFor(typed.length, lead))) return null
+        if (!habit && afterOtherScript && lead < config.otherScriptLead) return null
         if (top.score < typedScore + config.oovMargin) return null
         if (!habit && typed.length <= 2 && top.cost > 1.2) return null
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
@@ -763,6 +782,21 @@ class Corrector(
          * Russian "ё" is often written "е" ("всё", "все"). Lower case.
          */
         private fun spellingKey(word: String): String = word.lowercase().replace('ё', 'е')
+
+        /**
+         * Whether [typed] is a Latin word after a word in another script: "про gpt" (Cyrillic, then
+         * Latin), "שלום hi". Not the other way round ("gpt вышел": a word of the text itself). False
+         * at a sentence start ([BigramModel.START], whose "s" is no word) and without letters.
+         */
+        internal fun isLatinAfterOtherScript(previous: String?, typed: String): Boolean {
+            if (previous == BigramModel.START || scriptOf(typed) != Character.UnicodeScript.LATIN) return false
+            val before = previous?.let(::scriptOf) ?: return false
+            return before != Character.UnicodeScript.LATIN
+        }
+
+        /** The script of the first letter of [word] (Latin, Cyrillic, Hebrew, ...); null without letters. */
+        private fun scriptOf(word: String): Character.UnicodeScript? =
+            word.firstOrNull(Char::isLetter)?.let { Character.UnicodeScript.of(it.code) }
 
         /** [hyphenated] (lower case) with the case of each letter of [typed], its letters without the hyphens. */
         private fun hyphenatedLike(typed: String, hyphenated: String): String {
