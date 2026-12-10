@@ -74,14 +74,18 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun onStop() {
         previewKeyboard.pauseLights()
+        previewKeyboard.finishEntrance()
         super.onStop()
     }
 
     override fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
+        val turnedOn = newStyle.entrance && !style.entrance
         style = newStyle
         StylePrefs.save(this, style)
         renderPreview()
+        // Turning the entrance animation on shows it on the keyboard below the page.
+        if (turnedOn && preview.visibility == View.VISIBLE) previewKeyboard.playEntrance()
         content?.onStyle?.invoke(style)
     }
 
@@ -164,7 +168,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun setPreviewShown(wanted: Boolean) {
         val shown = wanted && previewFits()
         preview.visibility = if (shown) View.VISIBLE else View.GONE
-        if (shown) previewKeyboard.resumeLights() else previewKeyboard.pauseLights()
+        if (shown) {
+            previewKeyboard.resumeLights()
+        } else {
+            previewKeyboard.pauseLights()
+            previewKeyboard.finishEntrance() // a hidden keyboard plays no row snaps
+        }
     }
 
     private fun renderPreview() {
