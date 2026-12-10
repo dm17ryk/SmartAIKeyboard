@@ -260,7 +260,13 @@ class LlmKeyboardService : InputMethodService() {
     private var clipText: CharSequence? = null
     /** The key of the copy on the chip (its history key, or before Android 8 [clipSeenKey]); null when hidden. */
     private var clipKey: String? = null
-    /** The copy whose card the user deleted or cleared: the chip no longer offers it. */
+    /** [clipKey] when it is the copy's history key ([ClipHistory.eventKey], Android 8 and later), else null. */
+    private var clipEventKey: String? = null
+    /**
+     * The copy whose card the user deleted or cleared: the chip no longer offers it. From Android 8 its
+     * key is also saved with the history ([ClipStore.dismiss]), so this holds after the keyboard
+     * restarts; before Android 8 the key holds the copy's first characters and stays in memory only.
+     */
     private var clipDismissedKey: String? = null
     /**
      * When a copy was first seen and a short key for it, for phones whose clips carry no time
@@ -316,14 +322,21 @@ class LlmKeyboardService : InputMethodService() {
         val eventKey = if (clipTime != null) text?.let { ClipHistory.eventKey(clipTime, it.length) } else null
         if (text != null) recordClip(text, copiedAt, eventKey, copied, sensitive)
         val key = eventKey ?: seenKey
-        if (copied) clipDismissedKey = null
+        val historyOn = typingPrefs.clipboardHistory
+        if (copied) {
+            clipDismissedKey = null
+            if (historyOn) ClipStore.dismiss(this, null)
+        }
+        // After a restart only the saved key is left (Android 8 and later).
+        val dismissedKey = clipDismissedKey ?: if (eventKey != null && historyOn) ClipStore.dismissed(this) else null
         // The chip agrees with the clipboard panel: it goes when the history lets the copy go, or when
         // the user deletes or clears its card.
-        val window = ClipChip.window(typingPrefs.clipboardHistory, typingPrefs.clipboardKeep.ms)
-        val offered = ClipChip.isFresh(copiedAt, now, window) && ClipChip.offered(key, clipDismissedKey, copied)
+        val window = ClipChip.window(historyOn, typingPrefs.clipboardKeep.ms)
+        val offered = ClipChip.isFresh(copiedAt, now, window) && ClipChip.offered(key, dismissedKey, copied)
         val label = if (offered) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         clipKey = key.takeIf { label != null }
+        clipEventKey = eventKey.takeIf { label != null }
         toolbar?.showClip(label)
         if (label != null) mainHandler.postDelayed(clipExpiry, window - (now - copiedAt))
     }
@@ -332,8 +345,10 @@ class LlmKeyboardService : InputMethodService() {
     private fun dismissClipChip(text: String) {
         if (clipText?.toString() != text) return
         clipDismissedKey = clipKey
+        clipEventKey?.let { ClipStore.dismiss(this, it) } // never the pre-Android 8 key: it holds text
         clipText = null
         clipKey = null
+        clipEventKey = null
         mainHandler.removeCallbacks(clipExpiry)
         toolbar?.showClip(null)
     }
@@ -1126,7 +1141,7 @@ class LlmKeyboardService : InputMethodService() {
         leavePanels()
         val panel = clipPanel ?: ClipboardPanelView(this).also { p ->
             p.onPaste = { item -> pasteFromHistory(item) }
-            p.onPin = { item -> changeClips { ClipHistory.togglePin(it, item.text) } }
+            p.onPin = { item -> changeClips { ClipHistory.togglePin(it, item.text, System.currentTimeMillis()) } }
             p.onDelete = { item ->
                 changeClips { ClipHistory.delete(it, item.text) }
                 dismissClipChip(item.text)

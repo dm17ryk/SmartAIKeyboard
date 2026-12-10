@@ -37,8 +37,10 @@ class ClipBookTest {
         val storage = FakeStorage()
         val book = ClipBook(storage)
         book.record("kept", 1000, ClipHistory.eventKey(1000, 4), copied = false)
-        book.update { ClipHistory.togglePin(it, "kept") }
+        book.update { ClipHistory.togglePin(it, "kept", 1000) }
+        book.dismiss(ClipHistory.eventKey(1000, 4))
         book.forget()
+        assertNull(book.dismissed())
         assertTrue(book.items().isEmpty())
         assertNull(storage.saved)
         assertEquals(1, storage.deletes)
@@ -66,12 +68,78 @@ class ClipBookTest {
         val errors = mutableListOf<IOException>()
         val book = ClipBook(storage) { errors += it }
 
-        book.record("new", 2000, ClipHistory.eventKey(2000, 3), copied = true)
+        assertTrue(book.record("new", 2000, ClipHistory.eventKey(2000, 3), copied = true))
         assertEquals(1, errors.size)
         assertEquals(original, storage.saved) // not replaced by a history of only the new copy
 
-        assertEquals(listOf("old"), book.items().map { it.text }) // read again, this time it works
+        // Read again, this time it works: the copy made meanwhile is added to what was saved.
+        assertEquals(listOf("new", "old"), book.items().map { it.text })
         assertEquals(2, storage.reads)
+        assertEquals(listOf("new", "old"), ClipBook(storage).items().map { it.text })
+    }
+
+    @Test
+    fun `changes made while the file cannot be read are made again on it once read`() {
+        val original = FakeStorage().also { s ->
+            val b = ClipBook(s)
+            b.record("a", 1000, ClipHistory.eventKey(1000, 1), copied = false)
+            b.record("b", 2000, ClipHistory.eventKey(2000, 1), copied = false)
+        }.saved
+        val storage = FakeStorage(saved = original, failReads = 2)
+        val book = ClipBook(storage)
+        book.update { ClipHistory.delete(it, "a") } // nothing to delete yet in memory, but it counts
+        book.dismiss(ClipHistory.eventKey(1000, 1))
+        assertEquals(original, storage.saved)
+
+        assertEquals(listOf("b"), book.items().map { it.text }) // the third read works
+        val again = ClipBook(storage)
+        assertEquals(listOf("b"), again.items().map { it.text })
+        assertEquals(ClipHistory.eventKey(1000, 1), again.dismissed())
+        // The last copy seen came from the file, so the copy still on the clipboard is not taken again.
+        assertFalse(again.record("b", 2000, ClipHistory.eventKey(2000, 1), copied = false))
+    }
+
+    @Test
+    fun `a failed read ahead of time keeps changes made meanwhile for the next read`() {
+        val storage = FakeStorage(saved = "@\n1000\t0\told\n")
+        val book = ClipBook(storage)
+        book.preloaded(Result.failure(IOException("disk busy")))
+        storage.failReads = 1
+        book.record("new", 2000, ClipHistory.eventKey(2000, 3), copied = true)
+        book.preloaded(Result.success(storage.saved))
+        assertEquals(listOf("new", "old"), book.items().map { it.text })
+    }
+
+    @Test
+    fun `the dismissed copy survives a restart and is saved without its text`() {
+        val storage = FakeStorage()
+        val key = ClipHistory.eventKey(1000, 6)
+        val book = ClipBook(storage)
+        book.record("secret", 1000, key, copied = false)
+        book.update { ClipHistory.delete(it, "secret") }
+        book.dismiss(key)
+        assertEquals("@$key\n!$key\n", storage.saved) // time and length only, like the last copy seen
+        assertEquals(key, ClipBook(storage).dismissed())
+    }
+
+    @Test
+    fun `a file saved before the dismissed copy was kept reads with none`() {
+        val storage = FakeStorage(saved = "@1000:3\n1000\t0\tabc\n")
+        val book = ClipBook(storage)
+        assertNull(book.dismissed())
+        assertEquals(listOf("abc"), book.items().map { it.text })
+        assertFalse(book.record("abc", 1000, "1000:3", copied = false)) // the last copy seen is still read
+    }
+
+    @Test
+    fun `a new copy clears the dismissed one`() {
+        val storage = FakeStorage()
+        val book = ClipBook(storage)
+        book.dismiss(ClipHistory.eventKey(1000, 1))
+        book.dismiss(null)
+        assertNull(book.dismissed())
+        assertEquals("@\n", storage.saved)
+        assertNull(ClipBook(storage).dismissed())
     }
 
     @Test

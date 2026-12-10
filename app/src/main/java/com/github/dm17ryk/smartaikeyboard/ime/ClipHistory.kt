@@ -77,9 +77,21 @@ object ClipHistory {
         else -> ClipAction.NONE
     }
 
-    /** Pins or unpins; an unpinned card counts toward [MAX_UNPINNED] again, and the oldest other one goes. */
-    fun togglePin(items: List<ClipItem>, text: String): List<ClipItem> =
-        cap(items.map { if (it.text == text) it.copy(pinned = !it.pinned) else it }, keep = text)
+    /**
+     * Pins or unpins. An unpinned card's clock starts again at [now]: it gets the whole keep time from
+     * the unpin, so a card pinned long ago is not dropped the moment it is unpinned. It counts toward
+     * [MAX_UNPINNED] again, and the oldest other one goes.
+     */
+    fun togglePin(items: List<ClipItem>, text: String, now: Long): List<ClipItem> = cap(
+        items.map {
+            when {
+                it.text != text -> it
+                it.pinned -> it.copy(pinned = false, at = now)
+                else -> it.copy(pinned = true)
+            }
+        },
+        keep = text,
+    )
 
     fun delete(items: List<ClipItem>, text: String): List<ClipItem> = items.filter { it.text != text }
 

@@ -68,6 +68,12 @@ object ClipStore {
     /** Drops expired copies so they do not stay on the phone after their time. */
     fun prune(context: Context, now: Long, keepMs: Long) = update(context) { ClipHistory.prune(it, now, keepMs) }
 
+    /** See [ClipBook.dismissed]. */
+    fun dismissed(context: Context): String? = book(context).dismissed()
+
+    /** See [ClipBook.dismiss]. */
+    fun dismiss(context: Context, key: String?) = book(context).dismiss(key)
+
     /** See [ClipBook.forget]. */
     fun forget(context: Context) = book(context).forget()
 
@@ -122,10 +128,29 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
      * in an ordinary field. Older phones save no key at all ([ClipHistory.action]).
      */
     private var lastSeen: String? = null
+    /**
+     * The copy whose card the user deleted or cleared, in the same form as [lastSeen] (its time and
+     * length, never its text), so the toolbar chip does not offer it again after the keyboard restarts
+     * ([ClipChip.offered]). Null when there is none.
+     */
+    private var dismissed: String? = null
 
     fun items(): List<ClipItem> {
         load()
         return items
+    }
+
+    /** See [dismissed]. */
+    fun dismissed(): String? {
+        load()
+        return dismissed
+    }
+
+    /** Sets the [dismissed] copy's [key] ([ClipHistory.eventKey]); null clears it (a new copy was made). */
+    fun dismiss(key: String?) = edit {
+        if (key == dismissed) return@edit false
+        dismissed = key
+        true
     }
 
     /**
@@ -135,43 +160,57 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
      * about the copy but the card itself. Returns whether the history changed.
      */
     fun record(text: String, at: Long, key: String?, copied: Boolean): Boolean {
-        load()
-        if (!copied && key != null && key == lastSeen) return false
-        lastSeen = key // null drops a key an earlier build saved; those phones never read it
-
-        val next = ClipHistory.add(items, text, at)
-        if (next == items) {
-            save()
-            return false
+        var added = false
+        edit {
+            if (!copied && key != null && key == lastSeen) return@edit false
+            lastSeen = key // null drops a key an earlier build saved; those phones never read it
+            val next = ClipHistory.add(items, text, at)
+            added = next != items
+            items = next
+            true
         }
-        items = next
-        save()
-        return true
+        return added
     }
 
     /** Marks the copy [key] as seen without keeping it (a private or too long copy); see [record]. */
-    fun skip(key: String) {
-        load()
-        if (key == lastSeen) return
+    fun skip(key: String) = edit {
+        if (key == lastSeen) return@edit false
         lastSeen = key
-        save()
+        true
     }
 
     /** Pins, deletes or clears: [change] gets the history and returns the new one. */
-    fun update(change: (List<ClipItem>) -> List<ClipItem>) {
-        load()
+    fun update(change: (List<ClipItem>) -> List<ClipItem>) = edit {
         val next = change(items)
-        if (next == items) return
+        if (next == items) return@edit false
         items = next
-        save()
+        true
     }
 
-    /** Erases everything, pinned items and the last copy seen too, and deletes the file (the history was turned off). */
+    /**
+     * Erases everything, pinned items, the last copy seen and the dismissed one too, and deletes the
+     * file (the history was turned off).
+     */
     fun forget() {
         items = emptyList()
         lastSeen = null
+        dismissed = null
+        unsaved.clear()
         loaded = true // nothing is left to read
         storage.delete()
+    }
+
+    /**
+     * Changes made while the saved history could not be read: they show at once, and are made again
+     * on the history once it is read ([apply]), so that read neither loses them nor is overwritten.
+     */
+    private val unsaved = mutableListOf<() -> Boolean>()
+
+    /** Runs [change], which returns whether it changed anything, and saves; see [unsaved]. */
+    private fun edit(change: () -> Boolean) {
+        load()
+        val changed = change()
+        if (!loaded) unsaved += change else if (changed) save()
     }
 
     /**
@@ -196,20 +235,46 @@ class ClipBook(val storage: ClipStorage, private val onReadError: (IOException) 
         apply(saved)
     }
 
+    /** Takes the saved history, then makes the [unsaved] changes on it again and saves the result. */
     private fun apply(saved: String?) {
         loaded = true
-        if (saved == null) return
-        val header = saved.substringBefore('\n')
-        if (header.startsWith("@")) lastSeen = header.drop(1).ifEmpty { null }
-        items = ClipHistory.decode(saved)
+        // What is in memory now is only the unsaved changes made on nothing: start from the file.
+        items = emptyList()
+        lastSeen = null
+        dismissed = null
+        if (saved != null) {
+            val lines = saved.split('\n', limit = 3)
+            if (lines[0].startsWith(SEEN)) {
+                lastSeen = lines[0].drop(1).ifEmpty { null }
+                // Files from before the dismissed copy was saved have no such line.
+                val second = lines.getOrNull(1)
+                if (second != null && second.startsWith(DISMISSED)) dismissed = second.drop(1).ifEmpty { null }
+            }
+            items = ClipHistory.decode(saved)
+        }
+        if (unsaved.isEmpty()) return
+        val changes = unsaved.toList()
+        unsaved.clear()
+        changes.forEach { it() }
+        save()
     }
 
     /**
      * Writes the history back, but only once it was read: writing after a failed read would replace
-     * the saved history with only the copies made since. Until then changes stay in memory.
+     * the saved history with only the copies made since. Until then changes wait in [unsaved].
+     *
+     * Two header lines come before the cards: [SEEN] with [lastSeen], then [DISMISSED] with
+     * [dismissed], only when there is one. Neither has a tab, so [ClipHistory.decode] skips both, and
+     * an older build reading the file still finds [lastSeen] on the first line.
      */
     private fun save() {
         if (!loaded) return
-        storage.write("@${lastSeen.orEmpty()}\n" + ClipHistory.encode(items))
+        val header = "$SEEN${lastSeen.orEmpty()}\n" + dismissed?.let { "$DISMISSED$it\n" }.orEmpty()
+        storage.write(header + ClipHistory.encode(items))
+    }
+
+    private companion object {
+        const val SEEN = "@"
+        const val DISMISSED = "!"
     }
 }
