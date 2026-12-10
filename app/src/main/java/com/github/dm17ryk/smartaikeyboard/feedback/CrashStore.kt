@@ -98,8 +98,15 @@ class CrashStore(private val dir: File) {
     private fun prune() {
         val stale = System.currentTimeMillis() - STALE_TMP_MS
         dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") && it.lastModified() < stale }.forEach { it.delete() }
-        files().sortedByDescending { timeOf(it) }.drop(MAX_KEPT).forEach { it.delete() }
+        dropOldest(files())
     }
+
+    /**
+     * Deletes all but the newest [MAX_KEPT] crashes in [listed], a listing of the folder. Each goes
+     * under both its names, so a crash the debug sync renamed to ".txt.sent" since the listing goes too.
+     */
+    internal fun dropOldest(listed: List<File>) =
+        listed.distinctBy { idOf(it) }.sortedByDescending { timeOf(it) }.drop(MAX_KEPT).forEach { delete(it) }
 
     private fun timeOf(file: File): Long = file.name.removePrefix("crash-").substringBefore('-').toLongOrNull() ?: 0L
 

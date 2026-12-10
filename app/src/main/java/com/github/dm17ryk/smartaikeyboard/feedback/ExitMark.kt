@@ -41,12 +41,6 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
         return mark
     }
 
-    /**
-     * The mark with every exit up to and including [time] handled too. It never moves back, so
-     * exits a look has already handled after [time] are not handled twice.
-     */
-    fun skipUpTo(time: Long): ExitMark = if (this.time > time) this else allUpTo(time)
-
     /** `time` or `time:pid,pid`, for a preference. */
     fun serialize(): String = if (pids.isEmpty()) "$time" else "$time:" + pids.sorted().joinToString(",")
 
@@ -72,4 +66,16 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
             return ExitMark(time, pids)
         }
     }
+}
+
+/**
+ * Which exits a look keeps as crash reports. In Debug mode every one, for the debug log to take.
+ * Otherwise only those after [offeredAfter] while crash offers are on: [offeredAfter] is the last
+ * time the offer switch moved, so an exit from while offers were off is never offered later.
+ * Kept apart from [ExitMark], which only says how far the records were read: moving the switch
+ * never skips an exit that has not been read yet. Pure logic, so it is tested on the JVM.
+ */
+data class ExitKeeping(val offer: Boolean, val debug: Boolean, val offeredAfter: Long) {
+    /** Whether the exit at [time] is kept. */
+    fun keeps(time: Long): Boolean = debug || (offer && time > offeredAfter)
 }

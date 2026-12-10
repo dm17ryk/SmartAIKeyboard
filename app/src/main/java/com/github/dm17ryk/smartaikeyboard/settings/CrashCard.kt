@@ -108,11 +108,12 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
             // When the switch moved, not when the job below runs: an earlier look may still be
             // running, and an exit in between belongs to the new choice.
             val changedAt = System.currentTimeMillis()
+            // Exits from while offers were off are never offered later; Debug mode still keeps
+            // them. Saved before the choice, so a look that sees the new choice sees this too.
+            CrashCatcher.stopOffersUntil(ctx, changedAt)
             prefs.offer = on
             val debug = DebugPrefs(ctx).enabled
             crashWork.execute {
-                // Exits from while offers were off are never offered later.
-                CrashCatcher.skipExitsUntil(ctx, changedAt)
                 // Off: forget the kept crashes, except those a tester's debug log still has to take.
                 // Only those up to the moment the switch moved: if offers were turned on again
                 // before this job ran, a crash saved since then belongs to the new choice.

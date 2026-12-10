@@ -136,25 +136,58 @@ class ExitMarkTest {
     }
 
     @Test
-    fun `turning offers on skips exits up to the switch, not those right after it`() {
-        // The switch moved at 5_000; its job ran later. A crash at 5_500 must still be read.
-        val mark = ExitMark(3_000, setOf(4)).skipUpTo(5_000)
-        assertFalse(mark.isNew(4_000, 1))
-        assertFalse(mark.isNew(5_000, 1))
-        assertTrue(mark.isNew(5_500, 1))
+    fun `turning offers on does not offer exits up to the switch, only those after it`() {
+        // The switch moved at 5_000; a crash at 5_500 is offered, those up to 5_000 are not.
+        val keeping = ExitKeeping(offer = true, debug = false, offeredAfter = 5_000)
+        assertFalse(keeping.keeps(4_000))
+        assertFalse(keeping.keeps(5_000))
+        assertTrue(keeping.keeps(5_500))
     }
 
     @Test
-    fun `skipping never moves the mark back past exits already handled`() {
-        // A look that ran after the switch moved already handled the exit at 6_000.
-        val handled = ExitMark(6_000, setOf(8))
-        assertEquals(handled, handled.skipUpTo(5_000))
-        assertFalse(handled.skipUpTo(5_000).isNew(6_000, 8))
-        // Handled pids one millisecond after the skip time are kept too.
-        val edge = ExitMark(5_001, setOf(3))
-        assertEquals(edge, edge.skipUpTo(5_000))
-        // A mark at the skip time itself moves past every exit in that millisecond.
-        assertEquals(ExitMark.allUpTo(5_000), ExitMark(5_000, setOf(3)).skipUpTo(5_000))
+    fun `with offers off and no Debug mode no exit is kept`() {
+        val keeping = ExitKeeping(offer = false, debug = false, offeredAfter = 5_000)
+        assertFalse(keeping.keeps(4_000))
+        assertFalse(keeping.keeps(9_000))
+    }
+
+    @Test
+    fun `Debug mode keeps every exit, also those from before the switch moved`() {
+        listOf(true, false).forEach { offer ->
+            val keeping = ExitKeeping(offer, debug = true, offeredAfter = 5_000)
+            assertTrue(keeping.keeps(4_000))
+            assertTrue(keeping.keeps(5_000))
+            assertTrue(keeping.keeps(9_000))
+        }
+    }
+
+    @Test
+    fun `an engine crash not read before offers were turned on is still kept in Debug mode`() {
+        // Read up to 1_000; the engine crashed at 2_000 while Settings was on another page (no look);
+        // offers were turned on at 3_000. The next look reads it, and Debug mode keeps it.
+        val exits = listOf(Exit(2_000, 42), Exit(4_000, 43))
+        val kept = mutableListOf<Exit>()
+        val debug = ExitKeeping(offer = true, debug = true, offeredAfter = 3_000)
+        val mark = ExitMark(1_000).handle(exits) { if (debug.keeps(it.time)) kept.add(it) else true }
+        assertEquals(exits, kept)
+        assertEquals(ExitMark(4_000, setOf(43)), mark)
+        // Without Debug mode only the exit after the switch is kept.
+        kept.clear()
+        val noDebug = debug.copy(debug = false)
+        ExitMark(1_000).handle(exits) { if (noDebug.keeps(it.time)) kept.add(it) else true }
+        assertEquals(listOf(Exit(4_000, 43)), kept)
+    }
+
+    @Test
+    fun `an exit whose save failed before the switch moved is tried again after it`() {
+        // In Debug mode the crash at 2_000 could not be written; offers moved at 3_000 meanwhile.
+        val keeping = ExitKeeping(offer = true, debug = true, offeredAfter = 3_000)
+        val exits = listOf(Exit(2_000, 42))
+        val first = ExitMark(1_000).handle(exits) { false }
+        val tried = mutableListOf<Exit>()
+        val second = first.handle(exits) { if (keeping.keeps(it.time)) tried.add(it) else true }
+        assertEquals(exits, tried)
+        assertEquals(ExitMark(2_000, setOf(42)), second)
     }
 
     @Test

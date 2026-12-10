@@ -44,6 +44,19 @@ class CrashStoreTest {
     }
 
     @Test
+    fun `pruning deletes an old crash the debug sync marked as sent after the listing`() {
+        (1..CrashStore.MAX_KEPT).forEach { store.save(crash(it * 1_000L)) }
+        // A newer crash is written; its save lists the folder to prune...
+        File(dir, "crash-9000-abcd1234.txt").writeText(CrashReport.serialize(crash(9_000)), Charsets.UTF_8)
+        val listed = dir.listFiles().orEmpty().toList()
+        // ...and the debug sync renames the oldest one before the delete.
+        assertTrue(store.markSent(store.unsent().first()))
+        store.dropOldest(listed)
+        assertEquals(listOf(9_000L, 3_000L, 2_000L), store.pending().map { it.info.time })
+        assertEquals(CrashStore.MAX_KEPT, dir.listFiles().orEmpty().size)
+    }
+
+    @Test
     fun `a dismissed crash is deleted`() {
         store.save(crash(1_000))
         val saved = store.pending().single()
