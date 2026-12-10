@@ -1,0 +1,131 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import com.github.dm17ryk.smartaikeyboard.ime.AutocorrectSession
+import com.github.dm17ryk.smartaikeyboard.ime.TextTarget
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AbbreviationsTest {
+
+    private val en = TestData.corrector("en", withAbbreviations = true)
+    private val ru = TestData.corrector("ru", withAbbreviations = true)
+    private val he = TestData.corrector("he", withAbbreviations = true)
+
+    @Test
+    fun `every list loads`() {
+        for (lang in listOf("en", "ru", "he")) assertTrue(lang, TestData.abbreviations(lang).size >= 20)
+    }
+
+    @Test
+    fun `every hebrew form has gershayim before its last letter`() {
+        val file = File(TestData.resourceDir.parentFile.parentFile, "main/assets/abbrev/he.txt")
+        val forms = file.readLines(Charsets.UTF_8)
+            .map { it.substringBefore('#').trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.split(' ')[0] }
+        assertTrue(forms.size >= 20)
+        for (form in forms) assertEquals(form, '״', form[form.length - 2])
+    }
+
+    @Test
+    fun `english abbreviations are put in capitals`() {
+        assertEquals("USA", en.correct("usa").autoCorrection)
+        assertEquals("AI", en.correct("ai").autoCorrection)
+        assertEquals("NASA", en.correct("Nasa").autoCorrection)
+        assertEquals("PhD", en.correct("phd").autoCorrection)
+        assertEquals("USA", en.correct("usa").suggestions.first().text)
+    }
+
+    @Test
+    fun `an abbreviation typed as written is left alone`() {
+        assertEquals(null, en.correct("USA").autoCorrection)
+        assertEquals(null, ru.correct("США").autoCorrection)
+    }
+
+    @Test
+    fun `russian abbreviations are put in capitals`() {
+        assertEquals("США", ru.correct("сша").autoCorrection)
+        assertEquals("ИИ", ru.correct("ии").autoCorrection)
+        assertEquals("КГБ", ru.correct("кгб").autoCorrection)
+        assertEquals("РФ", ru.correct("рф").autoCorrection)
+    }
+
+    @Test
+    fun `hebrew abbreviations get gershayim before the last letter`() {
+        assertEquals("צה״ל", he.correct("צהל").autoCorrection)
+        assertEquals("ארה״ב", he.correct("ארהב").autoCorrection)
+        assertEquals("מנכ״ל", he.correct("מנכל").autoCorrection)
+        assertEquals("בע״מ", he.correct("בעמ").autoCorrection)
+    }
+
+    @Test
+    fun `a hebrew word ending in a final letter is not taken for an abbreviation`() {
+        // "בעם" is "in a people"; the abbreviation "בע״מ" is typed with the regular mem.
+        assertNotEquals("בע״מ", he.correct("בעם").autoCorrection)
+    }
+
+    @Test
+    fun `a hebrew abbreviation after an attached prefix keeps the prefix`() {
+        assertEquals("בצה״ל", he.correct("בצהל").autoCorrection)
+        assertEquals("לארה״ב", he.correct("לארהב").autoCorrection)
+    }
+
+    @Test
+    fun `ambiguous entries are only offered, never put in`() {
+        for ((corrector, typed, form) in listOf(
+            Triple(en, "us", "US"), Triple(en, "it", "IT"), Triple(en, "who", "WHO"), Triple(en, "am", "AM"),
+            Triple(ru, "воз", "ВОЗ"),
+            Triple(he, "עוד", "עו״ד"), Triple(he, "דוח", "דו״ח"), Triple(he, "חול", "חו״ל"), Triple(he, "רוח", "רו״ח"),
+        )) {
+            val result = corrector.correct(typed)
+            assertNotEquals(typed, form, result.autoCorrection)
+            assertTrue(typed, result.suggestions.any { it.text == form })
+        }
+    }
+
+    @Test
+    fun `undoing an abbreviation once keeps the word as typed from then on`() {
+        val c = TestData.corrector("en", withAbbreviations = true)
+        val editor = Editor()
+        val session = AutocorrectSession(editor) { c }
+        fun type(s: String) = s.forEach { if (it == ' ') session.onSpace() else session.onLetter(it.toString()) }
+
+        type("usa ")
+        assertEquals("USA ", editor.toString())
+        session.onBackspace { editor.deleteBefore(1) }
+        assertEquals("usa", editor.toString())
+        type(" usa ")
+        assertEquals("usa usa ", editor.toString())
+        // Still offered, so it is one tap away.
+        assertEquals("USA", c.correct("usa").suggestions.last().text)
+    }
+
+    @Test
+    fun `without a list nothing changes`() {
+        assertNotEquals("USA", TestData.corrector("en").correct("usa").autoCorrection)
+    }
+
+    /** Editor with the cursor at the end of the text. */
+    private class Editor : TextTarget {
+        private val text = StringBuilder()
+        private var composingStart = -1
+        override fun setComposing(text: CharSequence) {
+            clear()
+            composingStart = this.text.length
+            this.text.append(text)
+            if (text.isEmpty()) composingStart = -1
+        }
+        override fun commit(text: CharSequence) { clear(); this.text.append(text) }
+        override fun finishComposing() { composingStart = -1 }
+        override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+        override fun textBefore(count: Int): CharSequence = text.substring(maxOf(0, text.length - count))
+        private fun clear() {
+            if (composingStart >= 0) text.setLength(composingStart)
+            composingStart = -1
+        }
+        override fun toString() = text.toString()
+    }
+}
