@@ -20,9 +20,21 @@ object TestData {
     private val charModels = HashMap<String, CharModel>()
     private val bigramModels = HashMap<String, BigramModel>()
 
+    /** The app's dictionary of [lang], without its known misspellings (as the app loads it). */
     fun lexicon(lang: String): Lexicon = lexicons.getOrPut(lang) {
-        File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
+        File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8)
+            .use { Lexicon.load(it, misspellings(lang).words) }
     }
+
+    /** The app's misspellings table of [lang] (assets/misspell); empty for a language without one. */
+    fun misspellings(lang: String): Misspellings {
+        val file = File(moduleDir, "src/main/assets/misspell/$lang.txt")
+        return if (file.isFile) file.bufferedReader(Charsets.UTF_8).use { Misspellings.load(it) } else Misspellings.EMPTY
+    }
+
+    /** The app's dictionary of [lang] as the file has it, misspellings included. */
+    fun rawLexicon(lang: String): Lexicon =
+        File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
 
     /** Letter rows of the layout (the first row of every layout holds the digits and is skipped). */
     fun letterRows(lang: String): List<List<String>> {
@@ -54,8 +66,9 @@ object TestData {
     ): Corrector =
         Languages.buildCorrector(
             lang, lexicon(lang), letterRows(lang), config,
-            charModels.getOrPut(lang) { CharModel.train(lexicon(lang).words()) },
+            charModels.getOrPut(lang) { Languages.charModel(lexicon(lang), misspellings(lang)) },
             if (withContext) bigrams(lang) else null,
             if (withAbbreviations) abbreviations(lang) else Abbreviations.EMPTY,
+            misspellings(lang),
         )
 }

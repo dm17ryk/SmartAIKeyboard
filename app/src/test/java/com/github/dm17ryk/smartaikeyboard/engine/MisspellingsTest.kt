@@ -1,0 +1,189 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The reviewed misspellings tables (assets/misspell) and how the corrector uses them (#205). */
+class MisspellingsTest {
+
+    private val en = TestData.corrector("en")
+    private val ru = TestData.corrector("ru")
+
+    /** Languages with a table; Hebrew has none (see the PR of #205). */
+    private val langs = listOf("en", "ru")
+
+    // ------------------------------------------------------------ loading
+
+    @Test
+    fun `a table loads its lines and skips comments and broken lines`() {
+        val table = Misspellings.load(
+            """
+            # a comment
+            вобщем	в общем
+            Сдесь	Здесь   # case does not matter
+            broken line without a tab
+            	no wrong word
+            alot	a lot
+            """.trimIndent().reader().buffered(),
+        )
+        assertEquals(3, table.size)
+        assertEquals("в общем", table.fixOf("вобщем"))
+        assertEquals("в общем", table.fixOf("Вобщем"))
+        assertEquals("здесь", table.fixOf("сдесь"))
+        assertEquals("a lot", table.fixOf("alot"))
+        assertNull(table.fixOf("здесь"))
+    }
+
+    @Test
+    fun `every table loads, and hebrew has none`() {
+        assertTrue(TestData.misspellings("ru").size >= 100)
+        assertTrue(TestData.misspellings("en").size >= 50)
+        assertEquals(0, TestData.misspellings("he").size)
+    }
+
+    // ------------------------------------------------------------ the tables themselves
+
+    @Test
+    fun `every wrong word was in the dictionary and has left it`() {
+        for (lang in langs) {
+            val raw = TestData.rawLexicon(lang)
+            val lexicon = TestData.lexicon(lang)
+            for (wrong in TestData.misspellings(lang).words) {
+                assertTrue("$lang $wrong is not in the dictionary file", raw.contains(wrong))
+                assertFalse("$lang $wrong is still a known word", lexicon.contains(wrong))
+            }
+        }
+    }
+
+    @Test
+    fun `every right form is made of dictionary words`() {
+        for (lang in langs) {
+            val lexicon = TestData.lexicon(lang)
+            val table = TestData.misspellings(lang)
+            for (wrong in table.words) {
+                val right = table.fixOf(wrong)!!
+                for (part in right.split(' ')) assertTrue("$lang $wrong -> $right: $part", lexicon.contains(part))
+            }
+        }
+    }
+
+    /**
+     * A hyphenated dictionary word with the letters of a table word ("в-общем" for "вобщем") would
+     * be preferred once the table word left the dictionary, and put a hyphen into the right form
+     * typed with a space ("потому что" -> "потому-что"): the table must list it too.
+     */
+    @Test
+    fun `no hyphenated dictionary word spells a table word`() {
+        for (lang in langs) {
+            val lexicon = TestData.lexicon(lang)
+            val table = TestData.misspellings(lang)
+            val letters = table.words.associateBy { it.replace("-", "") }
+            for (word in lexicon.words()) {
+                if ('-' !in word) continue
+                val wrong = letters[word.replace("-", "")] ?: continue
+                assertEquals("$lang $word spells $wrong", table.fixOf(wrong)!!.replace(' ', '-'), word)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ corrections
+
+    @Test
+    fun `a misspelling becomes its right form`() {
+        assertEquals("в общем", ru.correct("вобщем").autoCorrection)
+        assertEquals("в общем", ru.correct("вообщем").autoCorrection)
+        assertEquals("в общем-то", ru.correct("вобщем-то").autoCorrection)
+        assertEquals("здесь", ru.correct("сдесь").autoCorrection)
+        assertEquals("извини", ru.correct("извени").autoCorrection)
+        assertEquals("потому что", ru.correct("потому-что").autoCorrection)
+        assertEquals("a lot", en.correct("alot").autoCorrection)
+        assertEquals("definitely", en.correct("definately").autoCorrection)
+        assertEquals("until", en.correct("untill").autoCorrection)
+    }
+
+    @Test
+    fun `a misspelling is no known word`() {
+        for (w in listOf("вобщем", "вообщем", "сдесь", "извени")) assertFalse(w, ru.isKnown(w))
+        for (w in listOf("alot", "recieve", "seperate")) assertFalse(w, en.isKnown(w))
+        assertFalse(ru.correct("вобщем").typedIsKnown)
+    }
+
+    @Test
+    fun `the right form leads the suggestions`() {
+        assertEquals("в общем", ru.correct("вобщем").suggestions.first().text)
+        assertEquals(Corrector.Kind.SPLIT, ru.correct("вобщем").suggestions.first().kind)
+        assertEquals("здесь", ru.correct("сдесь").suggestions.first().text)
+        assertEquals(Corrector.Kind.CORRECTION, ru.correct("сдесь").suggestions.first().kind)
+    }
+
+    @Test
+    fun `the case typed is kept`() {
+        assertEquals("В общем", ru.correct("Вобщем").autoCorrection)
+        assertEquals("В ОБЩЕМ", ru.correct("ВОБЩЕМ").autoCorrection)
+        assertEquals("Здесь", ru.correct("Сдесь").autoCorrection)
+        assertEquals("A lot", en.correct("Alot").autoCorrection)
+        assertEquals("В общем", ru.correct("Вобщем").suggestions.first().text)
+    }
+
+    /** What the user typed while looking for the right form: never offered a table word. */
+    @Test
+    fun `a misspelling is never suggested`() {
+        for ((c, lang) in listOf(ru to "ru", en to "en")) {
+            val table = TestData.misspellings(lang)
+            for (wrong in table.words) {
+                val inputs = listOf(wrong, wrong.dropLast(1), wrong.drop(1), table.fixOf(wrong)!!.replace(" ", ""))
+                for (input in inputs.filter { it.length >= 2 }) {
+                    val offered = c.correct(input).suggestions.map { it.text.lowercase() }
+                    assertTrue("$lang $input offers ${offered.filter { it in table.words }}", offered.none { it in table.words })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `halves of a misspelling split by a space make its right word`() {
+        assertEquals("действительно", ru.tryMerge("дес", "твительно"))
+        assertEquals("Здесь", ru.tryMerge("Сд", "есь"))
+    }
+
+    @Test
+    fun `two right words typed apart stay as typed`() {
+        assertNull(ru.tryMerge("в", "общем"))
+        assertNull(ru.tryMerge("потому", "что"))
+        assertNull(ru.tryMerge("что", "ли"))
+        assertNull(en.tryMerge("a", "lot"))
+    }
+
+    @Test
+    fun `a word the user kept wins over the table`() {
+        val c = TestData.corrector("ru")
+        assertTrue(c.addUserWord("вобщем"))
+        assertTrue(c.isKnown("вобщем"))
+        val result = c.correct("вобщем")
+        assertNull(result.autoCorrection)
+        assertTrue(result.typedIsKnown)
+        assertEquals("в общем", TestData.corrector("ru").correct("вобщем").autoCorrection)
+        // Forgotten again: the table applies again.
+        assertTrue(c.removeUserWord("вобщем"))
+        assertEquals("в общем", c.correct("вобщем").autoCorrection)
+    }
+
+    /** Unknown words are judged as before: the letter model still learns from the whole word list. */
+    @Test
+    fun `the letter model is the one of the whole word list`() {
+        val whole = CharModel.train(TestData.rawLexicon("ru").words())
+        val model = Languages.charModel(TestData.lexicon("ru"), TestData.misspellings("ru"))
+        for (w in listOf("вобода", "задумаешь", "вобщем", "лабиринтов")) assertEquals(w, whole.logProb(w), model.logProb(w), 1e-9)
+    }
+
+    @Test
+    fun `without a table nothing changes`() {
+        val lexicon = TestData.rawLexicon("ru")
+        val c = Languages.buildCorrector("ru", lexicon, TestData.letterRows("ru"))
+        assertTrue(c.isKnown("вобщем"))
+        assertNull(c.correct("вобщем").autoCorrection)
+    }
+}
