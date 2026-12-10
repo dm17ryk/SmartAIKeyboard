@@ -11,7 +11,11 @@ import android.os.PowerManager
 class ThermalWatch(context: Context) {
     private val app = context.applicationContext
     private val power = app.getSystemService(PowerManager::class.java)
-    private var listener: Any? = null
+    /**
+     * Android 10+ only. Every use is inside an SDK check. The field's type is resolved only when it is
+     * used, so the class still loads on older phones.
+     */
+    private var listener: PowerManager.OnThermalStatusChangedListener? = null
 
     /** The status now. */
     fun status(): Int =
@@ -30,7 +34,7 @@ class ThermalWatch(context: Context) {
         val l = listener ?: return
         listener = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            power?.removeThermalStatusListener(l as PowerManager.OnThermalStatusChangedListener)
+            power?.removeThermalStatusListener(l)
         }
     }
 }

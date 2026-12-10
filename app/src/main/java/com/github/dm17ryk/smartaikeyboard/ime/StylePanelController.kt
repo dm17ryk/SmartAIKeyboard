@@ -182,6 +182,7 @@ class StylePanelController(private val context: Context, private val host: Host)
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
         )
         if (!limits.allowed) {
+            logEnd("hot", null)
             view.showStatus(ThermalPolicy.HOT_MESSAGE)
             return
         }

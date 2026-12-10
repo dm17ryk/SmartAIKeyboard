@@ -179,7 +179,7 @@ class LlmService : Service() {
             id !in cancelled && id !in overheated &&
                 send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
         }
-        if (result == null) error(to, id, NativeLlm.nativeLastError())
+        if (result == null) error(to, id, if (id in overheated) ThermalPolicy.HOT_MESSAGE else NativeLlm.nativeLastError())
         return result
     }
 
