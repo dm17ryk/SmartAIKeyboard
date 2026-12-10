@@ -1,6 +1,8 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 
@@ -80,6 +82,19 @@ class TypingPrefs(context: Context) {
 
     fun markDictionaryChanged() { dictionaryChangedAt = System.currentTimeMillis() }
 
+    /** One-handed mode (#30): off, or the keys docked to the left or right. Setting a side also remembers it. */
+    var oneHanded: OneHandedMode
+        get() = OneHanded.parse(prefs.getString(KEY_ONE_HANDED, null))
+        set(v) {
+            val edit = prefs.edit().putString(KEY_ONE_HANDED, OneHanded.format(v))
+            if (v != OneHandedMode.OFF) edit.putString(KEY_ONE_HANDED_SIDE, OneHanded.format(v))
+            edit.apply()
+        }
+
+    /** The side one-handed mode used last, where the tool turns it on again. */
+    val oneHandedSide: OneHandedMode
+        get() = OneHanded.parseSide(prefs.getString(KEY_ONE_HANDED_SIDE, null))
+
     companion object {
         const val FILE = "typing"
         const val KEY_AUTOCORRECT = "autocorrect"
@@ -89,6 +104,8 @@ class TypingPrefs(context: Context) {
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
         const val KEY_START_LANGUAGE = "start_language"
         const val KEY_FIXED_LANGUAGE = "fixed_language"
+        const val KEY_ONE_HANDED = "one_handed"
+        const val KEY_ONE_HANDED_SIDE = "one_handed_side"
         const val KEY_CLIPBOARD = "clipboard_history"
         const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
         const val KEY_GROUP_TOOLS = "group_tools"
