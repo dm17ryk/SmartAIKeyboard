@@ -221,6 +221,7 @@ class LlmKeyboardService : InputMethodService() {
         closeTools()
         dyn.finishEntrance()
         closeClipboard()
+        toolbar?.collapse()
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -234,9 +235,10 @@ class LlmKeyboardService : InputMethodService() {
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools(); closeClipboard() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); toolbar?.collapse() }
         if (!restarting || noAi) closeStyle()
         toolbar?.setAiVisible(!noAi)
+        toolbar?.setGrouped(typingPrefs.groupTools)
         if (toolsOpen) refreshToolsPanel()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
@@ -570,15 +572,18 @@ class LlmKeyboardService : InputMethodService() {
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
         val stripFrame = view.findViewById<FrameLayout>(R.id.suggestion_strip)
         val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        strip = SuggestionStripView(this).also { s ->
-            s.onPick = { item -> onSuggestionPicked(item) }
-            s.onEmoji = { e -> replaceWordWithEmoji(e) }
-            stripFrame.addView(s, FrameLayout.LayoutParams(fill))
+        val s = SuggestionStripView(this).apply {
+            onPick = { item -> onSuggestionPicked(item) }
+            onEmoji = { e -> replaceWordWithEmoji(e) }
         }
+        strip = s
         pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        // The strip sits in the toolbar's row, next to its grid button, while a word is typed (#160).
         toolbar = ToolbarView(this).also { t ->
             t.onTools = { if (toolsOpen) closeTools() else openTools() }
             t.onTool = { tool -> useTool(tool) }
+            t.setSuggestions(s)
+            t.setGrouped(typingPrefs.groupTools)
             t.setPinned(pinnedTools)
             t.setAiVisible(aiAllowed)
             t.onHide = { requestHideSelf(0) }
@@ -900,8 +905,8 @@ class LlmKeyboardService : InputMethodService() {
         val generation = suggestionGeneration.incrementAndGet()
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
-        // The toolbar takes the strip's place whenever there is no word to suggest for.
-        setToolbarShown(emojiOpen || styleOpen || toolsOpen || clipOpen || !session.correctionEnabled || word.isEmpty())
+        // The toolbar shows the suggestions only while there is a word to suggest for.
+        toolbar?.setTyping(!(emojiOpen || styleOpen || toolsOpen || clipOpen || !session.correctionEnabled || word.isEmpty()))
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
@@ -968,11 +973,6 @@ class LlmKeyboardService : InputMethodService() {
         if (item.text == typed && session.learningEnabled) currentCorrector()?.addUserWord(typed)
         DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
         session.pick(item.text)
-    }
-
-    private fun setToolbarShown(shown: Boolean) {
-        toolbar?.visibility = if (shown) View.VISIBLE else View.GONE
-        strip?.visibility = if (shown) View.GONE else View.VISIBLE
     }
 
     // ------------------------------------------------------------------ emoji panel
@@ -1089,8 +1089,12 @@ class LlmKeyboardService : InputMethodService() {
         refreshToolsPanel()
     }
 
-    /** A tool from the bar or the tools panel. A second tap on an open panel's button closes it. */
+    /**
+     * A tool from the bar or the tools panel. A second tap on an open panel's button closes it. The
+     * tool row closes too (#160).
+     */
     private fun useTool(tool: Tool) {
+        toolbar?.collapse()
         when (tool) {
             Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
             Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
