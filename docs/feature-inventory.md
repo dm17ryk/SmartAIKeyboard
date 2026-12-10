@@ -299,7 +299,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 57 | Uppercase legends toggle | yes | no | have | - | L |
 | 58 | Blank keys | yes | no | missing | S | L |
 | 59 | RGB lighting effects + speed | 13 + speed | no | have (no speed slider) | S | L |
-| 60 | Backlight brightness / function-key paint | yes | no | partial (brightness) | S | L |
+| 60 | Backlight brightness / function-key paint | yes | no | have (#161) | - | L |
 | 61 | Reflections / color the pressed key | yes | no | missing | M | L |
 | 62 | Key spring (release speed) | yes | no | have | - | L |
 | 63 | Entrance animation | yes | no | missing | M | L |
