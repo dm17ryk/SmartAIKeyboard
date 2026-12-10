@@ -52,6 +52,27 @@ class CrashStoreTest {
     }
 
     @Test
+    fun `dismissing a crash the debug sync sent meanwhile still deletes it`() {
+        store.save(crash(1_000))
+        val shown = store.pending().single() // what the card drew
+        assertTrue(store.markSent(store.unsent().single())) // the sync renames the file afterwards
+        assertTrue(store.delete(shown.id))
+        assertTrue(store.pending().isEmpty())
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `a crash keeps its id when it is marked as sent`() {
+        val file = assertNotNullFile(store.save(crash(1_000)))
+        val id = store.pending().single().id
+        assertEquals(id, store.idOf(file))
+        store.markSent(file)
+        assertEquals(id, store.pending().single().id)
+        assertTrue(store.delete(file)) // the old name still finds the crash
+        assertTrue(store.pending().isEmpty())
+    }
+
+    @Test
     fun `turning offers off keeps only what a tester's log still has to take`() {
         val sent = assertNotNullFile(store.save(crash(1_000)))
         store.markSent(sent)

@@ -23,24 +23,34 @@ import java.util.concurrent.Executors
  */
 internal fun crashCard(host: SettingsHost): View {
     val ctx = host.activity
-    val box = ctx.column()
-    fun render() {
+    val box = ctx.column().apply { visibility = View.GONE }
+    fun render(pending: List<SavedCrash>) {
         box.removeAllViews()
-        val pending = if (CrashPrefs(ctx).offer) CrashCatcher.store(ctx).pending() else emptyList()
         box.visibility = if (pending.isEmpty()) View.GONE else View.VISIBLE
         val crash = pending.firstOrNull() ?: return
-        box.addView(ctx.crashCardBody(crash, pending.size) { render() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        box.addView(ctx.crashCardBody(crash, pending.size) { box.refreshCrashCard() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = ctx.dp(8)
             bottomMargin = ctx.dp(8)
         })
     }
-    render()
-    // Engine crashes and freezes are only known from the system's records, read off the main thread.
-    crashWork.execute {
-        if (CrashCatcher.collectExits(ctx)) ctx.runOnUiThread { if (!ctx.isDestroyed) render() }
+    // Engine crashes and freezes are only known from the system's records: they and the kept files
+    // are read off the main thread, then the card is drawn.
+    box.tag = Runnable {
+        crashWork.execute {
+            CrashCatcher.collectExits(ctx)
+            val pending = if (CrashPrefs(ctx).offer) CrashCatcher.store(ctx).pending() else emptyList()
+            ctx.runOnUiThread { if (!ctx.isDestroyed) render(pending) }
+        }
     }
+    box.refreshCrashCard()
     return box
 }
+
+/**
+ * Looks again for crashes and redraws a [crashCard]: after a report or the setting changed, and
+ * each time Settings comes back to the screen (a crash may have happened meanwhile).
+ */
+internal fun View.refreshCrashCard() = (tag as? Runnable)?.run()
 
 private fun android.content.Context.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
     val info = crash.info
@@ -55,15 +65,20 @@ private fun android.content.Context.crashCardBody(crash: SavedCrash, count: Int,
     val more = if (count > 1) " (newest of $count)" else ""
     addView(note("${info.kind.label}: ${info.title}, $time$more"))
     addView(note(
-        "Report on GitHub opens a form filled in with the build, the phone model and the lines of code " +
-            "where it failed, never anything you typed. You read it and post it from your GitHub account."
+        "The report holds the build, the phone model and the lines of code where it failed, never anything you typed."
+    ))
+    // Opening the page already hands the report to GitHub (it is in the link); posting makes it public.
+    addView(note(
+        "Report opens GitHub in your browser with this report filled in. GitHub receives it when the page opens; " +
+            "it becomes public only if you post it. Copy shares it without opening GitHub."
     ))
     addView(button("Report on GitHub") {
-        if (openLink(CrashReport.issueUrl(info))) { store.delete(crash.file); changed() }
+        if (openLink(CrashReport.issueUrl(info))) { store.delete(crash.id); changed() }
     }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     addView(row(
         button("Copy") { copyText("Crash report", CrashReport.text(info)) },
-        button("Dismiss") { store.delete(crash.file); changed() },
+        // By id: the debug sync may have renamed the file since the card was drawn.
+        button("Dismiss") { store.delete(crash.id); changed() },
     ))
 }
 
@@ -76,16 +91,21 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
         addView(ctx.note(
             "When ${ctx.getString(R.string.app_name)} stops unexpectedly, Settings offers to report it on GitHub " +
                 "the next time it opens. A report holds the build, the phone model and the lines of code that failed, " +
-                "never what you typed. Nothing is sent by itself."
+                "never what you typed. Nothing is sent by itself: only when you tap Report does GitHub receive it."
         ))
         addView(ctx.switch("Offer to report crashes", prefs.offer) { on ->
             prefs.offer = on
-            // Off: forget the kept crashes, except those a tester's debug log still has to take.
-            if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = DebugPrefs(ctx).enabled)
-            changed()
+            val debug = DebugPrefs(ctx).enabled
+            crashWork.execute {
+                // Exits from while offers were off are never offered later.
+                CrashCatcher.skipExitsUntilNow(ctx)
+                // Off: forget the kept crashes, except those a tester's debug log still has to take.
+                if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = debug)
+                ctx.runOnUiThread { if (!ctx.isDestroyed) changed() }
+            }
         })
     }
 }
 
-/** Reads the system's exit records, one look at a time, off the main thread. */
+/** Reads the system's exit records and the kept crashes, one job at a time, off the main thread. */
 private val crashWork = Executors.newSingleThreadExecutor { r -> Thread(r, "crash-exits").apply { isDaemon = true } }

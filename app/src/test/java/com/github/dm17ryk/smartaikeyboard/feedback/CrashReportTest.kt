@@ -177,6 +177,15 @@ class CrashReportTest {
     }
 
     @Test
+    fun `an exit from before the last update is not put on the new build`() {
+        val updatedAt = 10_000L
+        assertEquals("unknown (before the update to 2.0 (build 20))", CrashReport.versionAt(9_999, updatedAt, "2.0 (build 20)"))
+        assertEquals("2.0 (build 20)", CrashReport.versionAt(10_000, updatedAt, "2.0 (build 20)"))
+        assertEquals("2.0 (build 20)", CrashReport.versionAt(12_000, updatedAt, "2.0 (build 20)"))
+        assertEquals("2.0 (build 20)", CrashReport.versionAt(5, 0L, "2.0 (build 20)")) // update time unknown
+    }
+
+    @Test
     fun `processes are named by their suffix`() {
         assertEquals("app", CrashReport.processLabel("com.github.dm17ryk.smartaikeyboard"))
         assertEquals("llm", CrashReport.processLabel("com.github.dm17ryk.smartaikeyboard:llm"))

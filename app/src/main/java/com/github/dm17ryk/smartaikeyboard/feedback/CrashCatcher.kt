@@ -22,15 +22,15 @@ class CrashPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_OFFER, true)
         set(v) = prefs.edit().putBoolean(KEY_OFFER, v).apply()
 
-    /** Time of the newest process exit already looked at (ApplicationExitInfo); 0 before the first look. */
-    var exitsSeenAt: Long
-        get() = prefs.getLong(KEY_EXITS_SEEN, 0L)
-        set(v) = prefs.edit().putLong(KEY_EXITS_SEEN, v).apply()
+    /** How far the system's exit records (ApplicationExitInfo) have been handled; null before the first look. */
+    var exitsMark: ExitMark?
+        get() = ExitMark.parse(prefs.getString(KEY_EXITS_MARK, null))
+        set(v) = prefs.edit().putString(KEY_EXITS_MARK, v?.serialize()).apply()
 
     companion object {
         const val FILE = "crash"
         private const val KEY_OFFER = "offer"
-        private const val KEY_EXITS_SEEN = "exits_seen"
+        private const val KEY_EXITS_MARK = "exits_mark"
     }
 }
 
@@ -104,24 +104,60 @@ object CrashCatcher {
         }
     }
 
+    /**
+     * Exits from before now are never offered: used when crash offers are turned off or on, so
+     * exits that happened while they were off do not show up later.
+     */
+    @Synchronized
+    fun skipExitsUntilNow(context: Context) {
+        CrashPrefs(context).exitsMark = ExitMark(System.currentTimeMillis())
+    }
+
+    /**
+     * Exits are handled oldest first, and the mark moves past an exit only once its report is
+     * saved (or it needs none): a report that could not be written is tried again next time.
+     */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun collectExitsR(context: Context): Boolean {
         val prefs = CrashPrefs(context)
+        var mark = prefs.exitsMark ?: run {
+            prefs.exitsMark = ExitMark(System.currentTimeMillis())
+            return false
+        }
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
         val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, MAX_EXITS)
-        val seen = prefs.exitsSeenAt
-        val newest = exits.maxOfOrNull { it.timestamp } ?: 0L
-        prefs.exitsSeenAt = maxOf(seen, newest, if (seen == 0L) System.currentTimeMillis() else 0L)
-        if (seen == 0L || !shouldRecord(context)) return false
-        val fresh = exits.filter { it.timestamp > seen }.mapNotNull { toInfo(context, it) }
+            .filter { mark.isNew(it.timestamp, it.pid) }
+            .sortedWith(compareBy({ it.timestamp }, { it.pid }))
+        if (exits.isEmpty()) return false
+        val record = shouldRecord(context)
         val store = store(context)
-        fresh.sortedBy { it.time }.forEach { store.save(it) }
-        return fresh.isNotEmpty()
+        val updatedAt = lastUpdateTime(context)
+        var added = false
+        for (exit in exits) {
+            val info = if (record) toInfo(context, exit, updatedAt) else null
+            if (info != null) {
+                if (store.save(info) == null) break
+                added = true
+            }
+            mark = mark.after(exit.timestamp, exit.pid)
+            prefs.exitsMark = mark
+        }
+        return added
     }
 
-    /** Java crashes are already written by the handler; only native crashes and freezes are new here. */
+    /** When the installed build was installed or updated; 0 when unknown. */
+    private fun lastUpdateTime(context: Context): Long = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    } catch (e: Exception) {
+        0L
+    }
+
+    /**
+     * Java crashes are already written by the handler; only native crashes and freezes are new here.
+     * An exit from before the last update is not put on the installed build ([CrashReport.versionAt]).
+     */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun toInfo(context: Context, exit: ApplicationExitInfo): CrashInfo? {
+    private fun toInfo(context: Context, exit: ApplicationExitInfo, updatedAt: Long): CrashInfo? {
         val process = CrashReport.processLabel(exit.processName)
         val (kind, title, trace) = when (exit.reason) {
             ApplicationExitInfo.REASON_CRASH_NATIVE ->
@@ -132,7 +168,8 @@ object CrashCatcher {
             }
             else -> return null
         }
-        return CrashInfo(kind, exit.timestamp, version(context), device(), process, title, trace)
+        val version = CrashReport.versionAt(exit.timestamp, updatedAt, version(context))
+        return CrashInfo(kind, exit.timestamp, version, device(), process, title, trace)
     }
 
     /** The system's "not responding" dump, read up to [MAX_DUMP_BYTES]; empty when there is none. */
