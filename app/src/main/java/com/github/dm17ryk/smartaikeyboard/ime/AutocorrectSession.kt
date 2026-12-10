@@ -104,6 +104,9 @@ class AutocorrectSession(
 
     val currentWord: String get() = word.toString()
 
+    /** The word being typed continues letters already in the editor: [currentWord] is only part of it. */
+    val continuesText: Boolean get() = word.isNotEmpty() && attached
+
     /** A copy of where each letter of the current word was touched (the corrector's input with it). */
     fun currentTouches(): List<Touch?> = touches.toList()
 

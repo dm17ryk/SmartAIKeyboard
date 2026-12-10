@@ -108,7 +108,7 @@ All of build A, plus the following for the Debug mode upload (N7). Recording alo
 |---|---|
 | Messages > Other in-app messages | Field text when the keyboard closes can be chat content (N7). |
 | App activity > Other user-generated content | Field text and typed words (N7). |
-| App activity > App interactions | Keys, touch positions and durations, suggestion picks (N7). |
+| App activity > App interactions | Keys, touch positions and durations, suggestions shown and picked (N7). |
 | App activity > Other actions, or Installed apps `[lawyer: choose]` | The package name of the app being typed in (N7). |
 | App info and performance > Crash logs | Crash reports in Debug mode (`[crash-reports]` N7). |
 | App info and performance > Diagnostics | Slow-key and stall timings (N7). |
