@@ -20,6 +20,13 @@ object PressColors {
         0xFFFFEFC4.toInt(), // cream
     )
 
+    /** What TalkBack reads for each of [SWATCHES], in the same order. */
+    val SWATCH_NAMES: List<String> = listOf(
+        "Red", "Red orange", "Orange", "Amber", "Yellow", "Chartreuse", "Lime", "Green", "Emerald", "Spring green",
+        "Cyan", "Sky blue", "Azure", "Blue", "Indigo", "Violet", "Purple", "Magenta", "Fuchsia", "Rose",
+        "White", "Soft pink", "Hot pink", "Cream",
+    )
+
     /** A sky blue. */
     const val DEFAULT_SWATCH = 11
 

@@ -649,7 +649,8 @@ class KeycapDrawable(
         const val SHADOW_DP = 1.5f
         /** Share of the depth the top surface sinks when pressed. */
         const val PRESS_TRAVEL = 0.75f
-        const val PRESS_DARKEN = 0.12f
+        /** The legend colors count on it (see [KeyLights.litFace]). */
+        const val PRESS_DARKEN = KeyLights.PRESS_DARKEN
         const val PRESS_MS = 35L
         const val MORPH_MARGIN_DP = 3f
         const val LED_DP = 2f
@@ -684,8 +685,8 @@ class KeycapDrawable(
 
         /** Reflection profile: strong at the edge, gone well before the middle. */
         val WASH_RAMP: Bitmap by lazy { ramp { t -> (1f - t) * (1f - t) } }
-        /** Key light profile: 75% at the bottom edge, 25% at 45% of the way up, none at the top. */
-        val GLOW_RAMP: Bitmap by lazy { ramp { t -> if (t < 0.45f) 0.75f - 0.5f * t / 0.45f else 0.25f * (1f - (t - 0.45f) / 0.55f) } }
+        /** Key light profile ([KeyLights.glow]), which the legend colors count on. */
+        val GLOW_RAMP: Bitmap by lazy { ramp(KeyLights::glow) }
 
         /** A [RAMP_PX] x 1 alpha-only bitmap of [profile] (0..1 along it); drawn, it takes the paint's color. */
         fun ramp(profile: (Float) -> Float): Bitmap {

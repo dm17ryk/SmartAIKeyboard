@@ -33,7 +33,7 @@ fun lightsPage(host: SettingsHost): PageContent {
     }
 
     val strength = ctx.slider("Reflection strength", LightingStyle.PCT_RANGE, start.lighting.reflectionPct, "%") { v -> set { it.copy(reflectionPct = v) } }
-    val swatches = SwatchGridView(ctx, PressColors.SWATCHES) { i -> set { it.copy(pressSwatch = i, pressFrom = PressFrom.SWATCH) } }
+    val swatches = SwatchGridView(ctx, PressColors.SWATCHES, PressColors.SWATCH_NAMES) { i -> set { it.copy(pressSwatch = i, pressFrom = PressFrom.SWATCH) } }
     // The accent and the app color are alternatives to the swatches: turning one on turns the other off,
     // and turning it off goes back to the swatch.
     fun from(source: PressFrom, on: Boolean) = set {
