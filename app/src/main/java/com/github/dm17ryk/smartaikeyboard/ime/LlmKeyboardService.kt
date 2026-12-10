@@ -369,6 +369,7 @@ class LlmKeyboardService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         session.reset()
+        languageNoted = false
         selStart = attribute?.initialSelStart ?: -1
         selEnd = attribute?.initialSelEnd ?: -1
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
@@ -595,6 +596,7 @@ class LlmKeyboardService : InputMethodService() {
             null -> {
                 val out = ev.text ?: return
                 lastSpaceAt = 0L
+                if (mode == Mode.ALPHA && !languageNoted && isWordPart(out)) { languageNoted = true; rememberLanguage() }
                 sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out, ev.touch) else session.onSeparator(out) }
             }
         }
@@ -622,7 +624,10 @@ class LlmKeyboardService : InputMethodService() {
 
     private val appLanguages by lazy { AppLanguages.of(this) }
 
-    /** The user switched language: remember it for this app, except in private fields. */
+    /** A letter was typed in this field: its language is noted once, so an app typed in without a switch is remembered too. */
+    private var languageNoted = false
+
+    /** The language on screen is in use: remember it for this app, except in private fields. */
     private fun rememberLanguage() {
         val info = currentInputEditorInfo ?: return
         if (isPrivateField(info)) return
