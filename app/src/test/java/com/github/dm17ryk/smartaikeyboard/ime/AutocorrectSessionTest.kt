@@ -21,11 +21,18 @@ class AutocorrectSessionTest {
         }
         override fun commit(text: CharSequence) { clearComposing(); this.text.append(text) }
         override fun finishComposing() { composingStart = -1 }
-        override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+        /** How many times text was deleted before the cursor. */
+        var deletions = 0
+        override fun deleteBefore(count: Int) { deletions++; text.setLength(maxOf(0, text.length - count)) }
         override fun textBefore(count: Int): CharSequence = text.substring(maxOf(0, text.length - count))
         /** Text after the cursor (the cursor is always at the end of [text]). */
         var after = ""
         override fun textAfter(count: Int): CharSequence = after.take(count)
+        /** Like the app with a known cursor: the text becomes the composing region in place, then [text] replaces it. */
+        override fun composeBefore(count: Int, text: CharSequence) {
+            composingStart = maxOf(0, this.text.length - count)
+            setComposing(text)
+        }
 
         private fun clearComposing() {
             if (composingStart >= 0) text.setLength(composingStart)
@@ -189,14 +196,106 @@ class AutocorrectSessionTest {
     }
 
     @Test
-    fun `backspace right after a correction restores the typed word and learns it`() {
+    fun `backspace right after a correction restores the typed word and learns it once kept`() {
         type("привкт ")
         assertEquals("привет ", editor.toString())
         backspace()
         assertEquals("привкт", editor.toString())
-        assertTrue(ru.isKnown("привкт"))
+        assertFalse(ru.isKnown("привкт")) // not yet: the user may still edit it
         type(" привкт ")
         assertEquals("привкт привкт ", editor.toString())
+        assertTrue(ru.isKnown("привкт"))
+    }
+
+    @Test
+    fun `backspace into a corrected word picks the whole word up again`() {
+        type("клавиаткрв ")
+        assertEquals("клавиатура ", editor.toString()) // "клавиатуры" on the phone, with context
+        backspace() // undoes the correction
+        assertEquals("клавиаткрв", editor.toString())
+        backspace()
+        assertEquals("клавиаткр", editor.toString())
+        assertEquals("клавиаткр", session.currentWord)
+        type("а")
+        assertEquals("клавиаткра", session.currentWord)
+        assertEquals(List(10) { null }, session.currentTouches()) // letters already in the field
+        type(" ")
+        assertEquals("клавиатура ", editor.toString())
+    }
+
+    @Test
+    fun `a letter typed right after a word picks the whole word up`() {
+        editor.commit("спасиб")
+        type("о")
+        assertEquals("спасибо", session.currentWord)
+        assertEquals("спасибо", editor.toString())
+        assertEquals(0, editor.deletions) // marked as composing where it is, not deleted and typed again
+        backspace()
+        assertEquals("спасиб", editor.toString())
+        editor.text.setLength(0)
+        session.reset()
+        editor.commit("пожлуйст")
+        type("а ")
+        assertEquals("пожалуйста ", editor.toString())
+    }
+
+    @Test
+    fun `a word restored by undo stays on the next space and is learned then`() {
+        val undone = ArrayList<Pair<String, String?>>()
+        session.onUndone = { restored, learned -> undone += restored to learned }
+        type("клавиаткрв ")
+        backspace()
+        assertFalse(ru.isKnown("клавиаткрв"))
+        assertTrue(undone.isEmpty())
+        type(" ")
+        assertEquals("клавиаткрв ", editor.toString())
+        assertTrue(ru.isKnown("клавиаткрв"))
+        assertEquals(listOf("клавиаткрв" to "клавиаткрв"), undone)
+    }
+
+    @Test
+    fun `a word restored by undo and edited at once is corrected and its typo is not learned`() {
+        val undone = ArrayList<String>()
+        session.onUndone = { restored, _ -> undone += restored }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        type("клавиаткрв ")
+        backspace()
+        backspace()
+        type("а ")
+        assertEquals("клавиатура ", editor.toString())
+        assertFalse(ru.isKnown("клавиаткрв"))
+        assertTrue(undone.isEmpty()) // the correction was not rejected, only edited
+        assertEquals("клавиаткра", got.last().typed)
+        assertEquals(1, got.last().replaces) // takes the place of the undone correction in the journal
+    }
+
+    @Test
+    fun `a word with letters right after the cursor is not picked up`() {
+        editor.commit("при")
+        editor.after = "вет"
+        type("в")
+        assertEquals("в", session.currentWord)
+        backspace()
+        backspace()
+        assertEquals("пр", editor.toString())
+        assertEquals("", session.currentWord)
+    }
+
+    @Test
+    fun `a word cut off at the start of what the editor returns is not picked up`() {
+        editor.commit("а".repeat(60))
+        type("б")
+        assertEquals("б", session.currentWord)
+    }
+
+    @Test
+    fun `backspace in a word after an apostrophe deletes one letter as before`() {
+        val (editor, session) = typeEnglish("nine o'clock ")
+        session.onBackspace { editor.deleteBefore(1) }
+        session.onBackspace { editor.deleteBefore(1) }
+        assertEquals("nine o'cloc", editor.toString())
+        assertEquals("", session.currentWord)
     }
 
     @Test

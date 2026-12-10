@@ -83,6 +83,7 @@ class CorrectorRepository(
         corrector?.let { old ->
             // Words still on their way to it must not bring the removed ones back.
             old.onWordLearned = {}
+            old.onWordForgotten = {}
             old.personal = null
         }
         personalModels.clear()
@@ -127,6 +128,7 @@ class CorrectorRepository(
         if (saved.isFile) saved.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.forEach(built::addUserWord)
         // Set after loading: only new words are appended.
         built.onWordLearned = { word -> queueWrite { appendWord(lang, word) } }
+        built.onWordForgotten = { word -> queueWrite { removeWord(lang, word) } }
         built.personal = loadPersonal(lang)
         applySettings(built)
         Log.i(TAG, "corrector $lang: ${lexicon.size} words, context ${bigrams != null}, in ${System.currentTimeMillis() - started} ms")
@@ -178,6 +180,14 @@ class CorrectorRepository(
             userDictFile(lang).appendText(word + "\n", Charsets.UTF_8)
         } catch (e: java.io.IOException) {
             Log.w(TAG, "cannot save the word to the user dictionary", e)
+        }
+    }
+
+    private fun removeWord(lang: String, word: String) {
+        try {
+            UserWords.remove(context.filesDir, lang, word)
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "cannot remove the word from the user dictionary", e)
         }
     }
 

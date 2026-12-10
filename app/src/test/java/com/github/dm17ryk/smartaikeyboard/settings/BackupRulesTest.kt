@@ -6,6 +6,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.CrashStore
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.w3c.dom.Element
@@ -28,6 +29,8 @@ class BackupRulesTest {
         "sharedpref:${ModelStore.PREFS}.xml",
         // Which apps the user types in, with the language used in each (#147).
         "sharedpref:${AppLanguages.FILE}.xml",
+        // The user's own background photo (#163).
+        "file:${BackdropPhoto.DIR}",
         // Crash reports waiting to be offered (#171): stay on the phone until reported or dismissed.
         "file:${CrashStore.DIR}",
         // Copied texts (#22).

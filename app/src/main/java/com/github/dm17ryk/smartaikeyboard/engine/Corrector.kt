@@ -136,15 +136,33 @@ class Corrector(
     fun hyphenWord(parts: List<String>): String? =
         hyphens.ofParts(parts.map { it.lowercase() })?.let { matchCase(parts.joinToString(""), it) }
 
-    /** Remember a word the user insisted on (for example by undoing an auto-correction). */
-    fun addUserWord(word: String) {
+    /** Told about every word removed with [removeUserWord], to drop it from the saved dictionary. */
+    @Volatile var onWordForgotten: (String) -> Unit = {}
+
+    /**
+     * Remember a word the user insisted on (for example by undoing an auto-correction).
+     * Returns true when the word was not remembered before.
+     */
+    fun addUserWord(word: String): Boolean {
         val w = word.lowercase()
-        if (w.isBlank()) return
+        if (w.isBlank()) return false
         val added = if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
         if (added) {
             changes.incrementAndGet()
             onWordLearned(w)
         }
+        return added
+    }
+
+    /** Forget a word added with [addUserWord] that turned out to be a typo. Returns true when it was there. */
+    fun removeUserWord(word: String): Boolean {
+        val w = word.lowercase()
+        val removed = userWords.remove(w) or keptWords.remove(w)
+        if (removed) {
+            changes.incrementAndGet()
+            onWordForgotten(w)
+        }
+        return removed
     }
 
     /** Everything a result of [correct] depends on; equal requests have equal results. */

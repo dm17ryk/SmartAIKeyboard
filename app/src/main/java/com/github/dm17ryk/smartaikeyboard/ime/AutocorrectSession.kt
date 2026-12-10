@@ -16,6 +16,14 @@ interface TextTarget {
     fun textBefore(count: Int): CharSequence?
     /** Up to [count] characters after the cursor; null when the editor cannot tell. */
     fun textAfter(count: Int): CharSequence? = null
+    /**
+     * Replace the [count] characters before the cursor with [text] shown as the word being typed:
+     * a word already in the field becomes composing text again. Nothing is composing when called.
+     */
+    fun composeBefore(count: Int, text: CharSequence) {
+        deleteBefore(count)
+        setComposing(text)
+    }
 }
 
 /**
@@ -25,7 +33,10 @@ interface TextTarget {
  * - Space and punctuation finish the word; the space may auto-correct it.
  * - An accidental space inside a word ("пр ивет") is undone when the next word finishes, and a
  *   space or a dash typed for a hyphen ("кто то", "кто–то") becomes the dictionary's hyphen.
- * - Backspace right after an auto-correction restores what was typed and remembers that word.
+ * - Backspace right after an auto-correction restores what was typed; the word is remembered once
+ *   the user keeps it.
+ * - A letter or Backspace right at the end of a word already in the field picks the whole word up
+ *   again, so it is suggested for and corrected like a typed word.
  * - The word before the current one (read from the editor) is passed to the corrector as context.
  */
 class AutocorrectSession(
@@ -50,10 +61,22 @@ class AutocorrectSession(
     /** Every word the keyboard put into the editor, for learning from what the user keeps or fixes. */
     var onCommitted: (CommittedWord) -> Unit = {}
 
-    /** The last auto-correction was undone: [restored] is what the user had typed. */
-    var onUndone: (restored: String) -> Unit = {}
+    /**
+     * The last auto-correction was undone and the user kept what it restored: [restored] is what
+     * they had typed, [learned] the word this added to the user's words (null if none).
+     */
+    var onUndone: (restored: String, learned: String?) -> Unit = { _, _ -> }
 
     private data class Undo(val committed: String, val original: String, val learnWord: String?)
+
+    /** Text an undo put back right before the cursor, waiting to be kept (learned) or edited (not). */
+    private data class Restored(val text: String, val learnWord: String?)
+    private var restored: Restored? = null
+    /**
+     * The word being typed was picked up from text an undo had just restored: once committed, it
+     * takes the undone correction's place in the journal.
+     */
+    private var replacesUndone = false
 
     /** A finished word followed by exactly one space: what was typed and what ended up in the editor. */
     private data class Previous(val typed: String, val committed: String)
@@ -91,10 +114,12 @@ class AutocorrectSession(
      * True while the keyboard relies on the cursor staying where it left it: a backspace may still
      * undo the last correction, or the next word may still be merged with the previous ones.
      */
-    val hasPendingEdit: Boolean get() = undo != null || previousWords.isNotEmpty() || spaceDue || head != null
+    val hasPendingEdit: Boolean get() =
+        undo != null || previousWords.isNotEmpty() || spaceDue || head != null || restored != null
 
     /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
     fun onCursorMoved() {
+        keepRestored()
         spaceDue = false
         undo = null
         head = null
@@ -120,20 +145,70 @@ class AutocorrectSession(
             trace("space_after_punct", emptyList())
         }
         spaceDue = false
+        val picked = if (word.isEmpty()) pickUpWord() else 0
+        restored = null // a letter typed onto restored text edits it: nothing is learned from the undo
         if (word.isEmpty()) attached = target.textBefore(1)?.lastOrNull()?.let { isWordChar(it) || it in APOSTROPHES } == true
         word.append(text)
         repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
-        target.setComposing(word)
+        if (picked > 0) target.composeBefore(picked, word) else target.setComposing(word)
         onWordChanged(currentWord)
     }
 
+    /**
+     * The letters of the word right before the cursor, when that whole word can be typed on: nothing
+     * but whitespace or punctuation after the cursor, the word not cut off at the start of what the
+     * editor returned, and no apostrophe or digit glued before it ("o'clock" is left to [head]).
+     */
+    private fun wordAtCursor(): String? {
+        if (!correctionEnabled) return null
+        val after = target.textAfter(1) ?: return null // cannot tell: maybe the middle of a word
+        if (after.isNotEmpty() && !endsWord(after[0])) return null
+        val before = target.textBefore(MAX_PICKED_UP + 1)?.toString() ?: return null
+        val letters = before.takeLastWhile(::isWordChar)
+        if (letters.isEmpty() || letters.length > MAX_PICKED_UP) return null
+        val glued = before.getOrNull(before.length - letters.length - 1)
+        if (glued != null && (glued in APOSTROPHES || glued.isDigit())) return null
+        return letters
+    }
+
+    /**
+     * Starts the word being typed with the word right before the cursor ([wordAtCursor]); its letters
+     * have no touches. Returns how many characters of the editor it took, 0 when there is none.
+     * The caller turns them into composing text.
+     */
+    private fun pickUpWord(): Int {
+        replacesUndone = false
+        val existing = wordAtCursor() ?: return 0
+        word.append(existing)
+        repeat(existing.length) { touches.add(null) }
+        attached = false
+        replacesUndone = restored != null
+        restored = null
+        trace("pick_up", listOf("word" to existing, "undone" to replacesUndone))
+        return existing.length
+    }
+
+    /** How many journal entries the word being committed replaces (see [replacesUndone]); clears it. */
+    private fun takeReplaces(): Int = (if (replacesUndone) 1 else 0).also { replacesUndone = false }
+
+    /** The text an undo restored is kept: learn the word now (see [onUndone]). */
+    private fun keepRestored() {
+        val r = restored ?: return
+        restored = null
+        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it) == true }
+        trace("undo_kept", listOf("restored" to r.text, "learned" to learned))
+        onUndone(r.text, learned)
+    }
+
     fun onSpace() {
+        keepRestored()
         spaceDue = false
         finishWord(" ")
     }
 
     /** Punctuation, digits, symbols: finish the word, then insert [text]. */
     fun onSeparator(text: String) {
+        keepRestored()
         // "ли ." -> "ли.": the space before closing punctuation goes, whoever typed it. A colon or
         // semicolon only takes the space the keyboard added after a word: " :)" stays a smiley.
         // Never in the middle of text: "hello |world" must keep the space between the words.
@@ -170,6 +245,7 @@ class AutocorrectSession(
     }
 
     fun onEnter(sendEnter: () -> Unit) {
+        keepRestored()
         spaceDue = false
         finishWord("")
         previousWords = emptyList()
@@ -194,16 +270,33 @@ class AutocorrectSession(
         if (u != null && target.textBefore(u.committed.length)?.toString() == u.committed) {
             target.deleteBefore(u.committed.length)
             target.commit(u.original)
-            trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learned" to u.learnWord))
-            if (learningEnabled) u.learnWord?.let { corrector()?.addUserWord(it) }
-            onUndone(u.original)
+            trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learnsIfKept" to u.learnWord))
+            // Learned only once kept: an edit right away means the typo was not meant.
+            restored = Restored(u.original, u.learnWord)
             return
         }
+        if (backspaceIntoWord()) return
+        restored = null // deleting restored text edits it
         deleteOne()
+    }
+
+    /**
+     * Backspace at the end of a word already in the field: the word, less its last letter, becomes
+     * the word being typed again. False when there is no such word ([wordAtCursor]).
+     */
+    private fun backspaceIntoWord(): Boolean {
+        val picked = pickUpWord()
+        if (picked == 0) return false
+        word.setLength(word.length - 1)
+        touches.removeAt(touches.lastIndex)
+        target.composeBefore(picked, word)
+        onWordChanged(currentWord)
+        return true
     }
 
     /** The user tapped a suggestion: it replaces the word being typed. */
     fun pick(suggestion: String) {
+        keepRestored()
         val typed = currentWord
         val touched = touches.toList()
         word.setLength(0)
@@ -214,7 +307,7 @@ class AutocorrectSession(
         head = null
         onWordChanged("")
         if (correctionEnabled && typed.isNotEmpty()) {
-            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true))
+            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true, replaces = takeReplaces()))
         }
     }
 
@@ -224,6 +317,7 @@ class AutocorrectSession(
      * spelling fix, so nothing is learned from it.
      */
     fun replaceWord(text: String) {
+        keepRestored()
         spaceDue = false
         word.setLength(0)
         touches.clear()
@@ -239,14 +333,16 @@ class AutocorrectSession(
      * stays in the editor as typed, so it is reported as committed (for learning) like any other.
      */
     fun reset() {
+        keepRestored()
         spaceDue = false
         if (word.isNotEmpty()) {
             target.finishComposing()
             val typed = currentWord
             if (correctionEnabled && !attached && typed.none(::isMark)) {
-                onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList()))
+                onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList(), replaces = takeReplaces()))
             }
         }
+        replacesUndone = false
         word.setLength(0)
         touches.clear()
         previousWords = emptyList()
@@ -277,6 +373,7 @@ class AutocorrectSession(
         val correctable = correctionEnabled && !attached && typed.none(::isMark)
         val context = if (correctable) contextWord() else null
         val touched = touches.toList()
+        val replaces = takeReplaces()
         word.setLength(0)
         touches.clear()
         onWordChanged("")
@@ -306,7 +403,7 @@ class AutocorrectSession(
             "ms" to correctMs,
         ))
         target.commit(out + trailing)
-        if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched))
+        if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched, replaces = replaces))
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
         previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
     }
@@ -397,6 +494,8 @@ class AutocorrectSession(
 
     companion object {
         private const val CONTEXT_CHARS = 48
+        /** The longest word a letter or Backspace picks up again; a longer run may be cut off. */
+        private const val MAX_PICKED_UP = 48
         /** Dashes typed where a word's hyphen belongs: figure, en and em dash, horizontal bar, minus. */
         private const val WRONG_DASHES = "‒–—―−"
         private const val NANOS_PER_MS = 1_000_000L
@@ -414,6 +513,9 @@ class AutocorrectSession(
 
         /** A character that belongs to a word: a letter or a mark inside a word ([isMark]). */
         internal fun isWordChar(c: Char): Boolean = c.isLetter() || isMark(c)
+
+        /** A character that can follow a word's end: whitespace or punctuation, not a letter, digit or apostrophe. */
+        private fun endsWord(c: Char): Boolean = !(c.isLetterOrDigit() || isMark(c) || c in APOSTROPHES)
         /** Punctuation that sticks to the word before it. */
         private val CLOSING_PUNCT = setOf(".", ",", "!", "?", ";", ":", "…")
         /** Punctuation followed by a space when a letter comes next ("a,b" -> "a, b"); not "." ("site.com"). */
