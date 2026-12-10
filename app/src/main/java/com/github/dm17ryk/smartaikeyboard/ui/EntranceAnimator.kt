@@ -145,14 +145,15 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         }
     }
 
-    /** The key views in [container], row by row: the views inside each row's [GapFrame]s. */
+    /**
+     * The key views in [container], row by row: the views inside each row's [GapFrame]s. Anything else
+     * (a panel shown in place of the keys) is not a key, so its views are never hidden (#200).
+     */
     private fun keyRows(container: LinearLayout): List<List<View>> =
         (0 until container.childCount).mapNotNull { r ->
             val row = container.getChildAt(r) as? ViewGroup ?: return@mapNotNull null
-            (0 until row.childCount).map { i ->
-                val cell = row.getChildAt(i)
-                (cell as? GapFrame)?.getChildAt(0) ?: cell
-            }.takeIf { it.isNotEmpty() }
+            (0 until row.childCount).mapNotNull { i -> (row.getChildAt(i) as? GapFrame)?.getChildAt(0) }
+                .takeIf { it.isNotEmpty() }
         }
 
     companion object {

@@ -215,7 +215,9 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
-        dyn.playEntrance() // the keycaps snap on each time the keyboard opens (#49)
+        // The keycaps snap on each time the keyboard opens (#49). Android calls this on every show, also
+        // with a panel open (a tap in the field), and the entrance must never hide a panel's views (#200).
+        if (KeysArea.canPlayEntrance(ensureKeysArea())) dyn.playEntrance()
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
     }
@@ -290,11 +292,46 @@ class LlmKeyboardService : InputMethodService() {
         // The pressed-key color may follow the app being typed in (#48); its icon is read only then.
         dyn.appColor = if (saved.lighting.usesAppColor) appIconColors.of(info?.packageName) else null
         lastSpaceAt = 0L
+        ensureKeysArea()
         updateAutoCaps()
         refreshClipChip()
     }
 
     private val appIconColors by lazy { AppIconColors(this) }
+
+    /**
+     * Makes sure the area under the toolbar shows the keys, or the panel that is open (#200). Anything
+     * else (nothing, or a panel left behind) gets the keys back, and debug mode notes it. Returns what
+     * the area shows now.
+     */
+    private fun ensureKeysArea(): KeysArea.Shows {
+        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return KeysArea.Shows.KEYS
+        val open = openPanelView()
+        val panelOpen = emojiOpen || styleOpen || translateOpen || toolsOpen || clipOpen || editOpen
+        val panels = listOfNotNull(emojiPanel, stylePanel?.view, translatePanel?.view, toolsPanel, clipPanel, editPanel)
+        val children = (0 until container.childCount).map { container.getChildAt(it) }
+        val shows = KeysArea.shows(
+            children.size,
+            openPanelShown = open != null && open in children,
+            panelShown = children.any { it in panels },
+        )
+        if (!KeysArea.needsKeys(panelOpen, shows)) return shows
+        DebugLog.event("keys_back", "shown" to shows.name, "panelOpen" to panelOpen, "typing" to translateTyping)
+        rerender()
+        showSuggestions(session.currentWord)
+        return KeysArea.Shows.KEYS
+    }
+
+    /** The view of the panel shown in place of the keys, or null while the keys are shown (also for Type). */
+    private fun openPanelView(): View? = when {
+        emojiOpen -> emojiPanel
+        styleOpen -> stylePanel?.view
+        translateOpen -> translatePanel?.view
+        toolsOpen -> toolsPanel
+        clipOpen -> clipPanel
+        editOpen -> editPanel
+        else -> null
+    }
 
     // ------------------------------------------------------------------ clipboard chip
 
