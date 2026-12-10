@@ -78,7 +78,7 @@ data class KeyboardStyle(
     val widthPct: Int = 100,
     /** The keycaps snap onto bare switches when the keyboard opens (#49). */
     val entrance: Boolean = true,
-    /** How the keys are lit besides the effects: the legend backlight and more (#161). */
+    /** Legend backlight, reflections and the pressed-key color (#48, #161). */
     val lighting: LightingStyle = LightingStyle(),
 ) {
     /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */

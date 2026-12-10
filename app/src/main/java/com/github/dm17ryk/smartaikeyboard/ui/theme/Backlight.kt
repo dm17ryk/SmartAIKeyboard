@@ -33,9 +33,14 @@ object Backlight {
      * A function key's legend: the backlit [legend] blended into the key by [strengthPct]
      * (100 keeps it whole). The strength is applied last, so a bright backlight cannot undo it.
      */
-    fun functionLegend(top: Int, legend: Int, strengthPct: Int, backlightPct: Int): Int {
-        val s = strengthPct.coerceIn(0, 100) / 100f
-        return ThemeColors.mix(top, legend(top, legend, backlightPct), MIN_STRENGTH + (1 - MIN_STRENGTH) * s)
+    fun functionLegend(top: Int, legend: Int, strengthPct: Int, backlightPct: Int): Int =
+        weaken(top, legend(top, legend, backlightPct), strengthPct)
+
+    /** [legend] blended into [face] by a function key's [strengthPct]; 100 (letters) keeps it whole. */
+    fun weaken(face: Int, legend: Int, strengthPct: Int): Int {
+        if (strengthPct >= 100) return legend
+        val s = strengthPct.coerceAtLeast(0) / 100f
+        return ThemeColors.mix(face, legend, MIN_STRENGTH + (1 - MIN_STRENGTH) * s)
     }
 
     /**

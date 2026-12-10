@@ -27,13 +27,21 @@ enum class Style(val label: String, private val task: String, val fixes: Boolean
     GEN_Z("Gen Z", "in the slang young people write today (Gen Z), with current words of that language, not English slang translated word by word"),
     PLAIN("Plain language", "in plain, neutral words, replacing any slang");
 
-    /** "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. */
-    fun task(targetLanguage: String?): String = when {
-        targetLanguage != null && fixes ->
-            "Translate this text into $targetLanguage. Keep the meaning and the tone, and write it correctly."
-        targetLanguage != null -> "Translate this text into $targetLanguage, writing it $task. Keep the meaning."
-        fixes -> task
-        else -> "Rewrite this text $task. Keep the meaning and the language of the text."
+    /**
+     * "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. A
+     * translation names the text's language when it is known ([sourceLanguage]: "from French into
+     * German"), so a word that is spelled the same in two languages is read in the right one; without
+     * it, the model finds the language itself.
+     */
+    fun task(targetLanguage: String?, sourceLanguage: String? = null): String {
+        val into = if (sourceLanguage != null) "from $sourceLanguage into $targetLanguage" else "into $targetLanguage"
+        return when {
+            targetLanguage != null && fixes ->
+                "Translate this text $into. Keep the meaning and the tone, and write it correctly."
+            targetLanguage != null -> "Translate this text $into, writing it $task. Keep the meaning."
+            fixes -> task
+            else -> "Rewrite this text $task. Keep the meaning and the language of the text."
+        }
     }
 
     /** The panel's main button: Translate, Fix or Rewrite. */
@@ -75,8 +83,10 @@ object StylePrompt {
             "Text: יאללה בוא נזוז, מאחרים\n" +
             "Answer: בוא נצא לדרך, אנחנו מאחרים."
 
-    fun user(style: Style, targetLanguage: String?, text: String) = "Task: ${style.task(targetLanguage)}\nText: ${text.trim()}"
+    fun user(style: Style, targetLanguage: String?, text: String, sourceLanguage: String? = null) =
+        "Task: ${style.task(targetLanguage, sourceLanguage)}\nText: ${text.trim()}"
 
-    fun prompt(format: ChatFormat, style: Style, targetLanguage: String?, text: String) =
-        format.prompt(SYSTEM, user(style, targetLanguage, text))
+    /** [sourceLanguage]: the text's language for a translation, when known (see [Style.task]). */
+    fun prompt(format: ChatFormat, style: Style, targetLanguage: String?, text: String, sourceLanguage: String? = null) =
+        format.prompt(SYSTEM, user(style, targetLanguage, text, sourceLanguage))
 }
