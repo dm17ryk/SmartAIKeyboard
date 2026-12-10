@@ -10,7 +10,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
  * Help & feedback (#172): straight to the project on GitHub. Report a bug, request a feature, post
  * an idea or a question, read the wiki, and the crash reports (#171). Nothing is sent from the
  * phone and no token is needed: GitHub's own forms post from the user's own account. Only the
- * build and the phone model are filled in, never typed text, settings or the clipboard.
+ * build, phone model and Android version are filled in, never typed text, settings or the clipboard.
  */
 fun helpPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -19,7 +19,7 @@ fun helpPage(host: SettingsHost): PageContent {
         addView(ctx.section("Feedback"))
         addView(ctx.note(
             "These open GitHub, where the project's issues and discussions are. You post from your own GitHub " +
-                "account. A bug report comes with the build and the phone model filled in, nothing else."
+                "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
         ))
         addView(ctx.navRow("🐞", "Report a bug", "Something works wrong: the bug form, with the build and phone filled in") {
             ctx.openLink(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device()))
