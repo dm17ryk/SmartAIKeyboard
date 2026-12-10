@@ -117,19 +117,20 @@ class LlmService : Service() {
             val limits = ThermalPolicy.prepare(thermal::status, data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)) { threads ->
                 ensureModel(to, id, path, device, threads)
             } ?: return
-            if (!limits.allowed) return error(to, id, ThermalPolicy.HOT_MESSAGE)
-            // Stop pressed while the model was loading.
-            if (id in cancelled) return done(to, id, NOTHING_DONE)
+            if (!limits.allowed) return hot(to, id)
             // From here cancel() and onThermal() stop this request, so a change to severe after the check
-            // below is not lost. This is the only place a request starts running.
-            synchronized(lock) { running.start(id) }
-            if (ThermalPolicy.tooHot(thermal.status())) return error(to, id, ThermalPolicy.HOT_MESSAGE)
+            // below is not lost. This is the only place a request starts running, and it starts only if Stop
+            // was not pressed (while loading, or just now): one step under the lock cancel() takes, so a
+            // cancel lands either before (nothing starts) or after (cancel() stops the engine).
+            val started = synchronized(lock) { running.startUnlessCancelled(id) { it in cancelled } }
+            if (!started) return done(to, id, NOTHING_DONE)
+            if (ThermalPolicy.tooHot(thermal.status())) return hot(to, id)
             val stats = run(to, id, data, limits.maxTokens)
             // The engine returned: under the lock onThermal() takes, so a heat stop after this point
             // cannot turn a finished answer into a hot one.
             val hot = synchronized(lock) { running.finish() }
             when {
-                hot -> error(to, id, ThermalPolicy.HOT_MESSAGE)
+                hot -> hot(to, id)
                 stats == null -> error(to, id, NativeLlm.nativeLastError())
                 else -> done(to, id, stats)
             }
@@ -200,6 +201,11 @@ class LlmService : Service() {
         loadedDevice = ""
         NativeLlm.nativeRelease(h)
         Log.i(TAG, "Released the model")
+    }
+
+    /** The phone is too hot: an ERROR flagged hot, with no text (the client says it; see LlmProtocol.KEY_HOT). */
+    private fun hot(to: Messenger, id: Int) {
+        send(to, LlmProtocol.ERROR, id, Bundle().apply { putBoolean(LlmProtocol.KEY_HOT, true) })
     }
 
     private fun error(to: Messenger, id: Int, text: String) {

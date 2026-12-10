@@ -23,6 +23,18 @@ class RunningRequest {
         runningId = requestId
     }
 
+    /**
+     * Starts [requestId] unless [cancelled] says the client has already cancelled it; true when it started.
+     * LlmService calls it under the lock its cancel() takes after recording the cancel, so a cancel lands
+     * either before this (the request never starts) or after it (the request is running, and cancel()
+     * stops the engine): no cancel falls between the check and the start.
+     */
+    fun startUnlessCancelled(requestId: Int, cancelled: (Int) -> Boolean): Boolean {
+        if (cancelled(requestId)) return false
+        start(requestId)
+        return true
+    }
+
     /** True while [requestId] runs, so a cancel for it must stop the engine. */
     fun isRunning(requestId: Int) = requestId != NO_REQUEST && runningId == requestId
 

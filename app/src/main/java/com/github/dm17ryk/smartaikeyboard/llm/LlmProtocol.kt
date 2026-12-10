@@ -27,4 +27,9 @@ internal object LlmProtocol {
     const val KEY_TEXT = "text"
     const val KEY_STATS = "stats"
     const val KEY_MILLIS = "millis"
+    /**
+     * True in an ERROR when the phone was too hot (#148): the run did not start, or the heat stopped it.
+     * Such an ERROR has no text: the client says it in its own words (LlmClient.Listener.onHot).
+     */
+    const val KEY_HOT = "hot"
 }
