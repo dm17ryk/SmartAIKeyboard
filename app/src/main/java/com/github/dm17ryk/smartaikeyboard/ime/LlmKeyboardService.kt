@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
+import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
@@ -73,6 +74,13 @@ class LlmKeyboardService : InputMethodService() {
     /** Translate & style (#133); made the first time it opens. */
     private var stylePanel: StylePanelController? = null
     private var styleOpen = false
+    /** Every tool as a tile (#24); made the first time it opens. */
+    private var toolsPanel: ToolsPanelView? = null
+    private var toolsOpen = false
+    private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
+    private var pinnedTools = Tools.DEFAULT_PINNED
+    /** False in password and private fields: their text never goes to the model. */
+    private var aiAllowed = true
     /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
     private var selStart = -1
     private var selEnd = -1
@@ -174,6 +182,7 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
+        closeTools()
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -186,9 +195,11 @@ class LlmKeyboardService : InputMethodService() {
         // Text from password and private fields never goes to the model, so the panel closes when the
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
-        if (!restarting) closeEmoji()
+        aiAllowed = !noAi
+        if (!restarting) { closeEmoji(); closeTools() }
         if (!restarting || noAi) closeStyle()
         toolbar?.setAiVisible(!noAi)
+        if (toolsOpen) refreshToolsPanel()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
@@ -349,6 +360,7 @@ class LlmKeyboardService : InputMethodService() {
         toolbar?.applyTheme(style.theme)
         emojiPanel?.applyTheme(style.theme)
         stylePanel?.applyTheme(style.theme)
+        toolsPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -464,10 +476,12 @@ class LlmKeyboardService : InputMethodService() {
             s.onPick = { item -> onSuggestionPicked(item) }
             stripFrame.addView(s, FrameLayout.LayoutParams(fill))
         }
+        pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
         toolbar = ToolbarView(this).also { t ->
-            t.onEmoji = { if (emojiOpen) closeEmoji() else openEmoji() }
-            t.onAi = { if (styleOpen) closeStyle() else openStyle() }
-            t.onSettings = { openSettings() }
+            t.onTools = { if (toolsOpen) closeTools() else openTools() }
+            t.onTool = { tool -> useTool(tool) }
+            t.setPinned(pinnedTools)
+            t.setAiVisible(aiAllowed)
             t.onHide = { requestHideSelf(0) }
             t.onPasteClip = { pasteClip() }
             t.feedback = { v -> tapFeedback(v) }
@@ -479,6 +493,8 @@ class LlmKeyboardService : InputMethodService() {
         emojiOpen = false
         stylePanel?.close()
         styleOpen = false
+        toolsPanel = null
+        toolsOpen = false
         applyStyle(StylePrefs.load(this))
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
@@ -661,7 +677,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
         // The toolbar takes the strip's place whenever there is no word to suggest for.
-        setToolbarShown(emojiOpen || styleOpen || !session.correctionEnabled || word.isEmpty())
+        setToolbarShown(emojiOpen || styleOpen || toolsOpen || !session.correctionEnabled || word.isEmpty())
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         when {
             !session.correctionEnabled -> s.show(emptyList())
@@ -733,7 +749,7 @@ class LlmKeyboardService : InputMethodService() {
         showInPlaceOfKeys(panel)
         panel.open()
         emojiOpen = true
-        toolbar?.setEmojiActive(true)
+        markActive()
         showSuggestions(session.currentWord)
     }
 
@@ -752,12 +768,86 @@ class LlmKeyboardService : InputMethodService() {
         if (emojiOpen) {
             emojiOpen = false
             emojiPanel?.dismiss()
-            toolbar?.setEmojiActive(false)
         }
         if (styleOpen) {
             styleOpen = false
             stylePanel?.close()
-            toolbar?.setAiActive(false)
+        }
+        toolsOpen = false
+        markActive()
+    }
+
+    /** Highlights the toolbar button of the open panel. */
+    private fun markActive() {
+        val tool = when {
+            emojiOpen -> Tool.EMOJI
+            styleOpen -> Tool.STYLE
+            else -> null
+        }
+        toolbar?.setActive(tool, toolsOpen)
+    }
+
+    // ------------------------------------------------------------------ tools panel (#24, #80)
+
+    /** Shows every tool as a tile in place of the keys. */
+    private fun openTools() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = toolsPanel ?: ToolsPanelView(this).also { p ->
+            p.onTool = { tool -> useTool(tool) }
+            p.onPin = { tool -> pinTool(tool) }
+            p.onAbc = { closeTools() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            toolsPanel = p
+        }
+        panel.showNote(ToolsPanelView.HOW_TO)
+        showInPlaceOfKeys(panel)
+        toolsOpen = true
+        refreshToolsPanel()
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun closeTools() {
+        if (!toolsOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    /** The tiles: every tool this field allows, with the pinned ones marked. */
+    private fun refreshToolsPanel() {
+        val tools = Tool.entries.filter { it != Tool.STYLE || aiAllowed }
+        toolsPanel?.setTools(tools, pinnedTools)
+    }
+
+    private fun pinTool(tool: Tool) {
+        val next = Tools.toggle(pinnedTools, tool)
+        toolsPanel?.showNote(
+            when {
+                next == pinnedTools -> "The bar is full: take a tool off first (touch and hold it)."
+                tool in next -> "${tool.label} is on the bar."
+                else -> "${tool.label} is off the bar."
+            }
+        )
+        if (next == pinnedTools) return
+        pinnedTools = next
+        toolPrefs.edit().putString(KEY_PINNED, Tools.format(next)).apply()
+        toolbar?.setPinned(next)
+        refreshToolsPanel()
+    }
+
+    /** A tool from the bar or the tools panel. A second tap on an open panel's button closes it. */
+    private fun useTool(tool: Tool) {
+        when (tool) {
+            Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
+            Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
+            Tool.SETTINGS -> openSettings()
+            Tool.LANGUAGE -> {
+                // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
+                switchLang(1)
+                showSuggestions(session.currentWord)
+            }
         }
     }
 
@@ -774,7 +864,7 @@ class LlmKeyboardService : InputMethodService() {
         }
         showInPlaceOfKeys(panel.view)
         styleOpen = true
-        toolbar?.setAiActive(true)
+        markActive()
         panel.open(languages.map { it.label })
         showSuggestions(session.currentWord)
     }
@@ -867,6 +957,9 @@ class LlmKeyboardService : InputMethodService() {
         private const val SLOW_KEY_MS = 50L
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
+        /** The tools pinned to the toolbar (#24); see [Tools.parse]. */
+        private const val TOOL_PREFS = "toolbar"
+        private const val KEY_PINNED = "pinned"
         /** How much of the field's text the debug log records. */
         private const val FIELD_TEXT_CHARS = 4000
         /** The field is read this long after its last change. */
