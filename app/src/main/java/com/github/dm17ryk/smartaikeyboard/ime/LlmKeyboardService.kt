@@ -287,8 +287,16 @@ class LlmKeyboardService : InputMethodService() {
         // and private fields the chip is masked too, since copies from older apps carry no such mark.
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
             currentInputEditorInfo?.let { isPrivateField(it) } == true
-        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one.
-        if (text != null) recordClip(text, copiedAt, sensitive)
+        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one. Before
+        // Android 8 the time above is made up per run, so the copy is told apart by its content.
+        if (text != null) {
+            val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+                ClipHistory.eventKey(copiedAt, text.length)
+            } else {
+                ClipHistory.contentKey(text)
+            }
+            recordClip(text, copiedAt, key, copied, sensitive)
+        }
         val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         toolbar?.showClip(label)
@@ -1038,14 +1046,14 @@ class LlmKeyboardService : InputMethodService() {
      * [sensitive] or too long copy is only marked as seen, so it is not kept later in another field.
      * Expired copies leave the phone here too, whether or not the panel is ever opened.
      */
-    private fun recordClip(text: CharSequence, copiedAt: Long, sensitive: Boolean) {
+    private fun recordClip(text: CharSequence, copiedAt: Long, key: String, copied: Boolean, sensitive: Boolean) {
         if (!typingPrefs.clipboardHistory) return
         ClipStore.prune(this, System.currentTimeMillis(), typingPrefs.clipboardKeep.ms)
         if (sensitive || text.length > ClipHistory.MAX_CHARS) {
-            ClipStore.skip(this, copiedAt, text.length)
+            ClipStore.skip(this, key)
             return
         }
-        if (ClipStore.record(this, text.toString(), copiedAt) && clipOpen) refreshClipPanel()
+        if (ClipStore.record(this, text.toString(), copiedAt, key, copied) && clipOpen) refreshClipPanel()
     }
 
     /** Takes a card off the open panel when its time is up. */

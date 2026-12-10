@@ -30,11 +30,17 @@ object ClipHistory {
         if (text.isBlank() || text.length > MAX_CHARS) return items
         val old = items.firstOrNull { it.text == text }
         val rest = items.filter { it.text != text }
-        val added = listOf(ClipItem(text, at, old?.pinned == true)) + rest
-        val unpinned = added.filter { !it.pinned }.sortedByDescending { it.at }
-        if (unpinned.size <= MAX_UNPINNED) return added
-        val dropped = unpinned.drop(MAX_UNPINNED).toSet()
-        return added.filter { it !in dropped }
+        return cap(listOf(ClipItem(text, at, old?.pinned == true)) + rest)
+    }
+
+    /** Keeps the newest [MAX_UNPINNED] unpinned items; [keep] is never dropped (a card just unpinned). */
+    private fun cap(items: List<ClipItem>, keep: String? = null): List<ClipItem> {
+        val unpinned = items.filter { !it.pinned }
+        if (unpinned.size <= MAX_UNPINNED) return items
+        val kept = unpinned.count { it.text == keep }
+        val dropped = unpinned.filter { it.text != keep }.sortedByDescending { it.at }
+            .drop(MAX_UNPINNED - kept).toSet()
+        return items.filter { it !in dropped }
     }
 
     /**
@@ -44,8 +50,17 @@ object ClipHistory {
      */
     fun eventKey(at: Long, length: Int): String = "$at:$length"
 
+    /**
+     * Tells copies apart on phones whose clips carry no time (before Android 8): the length and a
+     * 16-bit fingerprint of the text. It stays the same when the keyboard restarts, unlike a time the
+     * keyboard makes up. It is this short on purpose: it is saved for private copies too, and 16 bits
+     * cannot give a password back. Two different copies of the same length share it once in 65536.
+     */
+    fun contentKey(text: CharSequence): String = "c${text.length}:${text.toString().hashCode() and 0xFFFF}"
+
+    /** Pins or unpins; an unpinned card counts toward [MAX_UNPINNED] again, and the oldest other one goes. */
     fun togglePin(items: List<ClipItem>, text: String): List<ClipItem> =
-        items.map { if (it.text == text) it.copy(pinned = !it.pinned) else it }
+        cap(items.map { if (it.text == text) it.copy(pinned = !it.pinned) else it }, keep = text)
 
     fun delete(items: List<ClipItem>, text: String): List<ClipItem> = items.filter { it.text != text }
 

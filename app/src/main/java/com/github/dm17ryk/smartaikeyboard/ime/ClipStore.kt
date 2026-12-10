@@ -34,23 +34,23 @@ object ClipStore {
     }
 
     /**
-     * Adds a copy made at [at], unless it was recorded already (the keyboard sees the same copy each
-     * time it opens). Returns whether the history changed.
+     * Adds a copy made at [at] whose identity is [key] ([ClipHistory.eventKey] or, on phones without
+     * clip times, [ClipHistory.contentKey]), unless it was seen already: the keyboard sees the same
+     * copy each time it opens. [copied] is true when the clipboard just reported a new copy; that is
+     * always recorded, even of the same text. Returns whether the history changed.
      */
-    fun record(context: Context, text: String, at: Long): Boolean {
+    fun record(context: Context, text: String, at: Long, key: String, copied: Boolean): Boolean {
         load(context)
-        val key = ClipHistory.eventKey(at, text.length)
-        if (key == lastSeen) return false
+        if (key == lastSeen && !copied) return false
         lastSeen = key
         items = ClipHistory.add(items, text, at)
         save(context)
         return true
     }
 
-    /** Marks a copy of [length] characters made at [at] as seen without keeping it (a private or too long copy). */
-    fun skip(context: Context, at: Long, length: Int) {
+    /** Marks the copy [key] as seen without keeping it (a private or too long copy); see [record]. */
+    fun skip(context: Context, key: String) {
         load(context)
-        val key = ClipHistory.eventKey(at, length)
         if (key == lastSeen) return
         lastSeen = key
         save(context)

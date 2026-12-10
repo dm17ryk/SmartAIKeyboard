@@ -100,6 +100,32 @@ class ClipHistoryTest {
     }
 
     @Test
+    fun `unpinning keeps the cap and the unpinned card`() {
+        var items = ClipHistory.togglePin(ClipHistory.add(emptyList(), "first", 0), "first")
+        for (i in 1..ClipHistory.MAX_UNPINNED) items = ClipHistory.add(items, "t$i", i.toLong())
+        items = ClipHistory.togglePin(items, "first")
+        assertEquals(ClipHistory.MAX_UNPINNED, items.count { !it.pinned })
+        assertTrue(items.any { it.text == "first" })
+        assertTrue(items.none { it.text == "t1" })
+    }
+
+    @Test
+    fun `pinning does not drop any other card`() {
+        var items = emptyList<ClipItem>()
+        for (i in 1..ClipHistory.MAX_UNPINNED) items = ClipHistory.add(items, "t$i", i.toLong())
+        assertEquals(ClipHistory.MAX_UNPINNED, ClipHistory.togglePin(items, "t5").size)
+    }
+
+    @Test
+    fun `a content key is the same each time and short`() {
+        assertEquals(ClipHistory.contentKey("hello"), ClipHistory.contentKey(StringBuilder("hello")))
+        assertTrue(ClipHistory.contentKey("hello") != ClipHistory.contentKey("hellp"))
+        assertTrue(ClipHistory.contentKey("hello") != ClipHistory.contentKey("hello!"))
+        val fingerprint = ClipHistory.contentKey("secret password").substringAfter(':').toInt()
+        assertTrue(fingerprint in 0..0xFFFF)
+    }
+
+    @Test
     fun `keep times parse from their names`() {
         assertEquals(ClipKeep.DEFAULT, ClipKeep.byName(null))
         assertEquals(ClipKeep.HOURS_6, ClipKeep.byName("HOURS_6"))
