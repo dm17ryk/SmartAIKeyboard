@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class RunningRequestTest {
     private val running = RunningRequest()
@@ -93,6 +95,58 @@ class RunningRequestTest {
         }
         listener.onHot()
         assertEquals(ThermalPolicy.HOT_MESSAGE, shown)
+    }
+
+    @Test
+    fun `a client that does not ask whether the run was slowed still gets its answer`() {
+        var done: NativeLlm.Stats? = null
+        val stats = NativeLlm.Stats(1, 2, 3, 4)
+        val listener = object : LlmClient.Listener {
+            override fun onDone(stats: NativeLlm.Stats?) {
+                done = stats
+            }
+        }
+        listener.onDone(stats, slowed = true)
+        assertEquals(stats, done)
+    }
+
+    @Test
+    fun `a heat stop racing the engine's return is reported whole or not at all`() {
+        // LlmService ends the request without its lock the moment the engine returns, while onThermal()
+        // may be stopping it on the main thread. Either the heat stop comes first (it stops the request
+        // and the request ends hot) or the end does (the heat stop finds nothing): never a stop that
+        // the result does not report, or a hot mark left behind by a request that had already ended.
+        val rounds = 20_000
+        val requests = Array(rounds) { RunningRequest().apply { start(it) } }
+        val stopped = arrayOfNulls<Int>(rounds)
+        val endedHot = BooleanArray(rounds)
+        val go = AtomicInteger(-1)
+        val ready = AtomicInteger(0)
+        val heat = thread {
+            for (i in 0 until rounds) {
+                ready.incrementAndGet()
+                while (go.get() < i) Thread.onSpinWait()
+                stopped[i] = requests[i].overheat()
+            }
+        }
+        for (i in 0 until rounds) {
+            while (ready.get() <= i) Thread.onSpinWait()
+            go.set(i)
+            endedHot[i] = requests[i].finish()
+        }
+        heat.join()
+        for (i in 0 until rounds) {
+            assertEquals("round $i: the heat stop and the result disagree", stopped[i] != null, endedHot[i])
+            assertFalse("round $i: a hot mark outlived the request", requests[i].stoppedByHeat(i))
+            assertNull(requests[i].overheat())
+        }
+    }
+
+    @Test
+    fun `a cancel after the engine returned finds nothing to stop`() {
+        running.start(7)
+        running.finish()
+        assertFalse(running.isRunning(7))
     }
 
     @Test

@@ -23,7 +23,9 @@ import java.util.concurrent.ConcurrentHashMap
  * requests and is released after IDLE_MS without one.
  *
  * The phone's temperature (#148, ThermalPolicy) sets each run's threads and answer limit; when the phone is
- * too hot, no run starts and a running one stops with ThermalPolicy.HOT_MESSAGE.
+ * too hot, no run starts and a running one stops with ThermalPolicy.HOT_MESSAGE. Clients ask for the answer
+ * length they want and this service alone applies the limits, read when the model has loaded; a DONE says
+ * whether they slowed the run (LlmProtocol.KEY_SLOWED).
  */
 class LlmService : Service() {
     private val worker = HandlerThread("llm-worker").apply { start() }
@@ -31,14 +33,15 @@ class LlmService : Service() {
     private val incoming = Messenger(Handler(Looper.getMainLooper()) { onMessage(it); true })
 
     /**
-     * Guards [handle] and [running]: a cancel or a heat stop on the main thread sets the native engine's
-     * stop flag only while holding it, and only while a request runs; a request start clears that flag
-     * while holding it. releaseModel() clears the handle while holding it before freeing the engine, so a
-     * cancel never touches a freed engine.
+     * Guards [handle] and the start of a request: a cancel or a heat stop on the main thread sets the
+     * native engine's stop flag only while holding it, and only while a request runs; a request start
+     * clears that flag while holding it. releaseModel() clears the handle while holding it before freeing
+     * the engine, so a cancel never touches a freed engine. The end of a request does not take it: it is
+     * atomic on its own (see RunningRequest).
      */
     private val lock = Any()
     private var handle = 0L
-    /** The request in the engine and whether the heat stopped it; set once in generate(). */
+    /** The request in the engine and whether the heat stopped it; started and ended in generate(). */
     private val running = RunningRequest()
     /** Requests the client cancelled, kept until each one finishes: a cancel can come during loading. */
     private val cancelled = ConcurrentHashMap.newKeySet<Int>()
@@ -130,27 +133,33 @@ class LlmService : Service() {
             }
             if (!started) return done(to, id, NOTHING_DONE)
             // After the start on purpose: a change to severe just before the start is seen here, one just
-            // after it by onThermal(). Returning here ends the request under the lock in finally; a stop
-            // flag set meanwhile only stays set until the next start clears it.
+            // after it by onThermal(). Returning here ends the request in finally; a stop flag set
+            // meanwhile only stays set until the next start clears it.
             if (ThermalPolicy.tooHot(thermal.status())) return hot(to, id)
             val stats = run(to, id, data, limits.maxTokens)
-            // The engine returned: under the lock onThermal() takes, so a heat stop after this point
-            // cannot turn a finished answer into a hot one.
-            val hot = synchronized(lock) { running.finish() }
+            // The engine returned: the request ends at once, without waiting for the lock, in one atomic
+            // step with onThermal()'s mark (see RunningRequest). A heat stop from here on finds nothing,
+            // so it cannot turn a finished answer into a hot one; if it set the engine's stop flag just
+            // before, the flag stays set only until the next start clears it.
+            val hot = running.finish()
             when {
                 hot -> hot(to, id)
                 stats == null -> error(to, id, NativeLlm.nativeLastError())
-                else -> done(to, id, stats)
+                else -> done(to, id, stats, slowed = limits.slowed)
             }
         } finally {
-            synchronized(lock) { running.finish() }
+            running.finish()
             cancelled.remove(id)
             work.postDelayed(release, IDLE_MS)
         }
     }
 
-    private fun done(to: Messenger, id: Int, stats: String) {
-        send(to, LlmProtocol.DONE, id, Bundle().apply { putString(LlmProtocol.KEY_STATS, stats) })
+    /** The answer is complete; [slowed] when the phone's heat held the run below full speed. */
+    private fun done(to: Messenger, id: Int, stats: String, slowed: Boolean = false) {
+        send(to, LlmProtocol.DONE, id, Bundle().apply {
+            putString(LlmProtocol.KEY_STATS, stats)
+            putBoolean(LlmProtocol.KEY_SLOWED, slowed)
+        })
     }
 
     /**

@@ -1,30 +1,32 @@
 package com.github.dm17ryk.smartaikeyboard.llm
 
+import java.util.concurrent.atomic.AtomicReference
+
 /**
  * The request the native engine is running, and whether the heat stopped it (#148).
  *
- * LlmService changes it only under its lock, the lock a cancel and a heat stop also take: [start],
- * [overheat] and [finish]. A heat stop therefore lands either while the request runs, and it ends with
- * ThermalPolicy.HOT_MESSAGE, or after [finish], and then it changes nothing: an answer that was already
- * complete is never reported as stopped by the heat.
+ * The request and its heat mark are one value that changes atomically, so [overheat] and [finish] never
+ * interleave: LlmService calls [finish] without its lock the moment the engine returns, while onThermal()
+ * may call [overheat] on the main thread. One of them comes first as a whole. When the heat stop does,
+ * it stops the request and [finish] reports it; when the end does, the heat stop finds nothing, so an
+ * answer the engine already finished is never reported as stopped by the heat.
  *
- * [stoppedByHeat] is the one read without the lock: the engine's per-piece callback asks it many times a
- * second, so it must not wait for a cancel on the main thread. Both fields are volatile for it, and it is
- * exact there: it is asked on the worker thread for the request that thread is running, so [start] and
- * [finish] (also on the worker thread) cannot run meanwhile, and only the heat flag can change.
+ * Starting is different: LlmService calls [startUnlessCancelled] under the lock a cancel and a heat stop
+ * take to set the engine's stop flag, because the start also clears that flag (see there).
  *
- * It is not thread-safe on its own: every call but [stoppedByHeat] must hold LlmService's lock. It is
- * internal, so nothing outside this module uses it.
+ * [stoppedByHeat] and [isRunning] read the value without any lock: the engine's per-piece callback asks
+ * [stoppedByHeat] many times a second, so it never waits for the main thread.
+ *
+ * It is internal, so nothing outside this module uses it.
  */
 internal class RunningRequest {
-    @Volatile private var runningId = NO_REQUEST
-    @Volatile private var hot = false
+    private class Active(val id: Int, val hot: Boolean)
+
+    /** The running request, or null when none runs. */
+    private val active = AtomicReference<Active?>(null)
 
     /** [requestId] starts running: from now a cancel or a heat stop reaches it. LlmService uses [startUnlessCancelled]. */
-    fun start(requestId: Int) {
-        hot = false
-        runningId = requestId
-    }
+    fun start(requestId: Int) = active.set(Active(requestId, hot = false))
 
     /**
      * Starts [requestId] unless [cancelled] says the client has already cancelled it; true when it started.
@@ -43,32 +45,27 @@ internal class RunningRequest {
         return true
     }
 
-    /** True while [requestId] runs, so a cancel for it must stop the engine. */
-    fun isRunning(requestId: Int) = requestId != NO_REQUEST && runningId == requestId
-
-    /** The phone got too hot: the request to stop (it then ends hot), or null when none runs. */
-    fun overheat(): Int? {
-        val current = runningId
-        if (current == NO_REQUEST) return null
-        hot = true
-        return current
-    }
-
-    /** True when the heat stopped [requestId]: no more of its answer is sent. Safe without the lock. */
-    fun stoppedByHeat(requestId: Int) = hot && isRunning(requestId)
+    /** True while [requestId] runs, so a cancel for it must stop the engine. False once it has finished. */
+    fun isRunning(requestId: Int) = active.get()?.id == requestId
 
     /**
-     * The engine returned: a later heat stop no longer reaches this request. True when the heat stopped
-     * it first. Calling it again, or with nothing running, returns false.
+     * The phone got too hot: marks the running request hot and returns it (the caller then stops the
+     * engine), or null when none runs, also when its engine call has already returned ([finish]).
      */
-    fun finish(): Boolean {
-        val wasHot = runningId != NO_REQUEST && hot
-        runningId = NO_REQUEST
-        hot = false
-        return wasHot
+    fun overheat(): Int? {
+        while (true) {
+            val current = active.get() ?: return null
+            if (current.hot || active.compareAndSet(current, Active(current.id, hot = true))) return current.id
+        }
     }
 
-    private companion object {
-        const val NO_REQUEST = Int.MIN_VALUE
-    }
+    /** True when the heat stopped [requestId]: no more of its answer is sent. */
+    fun stoppedByHeat(requestId: Int) = active.get().let { it != null && it.hot && it.id == requestId }
+
+    /**
+     * The engine returned: from now a heat stop or a cancel no longer reaches this request. True when the
+     * heat stopped it first. Safe without LlmService's lock. Calling it again, or with nothing running,
+     * returns false.
+     */
+    fun finish(): Boolean = active.getAndSet(null)?.hot == true
 }

@@ -27,6 +27,12 @@ class LlmClient(context: Context) {
         fun onLoaded(device: String, millis: Long) {}
         fun onPiece(text: String) {}
         fun onDone(stats: NativeLlm.Stats?) {}
+
+        /**
+         * The answer is complete; [slowed] when the phone's heat held the run below full speed, as the
+         * service applied it (LlmProtocol.KEY_SLOWED). By default it is [onDone] without it.
+         */
+        fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) = onDone(stats)
         fun onError(message: String) {}
 
         /**
@@ -137,7 +143,10 @@ class LlmClient(context: Context) {
             LlmProtocol.PIECE -> listener.onPiece(data.getString(LlmProtocol.KEY_TEXT).orEmpty())
             LlmProtocol.DONE -> {
                 listeners.remove(id)
-                listener.onDone(NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()))
+                listener.onDone(
+                    NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()),
+                    data.getBoolean(LlmProtocol.KEY_SLOWED),
+                )
             }
             LlmProtocol.ERROR -> {
                 listeners.remove(id)

@@ -173,9 +173,12 @@ class StylePanelController(private val context: Context, private val host: Host)
             return
         }
         if (running) stop(null)
-        // The model process applies the same limits; checking here too keeps a hot phone from even starting it.
+        // The model process applies the limits, read again when the model has loaded; checking here too
+        // keeps a hot phone from even starting it. The request asks for the full answer, so the service
+        // can give it if the phone cooled down meanwhile; these limits are only this check and the log.
         val heat = thermal.status()
-        val limits = ThermalPolicy.limits(heat, StylePanelLogic.maxTokens(text))
+        val maxTokens = StylePanelLogic.maxTokens(text)
+        val limits = ThermalPolicy.limits(heat, maxTokens)
         DebugLog.event(
             "llm_run", "style" to chosen.name, "translate" to (targets[target].language != null),
             "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
@@ -195,7 +198,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         val prompt = StylePrompt.prompt(model.format, chosen, targets[target].language, text)
         val c = client ?: LlmClient(context).also { client = it }
         requestId = c.generate(
-            store.file(model).path, NativeLlm.Device.AUTO, prompt, limits.maxTokens, TEMPERATURE,
+            store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
             object : LlmClient.Listener {
                 override fun onLoading() {
                     if (run == generation) view.showStatus("Loading the model…")
@@ -211,7 +214,8 @@ class StylePanelController(private val context: Context, private val host: Host)
                     view.showAnswer(model.format.clean(answer))
                 }
 
-                override fun onDone(stats: NativeLlm.Stats?) {
+                /** [slowed] is what the service applied, not this panel's reading before the model loaded. */
+                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
                     logEnd(if (run == generation) "done" else "stopped", stats)
                     if (run != generation) return
                     running = false
@@ -219,7 +223,7 @@ class StylePanelController(private val context: Context, private val host: Host)
                     c.status { s ->
                         if (run != generation) return@status
                         val seconds = stats?.let { " · %.1f s".format((it.promptMs + it.outputMs) / 1000.0) }.orEmpty()
-                        val warm = if (limits.slowed) " · slower: the phone is warm" else ""
+                        val warm = if (slowed) " · slower: the phone is warm" else ""
                         view.showStatus(onPhone(s.loadedDevice) + seconds + warm)
                     }
                 }
