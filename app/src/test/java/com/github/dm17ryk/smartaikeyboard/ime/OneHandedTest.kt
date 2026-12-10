@@ -98,6 +98,24 @@ class OneHandedTest {
     }
 
     @Test
+    fun `a row too narrow to split is laid out as off, consistently`() {
+        val split = OneHanded.split(OneHandedMode.LEFT, 1, 1f)
+        assertEquals(1, split.keysPx)
+        assertEquals(0, split.stripPx)
+        assertEquals(0, split.keysWidthPx)
+        assertEquals(1f, split.bottomKeyScale, 0f)
+        assertEquals(OneHanded.split(OneHandedMode.OFF, 1, 1f), split)
+    }
+
+    @Test
+    fun `the narrowest row that splits keeps a strip`() {
+        val split = OneHanded.split(OneHandedMode.RIGHT, OneHanded.MIN_SPLIT_PX, 1f)
+        assertEquals(1, split.stripPx)
+        assertEquals(1, split.keysPx)
+        assertEquals(split.keysPx, split.keysWidthPx)
+    }
+
+    @Test
     fun `no width gives no strip`() {
         val split = OneHanded.split(OneHandedMode.LEFT, 0, 3f)
         assertEquals(0, split.keysPx)

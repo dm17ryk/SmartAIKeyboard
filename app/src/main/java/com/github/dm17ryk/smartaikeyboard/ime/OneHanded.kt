@@ -35,6 +35,9 @@ object OneHanded {
      */
     const val PHONE_WIDTH_DP = 360
 
+    /** The narrowest row that can be split: one px each for the keys and the strip. */
+    const val MIN_SPLIT_PX = 2
+
     /** The side the keyboard docks to when one-handed mode is first turned on. */
     val DEFAULT_SIDE = OneHandedMode.RIGHT
 
@@ -81,9 +84,13 @@ object OneHanded {
         val keysWidthPx: Int get() = if (stripPx > 0) keysPx else 0
     }
 
-    /** Shares [widthPx] (a screen [density] px per dp) between the keys and the side strip. */
+    /**
+     * Shares [widthPx] (a screen [density] px per dp) between the keys and the side strip. A row
+     * narrower than [MIN_SPLIT_PX] has no room for both, so it is laid out as if the mode were off,
+     * consistently: no strip, full-width keys and their full-width ratings.
+     */
     fun split(mode: OneHandedMode, widthPx: Int, density: Float): Split {
-        if (mode == OneHandedMode.OFF || widthPx <= 0) return Split(widthPx.coerceAtLeast(0), 0, false, 1f)
+        if (mode == OneHandedMode.OFF || widthPx < MIN_SPLIT_PX) return Split(widthPx.coerceAtLeast(0), 0, false, 1f)
         val minStrip = (MIN_STRIP_DP * density).roundToInt()
         val maxKeys = (MAX_KEYS_DP * density).roundToInt()
         // The strip never takes more than half: the keys stay the bigger part on any screen.
