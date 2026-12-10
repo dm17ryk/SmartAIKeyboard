@@ -80,6 +80,22 @@ class EncodersTest {
         assertEquals("привет 😀", UpsideDown.decode(UpsideDown.encode("привет 😀")))
     }
 
+    @Test
+    fun `upside-down moves emoji of several code points as one piece`() {
+        // A skin tone, a flag, a joined emoji, a keycap and a letter with a combining accent.
+        for (piece in listOf("👍🏽", "🇺🇸", "👩‍💻", "❤️", "1️⃣", "é", "🏴󠁧󠁢󠁳󠁣󠁴󠁿")) {
+            assertEquals("${piece}ɐ", UpsideDown.encode("a$piece"))
+            assertEquals("a$piece", UpsideDown.decode(UpsideDown.encode("a$piece")))
+        }
+        assertEquals("🇩🇪🇺🇸", UpsideDown.encode("🇺🇸🇩🇪"))
+    }
+
+    @Test
+    fun `graphemes split text into the characters a reader sees`() {
+        assertEquals(listOf("a", "👍🏽", "🇺🇸", "🇩🇪", "👩‍💻", "b"), Graphemes.split("a👍🏽🇺🇸🇩🇪👩‍💻b"))
+        assertEquals(emptyList<String>(), Graphemes.split(""))
+    }
+
     // ------------------------------------------------------------------ runes and leet
 
     @Test

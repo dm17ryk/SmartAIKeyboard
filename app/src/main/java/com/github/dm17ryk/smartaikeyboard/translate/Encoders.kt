@@ -252,18 +252,57 @@ object UpsideDown {
 
     fun decode(text: String): String = flip(text, BACK)
 
-    /** Each code point through [table], in reverse order (so emoji and surrogate pairs stay whole). */
-    private fun flip(text: String, table: Map<Char, Char>): String {
-        val points = text.codePoints().toArray()
-        val out = StringBuilder(text.length)
-        for (i in points.indices.reversed()) {
-            val p = points[i]
-            val mapped = if (p < Char.MIN_SURROGATE.code) table[p.toChar()] else null
-            if (mapped != null) out.append(mapped) else out.appendCodePoint(p)
+    /**
+     * Each visible character ([Graphemes.split]) through [table], in reverse order. A character made of
+     * several code points (an emoji with a skin tone, a flag, a joined emoji, a letter with an accent mark)
+     * moves as one piece and keeps its inside order, so it is never broken.
+     */
+    private fun flip(text: String, table: Map<Char, Char>): String =
+        Graphemes.split(text).asReversed().joinToString("") { piece ->
+            if (piece.length == 1) (table[piece[0]] ?: piece[0]).toString() else piece
         }
-        return out.toString()
-    }
 
     /** Whether no two characters flip into the same one (the table can be read back). Used by the tests. */
     internal fun isOneToOne() = FLIP.values.toSet().size == FLIP.size && FLIP.all { (from, to) -> BACK[to] == from }
+}
+
+/**
+ * Text split into the characters a reader sees, close enough for emoji and accents: a code point joins
+ * the one before it when it is a combining mark, a variation selector, a skin-tone modifier, a tag, a
+ * zero-width joiner or the code point after one, or the second regional indicator of a flag. Plain Kotlin,
+ * so it behaves the same in the tests and on every Android version.
+ */
+internal object Graphemes {
+    private const val ZWJ = 0x200D
+
+    fun split(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val piece = StringBuilder()
+        var afterJoiner = false
+        var regionals = 0
+        text.codePoints().forEach { p ->
+            val joins = piece.isNotEmpty() && (afterJoiner || extends(p) || (isRegional(p) && regionals == 1))
+            if (!joins && piece.isNotEmpty()) {
+                out += piece.toString()
+                piece.setLength(0)
+                regionals = 0
+            }
+            piece.appendCodePoint(p)
+            afterJoiner = p == ZWJ
+            if (isRegional(p)) regionals++
+        }
+        if (piece.isNotEmpty()) out += piece.toString()
+        return out
+    }
+
+    private fun isRegional(p: Int) = p in 0x1F1E6..0x1F1FF
+
+    private fun extends(p: Int): Boolean {
+        if (p == ZWJ || p in 0xFE00..0xFE0F || p in 0x1F3FB..0x1F3FF || p in 0xE0020..0xE007F || p in 0xE0100..0xE01EF) {
+            return true
+        }
+        val type = Character.getType(p)
+        return type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt()
+    }
 }
