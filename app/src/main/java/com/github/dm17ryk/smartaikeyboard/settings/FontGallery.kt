@@ -18,6 +18,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendWeight
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -112,7 +113,7 @@ internal class FontGallery(private val host: SettingsHost) {
         weightButtons[s.legendWeightShown]?.let { weightRow.check(it.id) }
         settingWeight = false
         val missing = LegendWeight.entries.filter { it !in s.font.weights }
-        weightNote.text = if (missing.isEmpty()) "" else "${s.font.title} has no ${missing.joinToString(" or ") { it.title.lowercase() }} weight."
+        weightNote.text = if (missing.isEmpty()) "" else "${s.font.title} has no ${missing.joinToString(" or ") { it.title.lowercase(Locale.ROOT) }} weight."
         weightNote.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
     }
 

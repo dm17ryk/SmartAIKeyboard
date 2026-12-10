@@ -25,11 +25,14 @@ class LegendFontTest {
     @Test
     fun `every font is open licensed and named in the notices`() {
         val notice = LegendFont.noticeText()
-        for (font in LegendFont.entries) {
-            assertTrue(font.name, font.license in setOf(FontLicense.OFL, FontLicense.APACHE_2))
-            assertTrue("notices miss ${font.face}", notice.contains(font.face))
+        for (font in LegendFont.entries) assertTrue(font.name, font.license in setOf(FontLicense.OFL, FontLicense.APACHE_2))
+        for (license in FontLicense.entries) {
+            // Whole names under each license, so "Roboto" is not found inside "Roboto Slab".
+            val listed = Regex(Regex.escape(license.title) + ": ([^.]*)\\.").find(notice)
+                ?.groupValues?.get(1)?.split(", ")?.toSet().orEmpty()
+            val faces = LegendFont.entries.filter { it.license == license }.map { it.face }.toSet()
+            assertEquals(license.title, faces, listed)
         }
-        for (license in FontLicense.entries) assertTrue(notice.contains(license.title))
     }
 
     @Test
