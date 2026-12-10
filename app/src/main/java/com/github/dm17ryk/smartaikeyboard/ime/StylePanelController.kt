@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import android.content.Context
 import android.view.View
 import android.view.inputmethod.InputConnection
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Edit
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
@@ -51,6 +52,8 @@ class StylePanelController(private val context: Context, private val host: Host)
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
     private var target = 0
     private var style = Style.DEFAULT
+    /** The styles the row shows now: the slangs only for text in their language (#150, [StylePanelLogic.styles]). */
+    private var shownStyles = StylePanelLogic.styles(null, null)
     private var scope: Scope? = null
     private var answer = ""
     private var running = false
@@ -62,13 +65,13 @@ class StylePanelController(private val context: Context, private val host: Host)
     val view = StylePanelView(context).also { v ->
         v.onAbc = { host.close() }
         v.onTarget = { i -> chooseTarget(i) }
-        v.onStyle = { i -> chooseStyle(Style.entries[i]) }
+        v.onStyle = { i -> shownStyles.getOrNull(i)?.let { chooseStyle(it) } }
         v.onAction = { if (running) stop("Stopped") else run() }
         v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
         v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
         v.onUndo = { undo() }
         v.feedback = { host.feedback(it) }
-        v.setStyles(Style.entries.map { it.label }, -1)
+        v.setStyles(shownStyles.map { StylePanelLogic.chipLabel(it) }, -1)
     }
 
     /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
@@ -78,7 +81,6 @@ class StylePanelController(private val context: Context, private val host: Host)
         target = targets.indexOfFirst { it.language == saved }.coerceAtLeast(0)
         style = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) } ?: Style.DEFAULT
         view.setTargets(targets.map { it.label }, target)
-        view.selectStyle(style.ordinal)
         answer = ""
         applied = null
         host.finishWord()
@@ -118,6 +120,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         val field = readField()
         if (field == null) {
             view.showAnswer("This field's text cannot be read.", hint = true)
+            updateStyles()
             return
         }
         when (val pick = RewriteEdit.pick(field)) {
@@ -130,6 +133,7 @@ class StylePanelController(private val context: Context, private val host: Host)
                 "The text is too long. Select a part of it, up to ${RewriteEdit.MAX_CHARS} characters.", hint = true,
             )
         }
+        updateStyles()
     }
 
     /** The field around the cursor, [window] characters on each side (more when checking a long answer). */
@@ -147,6 +151,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         target = index
         prefs.edit().putString(KEY_TARGET, targets[index].language).apply()
         view.selectTarget(index)
+        updateStyles()
         rerunIfShown()
     }
 
@@ -154,8 +159,22 @@ class StylePanelController(private val context: Context, private val host: Host)
     private fun chooseStyle(chosen: Style) {
         style = chosen
         prefs.edit().putString(KEY_STYLE, chosen.name).apply()
-        view.selectStyle(chosen.ordinal)
+        view.selectStyle(shownStyles.indexOf(chosen))
         rerunIfShown()
+    }
+
+    /**
+     * The style row for the text and target now (#150): a slang shows only for text in its language.
+     * A chosen slang that no longer fits gives way to the default, for now; the saved choice stays.
+     */
+    private fun updateStyles() {
+        val fits = StylePanelLogic.styles(StylePanelLogic.guessLanguage(scope?.text), targets[target].code)
+        if (fits != shownStyles) {
+            shownStyles = fits
+            view.setStyles(fits.map { StylePanelLogic.chipLabel(it) }, -1)
+        }
+        if (style !in fits) style = Style.DEFAULT
+        view.selectStyle(fits.indexOf(style))
     }
 
     /** With an answer on screen (or on its way), a new choice runs at once, so answers are easy to compare. */
@@ -164,9 +183,9 @@ class StylePanelController(private val context: Context, private val host: Host)
     }
 
     private fun run() {
-        val chosen = style
         // No usable text when the panel opened (empty, or too long): the user may have selected a part since.
         if (scope == null) readScope()
+        val chosen = style
         val text = scope?.text ?: return
         if (store.state(model) != ModelStore.State.Ready) {
             host.openAiSettings()
@@ -228,7 +247,9 @@ class StylePanelController(private val context: Context, private val host: Host)
                         if (run != generation) return@status
                         val seconds = stats?.let { " · %.1f s".format((it.promptMs + it.outputMs) / 1000.0) }.orEmpty()
                         val warm = if (slowed) " · slower: the phone is warm" else ""
-                        view.showStatus(onPhone(s.loadedDevice) + seconds + warm)
+                        // A playful style or slang (#150): a small model knows it poorly, so say so.
+                        val funNote = if (chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
+                        view.showStatus(funNote + onPhone(s.loadedDevice) + seconds + warm)
                     }
                 }
 
@@ -293,6 +314,7 @@ class StylePanelController(private val context: Context, private val host: Host)
         if (edit.start != edit.end) {
             scope = Scope(edit.start, edit.start + edit.replacement.length, edit.replacement)
                 .takeIf { edit.replacement.length <= RewriteEdit.MAX_CHARS }
+            updateStyles()
         }
         view.showStatus(if (edit.start == edit.end) "Added after the text" else "Inserted")
         refresh()
@@ -306,6 +328,7 @@ class StylePanelController(private val context: Context, private val host: Host)
             view.showStatus("The text has changed since, so there is nothing to undo.")
         } else if (write(RewriteEdit.undo(last.edit, last.original))) {
             scope = last.scopeBefore
+            updateStyles()
             view.showStatus("Undone")
         }
         refresh()

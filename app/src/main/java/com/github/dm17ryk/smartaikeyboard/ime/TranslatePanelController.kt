@@ -5,8 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.view.View
 import android.view.inputmethod.InputConnection
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
+import com.github.dm17ryk.smartaikeyboard.translate.EncoderTranslator
+import com.github.dm17ryk.smartaikeyboard.translate.FunTargets
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageDetector
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageSearch
 import com.github.dm17ryk.smartaikeyboard.translate.LlmTranslator
@@ -62,6 +65,8 @@ class TranslatePanelController(private val context: Context, private val host: H
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mlkit = MlKitTranslator()
     private val llm = LlmTranslator(context)
+    /** Runes, Morse, Braille, leet and upside-down text (#150): plain tables, never the AI model. */
+    private val encoders = EncoderTranslator(context.getString(R.string.translate_encoder_note))
     private val detector = LanguageDetector()
     /** The languages ML Kit has packs for. */
     private val fast by lazy { MlKitTranslator.languages() }
@@ -232,7 +237,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         }
         busy = true
         val run = generation
-        if (pair.from != DETECT) return route(run, src, pair.from)
+        // An encoder needs no language: with Detect it runs at once, without asking ML Kit.
+        if (!TranslateLogic.needsDetect(pair)) return route(run, src, pair.from.takeIf { it != DETECT })
         view.showAnswer("", hint = true)
         view.showStatus("Finding the language…")
         detector.detect(src.text) { code ->
@@ -249,13 +255,18 @@ class TranslatePanelController(private val context: Context, private val host: H
                 if (run != generation) return@missing
                 if (missing.isEmpty()) start(run, mlkit, from, src, "fast") else askDownload(run, from, missing)
             }
-            Route.Ai -> start(run, llm, from, src, "ai")
             is Route.Missing -> explain(r.why, from)
+            Route.Ai, is Route.Encode -> {
+                val translator = TranslateLogic.engineFor(r, mlkit, llm, encoders) ?: return
+                start(run, translator, from, src, if (r is Route.Encode) "encoder" else "ai")
+            }
         }
     }
 
     private fun start(run: Int, translator: Translator, from: String?, src: Source, engineName: String) {
         DebugLog.event("translate", "engine" to engineName, "from" to (from ?: "unknown"), "to" to pair.to, "chars" to src.text.length)
+        // A fan language is the AI model's guess (#150): the status line says so next to the answer.
+        val forFun = FunTargets.isFan(pair.to)
         running = true
         active = translator
         view.showAnswer("", hint = false)
@@ -278,7 +289,7 @@ class TranslatePanelController(private val context: Context, private val host: H
                 busy = false
                 this@TranslatePanelController.answer = answer
                 view.showAnswer(answer)
-                view.showStatus(note)
+                view.showStatus(if (forFun) "${context.getString(R.string.fun_note)} · $note" else note)
                 recent = TranslateLogic.remember(recent, pair)
                 prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
                 refresh()
@@ -408,8 +419,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         return TranslateLogic.menu(menuForFrom, keyboardCodes, recent, all)
     }
 
-    /** What the search matches a language by: its own name and its English name (and its code). */
-    private fun searchNames(code: String) = listOf(name(code), englishName(code))
+    /** What the search matches a language by: its own name and its English name (and its code); an extra's aliases too. */
+    private fun searchNames(code: String) = listOf(name(code), englishName(code)) + FunTargets.aliases(code)
 
     // ------------------------------------------------------------------ searching the menu (#198)
 
@@ -474,7 +485,10 @@ class TranslatePanelController(private val context: Context, private val host: H
     private fun swap() {
         val next = TranslateLogic.swap(pair, detected)
         if (next == null) {
-            view.showStatus("Detect has not found the language yet: pick it in From.")
+            view.showStatus(
+                if (FunTargets.isExtra(pair.to)) context.getString(R.string.translate_extra_only_to, englishName(pair.to))
+                else "Detect has not found the language yet: pick it in From."
+            )
             return
         }
         setPair(next)
@@ -632,7 +646,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     // ------------------------------------------------------------------ labels
 
     private fun refresh() {
-        view.setPair(fromLabel(), "${TranslateLogic.flag(pair.to)} ${name(pair.to)}", canSwap = pair.from != DETECT || detected != null)
+        view.setPair(fromLabel(), "${TranslateLogic.flag(pair.to)} ${name(pair.to)}", canSwap = TranslateLogic.swap(pair, detected) != null)
         view.setEngine(
             if (engine == Engine.FAST) "Fast" else "AI",
             if (engine == Engine.FAST) "Fast: Google's language packs. Tap for the AI model" else "The on-device AI model. Tap for Fast",
@@ -653,7 +667,12 @@ class TranslatePanelController(private val context: Context, private val host: H
             val native = name(item.code)
             val english = englishName(item.code)
             val label = if (native.equals(english, ignoreCase = true)) native else "$native · $english"
-            val ai = if (item.code !in fast) " · AI model" else ""
+            val ai = when {
+                FunTargets.isEncoder(item.code) -> " · ${context.getString(R.string.translate_menu_exact)}"
+                FunTargets.isFan(item.code) -> " · AI model · ${context.getString(R.string.translate_menu_fun)}"
+                item.code !in fast -> " · AI model"
+                else -> ""
+            }
             "${TranslateLogic.flag(item.code)}  $label$ai"
         }
     }
@@ -663,7 +682,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     /** "EN → RU" for the typing line. */
     private fun pairShort(): String {
         val from = if (pair.from == DETECT) (detected ?: "auto") else pair.from
-        return "${from.uppercase(Locale.ROOT)} → ${pair.to.uppercase(Locale.ROOT)}"
+        return "${from.uppercase(Locale.ROOT)} → ${TranslateLogic.shortName(pair.to)}"
     }
 
     /** The language's name in that language ("Русский"). */

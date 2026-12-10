@@ -1,0 +1,247 @@
+package com.github.dm17ryk.smartaikeyboard.translate
+
+/**
+ * The exact encoders of the Translate panel's To menu (#150): plain tables, no AI model, so they are
+ * instant, always the same, and work offline. Morse, Braille and upside-down text can be read back
+ * ([decode]); runes and leet lose letters (c, k and q are one rune; "1" may be i or l), so they cannot.
+ */
+enum class Encoder(val code: String, val label: String, val icon: String, val aliases: List<String>) {
+    RUNES("x-runes", "Runes (Elder Futhark)", "ᚱ", listOf("Futhark", "Runic")),
+    MORSE("x-morse", "Morse code", "📡", listOf("Morse")),
+    BRAILLE("x-braille", "Braille", "⠃", listOf("Braille cells")),
+    LEET("x-leet", "Leet (1337)", "💻", listOf("Leetspeak", "1337")),
+    UPSIDE_DOWN("x-upside", "Upside-down text", "🙃", listOf("Flip text", "Upside down"));
+
+    fun encode(text: String): String = when (this) {
+        RUNES -> Runes.encode(text)
+        MORSE -> Morse.encode(text)
+        BRAILLE -> Braille.encode(text)
+        LEET -> Leet.encode(text)
+        UPSIDE_DOWN -> UpsideDown.encode(text)
+    }
+
+    /** The text back, for the encoders that can be read back; null for the others. */
+    fun decode(text: String): String? = when (this) {
+        MORSE -> Morse.decode(text)
+        BRAILLE -> Braille.decode(text)
+        UPSIDE_DOWN -> UpsideDown.decode(text)
+        RUNES, LEET -> null
+    }
+
+    companion object {
+        fun of(code: String?): Encoder? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/**
+ * International Morse code for Latin letters, digits and common punctuation, and Russian Morse for
+ * Cyrillic. Letters are separated by a space, words by " / ". A character with no code stays as it is.
+ * Read back, Cyrillic comes out as the Latin letters with the same codes, so only Latin text round-trips.
+ */
+object Morse {
+    const val WORD_GAP = " / "
+
+    private val LATIN = mapOf(
+        'a' to ".-", 'b' to "-...", 'c' to "-.-.", 'd' to "-..", 'e' to ".", 'f' to "..-.", 'g' to "--.",
+        'h' to "....", 'i' to "..", 'j' to ".---", 'k' to "-.-", 'l' to ".-..", 'm' to "--", 'n' to "-.",
+        'o' to "---", 'p' to ".--.", 'q' to "--.-", 'r' to ".-.", 's' to "...", 't' to "-", 'u' to "..-",
+        'v' to "...-", 'w' to ".--", 'x' to "-..-", 'y' to "-.--", 'z' to "--..",
+        '0' to "-----", '1' to ".----", '2' to "..---", '3' to "...--", '4' to "....-", '5' to ".....",
+        '6' to "-....", '7' to "--...", '8' to "---..", '9' to "----.",
+        '.' to ".-.-.-", ',' to "--..--", '?' to "..--..", '\'' to ".----.", '!' to "-.-.--", '/' to "-..-.",
+        '(' to "-.--.", ')' to "-.--.-", '&' to ".-...", ':' to "---...", ';' to "-.-.-.", '=' to "-...-",
+        '+' to ".-.-.", '-' to "-....-", '"' to ".-..-.", '@' to ".--.-.",
+    )
+
+    /** Russian Morse: most letters share the code of a Latin letter. */
+    private val CYRILLIC = mapOf(
+        'а' to ".-", 'б' to "-...", 'в' to ".--", 'г' to "--.", 'д' to "-..", 'е' to ".", 'ё' to ".",
+        'ж' to "...-", 'з' to "--..", 'и' to "..", 'й' to ".---", 'к' to "-.-", 'л' to ".-..", 'м' to "--",
+        'н' to "-.", 'о' to "---", 'п' to ".--.", 'р' to ".-.", 'с' to "...", 'т' to "-", 'у' to "..-",
+        'ф' to "..-.", 'х' to "....", 'ц' to "-.-.", 'ч' to "---.", 'ш' to "----", 'щ' to "--.-",
+        'ъ' to "--.--", 'ы' to "-.--", 'ь' to "-..-", 'э' to "..-..", 'ю' to "..--", 'я' to ".-.-",
+    )
+
+    private val BACK = LATIN.entries.associate { (char, code) -> code to char }
+
+    fun encode(text: String): String = text.trim().split(SPACES).filter { it.isNotEmpty() }.joinToString(WORD_GAP) { word ->
+        word.lowercase().map { LATIN[it] ?: CYRILLIC[it] ?: it.toString() }.joinToString(" ")
+    }
+
+    /** Morse back to lower-case Latin text; a token that is not a code stays as it is. */
+    fun decode(morse: String): String = morse.trim().split(WORDS).filter { it.isNotBlank() }.joinToString(" ") { word ->
+        word.trim().split(SPACES).joinToString("") { BACK[it]?.toString() ?: it }
+    }
+
+    private val SPACES = Regex("\\s+")
+    private val WORDS = Regex("\\s*/\\s*")
+}
+
+/**
+ * English Braille, grade 1, as Unicode Braille cells: a capital sign before a capital letter, a number
+ * sign before digits (and a letter sign when a letter a-j follows them). Spaces stay spaces; a character
+ * with no cell stays as it is.
+ */
+object Braille {
+    private const val CAPITAL = '⠠'
+    private const val NUMBER = '⠼'
+    private const val LETTER = '⠰'
+
+    private val LETTERS = mapOf(
+        'a' to '⠁', 'b' to '⠃', 'c' to '⠉', 'd' to '⠙', 'e' to '⠑', 'f' to '⠋', 'g' to '⠛', 'h' to '⠓',
+        'i' to '⠊', 'j' to '⠚', 'k' to '⠅', 'l' to '⠇', 'm' to '⠍', 'n' to '⠝', 'o' to '⠕', 'p' to '⠏',
+        'q' to '⠟', 'r' to '⠗', 's' to '⠎', 't' to '⠞', 'u' to '⠥', 'v' to '⠧', 'w' to '⠺', 'x' to '⠭',
+        'y' to '⠽', 'z' to '⠵',
+    )
+
+    private val PUNCTUATION = mapOf(
+        ',' to '⠂', ';' to '⠆', ':' to '⠒', '.' to '⠲', '!' to '⠖', '?' to '⠦', '\'' to '⠄', '-' to '⠤',
+    )
+
+    /** Digits 1-9 and 0 are the cells of a-j after a number sign. */
+    private const val DIGIT_LETTERS = "jabcdefghi"
+
+    private val BACK_LETTERS = LETTERS.entries.associate { (char, cell) -> cell to char }
+    private val BACK_PUNCTUATION = PUNCTUATION.entries.associate { (char, cell) -> cell to char }
+
+    fun encode(text: String): String {
+        val out = StringBuilder()
+        var inNumber = false
+        for (c in text) {
+            if (c.isDigit() && c in '0'..'9') {
+                if (!inNumber) out.append(NUMBER)
+                inNumber = true
+                out.append(LETTERS.getValue(DIGIT_LETTERS[c - '0']))
+                continue
+            }
+            val lower = c.lowercaseChar()
+            val cell = LETTERS[lower]
+            // After a number, a-j would read as digits: the letter sign says a letter comes.
+            if (inNumber && cell != null && lower in 'a'..'j') out.append(LETTER)
+            inNumber = false
+            when {
+                cell != null -> {
+                    if (c.isUpperCase()) out.append(CAPITAL)
+                    out.append(cell)
+                }
+                else -> out.append(PUNCTUATION[c] ?: c)
+            }
+        }
+        return out.toString()
+    }
+
+    fun decode(cells: String): String {
+        val out = StringBuilder()
+        var inNumber = false
+        var capital = false
+        for (c in cells) {
+            when {
+                c == NUMBER -> inNumber = true
+                c == LETTER -> inNumber = false
+                c == CAPITAL -> capital = true
+                inNumber && BACK_LETTERS[c]?.let { it in DIGIT_LETTERS } == true ->
+                    out.append('0' + DIGIT_LETTERS.indexOf(BACK_LETTERS.getValue(c)))
+                else -> {
+                    inNumber = false
+                    val letter = BACK_LETTERS[c]
+                    out.append(
+                        when {
+                            letter != null && capital -> letter.uppercaseChar()
+                            letter != null -> letter
+                            else -> BACK_PUNCTUATION[c] ?: c
+                        }
+                    )
+                    capital = false
+                }
+            }
+        }
+        return out.toString()
+    }
+}
+
+/**
+ * Elder Futhark runes, letter by letter (a transliteration, not a translation): "th" is ᚦ and "ng" ᛜ;
+ * c, k and q are all ᚲ. Cyrillic is first spelled in Latin letters. Other characters stay as they are.
+ */
+object Runes {
+    private val RUNES = mapOf(
+        'a' to "ᚨ", 'b' to "ᛒ", 'c' to "ᚲ", 'd' to "ᛞ", 'e' to "ᛖ", 'f' to "ᚠ", 'g' to "ᚷ", 'h' to "ᚺ",
+        'i' to "ᛁ", 'j' to "ᛃ", 'k' to "ᚲ", 'l' to "ᛚ", 'm' to "ᛗ", 'n' to "ᚾ", 'o' to "ᛟ", 'p' to "ᛈ",
+        'q' to "ᚲ", 'r' to "ᚱ", 's' to "ᛊ", 't' to "ᛏ", 'u' to "ᚢ", 'v' to "ᚹ", 'w' to "ᚹ", 'x' to "ᚲᛊ",
+        'y' to "ᛃ", 'z' to "ᛉ",
+    )
+
+    private val PAIRS = mapOf("th" to "ᚦ", "ng" to "ᛜ")
+
+    private val CYRILLIC = mapOf(
+        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "jo", 'ж' to "zh",
+        'з' to "z", 'и' to "i", 'й' to "j", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o",
+        'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "ts",
+        'ч' to "ch", 'ш' to "sh", 'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "ju",
+        'я' to "ja",
+    )
+
+    fun encode(text: String): String {
+        val latin = text.lowercase().map { CYRILLIC[it] ?: it.toString() }.joinToString("")
+        val out = StringBuilder()
+        var i = 0
+        while (i < latin.length) {
+            val pair = if (i + 1 < latin.length) PAIRS[latin.substring(i, i + 2)] else null
+            if (pair != null) {
+                out.append(pair)
+                i += 2
+                continue
+            }
+            out.append(RUNES[latin[i]] ?: latin[i].toString())
+            i++
+        }
+        return out.toString()
+    }
+}
+
+/** Basic leetspeak: a few letters become the digits they look like. Not readable back ("1" is i or l). */
+object Leet {
+    private val DIGITS = mapOf('a' to '4', 'b' to '8', 'e' to '3', 'g' to '6', 'i' to '1', 'o' to '0', 's' to '5', 't' to '7', 'z' to '2')
+
+    fun encode(text: String): String = text.map { DIGITS[it.lowercaseChar()] ?: it }.joinToString("")
+}
+
+/**
+ * Text turned upside down: each character becomes the one that looks like it rotated by half a turn, and
+ * the order is reversed. Every mapped character maps back, so the flip reads back exactly; characters
+ * with no flipped twin (Cyrillic, Hebrew, emoji) keep their shape and only change places.
+ */
+object UpsideDown {
+    private val FLIP = mapOf(
+        'a' to 'ɐ', 'b' to 'q', 'c' to 'ɔ', 'd' to 'p', 'e' to 'ǝ', 'f' to 'ɟ', 'g' to 'ƃ', 'h' to 'ɥ',
+        'i' to 'ᴉ', 'j' to 'ɾ', 'k' to 'ʞ', 'm' to 'ɯ', 'n' to 'u', 'p' to 'd', 'q' to 'b', 'r' to 'ɹ',
+        't' to 'ʇ', 'u' to 'n', 'v' to 'ʌ', 'w' to 'ʍ', 'y' to 'ʎ',
+        'A' to '∀', 'C' to 'Ɔ', 'E' to 'Ǝ', 'F' to 'Ⅎ', 'G' to '⅁', 'J' to 'ſ', 'L' to '⅂', 'M' to 'W',
+        'P' to 'Ԁ', 'T' to '⊥', 'U' to '∩', 'V' to 'Λ', 'W' to 'M', 'Y' to '⅄',
+        '1' to 'Ɩ', '2' to 'ᄅ', '3' to 'Ɛ', '4' to 'ㄣ', '5' to 'ϛ', '6' to '9', '7' to 'ㄥ', '9' to '6',
+        '.' to '˙', ',' to '\'', '\'' to ',', '?' to '¿', '!' to '¡', '(' to ')', ')' to '(',
+        '[' to ']', ']' to '[', '{' to '}', '}' to '{', '<' to '>', '>' to '<', '_' to '‾', '&' to '⅋',
+    )
+
+    /** The flip back: mapped characters swap in pairs (b and q) or go to their own twin (a and ɐ). */
+    private val BACK = FLIP.entries.associate { (from, to) -> to to from }
+
+    fun encode(text: String): String = flip(text, FLIP)
+
+    fun decode(text: String): String = flip(text, BACK)
+
+    /** Each code point through [table], in reverse order (so emoji and surrogate pairs stay whole). */
+    private fun flip(text: String, table: Map<Char, Char>): String {
+        val points = text.codePoints().toArray()
+        val out = StringBuilder(text.length)
+        for (i in points.indices.reversed()) {
+            val p = points[i]
+            val mapped = if (p < Char.MIN_SURROGATE.code) table[p.toChar()] else null
+            if (mapped != null) out.append(mapped) else out.appendCodePoint(p)
+        }
+        return out.toString()
+    }
+
+    /** Whether no two characters flip into the same one (the table can be read back). Used by the tests. */
+    internal fun isOneToOne() = FLIP.values.toSet().size == FLIP.size && FLIP.all { (from, to) -> BACK[to] == from }
+}

@@ -52,8 +52,9 @@ class LlmTranslator(private val context: Context) : Translator {
         ends.started(run)
         // The text's language (chosen in From, or found by Detect) goes in the task, so a word spelled the
         // same in two languages is read in the right one; when it is unknown the model finds it itself.
+        // A fan language (#150) gets a fuller name, so the model knows which language is meant.
         val prompt = StylePrompt.prompt(
-            model.format, Style.FIX, TranslateLogic.englishName(to), text, from?.let { TranslateLogic.englishName(it) },
+            model.format, Style.FIX, TranslateLogic.promptName(to), text, from?.let { TranslateLogic.englishName(it) },
         )
         val c = client ?: LlmClient(context).also { client = it }
         var answer = ""

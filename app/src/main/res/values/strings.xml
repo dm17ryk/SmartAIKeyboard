@@ -22,6 +22,13 @@
     <string name="translate_search_done_desc">Back to the list of languages</string>
     <string name="translate_search_cancel_desc">Cancel the search</string>
 
+    <!-- Fan languages, encoders and playful styles (#150) -->
+    <string name="fun_note">✨ For fun: may be inexact</string>
+    <string name="translate_menu_fun">✨ for fun</string>
+    <string name="translate_menu_exact">exact, no AI, offline</string>
+    <string name="translate_encoder_note">Exact: no AI model, works offline</string>
+    <string name="translate_extra_only_to">%1$s can only be a To choice.</string>
+
     <!-- Settings > On-device AI > Translation language packs (#199) -->
     <string name="packs_title">Translation language packs</string>
     <string name="packs_about">The Translate panel uses Google ML Kit for the languages it covers. Each language needs a pack of about %1$d MB, downloaded from Google only when you tap Download, here or in the panel. English is built in. The translation itself runs on the phone. ML Kit starts only once you open the Translate panel or tap Download here; from then on it sends Google usage and diagnostics data (not your text). See Privacy in the README.</string>

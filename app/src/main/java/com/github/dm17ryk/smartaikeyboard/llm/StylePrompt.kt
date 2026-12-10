@@ -4,8 +4,18 @@ package com.github.dm17ryk.smartaikeyboard.llm
  * What the panel does to the text (#127, #137): two fixes, then the styles. Each one is a task the model
  * gets in plain English, whatever the text's language. A fix with a target language is a plain,
  * correct translation.
+ *
+ * After Plain language come the playful styles and the slangs (#150), marked [forFun]: a small model
+ * knows them poorly. A slang has a [base] language (a code: "ru", "en", "he") and shows only for text
+ * in it; its label is in that language. Adding one is one line here: a label, a task, its base.
  */
-enum class Style(val label: String, private val task: String, val fixes: Boolean = false) {
+enum class Style(
+    val label: String,
+    private val task: String,
+    val fixes: Boolean = false,
+    val forFun: Boolean = false,
+    val base: String? = null,
+) {
     FIX(
         "Fix errors",
         "Correct the spelling, grammar and punctuation of this text. Change nothing else: keep the words, " +
@@ -25,7 +35,23 @@ enum class Style(val label: String, private val task: String, val fixes: Boolean
     CASUAL("Casual", "in a casual style, the way friends write to each other"),
     SLANG("Slang", "in street slang and informal words"),
     GEN_Z("Gen Z", "in the slang young people write today (Gen Z), with current words of that language, not English slang translated word by word"),
-    PLAIN("Plain language", "in plain, neutral words, replacing any slang");
+    PLAIN("Plain language", "in plain, neutral words, replacing any slang"),
+
+    // Playful styles (#150): any language.
+    YODA("Yoda", "the way Yoda speaks: the verb and object first, the subject last, short and wise", forFun = true),
+    PIRATE("Pirate", "like an old-time pirate, with pirate words and exclamations of that language (arr, matey, ahoy in English)", forFun = true),
+    SHAKESPEARE("Shakespearean", "in the lofty, theatrical style of Shakespeare's plays (thou, thee, hath, doth in English; the same old, poetic stage style in other languages)", forFun = true),
+
+    // Slangs and dialects (#150): only for text in their base language.
+    FENYA("Феня", "in Russian thieves' cant (феня, блатная музыка), with words like ксива, малява, шмон, фраер, хаза, шухер", forFun = true, base = "ru"),
+    ODESSA("Одесский говор", "in Odessa Jewish speech (одесский говор): its humour, Yiddish turns and word order, like «шоб я так жил», «таки да», «не делайте мне нервы»", forFun = true, base = "ru"),
+    PADONKI("Олбанский", "in the 2000s Russian internet slang олбанский (язык падонков), with deliberate misspellings like «превед», «аффтар жжот», «зачот», «йа креведко»", forFun = true, base = "ru"),
+    COCKNEY("Cockney", "in Cockney rhyming slang, replacing words with rhyming phrases like apples and pears (stairs), dog and bone (phone), plates of meat (feet)", forFun = true, base = "en"),
+    SCOTS("Scots", "in Scots, with words like aye, wee, ken, bairn, dinnae, cannae, braw, lassie", forFun = true, base = "en"),
+    AUSSIE("Aussie slang", "in Australian slang, with words like arvo, brekkie, mate, reckon, heaps, no worries, fair dinkum", forFun = true, base = "en"),
+    JAZZ("1920s jazz", "in 1920s American jazz-age slang, with words like the bee's knees, swell, the cat's pajamas, ritzy, giggle water", forFun = true, base = "en"),
+    ARMY("סלנג צבאי", "in Israeli army slang (סלנג צבאי), with words like ג׳ובניק, חפ״ש, פזצט״א, סגירה, יציאה הביתה", forFun = true, base = "he"),
+    YIDDISH("בטעם יידיש", "in Hebrew with a Yiddish flavour, with the Yiddish words Hebrew speakers use, like נו, נודניק, שלומיאל, שמאטע, פרצוף, חוצפה", forFun = true, base = "he");
 
     /**
      * "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. A
