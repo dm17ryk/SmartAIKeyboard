@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * The card offering to report the newest kept crash (#171); hidden when there is none or crash
  * offers are off. Nothing is sent from the phone: Report opens GitHub's form already filled in,
- * and the user posts it from their own account. Reporting or dismissing deletes the crash.
+ * and the user posts it from their own account. Only Dismiss deletes the crash: after Report the
+ * card stays, because the page may not have opened or the user may not post it.
  */
 internal fun crashCard(host: SettingsHost): View {
     val ctx = host.activity
@@ -77,11 +78,12 @@ private fun Activity.crashCardBody(crash: SavedCrash, count: Int, changed: () ->
     // Opening the page already hands the report to GitHub (it is in the link); posting makes it public.
     addView(note(
         "Report opens GitHub in your browser with this report filled in. GitHub receives it when the page opens; " +
-            "it becomes public only if you post it. Copy shares it without opening GitHub."
+            "it becomes public only if you post it. Copy shares it without opening GitHub. " +
+            "The report stays here until you dismiss it."
     ))
-    addView(button("Report on GitHub") {
-        if (openLink(CrashReport.issueUrl(info))) { store.delete(crash.id); changed() }
-    }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    // Opening the page does not delete the crash: the user may cancel, the page may not load, or
+    // the user may want Copy for frames a shortened link left out.
+    addView(button("Report on GitHub") { openLink(CrashReport.issueUrl(info)) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     addView(row(
         button("Copy") { copyText("Crash report", CrashReport.text(info)) },
         // By id: the debug sync may have renamed the file since the card was drawn.
@@ -112,7 +114,9 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
                 // Exits from while offers were off are never offered later.
                 CrashCatcher.skipExitsUntil(ctx, changedAt)
                 // Off: forget the kept crashes, except those a tester's debug log still has to take.
-                if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = debug)
+                // Only those up to the moment the switch moved: if offers were turned on again
+                // before this job ran, a crash saved since then belongs to the new choice.
+                if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = debug, upTo = changedAt)
                 ctx.runOnUiThread { if (!ctx.isDestroyed) changed() }
             }
         })

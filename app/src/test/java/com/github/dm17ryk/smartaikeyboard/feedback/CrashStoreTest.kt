@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.feedback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +44,7 @@ class CrashStoreTest {
     }
 
     @Test
-    fun `a dismissed or reported crash is deleted`() {
+    fun `a dismissed crash is deleted`() {
         store.save(crash(1_000))
         val saved = store.pending().single()
         assertTrue(store.delete(saved.file))
@@ -102,6 +103,31 @@ class CrashStoreTest {
         assertEquals(listOf(2_000L), store.pending().map { it.info.time })
         store.deleteAll()
         assertTrue(store.pending().isEmpty())
+    }
+
+    @Test
+    fun `turning offers off keeps a crash saved after the switch moved`() {
+        store.save(crash(1_000))
+        store.save(crash(3_000)) // saved after offers were turned on again, before the off job ran
+        store.deleteAll(upTo = 2_000)
+        assertEquals(listOf(3_000L), store.pending().map { it.info.time })
+    }
+
+    @Test
+    fun `a crash the debug sync marks as sent after the folder was listed is still read`() {
+        val listed = assertNotNullFile(store.save(crash(1_000))) // the name the listing saw
+        assertTrue(store.markSent(listed)) // renamed before the file is opened
+        val read = store.read(listed)
+        assertEquals(crash(1_000), read?.info)
+        assertEquals(store.idOf(listed), read?.id)
+        assertEquals(1, dir.listFiles().orEmpty().size) // nothing deleted
+    }
+
+    @Test
+    fun `a crash dismissed after the folder was listed is skipped`() {
+        val listed = assertNotNullFile(store.save(crash(1_000)))
+        assertTrue(store.delete(store.idOf(listed)))
+        assertNull(store.read(listed))
     }
 
     @Test

@@ -12,7 +12,7 @@ class SavedCrash(val id: String, val file: File, val info: CrashInfo)
 
 /**
  * The last few crashes, one small text file each in app-private storage ([dir] is
- * files/crashes, kept out of backups). A file is deleted once its crash is reported or dismissed.
+ * files/crashes, kept out of backups). A file is deleted once its crash is dismissed.
  * Uses only java.io, so it is tested on the JVM.
  */
 class CrashStore(private val dir: File) {
@@ -34,20 +34,33 @@ class CrashStore(private val dir: File) {
     }
 
     /** Every kept crash, newest first. Files that cannot be read are deleted. */
-    fun pending(): List<SavedCrash> = files().mapNotNull { file ->
-        val info = try {
-            CrashReport.parse(file.readText(Charsets.UTF_8))
-        } catch (e: IOException) {
-            null
-        }
-        if (info == null) file.delete()
-        info?.let { SavedCrash(idOf(file), file, it) }
-    }.sortedByDescending { it.info.time }
+    fun pending(): List<SavedCrash> =
+        files().mapNotNull { read(it) }.distinctBy { it.id }.sortedByDescending { it.info.time }
+
+    /**
+     * The crash in [file], a name taken from a listing of the folder. If the debug sync marked it as
+     * sent since then, it is read under its new name. A file that is there but cannot be read is
+     * deleted. Null for such a file, and for a crash dismissed in the meantime.
+     */
+    internal fun read(file: File): SavedCrash? {
+        val sent = File(dir, idOf(file) + NEW + SENT_MARK)
+        val (found, text) = textOf(file)?.let { file to it }
+            ?: if (sent != file && !file.exists()) sent to textOf(sent) else file to null
+        val info = text?.let { CrashReport.parse(it) }
+        if (info == null) found.delete() // damaged; does nothing when the crash is gone
+        return info?.let { SavedCrash(idOf(found), found, it) }
+    }
+
+    private fun textOf(file: File): String? = try {
+        file.readText(Charsets.UTF_8)
+    } catch (e: IOException) {
+        null
+    }
 
     /** Crashes not yet sent to the debug repository, oldest first. */
     fun unsent(): List<File> = files().filter { it.name.endsWith(NEW) }.sortedWith(compareBy({ timeOf(it) }, { it.name }))
 
-    /** Marks [file] as sent to the debug repository; it stays until it is reported or dismissed. */
+    /** Marks [file] as sent to the debug repository; it stays until it is dismissed. */
     fun markSent(file: File): Boolean {
         val sent = File(dir, idOf(file) + NEW + SENT_MARK)
         if (file == sent || (sent.exists() && !file.exists())) return true // already marked
@@ -67,9 +80,12 @@ class CrashStore(private val dir: File) {
     /** A crash's name without the ".txt" or ".txt.sent" ending. */
     fun idOf(file: File): String = file.name.removeSuffix(SENT_MARK).removeSuffix(NEW)
 
-    /** Deletes every kept crash; with [keepUnsent], those not yet sent to the debug repository stay for it. */
-    fun deleteAll(keepUnsent: Boolean = false) =
-        files().filter { !keepUnsent || !it.name.endsWith(NEW) }.forEach { it.delete() }
+    /**
+     * Deletes every kept crash from up to [upTo] (by default, all of them); a later one stays.
+     * With [keepUnsent], those not yet sent to the debug repository stay for it.
+     */
+    fun deleteAll(keepUnsent: Boolean = false, upTo: Long = Long.MAX_VALUE) =
+        files().filter { timeOf(it) <= upTo && (!keepUnsent || !it.name.endsWith(NEW)) }.forEach { it.delete() }
 
     private fun files(): List<File> =
         dir.listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(NEW) || it.name.endsWith(NEW + SENT_MARK)) }

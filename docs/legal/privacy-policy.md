@@ -83,7 +83,7 @@ If the app crashed, Settings can show a crash card with the report. The app make
 - **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
 - **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
 
-The crash card says this before you tap. It also offers **Copy**, which copies the report without opening GitHub.
+The crash card says this before you tap. It also offers **Copy**, which copies the report without opening GitHub. Tapping **Report** does not delete the report from your phone: the card stays until you tap **Dismiss**.
 
 The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
 
