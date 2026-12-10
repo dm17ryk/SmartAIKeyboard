@@ -15,7 +15,7 @@ This is the ground truth for the [privacy policy](privacy-policy.md), the [terms
   | `feat/backgrounds` | `e83a28d` | Keyboard backgrounds and the user's own photo (#173); it includes the fonts branch |
   | `feat/key-sounds` | `72385cf` | Key sounds made in code (#20) |
   | `feat/crash-reports` | `7a35024` | Crashes are kept on the phone and can be reported on GitHub (#171) |
-  | `feat/help-feedback` | `9682676` | Help & feedback page: GitHub issue forms, discussions, the wiki and the legal documents, the last three in a Custom Tab (#172, #178). The head is the last code commit; the docs commit on top of it changes only `docs/`. |
+  | `feat/help-feedback` | `6d6f920` | Help & feedback page: GitHub issue forms, discussions, the wiki and the legal documents, the last three in a Custom Tab (#172, #178). The head is the last code commit; the docs commit on top of it changes only `docs/`. |
 
 - **Paths:** `…/` stands for `app/src/main/java/com/github/dm17ryk/smartaikeyboard/`. A reference without a branch name is on `master`. A reference such as `[translate] …/translate/MlKitStart.kt:16` is on that branch. Line numbers are the ones at the heads above.
 - **Re-check before release.** Branches can change before they merge. Build the release, then check this table again against that build, including its merged manifest (libraries can add permissions).
