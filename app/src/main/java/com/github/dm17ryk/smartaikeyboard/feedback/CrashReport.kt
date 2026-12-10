@@ -111,6 +111,14 @@ object CrashReport {
 
     private val SIGNALS = mapOf(4 to "SIGILL", 5 to "SIGTRAP", 6 to "SIGABRT", 7 to "SIGBUS", 8 to "SIGFPE", 11 to "SIGSEGV")
 
+    /**
+     * The version to name for an exit the system recorded at [exitTime]: the [installed] one, unless
+     * the app was updated after it ([updatedAt]); then the build that stopped is not known, and the
+     * new build must not be blamed.
+     */
+    fun versionAt(exitTime: Long, updatedAt: Long, installed: String): String =
+        if (exitTime < updatedAt) "unknown (before the update to $installed)" else installed
+
     /** "app" for the main process, "llm" for `<package>:llm`. */
     fun processLabel(processName: String?): String =
         processName?.substringAfter(':', "")?.ifEmpty { null } ?: "app"

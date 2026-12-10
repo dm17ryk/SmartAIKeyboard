@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
  */
 fun helpPage(host: SettingsHost): PageContent {
     val ctx = host.activity
+    val card = crashCard(host)
     val root = ctx.column {
         addView(ctx.section("Feedback"))
         addView(ctx.note(
@@ -40,13 +41,12 @@ fun helpPage(host: SettingsHost): PageContent {
         }
         addView(ctx.navRow("📚", "All pages", "Every page of the wiki") { ctx.openInTab(GithubLinks.ALL_WIKI_PAGES) }, navRowParams(ctx))
 
-        val card = crashCard(host)
         addView(crashSettings(host) { card.refreshCrashCard() })
         addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         addView(legalLinks(host))
     }
-    return PageContent(root)
+    return PageContent(root, onStart = { card.refreshCrashCard() })
 }
 
 /** The privacy policy and terms of use, opened in a Custom Tab (Google Play wants the policy reachable in the app). */

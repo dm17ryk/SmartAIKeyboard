@@ -4,8 +4,11 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-/** A crash kept on the phone, and its file. */
-class SavedCrash(val file: File, val info: CrashInfo)
+/**
+ * A crash kept on the phone. [id] stays the same when the debug sync marks the file as sent,
+ * so the card deletes the crash whichever name its file has by then.
+ */
+class SavedCrash(val id: String, val file: File, val info: CrashInfo)
 
 /**
  * The last few crashes, one small text file each in app-private storage ([dir] is
@@ -38,7 +41,7 @@ class CrashStore(private val dir: File) {
             null
         }
         if (info == null) file.delete()
-        info?.let { SavedCrash(file, it) }
+        info?.let { SavedCrash(idOf(file), file, it) }
     }.sortedByDescending { it.info.time }
 
     /** Crashes not yet sent to the debug repository, oldest first. */
@@ -47,7 +50,18 @@ class CrashStore(private val dir: File) {
     /** Marks [file] as sent to the debug repository; it stays until it is reported or dismissed. */
     fun markSent(file: File): Boolean = file.renameTo(File(dir, file.name + SENT_MARK))
 
-    fun delete(file: File): Boolean = file.delete()
+    /** Deletes the crash with [id], sent or not; true when a file was there. */
+    fun delete(id: String): Boolean {
+        val unsentGone = File(dir, id + NEW).delete()
+        val sentGone = File(dir, id + NEW + SENT_MARK).delete()
+        return unsentGone || sentGone
+    }
+
+    /** Deletes the crash [file] belongs to, under either of its names. */
+    fun delete(file: File): Boolean = delete(idOf(file))
+
+    /** A crash's name without the ".txt" or ".txt.sent" ending. */
+    fun idOf(file: File): String = file.name.removeSuffix(SENT_MARK).removeSuffix(NEW)
 
     /** Deletes every kept crash; with [keepUnsent], those not yet sent to the debug repository stay for it. */
     fun deleteAll(keepUnsent: Boolean = false) =
