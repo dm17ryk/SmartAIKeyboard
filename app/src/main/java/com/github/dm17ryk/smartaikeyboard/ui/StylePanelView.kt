@@ -16,16 +16,18 @@ import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The Translate & style panel shown in place of the keys (#127, #133): a row of target languages, a row
- * of styles (a tap runs one), the answer as it streams in, where it runs, and a bottom bar with ABC,
- * Stop / Again, Undo, Add and Insert. The panel only shows things; StylePanelController decides.
+ * The Translate & style panel shown in place of the keys (#127, #133, #137): a row of target languages,
+ * a row of tasks (Fix errors, Punctuation, then the styles; a tap selects one), the answer as it streams
+ * in, where it runs, and a bottom bar with ABC, Undo, Add, Insert and the main action (Translate / Fix /
+ * Rewrite, Stop while running). The panel only shows things; StylePanelController decides.
  */
 class StylePanelView(context: Context) : LinearLayout(context) {
 
     var onAbc: () -> Unit = {}
     var onTarget: (Int) -> Unit = {}
     var onStyle: (Int) -> Unit = {}
-    var onStopOrAgain: () -> Unit = {}
+    /** The main button: run the chosen task, or stop it while it runs. */
+    var onAction: () -> Unit = {}
     var onUndo: () -> Unit = {}
     var onAdd: () -> Unit = {}
     var onInsert: () -> Unit = {}
@@ -62,7 +64,7 @@ class StylePanelView(context: Context) : LinearLayout(context) {
     }
 
     private val abc = barButton("ABC", "Back to letters") { onAbc() }.apply { typeface = Typeface.DEFAULT_BOLD }
-    private val stopAgain = barButton("Again", "Run the style again") { onStopOrAgain() }
+    private val action = barButton("Fix", "Fix") { onAction() }.apply { typeface = Typeface.DEFAULT_BOLD }
     private val undo = barButton("Undo", "Undo the last insert") { onUndo() }
     private val add = barButton("Add", "Add the answer after the text") { onAdd() }
     private val insert = barButton("Insert", "Replace the text with the answer") { onInsert() }
@@ -78,10 +80,10 @@ class StylePanelView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             addView(abc, LayoutParams(dp(56), MATCH))
             addView(View(context), LayoutParams(0, MATCH, 1f))
-            for (b in listOf(stopAgain, undo, add, insert)) addView(b, LayoutParams(WRAP, MATCH))
+            for (b in listOf(undo, add, insert, action)) addView(b, LayoutParams(WRAP, MATCH))
         }
         addView(bar, LayoutParams(MATCH, dp(BAR_DP)))
-        setActions(running = false, canAgain = false, canApply = false, canUndo = false)
+        setActions(running = false, actionLabel = "Fix", canApply = false, canUndo = false)
     }
 
     fun setTargets(labels: List<String>, selected: Int) {
@@ -116,11 +118,13 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         status.text = text
     }
 
-    /** Which bar buttons work now; Stop replaces Again while a style runs, Undo shows only when it can work. */
-    fun setActions(running: Boolean, canAgain: Boolean, canApply: Boolean, canUndo: Boolean) {
-        stopAgain.text = if (running) "Stop" else "Again"
-        stopAgain.contentDescription = if (running) "Stop" else "Run the style again"
-        enable(stopAgain, running || canAgain)
+    /**
+     * Which bar buttons work now. The main button shows [actionLabel] (Translate, Fix or Rewrite), or Stop
+     * while the model writes; Undo shows only when it can work.
+     */
+    fun setActions(running: Boolean, actionLabel: String, canApply: Boolean, canUndo: Boolean) {
+        action.text = if (running) "Stop" else actionLabel
+        action.contentDescription = action.text
         enable(add, canApply && !running)
         enable(insert, canApply && !running)
         enable(undo, canUndo && !running)
@@ -135,8 +139,13 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         accentText = theme.accent.legend
         answer.setTextColor(if (answerIsHint) hintColor else textColor)
         status.setTextColor(hintColor)
-        for (b in listOf(abc, stopAgain, undo, add)) b.setTextColor(textColor)
-        insert.setTextColor(accent)
+        for (b in listOf(abc, undo, add, insert)) b.setTextColor(textColor)
+        // The main action is the one filled button, so it is clear what to press.
+        action.setTextColor(accentText)
+        action.background = InsetDrawable(
+            GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(accent) },
+            dp(4), dp(5), dp(6), dp(5),
+        )
         refreshChips()
     }
 
@@ -191,14 +200,14 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         addView(row, ViewGroup.LayoutParams(WRAP, MATCH))
     }
 
-    private fun barButton(label: String, description: String, action: () -> Unit) = TextView(context).apply {
+    private fun barButton(label: String, description: String, onTap: () -> Unit) = TextView(context).apply {
         text = label
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setPadding(dp(12), 0, dp(12), 0)
         contentDescription = description
         isFocusable = false
-        setOnClickListener { feedback(it); action() }
+        setOnClickListener { feedback(it); onTap() }
     }
 
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()

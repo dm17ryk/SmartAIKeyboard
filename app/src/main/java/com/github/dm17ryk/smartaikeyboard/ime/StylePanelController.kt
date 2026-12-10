@@ -45,7 +45,7 @@ class StylePanelController(private val context: Context, private val host: Host)
 
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
     private var target = 0
-    private var style: Style? = null
+    private var style = Style.DEFAULT
     private var scope: Scope? = null
     private var answer = ""
     private var running = false
@@ -57,8 +57,8 @@ class StylePanelController(private val context: Context, private val host: Host)
     val view = StylePanelView(context).also { v ->
         v.onAbc = { host.close() }
         v.onTarget = { i -> chooseTarget(i) }
-        v.onStyle = { i -> run(Style.entries[i]) }
-        v.onStopOrAgain = { if (running) stop("Stopped") else style?.let { run(it) } }
+        v.onStyle = { i -> chooseStyle(Style.entries[i]) }
+        v.onAction = { if (running) stop("Stopped") else run() }
         v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
         v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
         v.onUndo = { undo() }
@@ -71,16 +71,16 @@ class StylePanelController(private val context: Context, private val host: Host)
         targets = StylePanelLogic.targets(keyboardCodes)
         val saved = prefs.getString(KEY_TARGET, null)
         target = targets.indexOfFirst { it.language == saved }.coerceAtLeast(0)
-        style = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) }
+        style = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) } ?: Style.DEFAULT
         view.setTargets(targets.map { it.label }, target)
-        view.selectStyle(-1)
+        view.selectStyle(style.ordinal)
         answer = ""
         applied = null
         host.finishWord()
         readScope()
         view.showStatus(
             if (store.state(model) == ModelStore.State.Ready) "Runs on this phone. Nothing leaves it."
-            else "Download the model first: Settings → On-device AI. A style tap opens it."
+            else "Download the model first: Settings → On-device AI. The ${actionLabel()} button opens it."
         )
         refresh()
     }
@@ -110,7 +110,7 @@ class StylePanelController(private val context: Context, private val host: Host)
                 scope = pick.scope
                 view.showAnswer(pick.scope.text, hint = true)
             }
-            Pick.Empty -> view.showAnswer("Type or select some text, then pick a style.", hint = true)
+            Pick.Empty -> view.showAnswer("Type or select some text first.", hint = true)
             Pick.TooLong -> view.showAnswer(
                 "The text is too long. Select a part of it, up to ${RewriteEdit.MAX_CHARS} characters.", hint = true,
             )
@@ -132,11 +132,24 @@ class StylePanelController(private val context: Context, private val host: Host)
         target = index
         prefs.edit().putString(KEY_TARGET, targets[index].language).apply()
         view.selectTarget(index)
-        // A style already chosen here runs again into the new language.
-        if (running || answer.isNotEmpty()) style?.let { run(it) }
+        rerunIfShown()
     }
 
-    private fun run(chosen: Style) {
+    /** A chip only selects; the main button runs it. */
+    private fun chooseStyle(chosen: Style) {
+        style = chosen
+        prefs.edit().putString(KEY_STYLE, chosen.name).apply()
+        view.selectStyle(chosen.ordinal)
+        rerunIfShown()
+    }
+
+    /** With an answer on screen (or on its way), a new choice runs at once, so answers are easy to compare. */
+    private fun rerunIfShown() {
+        if (running || answer.isNotEmpty()) run() else refresh()
+    }
+
+    private fun run() {
+        val chosen = style
         // No usable text when the panel opened (empty, or too long): the user may have selected a part since.
         if (scope == null) readScope()
         val text = scope?.text ?: return
@@ -145,9 +158,6 @@ class StylePanelController(private val context: Context, private val host: Host)
             return
         }
         if (running) stop(null)
-        style = chosen
-        prefs.edit().putString(KEY_STYLE, chosen.name).apply()
-        view.selectStyle(Style.entries.indexOf(chosen))
         val run = ++generation
         answer = ""
         running = true
@@ -261,10 +271,12 @@ class StylePanelController(private val context: Context, private val host: Host)
 
     private fun refresh() = view.setActions(
         running = running,
-        canAgain = style != null && scope != null,
+        actionLabel = actionLabel(),
         canApply = scope != null && model.format.clean(answer).isNotBlank(),
         canUndo = applied != null,
     )
+
+    private fun actionLabel() = style.action(translating = targets[target].language != null)
 
     private fun onPhone(device: String): String {
         val engine = StylePanelLogic.engineName(device)

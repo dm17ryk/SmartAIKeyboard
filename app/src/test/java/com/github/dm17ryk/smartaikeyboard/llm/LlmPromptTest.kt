@@ -50,6 +50,26 @@ class LlmPromptTest {
     }
 
     @Test
+    fun `fixes come first, keep the words, and become a plain translation with a target`() {
+        assertEquals(listOf(Style.FIX, Style.PUNCTUATION), Style.entries.take(2))
+        assertEquals(Style.FIX, Style.DEFAULT)
+        assertTrue(Style.FIX.task(null).startsWith("Correct the spelling, grammar and punctuation"))
+        assertTrue(Style.PUNCTUATION.task(null).contains("Keep every word as it is"))
+        assertFalse(Style.FIX.task(null).startsWith("Rewrite"))
+        val translate = Style.PUNCTUATION.task("Hebrew")
+        assertTrue(translate.startsWith("Translate this text into Hebrew."))
+        assertTrue(translate.contains("write it correctly"))
+    }
+
+    @Test
+    fun `the main button says Translate, Fix or Rewrite`() {
+        assertEquals("Translate", Style.FIX.action(translating = true))
+        assertEquals("Translate", Style.GEN_Z.action(translating = true))
+        assertEquals("Fix", Style.PUNCTUATION.action(translating = false))
+        assertEquals("Rewrite", Style.LITERARY.action(translating = false))
+    }
+
+    @Test
     fun `user message is the task and the trimmed text, as in the bake-off`() {
         assertEquals(
             "Task: ${Style.CASUAL.task(null)}\nText: hello there",
