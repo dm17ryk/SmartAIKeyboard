@@ -58,6 +58,18 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `a word typed after letters already in the field is a fragment (#189)`() {
+        type("при")
+        assertFalse("a word of its own", session.continuesText)
+        type(" ")
+        backspace() // removes the space: the cursor is right after "при"
+        type("вет")
+        assertTrue("only the letters after the cursor are known", session.continuesText)
+        type(" ")
+        assertFalse("no word is being typed", session.continuesText)
+    }
+
+    @Test
     fun `space auto-corrects a typo`() {
         type("привкт как дела ")
         assertEquals("привет как дела ", editor.toString())

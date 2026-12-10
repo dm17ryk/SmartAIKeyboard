@@ -954,6 +954,25 @@ class LlmKeyboardService : InputMethodService() {
         val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
         strip?.show(listOf(left, middle, right))
         suggestionsWord = word
+        logStrip(word, listOf(left.text, middle.text, right.text), auto, phrase)
+    }
+
+    /** The strip's words as last logged, so a redraw of the same list is not logged again (#189). */
+    private var loggedStrip: List<String>? = null
+
+    /** Debug mode: what the strip shows for [word], left to right, and what Space takes ([auto]). */
+    private fun logStrip(word: String, shown: List<String>, auto: String?, phrase: String?) {
+        if (shown == loggedStrip) return
+        loggedStrip = shown
+        DebugLog.event(
+            "suggest",
+            "word" to word,
+            "shown" to shown,
+            "auto" to auto,
+            "phrase" to phrase,
+            "fragment" to session.continuesText,
+            "lang" to currentLangCode(),
+        )
     }
 
     private fun onSuggestionPicked(item: SuggestionStripView.Item) {
