@@ -78,6 +78,67 @@ class ThermalPolicyTest {
         assertEquals(ThermalPolicy.limits(ThermalPolicy.NONE, asked), seen.last())
     }
 
+    /** Runs [ThermalPolicy.prepare] with the status reading [statuses] in turn; returns the limits and the loads. */
+    private fun prepare(vararg statuses: Int, loadWorks: Boolean = true): Pair<ThermalPolicy.Limits?, List<Int>> {
+        val readings = statuses.iterator()
+        var last = ThermalPolicy.NONE
+        val loads = mutableListOf<Int>()
+        val limits = ThermalPolicy.prepare({ if (readings.hasNext()) readings.next().also { last = it } else last }, asked) {
+            loads += it
+            loadWorks
+        }
+        return limits to loads
+    }
+
+    @Test
+    fun `a cool phone loads once at full speed`() {
+        val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.NONE)
+        assertEquals(ThermalPolicy.Limits(true, ThermalPolicy.FULL_THREADS, asked), limits)
+        assertEquals(listOf(ThermalPolicy.FULL_THREADS), loads)
+    }
+
+    @Test
+    fun `a phone that warms up while the model loads gets the warm limits and a warm model`() {
+        val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.MODERATE, ThermalPolicy.MODERATE)
+        assertEquals(ThermalPolicy.Limits(true, ThermalPolicy.WARM_THREADS, ThermalPolicy.WARM_MAX_TOKENS), limits)
+        assertEquals(listOf(ThermalPolicy.FULL_THREADS, ThermalPolicy.WARM_THREADS), loads)
+    }
+
+    @Test
+    fun `a phone that cools down while the model loads gets full speed`() {
+        val (limits, loads) = prepare(ThermalPolicy.MODERATE, ThermalPolicy.LIGHT, ThermalPolicy.LIGHT)
+        assertEquals(ThermalPolicy.Limits(true, ThermalPolicy.FULL_THREADS, asked), limits)
+        assertEquals(listOf(ThermalPolicy.WARM_THREADS, ThermalPolicy.FULL_THREADS), loads)
+    }
+
+    @Test
+    fun `a phone that gets hot while the model loads runs nothing`() {
+        val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.SEVERE)
+        assertFalse(limits!!.allowed)
+        assertEquals(listOf(ThermalPolicy.FULL_THREADS), loads)
+    }
+
+    @Test
+    fun `a hot phone does not load the model at all`() {
+        val (limits, loads) = prepare(ThermalPolicy.CRITICAL)
+        assertFalse(limits!!.allowed)
+        assertEquals(emptyList<Int>(), loads)
+    }
+
+    @Test
+    fun `a failed load gives no limits and no second load`() {
+        val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.MODERATE, loadWorks = false)
+        assertEquals(null, limits)
+        assertEquals(listOf(ThermalPolicy.FULL_THREADS), loads)
+    }
+
+    @Test
+    fun `a status that keeps changing stops reloading and runs on the model as loaded`() {
+        val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.MODERATE, ThermalPolicy.NONE)
+        assertEquals(ThermalPolicy.MAX_LOADS, loads.size)
+        assertEquals(ThermalPolicy.Limits(true, ThermalPolicy.WARM_THREADS, asked), limits)
+    }
+
     @Test
     fun `an unknown status above the scale counts as hot, below it as cool`() {
         assertFalse(ThermalPolicy.limits(7, asked).allowed)

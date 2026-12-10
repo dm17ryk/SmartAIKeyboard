@@ -111,12 +111,15 @@ class LlmService : Service() {
             val path = data.getString(LlmProtocol.KEY_MODEL_PATH).orEmpty()
             val device = data.getInt(LlmProtocol.KEY_DEVICE_CHOICE)
             if (id in cancelled) return done(to, id, NOTHING_DONE)
-            val limits = ThermalPolicy.limits(thermal.status(), data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256))
+            // The limits are read again after loading, which takes seconds (the phone may have warmed up).
+            val limits = ThermalPolicy.prepare(thermal::status, data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)) { threads ->
+                ensureModel(to, id, path, device, threads)
+            } ?: return
             if (!limits.allowed) return error(to, id, ThermalPolicy.HOT_MESSAGE)
-            if (!ensureModel(to, id, path, device, limits.threads)) return
             // Stop pressed while the model was loading.
             if (id in cancelled) return done(to, id, NOTHING_DONE)
-            // The phone got too hot while the model was loading.
+            // From here onThermal() stops this request, so a change to severe after the check below is not lost.
+            synchronized(lock) { runningId = id }
             if (ThermalPolicy.tooHot(thermal.status())) return error(to, id, ThermalPolicy.HOT_MESSAGE)
             val stats = run(to, id, data, limits.maxTokens) ?: return
             if (id in overheated) error(to, id, ThermalPolicy.HOT_MESSAGE) else done(to, id, stats)

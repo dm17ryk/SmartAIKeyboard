@@ -43,6 +43,28 @@ object ThermalPolicy {
         else -> Limits(allowed = true, threads = FULL_THREADS, maxTokens = maxTokens)
     }
 
+    /**
+     * Loads the model for the status now, then reads the status again: loading takes seconds, and the
+     * phone may warm up or cool down meanwhile. If the thread count it needs changed, loads again (at
+     * most [MAX_LOADS] loads in all). Returns the limits to run with (not allowed when the phone is too
+     * hot), or null when [load] failed (it has reported the error).
+     */
+    fun prepare(status: () -> Int, maxTokens: Int, load: (threads: Int) -> Boolean): Limits? {
+        var loaded = 0
+        var now = limits(status(), maxTokens)
+        repeat(MAX_LOADS) {
+            if (!now.allowed || now.threads == loaded) return now
+            if (!load(now.threads)) return null
+            loaded = now.threads
+            now = limits(status(), maxTokens)
+        }
+        // The status kept changing: run on the model as loaded, with the answer limit for the status now.
+        return if (!now.allowed || now.threads == loaded) now else now.copy(threads = loaded)
+    }
+
+    /** Loads for one run: the first, and one more if the phone warmed up or cooled down meanwhile. */
+    const val MAX_LOADS = 2
+
     /** Severe or worse: no new run starts, and a running answer stops. */
     fun tooHot(status: Int) = status >= SEVERE
 
