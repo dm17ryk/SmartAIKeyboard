@@ -1,11 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="Typegrain launcher">
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="Typegrain launcher">
 <title>Typegrain launcher</title>
-<rect x="1" y="1" width="106" height="106" rx="25" fill="#111916"/><path fill="#F1F4EB" d="M29 36H37.5Q41.5 36 41.5 40V49Q41.5 53 37.5 53H29Q25 53 25 49V40Q25 36 29 36Z"/>
-<path fill="#A5FAC4" d="M49.75 36H58.25Q62.25 36 62.25 40V49Q62.25 53 58.25 53H49.75Q45.75 53 45.75 49V40Q45.75 36 49.75 36Z"/>
-<path fill="#F1F4EB" d="M70.5 36H79Q83 36 83 40V49Q83 53 79 53H70.5Q66.5 53 66.5 49V40Q66.5 36 70.5 36Z"/>
-<path fill="#F1F4EB" d="M35 59H73Q77 59 77 63V68Q77 72 73 72H35Q31 72 31 68V63Q31 59 35 59Z"/>
-<path fill="#15251D" opacity=".25" d="M25 46Q25 50 29 50H37.5Q41.5 50 41.5 46V49Q41.5 53 37.5 53H29Q25 53 25 49Z"/>
-<path fill="#15251D" opacity=".25" d="M45.75 46Q45.75 50 49.75 50H58.25Q62.25 50 62.25 46V49Q62.25 53 58.25 53H49.75Q45.75 53 45.75 49Z"/>
-<path fill="#15251D" opacity=".25" d="M66.5 46Q66.5 50 70.5 50H79Q83 50 83 46V49Q83 53 79 53H70.5Q66.5 53 66.5 49Z"/>
-<path fill="#15251D" opacity=".25" d="M31 65Q31 69 35 69H73Q77 69 77 65V68Q77 72 73 72H35Q31 72 31 68Z"/>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10191A"/><stop offset="1" stop-color="#0A1013"/></linearGradient></defs>
+<rect x="1" y="1" width="106" height="106" rx="25" fill="url(#bg)"/>
+<path fill="#B4BCB3" d="M 27 24 H 38 Q 42 24 42 28 V 38 Q 42 42 38 42 H 27 Q 23 42 23 38 V 28 Q 23 24 27 24 Z"/>
+<path fill="#F1F4EB" d="M 27 24 H 38 Q 42 24 42 28 V 34.5 Q 42 38.5 38 38.5 H 27 Q 23 38.5 23 34.5 V 28 Q 23 24 27 24 Z"/>
+<path fill="#B4BCB3" d="M 27 46 H 38 Q 42 46 42 50 V 60 Q 42 64 38 64 H 27 Q 23 64 23 60 V 50 Q 23 46 27 46 Z"/>
+<path fill="#F1F4EB" d="M 27 46 H 38 Q 42 46 42 50 V 56.5 Q 42 60.5 38 60.5 H 27 Q 23 60.5 23 56.5 V 50 Q 23 46 27 46 Z"/>
+<path fill="#B4BCB3" d="M 27 69 H 52 Q 56 69 56 73 V 81 Q 56 85 52 85 H 27 Q 23 85 23 81 V 73 Q 23 69 27 69 Z"/>
+<path fill="#F1F4EB" d="M 27 69 H 52 Q 56 69 56 73 V 77.5 Q 56 81.5 52 81.5 H 27 Q 23 81.5 23 77.5 V 73 Q 23 69 27 69 Z"/>
+<path fill="#0369A1" d="M 51 24 H 80 Q 85 24 85 29 V 80 Q 85 85 80 85 H 65 Q 60 85 60 80 V 69 Q 60 64 55 64 H 51 Q 46 64 46 59 V 29 Q 46 24 51 24 Z"/>
+<path fill="#38BDF8" d="M 51 24 H 80 Q 85 24 85 29 V 76.5 Q 85 81.5 80 81.5 H 65 Q 60 81.5 60 76.5 V 69 Q 60 64 55 64 H 51 Q 46 64 46 59 V 29 Q 46 24 51 24 Z"/>
+<path fill="#062033" fill-rule="evenodd" d="M 56.6 30 H 66.6 V 32.4 H 62.95 V 42.4 H 60.25 V 32.4 H 56.6 Z M 74.4 33.4 V 42.6 Q 74.4 46 71 46 H 67 V 43.9 H 70.6 Q 71.7 43.9 71.7 42.8 V 42.5 A 6.3 4.55 0 0 1 71.7 33.4 Z M 71.7 40.4 A 3.8 2.45 0 0 1 71.7 35.5 Z M 71.3 48.075 A 0.7 0.7 0 0 1 72.7 48.075 V 52.625 A 0.7 0.7 0 0 1 72 53.325 H 60.69 L 61.425 54.06 A 0.7 0.7 0 0 1 60.435 55.05 L 58.505 53.12 A 0.7 0.7 0 0 1 58.505 52.13 L 60.435 50.2 A 0.7 0.7 0 0 1 61.425 51.19 L 60.69 51.925 H 71.3 Z"/>
 </svg>
