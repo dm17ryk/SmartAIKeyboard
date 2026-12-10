@@ -31,6 +31,8 @@ class AbbreviationsTest {
             "nhl", "mlb", "fifa", "uefa", "unesco", "unicef", "ibm", "bmw", "ngo", "ai", "api", "url", "html",
             "pdf", "usb", "gps", "cpu", "gpu", "sms", "vpn", "dvd", "tv", "pc", "ceo", "cfo", "mba", "phd", "cv",
             "vip", "fyi", "asap", "diy", "eta", "atm", "gdp", "dna", "rna", "hiv", "ufo", "lgbt", "iq",
+            // Terms added to the dictionary for #195.
+            "gpt", "llm", "ios", "sql", "css", "json", "apk",
         ),
         "ru" to setOf(
             "сша", "рф", "ссср", "ес", "оон", "нато", "цру", "фбр", "кгб", "фсб", "мвд", "мчс", "мид", "омон",
@@ -69,6 +71,8 @@ class AbbreviationsTest {
         assertEquals("AI", en.correct("ai").autoCorrection)
         assertEquals("NASA", en.correct("Nasa").autoCorrection)
         assertEquals("PhD", en.correct("phd").autoCorrection)
+        assertEquals("GPT", en.correct("gpt").autoCorrection)
+        assertEquals("iOS", en.correct("ios").autoCorrection)
         assertEquals("USA", en.correct("usa").suggestions.first().text)
     }
 
