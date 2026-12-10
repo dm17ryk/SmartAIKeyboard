@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 
 /** How boldly the keyboard replaces what was typed. */
 enum class AutocorrectStrength(val title: String, val description: String, val boldness: Double) {
@@ -43,6 +44,16 @@ class TypingPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_EMOJI, true)
         set(v) = prefs.edit().putBoolean(KEY_EMOJI, v).apply()
 
+    /** The language the keyboard opens in (#147). */
+    var startLanguage: StartLanguage
+        get() = StartLanguage.byName(prefs.getString(KEY_START_LANGUAGE, null))
+        set(v) = prefs.edit().putString(KEY_START_LANGUAGE, v.name).apply()
+
+    /** The language code [StartLanguage.FIXED] opens in ("en"); null until one is picked. */
+    var fixedLanguage: String?
+        get() = prefs.getString(KEY_FIXED_LANGUAGE, null)
+        set(v) = prefs.edit().putString(KEY_FIXED_LANGUAGE, v).apply()
+
     /**
      * When the saved words last changed in the settings (a word removed, everything forgotten;
      * epoch ms, 0 = never). The keyboard drops what it holds in memory and reloads when it changes.
@@ -60,5 +71,7 @@ class TypingPrefs(context: Context) {
         const val KEY_PERSONAL = "personal_suggestions"
         const val KEY_EMOJI = "emoji_suggestions"
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
+        const val KEY_START_LANGUAGE = "start_language"
+        const val KEY_FIXED_LANGUAGE = "fixed_language"
     }
 }

@@ -14,4 +14,5 @@
     <exclude domain="external" path="models" />
     <exclude domain="file" path="models" />
     <exclude domain="sharedpref" path="llm_models.xml" />
+    <exclude domain="sharedpref" path="app_languages.xml" />
 </full-backup-content>

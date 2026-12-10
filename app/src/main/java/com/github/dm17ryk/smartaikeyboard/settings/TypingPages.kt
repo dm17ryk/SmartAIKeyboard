@@ -1,6 +1,10 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.content.Context
 import android.view.View
+import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
+import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
 // Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
@@ -44,8 +48,32 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Double space types a period", style.doubleSpacePeriod) { host.update(host.style.copy(doubleSpacePeriod = it)) })
         addView(ctx.switch("Hold space and slide to move the cursor", style.spaceCursor) { host.update(host.style.copy(spaceCursor = it)) })
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
+        addStartLanguage(ctx)
     }
     return PageContent(root)
+}
+
+/** Which language the keyboard opens in (#147): each app's own, the last used, or always one. */
+private fun LinearLayout.addStartLanguage(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val modes = StartLanguage.entries
+    val languages = KeyboardLanguage.all(ctx)
+    val explain = ctx.note(prefs.startLanguage.description)
+    val fixedIndex = languages.indexOfFirst { it.code == prefs.fixedLanguage }.coerceAtLeast(0)
+    val fixedRow = ctx.choiceRow(languages.map { it.nameOrLabel() }, fixedIndex) { i ->
+        prefs.fixedLanguage = languages[i].code
+    }.apply { visibility = if (prefs.startLanguage == StartLanguage.FIXED) View.VISIBLE else View.GONE }
+    addView(ctx.section("Language"))
+    addView(ctx.choiceRow(modes.map { it.title }, prefs.startLanguage.ordinal) { i ->
+        prefs.startLanguage = modes[i]
+        explain.text = modes[i].description
+        fixedRow.visibility = if (modes[i] == StartLanguage.FIXED) View.VISIBLE else View.GONE
+        // "Always one" needs a language from the start: the one shown selected.
+        if (modes[i] == StartLanguage.FIXED && prefs.fixedLanguage == null) prefs.fixedLanguage = languages.getOrNull(fixedIndex)?.code
+    })
+    addView(explain)
+    addView(fixedRow)
+    addView(ctx.note("Private fields, such as passwords, are never remembered."))
 }
 
 fun autocorrectPage(host: SettingsHost): PageContent {
