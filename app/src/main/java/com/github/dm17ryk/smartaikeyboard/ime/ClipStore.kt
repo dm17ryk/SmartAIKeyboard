@@ -35,9 +35,10 @@ object ClipStore {
      * [then] there, so the keyboard's first look at the history does not wait for the disk. A use
      * before that still reads it at once ([ClipBook.items]); the late result is then ignored. [then]
      * runs only when the history is in memory: after a failed read it would read again at once, on
-     * the main thread.
+     * the main thread. Instead the read is tried [retries] more times on the background thread, after
+     * [RETRY_MS] each, so expired copies are still pruned soon when the keyboard is not shown.
      */
-    fun preload(context: Context, then: () -> Unit) {
+    fun preload(context: Context, retries: Int = 1, then: () -> Unit) {
         val book = book(context)
         val storage = book.storage
         saver.execute {
@@ -47,10 +48,17 @@ object ClipStore {
                 Result.failure(e)
             }
             main.post {
-                if (book.preloaded(read)) then()
+                when {
+                    book.preloaded(read) -> then()
+                    // The app context: the retry must not keep a destroyed service alive.
+                    retries > 0 -> main.postDelayed({ preload(context.applicationContext, retries - 1, then) }, RETRY_MS)
+                }
             }
         }
     }
+
+    /** How long a failed read ahead of time waits before it is tried again ([preload]). */
+    private const val RETRY_MS = 30_000L
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
 

@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -126,12 +127,16 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             dp(3),
         )
         // The whole card pastes, padding included; Pin and Delete keep their own taps. The spoken
-        // description never carries the copied text, and the preview is kept out of the accessibility
-        // tree so no service reads the text from it either.
+        // description never carries the copied text. The preview is left out of the default accessibility
+        // tree; on Android 14 and later it is also marked sensitive, so only accessibility tools (screen
+        // readers and the like) can see it even when a service asks for views that are not important.
         contentDescription = ClipCard.describe(item)
         setOnClickListener { feedback(it); onPaste(item) }
         addView(TextView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+            }
             text = ClipCard.preview(item.text)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
