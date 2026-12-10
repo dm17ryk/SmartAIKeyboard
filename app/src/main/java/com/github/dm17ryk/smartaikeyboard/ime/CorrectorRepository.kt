@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.engine.Abbreviations
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Languages
@@ -118,7 +119,10 @@ class CorrectorRepository(
         val bigrams = "$lang.bigrams.txt".takeIf { it in files }?.let { name ->
             context.assets.open("dict/$name").bufferedReader(Charsets.UTF_8).use { BigramModel.load(it, lexicon) }
         }
-        val built = Languages.buildCorrector(lang, lexicon, letterRows, bigrams = bigrams)
+        val abbreviations = "$lang.txt".takeIf { it in context.assets.list(ABBREV_DIR).orEmpty() }?.let { name ->
+            context.assets.open("$ABBREV_DIR/$name").bufferedReader(Charsets.UTF_8).use { Abbreviations.load(it) }
+        } ?: Abbreviations.EMPTY
+        val built = Languages.buildCorrector(lang, lexicon, letterRows, bigrams = bigrams, abbreviations = abbreviations)
         val saved = userDictFile(lang)
         if (saved.isFile) saved.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.forEach(built::addUserWord)
         // Set after loading: only new words are appended.
@@ -179,5 +183,9 @@ class CorrectorRepository(
 
     fun shutdown() = worker.shutdownNow()
 
-    private companion object { const val TAG = "CorrectorRepository" }
+    private companion object {
+        const val TAG = "CorrectorRepository"
+        /** Known abbreviations per language: assets/abbrev/<lang>.txt (see [Abbreviations]). */
+        const val ABBREV_DIR = "abbrev"
+    }
 }
