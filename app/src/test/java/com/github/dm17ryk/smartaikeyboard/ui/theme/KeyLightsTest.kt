@@ -75,9 +75,8 @@ class KeyLightsTest {
     /** Full-intensity lights of every kind: hues, the warm white, and effect lights at a few places and times. */
     private fun someLights(): List<Int> {
         val presses = listOf(LightPress(0.5f, 0.5f, 0))
-        val effects = listOf(LightEffect.STATIC, LightEffect.WHITE, LightEffect.WAVE, LightEffect.WATERFALL, LightEffect.SPECTRUM,
-            LightEffect.REACTIVE, LightEffect.RIPPLE, LightEffect.STARLIGHT, LightEffect.RAIN, LightEffect.FIRE)
-        val fromEffects = effects.flatMap { e -> (0..4).map { i -> KeyLights.light(e, i / 4f, 0.5f, 50L + i * 300, presses) } }
+        // Every effect, so a new one is covered too; NONE gives no light and is filtered out below.
+        val fromEffects = LightEffect.entries.flatMap { e -> (0..4).map { i -> KeyLights.light(e, i / 4f, 0.5f, 50L + i * 300, presses) } }
         return ((0 until 360 step 30).map { KeyLights.color(it.toFloat(), 1f) } + fromEffects).filter { it != 0 }
     }
 
