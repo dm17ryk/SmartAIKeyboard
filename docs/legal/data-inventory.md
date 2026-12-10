@@ -14,7 +14,7 @@ This is the ground truth for the [privacy policy](privacy-policy.md), the [terms
   | `feat/fonts-backgrounds` | `3cff02c` | Key legend fonts from Google Fonts (#162, #166) |
   | `feat/backgrounds` | `e83a28d` | Keyboard backgrounds and the user's own photo (#173); it includes the fonts branch |
   | `feat/key-sounds` | `72385cf` | Key sounds made in code (#20) |
-  | `feat/crash-reports` | `78311ac` | Crashes are kept on the phone and can be reported on GitHub (#171) |
+  | `feat/crash-reports` | `7a35024` | Crashes are kept on the phone and can be reported on GitHub (#171) |
 
 - **Paths:** `…/` stands for `app/src/main/java/com/github/dm17ryk/smartaikeyboard/`. A reference without a branch name is on `master`. A reference such as `[translate] …/translate/MlKitStart.kt:16` is on that branch. Line numbers are the ones at the heads above.
 - **Re-check before release.** Branches can change before they merge. Build the release, then check this table again against that build, including its merged manifest (libraries can add permissions).
