@@ -124,6 +124,25 @@ object Reflections {
         }
     }
 
+    /** The corner a key's symbol sits in, top right (the keyboard is laid out left to right), as a mask for [under]. */
+    const val TOP_END = (1 shl TOP) or (1 shl RIGHT)
+
+    /**
+     * [face] with the washes of the [sides] (a mask of `1 shl side`) from [shine] at [offset] laid over it at
+     * their strength at the edge, in the order the keycap draws them: the face by those edges, where a corner
+     * symbol sits. [face] itself when none of them is lit.
+     */
+    fun under(face: Int, shine: IntArray, offset: Int, sides: Int): Int {
+        var c = face
+        for (s in 0..3) {
+            if (sides and (1 shl s) == 0) continue
+            val wash = shine[offset + s]
+            val a = wash ushr 24
+            if (a != 0) c = ThemeColors.mix(c, wash, a / 255f)
+        }
+        return c
+    }
+
     /**
      * What a colored key such as Enter casts without any light on it: its own color, the more the more
      * colorful it is (a grey key casts nothing).

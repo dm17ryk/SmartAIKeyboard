@@ -33,6 +33,9 @@ class KeyLightAnimator {
         val palette: KeyPalette,
         val glow: Int,
         val function: Boolean,
+        /** The theme's corner-symbol color (before the backlight) and who sets it; see [register]. */
+        val hint: Int,
+        val onHint: ((Int) -> Unit)?,
     ) {
         /** Center as a share of the keyboard, for the effects; -1 until laid out. */
         var x = -1f
@@ -48,6 +51,8 @@ class KeyLightAnimator {
         var releasedAt = 0L
         /** The legend color last handed to [onLegend]; [register] starts it at the legend the key is built with. */
         var legend = palette.legend
+        /** The corner-symbol color last handed to [onHint]. */
+        var hintShown = hint
         val lit get() = down || kept
     }
 
@@ -116,12 +121,21 @@ class KeyLightAnimator {
     /**
      * Adds a key. [palette] holds the theme's own legend; [onLegend], if given, gets the legend color whenever
      * the light changes it (a label's text color, an icon's tint). A [function] key's legend keeps the
-     * function-legend strength.
+     * function-legend strength. [onHint], if given, does the same for the symbol in the key's top right corner,
+     * whose theme color is [hint]: it follows the reflections there, where they are strongest.
      */
-    fun register(cap: KeycapDrawable, palette: KeyPalette, function: Boolean = false, onLegend: ((Int) -> Unit)? = null) {
+    fun register(
+        cap: KeycapDrawable,
+        palette: KeyPalette,
+        function: Boolean = false,
+        onLegend: ((Int) -> Unit)? = null,
+        hint: Int = 0,
+        onHint: ((Int) -> Unit)? = null,
+    ) {
         val glow = if (palette == accent) Reflections.surfaceGlow(palette.top) else 0
-        val lit = Lit(cap, onLegend, palette, glow, function)
+        val lit = Lit(cap, onLegend, palette, glow, function, hint, onHint)
         lit.legend = legendOf(lit, 0)
+        lit.hintShown = builtHint(lit)
         if (glow != 0) hasGlow = true
         keys += lit
         cap.onLightPress = { down -> pressed(lit, down) }
@@ -218,7 +232,15 @@ class KeyLightAnimator {
         val strength = lighting.reflectionStrength
         if (strength > 0f && m != null && m.count == n) {
             Reflections.shine(m, emit, strength, shine, scratch)
-            for (i in 0 until n) keys[i].cap.setReflection(shine, 4 * i)
+            for (i in 0 until n) {
+                val k = keys[i]
+                k.cap.setReflection(shine, 4 * i)
+                k.onHint?.let { set ->
+                    // The wash is strongest at the edges, where the corner symbol sits: keep it readable there.
+                    val c = KeyLights.reflectedHint(k.palette, k.hint, lighting.backlightPct, k.down, shine, 4 * i, Reflections.TOP_END)
+                    if (c != k.hintShown) { k.hintShown = c; set(c) }
+                }
+            }
         }
     }
 
@@ -292,8 +314,13 @@ class KeyLightAnimator {
             k.cap.clearReflection()
             k.legend = legendOf(k, 0)
             k.onLegend?.invoke(k.legend)
+            k.hintShown = builtHint(k)
+            k.onHint?.invoke(k.hintShown)
         }
     }
+
+    /** The corner symbol of [k] as the key is built: the theme's hint with the backlight (#161). */
+    private fun builtHint(k: Lit) = Backlight.legend(k.palette.top, k.hint, lighting.backlightPct)
 
     /** The legend of [k] under [light], readable on its face as drawn (pressed or not), with the #161 settings. */
     private fun legendOf(k: Lit, light: Int): Int {

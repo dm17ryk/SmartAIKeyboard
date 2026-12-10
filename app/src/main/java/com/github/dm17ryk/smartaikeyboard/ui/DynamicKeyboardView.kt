@@ -550,7 +550,8 @@ class DynamicKeyboardView(
         val buttonBg = View(context).apply { background = cap }
         val cell = FrameLayout(context)
         val legend = style.letterLegend(palette)
-        val hint = style.hintLegend(palette, style.theme.hintFor(palette))
+        val themeHint = style.theme.hintFor(palette)
+        val hint = style.hintLegend(palette, themeHint)
         val tvMain = TextView(context).apply {
             setTextColor(legend); setTextSize(TypedValue.COMPLEX_UNIT_SP, legendSp(20f))
             typeface = legendFont(); text = k.label; gravity = Gravity.CENTER
@@ -574,8 +575,14 @@ class DynamicKeyboardView(
                 imageTintList = ColorStateList.valueOf(hint)
             }
         } ?: tvAlt
-        // The theme's own legend: the animator lights it and applies the backlight last (#161).
-        lights.register(cap, palette) { tvMain.setTextColor(it) }
+        // The theme's own legend: the animator lights it and applies the backlight last (#161). The corner
+        // symbol follows the reflections washing over the corner, so it stays readable too.
+        val onHint: ((Int) -> Unit)? = when (corner) {
+            is TextView -> corner::setTextColor
+            is ImageView -> { c -> corner.imageTintList = ColorStateList.valueOf(c) }
+            else -> null
+        }
+        lights.register(cap, palette, onLegend = { tvMain.setTextColor(it) }, hint = themeHint, onHint = onHint)
         // Labels sit on the top surface of the keycap and sink with it.
         // The corner already sits on the resting face, so it moves only by the press travel.
         cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy - cap.restingFaceOffset() }

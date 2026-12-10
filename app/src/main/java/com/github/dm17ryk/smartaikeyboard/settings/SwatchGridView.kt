@@ -118,9 +118,12 @@ class SwatchGridView(
         access.sendEventForVirtualView(i, AccessibilityEvent.TYPE_VIEW_CLICKED)
     }
 
-    /** The swatch under [x], [y], or null between the last swatch and the end of its row. */
+    /**
+     * The swatch under [x], [y], or null off the grid (a finger lifted after sliding off it picks nothing)
+     * and between the last swatch and the end of its row.
+     */
     private fun indexAt(x: Float, y: Float): Int? {
-        if (width == 0) return null
+        if (width == 0 || x < 0f || y < 0f || x >= width || y >= height) return null
         val cell = width / COLUMNS.toFloat()
         val col = (x / cell).toInt().coerceIn(0, COLUMNS - 1)
         val row = (y / cell).toInt().coerceIn(0, rows - 1)

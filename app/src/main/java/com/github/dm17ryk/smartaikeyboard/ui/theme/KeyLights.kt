@@ -173,6 +173,24 @@ object KeyLights {
         return Backlight.weaken(face, lit, strengthPct)
     }
 
+    /**
+     * The corner symbol of a key drawn with [palette] whose theme hint is [hint], under the reflections in
+     * [shine] at [offset] (see [Reflections.under]; [sides] is the corner): kept readable on the face as drawn
+     * there, darker when [down], with the backlight at [backlightPct] applied as [backlitLegend] does it, so a
+     * reflection cannot undo a dimmed hint. With nothing reflected there it is the hint the key is built with.
+     */
+    fun reflectedHint(palette: KeyPalette, hint: Int, backlightPct: Int, down: Boolean, shine: IntArray, offset: Int, sides: Int): Int {
+        val built = Backlight.legend(palette.top, hint, backlightPct)
+        val top = if (down) ThemeColors.mix(palette.top, palette.side, PRESS_DARKEN) else palette.top
+        val face = Reflections.under(top, shine, offset, sides)
+        if (face == top) return built
+        return if (backlightPct >= Backlight.NEUTRAL) {
+            ThemeColors.legendOn(face, built)
+        } else {
+            Backlight.legend(face, ThemeColors.legendOn(face, hint), backlightPct)
+        }
+    }
+
     /** Whether reactive [presses] still light anything at [t]. */
     fun anyAlive(presses: List<LightPress>, t: Long): Boolean {
         for (i in presses.indices) if (t - presses[i].atMs in 0..PRESS_LIFE_MS) return true

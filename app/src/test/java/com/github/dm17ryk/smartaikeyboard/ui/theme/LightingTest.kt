@@ -86,6 +86,36 @@ class LightingTest {
         assertEquals(0x2060FF, blue and 0x00FFFFFF)
     }
 
+    @Test
+    fun `corner symbols stay readable under a bright reflection and keep a dimmed backlight`() {
+        val shine = IntArray(4)
+        // A bright reflection washes the top and right edges, where the corner symbol sits.
+        shine[Reflections.TOP] = 0xCCFFFF66.toInt()
+        shine[Reflections.RIGHT] = 0xCCFFFF66.toInt()
+        val corner = Reflections.TOP_END
+        for (t in Themes.ALL) {
+            val p = t.letter
+            val hint = t.hintFor(p)
+            // Nothing reflected: the hint the key is built with, at any backlight.
+            for (pct in listOf(0, 50, 100)) {
+                assertEquals(Backlight.legend(p.top, hint, pct), KeyLights.reflectedHint(p, hint, pct, false, IntArray(4), 0, corner))
+            }
+            for (down in listOf(false, true)) {
+                val top = if (down) ThemeColors.mix(p.top, p.side, KeyLights.PRESS_DARKEN) else p.top
+                val face = Reflections.under(top, shine, 0, corner)
+                val shown = KeyLights.reflectedHint(p, hint, 50, down, shine, 0, corner)
+                val contrast = ThemeColors.contrast(shown, face)
+                assertTrue("${t.id} down=$down contrast $contrast", contrast >= 4.5)
+                // A switched-off backlight stays off: a reflection cannot make the hint readable again.
+                val dim = ThemeColors.contrast(KeyLights.reflectedHint(p, hint, 0, down, shine, 0, corner), face)
+                assertTrue("${t.id} down=$down dim contrast $dim", dim < 1.6)
+            }
+        }
+        // The bottom and left washes do not reach the top right corner.
+        val far = IntArray(4).also { it[Reflections.BOTTOM] = 0xFFFF0000.toInt(); it[Reflections.LEFT] = 0xFFFF0000.toInt() }
+        assertEquals(0xFF202020.toInt(), Reflections.under(0xFF202020.toInt(), far, 0, corner))
+    }
+
     // ---- pressed-key color
 
     @Test
@@ -187,6 +217,23 @@ class LightingTest {
         }
         val c = IconColor.dominant(pixels)!!
         assertTrue(red(c) > 200 && blue(c) < 60)
+    }
+
+    @Test
+    fun `a small vivid detail does not hide a larger softer color`() {
+        // 3% pure red outweighs 10% soft blue by colorfulness, but covers too little of the icon to count.
+        val softBlue = 0xFFA0A0D7.toInt()
+        val pixels = IntArray(100) { i ->
+            when {
+                i < 3 -> 0xFFFF0000.toInt()
+                i < 13 -> softBlue
+                else -> 0xFFFFFFFF.toInt()
+            }
+        }
+        val c = IconColor.dominant(pixels)!!
+        assertTrue(Integer.toHexString(c), blue(c) > 200 && red(c) in 150..170)
+        // Too little color of any hue is still none.
+        assertNull(IconColor.dominant(IntArray(100) { if (it < 3) 0xFFFF0000.toInt() else 0xFFFFFFFF.toInt() }))
     }
 
     @Test

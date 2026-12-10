@@ -10,7 +10,7 @@ object IconColor {
     private const val MIN_CHROMA = 0.2f
     private const val MIN_LIGHT = 0.12f
     private const val MAX_LIGHT = 0.92f
-    /** The winning hue must cover at least this share of the icon's opaque pixels. */
+    /** A hue (with its two neighbours) must cover at least this share of the icon's opaque pixels to win. */
     private const val MIN_SHARE = 0.04f
 
     /**
@@ -36,20 +36,24 @@ object IconColor {
             count[bin]++
         }
         if (opaque == 0) return null
-        // The best hue with its two neighbours, so a gradient across a bin edge is not split in two.
+        // The best hue with its two neighbours, so a gradient across a bin edge is not split in two. Only hues
+        // covering enough of the icon compete: a small vivid detail must not hide a larger, softer color.
+        val minCount = opaque * MIN_SHARE
         var best = -1
         var bestWeight = 0f
         for (i in 0 until BINS) {
+            val n = count[i] + count[(i + 1) % BINS] + count[(i + BINS - 1) % BINS]
+            if (n < minCount) continue
             val w = weight[i] + weight[(i + 1) % BINS] + weight[(i + BINS - 1) % BINS]
             if (w > bestWeight) { bestWeight = w; best = i }
         }
         if (best < 0) return null
-        var w = 0f; var r = 0f; var g = 0f; var b = 0f; var n = 0
+        var w = 0f; var r = 0f; var g = 0f; var b = 0f
         for (d in -1..1) {
             val i = (best + d + BINS) % BINS
-            w += weight[i]; r += red[i]; g += green[i]; b += blue[i]; n += count[i]
+            w += weight[i]; r += red[i]; g += green[i]; b += blue[i]
         }
-        if (n < opaque * MIN_SHARE || w <= 0f) return null
+        if (w <= 0f) return null
         return (0xFF shl 24) or ((r / w).toInt().coerceIn(0, 255) shl 16) or ((g / w).toInt().coerceIn(0, 255) shl 8) or (b / w).toInt().coerceIn(0, 255)
     }
 }
