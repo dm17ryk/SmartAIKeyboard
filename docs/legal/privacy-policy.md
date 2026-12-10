@@ -39,7 +39,7 @@ All of this is kept in the app's private storage on your phone. Other apps canno
 | **The language you last used in each app** (the app's name and a language code) | So the keyboard opens in the right language | Uninstall the app or clear its storage. |
 | **Clipboard history**: texts you copy, with the time | So you can paste them again from the Clipboard tool | Unpinned copies are deleted automatically after 1 hour (you can choose 15 minutes or 6 hours). Pinned copies stay until you remove them. Delete or Clear in the Clipboard panel. Turning **Keep a clipboard history** off erases everything. Copies marked as sensitive (for example by a password manager), copies made while a password field is open, and very long copies are never kept. |
 | **Your background photo**, if you choose one | Your keyboard background | **Remove photo** in the backgrounds gallery. The app keeps a smaller copy without the photo's details, such as where it was taken. It never sees your other photos. |
-| **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. |
+| **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. (In a test build with Debug mode on, see [Test builds with Debug mode](#test-builds-with-debug-mode).) |
 | **Downloaded files**: the AI model, translation packs, fonts | So these features work offline | Settings > On-device AI: delete the model and each translation pack. |
 | **Settings** and recent emoji | Your choices | Change them in Settings. |
 
@@ -78,7 +78,7 @@ When you pick a key font that is not on your phone yet, the app asks **Google Pl
 
 ### 4. Reporting a crash (only when you choose to)
 
-If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
+If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. (The one exception is Debug mode in a test build, which can upload crash reports with its logs; see [Test builds with Debug mode](#test-builds-with-debug-mode).) If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
 
 - **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
 - **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
@@ -166,6 +166,7 @@ Logs go to the developer's private GitHub repository, over HTTPS. The upload's f
 - **To stop recording:** turn Debug mode off.
 - **To stop all uploads and updates:** delete the token. Turning Debug mode off stops only the automatic uploads; **Send logs** still works while a token is saved.
 - **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. There is no delete button. They go only when they are uploaded, when you clear the app's storage in Android's settings, or when you uninstall the app.
+- **Crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them, so they cannot be dismissed there. They are deleted after an upload. Up to 3 can stay on the phone until then, or until you clear the app's storage or uninstall the app.
 - **To delete logs that were uploaded:** ask the developer through the contact channel below.
 
 The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
