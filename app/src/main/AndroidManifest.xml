@@ -62,6 +62,14 @@
             android:exported="false"
             android:process=":llm" />
 
+        <!-- ML Kit would start at every app start through this provider. It is removed so that ML Kit
+             (and its metrics to Google) starts only when the Translate panel first needs it:
+             MlKitStart calls MlKit.initialize() then (#149). -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <!-- Vendor libraries the model's NPU (FastRPC) and GPU (OpenCL) backends open; optional, so
              phones without them still install and run the keyboard. -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />

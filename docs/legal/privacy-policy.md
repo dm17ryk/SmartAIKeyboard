@@ -145,7 +145,7 @@ Debug mode is **off** by default. It has two separate gates.
 **Gate 1: recording on the phone.** Recording starts as soon as you switch Debug mode on, with or without a token. The keyboard then writes a log in the app's private storage. The log holds:
 
 - the keys you press, where you touched each key and for how long;
-- what the keyboard corrected and why, and the suggestions, emoji and phrases you picked;
+- what the keyboard corrected and why, the suggestions shown while you type, and the suggestions, emoji and phrases you picked;
 - the name of the app you type in and the type of the field;
 - **the text of the field**: up to 4,000 characters before the cursor and 1,000 after it, so up to 5,000 characters. It is recorded when the keyboard closes, and when a field you typed in turns empty, which usually means the message was sent.
 

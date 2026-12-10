@@ -103,6 +103,9 @@ class SpaceBarView @JvmOverloads constructor(
         keycap.onFaceMoved = { dy -> center.translationY = dy; left.translationY = dy; right.translationY = dy }
     }
 
+    /** The language name's color, as the key light changes it (#48). */
+    fun setLegendColor(color: Int) = center.setTextColor(color)
+
     /** Установить полное имя языка в центр */
     fun setLanguageName(name: String) {
         center.text = name

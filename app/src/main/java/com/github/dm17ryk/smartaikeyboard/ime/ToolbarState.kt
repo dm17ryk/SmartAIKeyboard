@@ -54,10 +54,10 @@ data class ToolbarState(
 
     /**
      * The bar's items from left to right. [pinned] are the tools pinned to the bar, in their order;
-     * Translate & style is left out when not [aiVisible] (password and private fields).
+     * the AI tools ([Tool.ai]: styles, Translate) are left out when not [aiVisible] (password and private fields).
      */
     fun items(pinned: List<Tool>, aiVisible: Boolean): List<BarItem> {
-        val pins = pinned.filter { it != Tool.STYLE || aiVisible }.map { BarItem.Pin(it) }
+        val pins = pinned.filter { !it.ai || aiVisible }.map { BarItem.Pin(it) }
         return when {
             !grouped && typing -> listOf(BarItem.Suggestions)
             !grouped -> listOf(BarItem.Grid) + pins + listOf(BarItem.Clip, BarItem.Emoji, BarItem.Hide)

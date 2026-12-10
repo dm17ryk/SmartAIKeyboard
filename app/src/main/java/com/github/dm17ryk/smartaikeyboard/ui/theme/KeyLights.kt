@@ -49,12 +49,10 @@ object KeyLights {
     private const val OPAQUE = 0xFF000000.toInt()
     /** One plain backlight color, slightly warm like an incandescent bulb, at full intensity. */
     private const val WARM_WHITE = 0xFFFFF1DC.toInt()
-    /**
-     * How strongly the light tints the face around the legend. The key draws the light from the
-     * bottom at 75% fading to none; the legend sits in the middle, under about a quarter of it.
-     * 0.45 leaves a margin.
-     */
-    private const val FACE_GLOW = 0.45f
+    /** How far a pressed key's face darkens toward its side color (the keycap draws it so). */
+    const val PRESS_DARKEN = 0.12f
+    /** Where the legend sits on the face: halfway up from the bottom edge. */
+    private const val LEGEND_AT = 0.5f
 
     fun light(effect: LightEffect, x: Float, y: Float, t: Long, presses: List<LightPress> = emptyList()): Int = when (effect) {
         LightEffect.NONE -> 0
@@ -66,7 +64,8 @@ object KeyLights {
         LightEffect.SPECTRUM -> color(cycle(t, 7000) * 360f, 1f)
         LightEffect.REACTIVE -> {
             var best = 0f
-            for (p in presses) {
+            for (i in presses.indices) { // by index: no iterator on every key of every frame
+                val p = presses[i]
                 val age = t - p.atMs
                 if (age in 0..PRESS_LIFE_MS && dist(x, y, p) <= 0.07f) best = max(best, 1f - age / PRESS_LIFE_MS.toFloat())
             }
@@ -74,7 +73,8 @@ object KeyLights {
         }
         LightEffect.RIPPLE -> {
             var best = 0f
-            for (p in presses) {
+            for (i in presses.indices) {
+                val p = presses[i]
                 val age = t - p.atMs
                 if (age !in 0..PRESS_LIFE_MS) continue
                 val radius = age / 1000f * 2.6f
@@ -122,36 +122,100 @@ object KeyLights {
      */
     fun cycle(t: Long, periodMs: Long): Float = Math.floorMod(t, periodMs).toFloat() / periodMs
 
-    /** The face color under the legend when [light] shines on a key whose top is [top]. */
+    /**
+     * How strong the key light is at [t] of the way up the face (0 = bottom edge, 1 = top), 0..1: 75% at
+     * the bottom, 25% at 45% of the way up, none at the top. The keycap draws its light with this profile.
+     */
+    fun glow(t: Float): Float = if (t < 0.45f) 0.75f - 0.5f * t / 0.45f else 0.25f * (1f - (t - 0.45f) / 0.55f)
+
+    /**
+     * The face color under the legend when [light] shines on a key whose top is [top], as the keycap draws
+     * it: the light at its strength in the middle of the face (see [glow]).
+     */
     fun litFace(top: Int, light: Int): Int {
         val a = light ushr 24
-        return if (a == 0) top else ThemeColors.mix(top, light or OPAQUE, a / 255f * FACE_GLOW)
+        return if (a == 0) top else ThemeColors.mix(top, light or OPAQUE, a / 255f * glow(LEGEND_AT))
+    }
+
+    /** The face under the legend of a key drawn with [palette] under [light]; a [down] key is darker, as it is drawn. */
+    fun litFace(palette: KeyPalette, light: Int, down: Boolean): Int {
+        if (light ushr 24 == 0) return palette.top
+        return litFace(if (down) ThemeColors.mix(palette.top, palette.side, PRESS_DARKEN) else palette.top, light)
     }
 
     /** A legend tinted by [light] that stays readable on the lit face (see [litFace]). */
-    fun litLegend(palette: KeyPalette, light: Int): Int = litLegend(palette.top, palette.legend, light)
+    fun litLegend(palette: KeyPalette, light: Int): Int = litLegend(litFace(palette.top, light), palette.legend, light)
 
-    private fun litLegend(top: Int, legend: Int, light: Int): Int {
+    /** [legend] tinted by [light], kept readable (4.5:1) on [face], the face color under it. */
+    private fun litLegend(face: Int, legend: Int, light: Int): Int {
         val a = light ushr 24
         if (a == 0) return legend
         val tinted = ThemeColors.mix(legend, light or OPAQUE, a / 255f * 0.85f)
-        return ThemeColors.legendOn(litFace(top, light), tinted)
+        return ThemeColors.legendOn(face, tinted)
     }
 
     /**
-     * A letter legend under [light] with the legend backlight at [backlightPct] (#161); [palette] holds the
-     * theme's own legend. Down from [Backlight.NEUTRAL] the legend is lit first and dimmed last, into the lit
-     * face, so a light cannot make a dimmed legend readable again. From NEUTRAL up the backlit legend is lit
-     * as [litLegend] does. With no light it is the backlit legend.
+     * The legend of a key drawn with [palette] under [light] with the legend backlight at [backlightPct]
+     * (#161); [palette] holds the theme's own legend and [down] says the key is pressed (its face darker).
+     * The legend is kept readable on the face as drawn under it ([litFace]). Down from [Backlight.NEUTRAL]
+     * it is lit first and dimmed last, into the lit face, so a light cannot make a dimmed legend readable
+     * again; from NEUTRAL up the backlit legend is lit. A function key's [strengthPct] (#161) is applied
+     * last the same way. With no light it is the legend the key is built with.
      */
-    fun backlitLegend(palette: KeyPalette, light: Int, backlightPct: Int): Int {
+    fun backlitLegend(palette: KeyPalette, light: Int, backlightPct: Int, down: Boolean = false, strengthPct: Int = 100): Int {
         val top = palette.top
-        if (backlightPct >= Backlight.NEUTRAL) return litLegend(top, Backlight.legend(top, palette.legend, backlightPct), light)
-        return Backlight.legend(litFace(top, light), litLegend(top, palette.legend, light), backlightPct)
+        val face = litFace(palette, light, down)
+        val lit = if (backlightPct >= Backlight.NEUTRAL) {
+            litLegend(face, Backlight.legend(top, palette.legend, backlightPct), light)
+        } else {
+            Backlight.legend(face, litLegend(face, palette.legend, light), backlightPct)
+        }
+        return Backlight.weaken(face, lit, strengthPct)
+    }
+
+    /**
+     * The corner symbol of a key drawn with [palette] whose theme hint is [hint], under the reflections in
+     * [shine] at [offset], each reaching the symbol with its [share] of the edge's strength (see
+     * [Reflections.under]): kept readable on the face as drawn there, darker when [down], with the backlight at
+     * [backlightPct] applied as [backlitLegend] does it, so a reflection cannot undo a dimmed hint. With nothing
+     * reflected there it is the hint the key is built with.
+     */
+    fun reflectedHint(palette: KeyPalette, hint: Int, backlightPct: Int, down: Boolean, shine: IntArray, offset: Int, share: FloatArray): Int {
+        val built = Backlight.legend(palette.top, hint, backlightPct)
+        val top = if (down) ThemeColors.mix(palette.top, palette.side, PRESS_DARKEN) else palette.top
+        val face = Reflections.under(top, shine, offset, share)
+        if (face == top) return built
+        return if (backlightPct >= Backlight.NEUTRAL) {
+            ThemeColors.legendOn(face, built)
+        } else {
+            Backlight.legend(face, ThemeColors.legendOn(face, hint), backlightPct)
+        }
     }
 
     /** Whether reactive [presses] still light anything at [t]. */
-    fun anyAlive(presses: List<LightPress>, t: Long) = presses.any { t - it.atMs in 0..PRESS_LIFE_MS }
+    fun anyAlive(presses: List<LightPress>, t: Long): Boolean {
+        for (i in presses.indices) if (t - presses[i].atMs in 0..PRESS_LIFE_MS) return true
+        return false
+    }
+
+    /** [light] with its intensity scaled by [k] 0..1. */
+    fun scaled(light: Int, k: Float): Int {
+        val a = ((light ushr 24) * k.coerceIn(0f, 1f)).roundToInt()
+        return if (a == 0) 0 else (light and 0x00FFFFFF) or (a shl 24)
+    }
+
+    /**
+     * Two lights on one key (an effect and the pressed-key color): as strong as the stronger one, in
+     * their colors mixed by strength. 0 is no light.
+     */
+    fun combine(a: Int, b: Int): Int {
+        val aa = a ushr 24
+        val ba = b ushr 24
+        if (aa == 0) return b
+        if (ba == 0) return a
+        val rgb = ThemeColors.mix(a, b, ba / (aa + ba).toFloat()) and 0x00FFFFFF
+        return rgb or (max(aa, ba) shl 24)
+    }
 
     private fun dist(x: Float, y: Float, p: LightPress) = hypot((x - p.x) * ASPECT, y - p.y)
     private fun wave(phase: Float) = 0.5f + 0.5f * sin(2 * PI * phase).toFloat()
