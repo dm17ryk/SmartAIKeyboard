@@ -16,7 +16,6 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import com.github.dm17ryk.smartaikeyboard.ui.theme.LightEffect
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
@@ -79,6 +78,7 @@ fun keysPage(host: SettingsHost): PageContent {
         host.update(host.style.copy(cornerPct = KeyboardStyle.OWN, depthPct = KeyboardStyle.OWN))
     }
     val shapeNote = ctx.note("Round typewriter keys keep their own corners and height.")
+    val fonts = FontGallery(host)
     fun showShapeSliders(s: KeyboardStyle) {
         cornerSlider.setSlider(s.cornerSliderPct)
         depthSlider.setSlider(s.depthSliderPct)
@@ -120,7 +120,7 @@ fun keysPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Legends"))
         addView(ctx.subheading("Font"))
-        addView(ctx.choiceRow(LegendFont.entries.map { it.title }, style.font.ordinal) { host.update(host.style.copy(font = LegendFont.entries[it])) })
+        addView(fonts.view)
         addView(hintsSwitch)
         addView(hintsNote)
         addView(ctx.switch("Capital letters on keys", style.uppercaseLegends) { host.update(host.style.copy(uppercaseLegends = it)) })
@@ -139,6 +139,7 @@ fun keysPage(host: SettingsHost): PageContent {
         if (changed) renderShapes(s)
         showRoundCaps(s)
         showShapeSliders(s)
+        fonts.onStyle(s)
         drawn = s
     }
 }

@@ -31,7 +31,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendTypefaces
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors
 import java.util.Locale
 
@@ -866,12 +866,9 @@ class DynamicKeyboardView(
         background = keycap(style.theme.function)
     }
 
-    private fun legendFont(): Typeface = LEGEND_FONTS.getValue(style.font)
+    private fun legendFont(): Typeface = LegendTypefaces.get(context, style.font, style.legendWeight)
 
     private companion object {
-        val LEGEND_FONTS: Map<LegendFont, Typeface> = LegendFont.entries.associateWith {
-            Typeface.create(it.family, if (it.bold) Typeface.BOLD else Typeface.NORMAL)
-        }
         const val LED_ON = 0xFF3BE36B.toInt()
         const val LED_LOCK = 0xFFFFB020.toInt()
         /** How far to slide left on Backspace before it deletes words, and how much more per word. */

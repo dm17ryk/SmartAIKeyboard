@@ -52,6 +52,8 @@ data class KeyboardStyle(
     val case: KeyboardCase = KeyboardCase.NONE,
     /** Font of the key legends. */
     val font: LegendFont = LegendFont.SANS,
+    /** Weight of the key legends as chosen; drawn as the [font]'s nearest (see [legendWeightShown]). */
+    val legendWeight: LegendWeight = LegendWeight.MEDIUM,
     /** Corner rounding, percent of fully round (#138); [OWN] keeps the [shape]'s own. */
     val cornerPct: Int = OWN,
     /** How tall the key's side looks, percent of [MAX_DEPTH_DP] (#138); [OWN] keeps the [shape]'s own. */
@@ -80,13 +82,16 @@ data class KeyboardStyle(
      */
     val hintOnTop: Boolean get() = !shape.rimmed && cornerRatio >= KeyShape.ROUND_ENOUGH
 
+    /** The legend weight drawn: the chosen one, or the nearest the [font] has. */
+    val legendWeightShown: LegendWeight get() = font.nearest(legendWeight)
+
     /** This style with another key [shape], drawn as that shape is designed: the corner and depth settings reset. */
     fun withShape(shape: KeyShape) = copy(shape = shape, cornerPct = OWN, depthPct = OWN)
 
     /** This style with [theme]; a theme with a [KeyboardTheme.skin] also brings its key shape, font and case. */
     fun withTheme(theme: KeyboardTheme): KeyboardStyle {
         val skin = theme.skin ?: return copy(theme = theme)
-        return withShape(skin.shape).copy(theme = theme, font = skin.font, case = skin.case)
+        return withShape(skin.shape).copy(theme = theme, font = skin.font, legendWeight = skin.font.defaultWeight, case = skin.case)
     }
 
     fun toMap(): Map<String, String> = mapOf(
@@ -115,6 +120,7 @@ data class KeyboardStyle(
         MECHANICAL to mechanical.toString(),
         CASE to case.name,
         FONT to font.name,
+        WEIGHT to legendWeight.name,
         CORNER to cornerPct.toString(),
         DEPTH to depthPct.toString(),
         WIDTH to widthPct.toString(),
@@ -157,6 +163,7 @@ data class KeyboardStyle(
         const val MECHANICAL = "mechanical"
         const val CASE = "case"
         const val FONT = "legend_font"
+        const val WEIGHT = "legend_weight"
         const val CORNER = "corner_pct"
         const val DEPTH = "depth_pct"
         const val WIDTH = "width_pct"
@@ -185,6 +192,7 @@ data class KeyboardStyle(
             /** A setting that may follow the shape: [OWN], or a value in [range]. */
             fun ownOr(key: String, range: IntRange) =
                 m[key]?.toIntOrNull()?.let { if (it == OWN) OWN else it.coerceIn(range) } ?: OWN
+            val font = LegendFont.byName(m[FONT])
             return KeyboardStyle(
                 theme = Themes.byId(m[THEME]),
                 shape = KeyShape.byName(m[SHAPE]),
@@ -210,7 +218,9 @@ data class KeyboardStyle(
                 spaceCursor = bool(SPACE_CURSOR, d.spaceCursor),
                 mechanical = bool(MECHANICAL, d.mechanical),
                 case = KeyboardCase.byName(m[CASE]),
-                font = LegendFont.byName(m[FONT]),
+                font = font,
+                // Saved before weights existed: the font's own weight, so the keys look as they did.
+                legendWeight = LegendWeight.byName(m[WEIGHT]) ?: font.defaultWeight,
                 cornerPct = ownOr(CORNER, CORNER_RANGE),
                 depthPct = ownOr(DEPTH, DEPTH_RANGE),
                 widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
