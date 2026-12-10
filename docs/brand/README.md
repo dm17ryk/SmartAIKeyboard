@@ -3,8 +3,8 @@
 The name, logo and icons of the app. The launcher icon in `app/src/main/res` is built from the same mark.
 
 The mark is a key cluster: two light keys stacked on the left, the space bar under them, and a big
-Enter key with a step at the bottom (ISO shape) on the right. The Enter carries "Tg" and a small
-return arrow, drawn as paths, so no font is needed.
+Enter key with a step at the bottom (ISO shape) on the right. The Enter carries a big "Tg" on its
+upper face and a small return arrow in its lower stem, drawn as paths, so no font is needed.
 
 `tools/make_launcher_icon.py` draws the launcher SVGs, the mark and the app's adaptive-icon vectors
 from one set of shapes; with `--png` it also renders the legacy launcher PNGs, the Play icon and the

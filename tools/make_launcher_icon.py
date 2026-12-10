@@ -1,8 +1,8 @@
 """Builds the Typegrain launcher icon: brand SVGs, the adaptive-icon vectors and the PNGs.
 
 The icon is a key cluster on the dark brand background: two light keys stacked on the left,
-the space bar under them, and a big ISO-like Enter key on the right that carries "Tg" and a
-small return arrow. The legend is drawn as paths, so no font is needed.
+the space bar under them, and a big ISO-like Enter key on the right with a big "Tg" on its upper
+face and a small return arrow in its lower stem. The legend is drawn as paths, so no font is needed.
 
 All shapes use the 108 x 108 adaptive-icon grid. The brand SVGs draw the cluster as designed;
 the app foreground draws the same cluster scaled by APP_SCALE around the centre, so it stays
@@ -63,12 +63,28 @@ def enter(yb):
                 'V', y0 + r, 'Q', x0, y0, x0 + r, y0, 'Z')
 
 
+# "Tg" is drawn on a design grid (cap height 12.4, centred at (65.5, 38)) and placed on the
+# Enter's upper face scaled by TG_SCALE around TG_CENTER: cap height about 19, x 51.9..79.1,
+# y 31.3..55.7, so at least 5.8 units from the face edges and 8 units above the step at y=64.
+TG_SCALE = 1.53
+TG_CENTER = (65.5, 43.5)
+
+
+def tg_x(x):
+    return TG_CENTER[0] + TG_SCALE * (x - 65.5)
+
+
+def tg_y(y):
+    return TG_CENTER[1] + TG_SCALE * (y - 38)
+
+
 def letter_t():
-    """Bold geometric T: cap height 12.4, top at y=30, baseline at y=42.4."""
+    """Bold geometric T, on the design grid: top at y=30, baseline at y=42.4."""
     x0, top, width, bar, stem, base = 56.6, 30, 10, 2.4, 2.7, 42.4
     sl = x0 + (width - stem) / 2
-    return path('M', x0, top, 'H', x0 + width, 'V', top + bar, 'H', sl + stem, 'V', base,
-                'H', sl, 'V', top + bar, 'H', x0, 'Z')
+    return path('M', tg_x(x0), tg_y(top), 'H', tg_x(x0 + width), 'V', tg_y(top + bar),
+                'H', tg_x(sl + stem), 'V', tg_y(base), 'H', tg_x(sl), 'V', tg_y(top + bar),
+                'H', tg_x(x0), 'Z')
 
 
 def letter_g():
@@ -83,16 +99,19 @@ def letter_g():
     orx, ory = 6.3, (bottom - top) / 2          # outer bowl, centred on the stem's left edge
     irx, iry = orx - 2.5, ory - 2.1             # counter
     desc, hook, tail = 46.0, 2.1, 67.0          # descender bottom, hook thickness, tail end
-    outline = path('M', right, top, 'V', 42.6, 'Q', right, desc, right - 3.4, desc,
-                   'H', tail, 'V', desc - hook, 'H', stem_left - 1.1,
-                   'Q', stem_left, desc - hook, stem_left, desc - hook - 1.1, 'V', bottom,
-                   'A', orx, ory, 0, 0, 1, stem_left, top, 'Z')
-    counter = path('M', stem_left, cy + iry, 'A', irx, iry, 0, 0, 1, stem_left, cy - iry, 'Z')
+    k = TG_SCALE
+    outline = path('M', tg_x(right), tg_y(top), 'V', tg_y(42.6),
+                   'Q', tg_x(right), tg_y(desc), tg_x(right - 3.4), tg_y(desc),
+                   'H', tg_x(tail), 'V', tg_y(desc - hook), 'H', tg_x(stem_left - 1.1),
+                   'Q', tg_x(stem_left), tg_y(desc - hook), tg_x(stem_left), tg_y(desc - hook - 1.1),
+                   'V', tg_y(bottom), 'A', orx * k, ory * k, 0, 0, 1, tg_x(stem_left), tg_y(top), 'Z')
+    counter = path('M', tg_x(stem_left), tg_y(cy + iry),
+                   'A', irx * k, iry * k, 0, 0, 1, tg_x(stem_left), tg_y(cy - iry), 'Z')
     return outline + ' ' + counter
 
 
-def return_arrow(ax=65.5, ay=51.0, s=6.5, sw=1.4):
-    """Outline of a stroked return arrow with round caps and joins.
+def return_arrow(ax=72.5, ay=72.5, s=5.2, sw=1.5):
+    """Outline of a stroked return arrow with round caps and joins, in the Enter's lower stem.
 
     The stroke goes down on the right (x=ax+s, y from ay-0.45s to ay+0.25s), then left to
     x=ax-s, where a head of two 0.42s strokes at 45 degrees opens to the right.
