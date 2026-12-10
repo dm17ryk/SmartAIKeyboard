@@ -126,6 +126,15 @@ class ClipHistoryTest {
     }
 
     @Test
+    fun `the next expiry is the oldest unpinned copy's, pinned ones never expire`() {
+        var items = ClipHistory.add(emptyList(), "pinned", 100)
+        items = ClipHistory.togglePin(items, "pinned")
+        assertEquals(null, ClipHistory.nextExpiry(items, hour))
+        items = ClipHistory.add(ClipHistory.add(items, "a", 2000), "b", 1000)
+        assertEquals(1000 + hour, ClipHistory.nextExpiry(items, hour))
+    }
+
+    @Test
     fun `keep times parse from their names`() {
         assertEquals(ClipKeep.DEFAULT, ClipKeep.byName(null))
         assertEquals(ClipKeep.HOURS_6, ClipKeep.byName("HOURS_6"))

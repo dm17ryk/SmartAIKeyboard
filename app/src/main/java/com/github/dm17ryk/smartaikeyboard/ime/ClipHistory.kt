@@ -71,6 +71,10 @@ object ClipHistory {
     fun prune(items: List<ClipItem>, now: Long, keepMs: Long): List<ClipItem> =
         items.filter { it.pinned || now - it.at < keepMs }
 
+    /** When the next unpinned item expires, or null when nothing will. */
+    fun nextExpiry(items: List<ClipItem>, keepMs: Long): Long? =
+        items.filter { !it.pinned }.minOfOrNull { it.at + keepMs }
+
     /** What the panel shows: pinned items first, then the rest that have not expired, newest first in each. */
     fun visible(items: List<ClipItem>, now: Long, keepMs: Long): List<ClipItem> {
         val kept = prune(items, now, keepMs)

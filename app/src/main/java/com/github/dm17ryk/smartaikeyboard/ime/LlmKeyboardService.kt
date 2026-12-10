@@ -150,6 +150,7 @@ class LlmKeyboardService : InputMethodService() {
             }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
         }
+        pruneClipStore() // copies that expired while the keyboard was not running
     }
 
     override fun onDestroy() {
@@ -158,6 +159,7 @@ class LlmKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(snapshotRunnable)
         mainHandler.removeCallbacks(clipExpiry)
         mainHandler.removeCallbacks(clipPanelExpiry)
+        mainHandler.removeCallbacks(clipStoreExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         stylePanel?.destroy()
@@ -274,6 +276,7 @@ class LlmKeyboardService : InputMethodService() {
             null // not the active keyboard (SecurityException), or a clip too big to pass over
         }
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        pruneClipStore() // also when the clipboard is empty
         val now = System.currentTimeMillis()
         val desc = clip?.description
         val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
@@ -1044,16 +1047,36 @@ class LlmKeyboardService : InputMethodService() {
     /**
      * Keeps a copy in the history, when the history is on; the open panel shows it at once. A
      * [sensitive] or too long copy is only marked as seen, so it is not kept later in another field.
-     * Expired copies leave the phone here too, whether or not the panel is ever opened.
+     * Expired copies leave the phone in [pruneClipStore].
      */
     private fun recordClip(text: CharSequence, copiedAt: Long, key: String, copied: Boolean, sensitive: Boolean) {
         if (!typingPrefs.clipboardHistory) return
-        ClipStore.prune(this, System.currentTimeMillis(), typingPrefs.clipboardKeep.ms)
         if (sensitive || text.length > ClipHistory.MAX_CHARS) {
             ClipStore.skip(this, key)
             return
         }
-        if (ClipStore.record(this, text.toString(), copiedAt, key, copied) && clipOpen) refreshClipPanel()
+        if (!ClipStore.record(this, text.toString(), copiedAt, key, copied)) return
+        pruneClipStore() // the new copy may be the next to expire
+        if (clipOpen) refreshClipPanel()
+    }
+
+    /** Drops expired copies from the phone when their time is up, whether or not the panel is open. */
+    private val clipStoreExpiry = Runnable { pruneClipStore() }
+
+    /**
+     * Removes the expired copies from memory and the history file, and wakes up again for the next
+     * one. Runs when the keyboard starts and each time it looks at the clipboard, empty or not; the
+     * keyboard service stays alive while it is the chosen keyboard, so the timer runs with the keys
+     * shown or hidden.
+     */
+    private fun pruneClipStore() {
+        mainHandler.removeCallbacks(clipStoreExpiry)
+        if (!typingPrefs.clipboardHistory) return
+        val keep = typingPrefs.clipboardKeep.ms
+        val now = System.currentTimeMillis()
+        ClipStore.prune(this, now, keep)
+        val next = ClipHistory.nextExpiry(ClipStore.items(this), keep) ?: return
+        mainHandler.postDelayed(clipStoreExpiry, (next - now).coerceAtLeast(MIN_EXPIRY_DELAY_MS))
     }
 
     /** Takes a card off the open panel when its time is up. */
@@ -1111,7 +1134,7 @@ class LlmKeyboardService : InputMethodService() {
         val shown = ClipHistory.visible(ClipStore.items(this), now, keep)
         panel.setItems(shown, ClipboardPanelView.EMPTY)
         // The next card to expire goes when its time is up, even if the panel is left open.
-        val nextExpiry = shown.filter { !it.pinned }.minOfOrNull { it.at + keep } ?: return
+        val nextExpiry = ClipHistory.nextExpiry(shown, keep) ?: return
         mainHandler.postDelayed(clipPanelExpiry, (nextExpiry - now).coerceAtLeast(MIN_EXPIRY_DELAY_MS))
     }
 
