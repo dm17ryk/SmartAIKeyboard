@@ -129,6 +129,9 @@ class LlmService : Service() {
                 running.startUnlessCancelled(id, cancelled = { it in cancelled }, resetEngineStop = { NativeLlm.nativeResetCancel(handle) })
             }
             if (!started) return done(to, id, NOTHING_DONE)
+            // After the start on purpose: a change to severe just before the start is seen here, one just
+            // after it by onThermal(). Returning here ends the request under the lock in finally; a stop
+            // flag set meanwhile only stays set until the next start clears it.
             if (ThermalPolicy.tooHot(thermal.status())) return hot(to, id)
             val stats = run(to, id, data, limits.maxTokens)
             // The engine returned: under the lock onThermal() takes, so a heat stop after this point

@@ -12,8 +12,11 @@ package com.github.dm17ryk.smartaikeyboard.llm
  * second, so it must not wait for a cancel on the main thread. Both fields are volatile for it, and it is
  * exact there: it is asked on the worker thread for the request that thread is running, so [start] and
  * [finish] (also on the worker thread) cannot run meanwhile, and only the heat flag can change.
+ *
+ * It is not thread-safe on its own: every call but [stoppedByHeat] must hold LlmService's lock. It is
+ * internal, so nothing outside this module uses it.
  */
-class RunningRequest {
+internal class RunningRequest {
     @Volatile private var runningId = NO_REQUEST
     @Volatile private var hot = false
 
