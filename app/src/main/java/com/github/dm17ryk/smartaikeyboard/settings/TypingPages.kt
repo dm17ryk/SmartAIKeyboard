@@ -7,12 +7,14 @@ import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
-// Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
+// Pages about how typing feels and behaves: sound and vibration, typing helpers, autocorrect.
 
 fun vibrationPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val style = host.style
     val root = ctx.column {
+        addSoundSection(host)
+
         addView(ctx.section("Vibration"))
         addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
         addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))

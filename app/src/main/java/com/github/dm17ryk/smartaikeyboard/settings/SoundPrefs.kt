@@ -1,0 +1,40 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.github.dm17ryk.smartaikeyboard.sound.SoundProfile
+
+/**
+ * Key sound settings (#20), shared by the settings screen and the keyboard. Stored in the "sound"
+ * SharedPreferences file; the sound player follows changes as they are made ([listen]).
+ */
+class SoundPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    var profile: SoundProfile
+        get() = SoundProfile.byName(prefs.getString(KEY_PROFILE, null))
+        set(v) = prefs.edit().putString(KEY_PROFILE, v.name).apply()
+
+    /** 0 is silent, 100 the loudest. */
+    var volumePct: Int
+        get() = prefs.getInt(KEY_VOLUME, DEFAULT_VOLUME).coerceIn(VOLUME_RANGE)
+        set(v) = prefs.edit().putInt(KEY_VOLUME, v.coerceIn(VOLUME_RANGE)).apply()
+
+    /** No key sounds while the phone is on silent or vibrate. */
+    var muteWhenSilent: Boolean
+        get() = prefs.getBoolean(KEY_MUTE_SILENT, true)
+        set(v) = prefs.edit().putBoolean(KEY_MUTE_SILENT, v).apply()
+
+    /** Calls [listener] after each change. SharedPreferences holds it weakly: the caller must keep it. */
+    fun listen(listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+
+    companion object {
+        const val FILE = "sound"
+        const val KEY_PROFILE = "profile"
+        const val KEY_VOLUME = "volume_pct"
+        const val KEY_MUTE_SILENT = "mute_when_silent"
+        const val DEFAULT_VOLUME = 50
+        val VOLUME_RANGE = 0..100
+    }
+}
