@@ -136,6 +136,23 @@ class LightingTest {
     }
 
     @Test
+    fun `a pressed letter stays dim at a 0 percent backlight through its fade, alone or over an effect`() {
+        val effect = KeyLights.light(LightEffect.WAVE, 0.3f, 0.5f, 1000L)
+        val released = 1000L
+        // Held, then a few points through the fade after release, then after it.
+        val levels = listOf(1f) + listOf(0L, 100L, 225L, 400L, PressColors.FADE_MS).map { PressColors.level(false, released, released + it) }
+        for (t in Themes.ALL) for (swatch in PressColors.SWATCHES) for (level in levels) for (fx in listOf(0, effect)) {
+            val p = t.letter
+            val light = KeyLights.combine(fx, KeyLights.scaled(swatch, level))
+            val dim = ThemeColors.contrast(KeyLights.backlitLegend(p, light, 0), KeyLights.litFace(p.top, light))
+            assertTrue("${t.id} swatch ${Integer.toHexString(swatch)} level $level contrast $dim", dim < 1.6)
+            // Full backlight: the legend is lit exactly as before the fix.
+            val backlit = p.copy(legend = Backlight.legend(p.top, p.legend, 100))
+            assertEquals(KeyLights.litLegend(backlit, light), KeyLights.backlitLegend(p, light, 100))
+        }
+    }
+
+    @Test
     fun `Shift stays lit only while it is on and the user asked for it`() {
         assertTrue(PressColors.keepsShiftLit(keepShiftLit = true, shiftOn = true))
         assertTrue(!PressColors.keepsShiftLit(keepShiftLit = true, shiftOn = false))
