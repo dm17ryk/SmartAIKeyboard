@@ -104,11 +104,17 @@ internal class Hyphens(private val lexicon: Lexicon, rules: HyphenParticles?) {
     }
 
     /**
-     * A hyphenated dictionary word that loses to the same letters written as one word ("так-же"
-     * against "также"): a subtitle typo, never offered.
+     * A hyphenated dictionary word that loses to the same letters written as one word: the dictionary
+     * has the joined spelling [PREFERRED_MARGIN] times more often ("так-же" 57 against "также"
+     * 31756), so it is a subtitle typo and never offered. A word about as common as its joined
+     * spelling ("e-mail" 8903 and "email" 6010) is a fine spelling and is offered as before.
      */
-    fun isDominated(word: String): Boolean =
-        enabled && word.indexOf('-') > 0 && lexicon.contains(word) && !isPreferred(word)
+    fun isDominated(word: String): Boolean {
+        if (!enabled || word.indexOf('-') <= 0) return false
+        val hyphenated = lexicon.logProb(word) ?: return false
+        val joined = lexicon.logProb(word.replace("-", "")) ?: return false
+        return joined - hyphenated >= PREFERRED_MARGIN
+    }
 
     /**
      * [form] for [typed] made of a particle and [base]: not when the dictionary has [form] and
@@ -139,8 +145,9 @@ internal class Hyphens(private val lexicon: Lexicon, rules: HyphenParticles?) {
         /** Particles a word must take in the dictionary to be a base ([bases]). */
         private const val MIN_PARTICLES = 2
         /**
-         * How much more often the dictionary must have the hyphenated spelling than the joined one:
-         * three times ("email" 6010 and "e-mail" 8903 are both fine spellings and stay as typed).
+         * How much more often the dictionary must have one spelling than the other to prefer it:
+         * three times ("email" 6010 and "e-mail" 8903 are both fine spellings: each stays as typed,
+         * and both are offered).
          */
         private val PREFERRED_MARGIN = ln(3.0)
         /** A typed word this much rarer than its base reads as a typo for the particle form (1000 times). */

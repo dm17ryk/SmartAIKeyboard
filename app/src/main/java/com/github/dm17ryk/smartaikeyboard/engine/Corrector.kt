@@ -4,6 +4,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.exp
+import kotlin.math.ln
 
 /**
  * Noisy-channel spelling corrector for one language.
@@ -74,6 +75,13 @@ class Corrector(
         val hyphenMissCost: Double = 0.5,
         /** Cost of a space typed in place of a hyphen ("кто то" -> "кто-то"). */
         val hyphenSpaceCost: Double = 0.3,
+        /**
+         * How much more often (log) the dictionary must have a hyphenated word than the same letters
+         * typed as a dictionary word of their own before the hyphenated word replaces it: 30 times.
+         * "чтото" (89) becomes "что-то" (162833) and "дайка" (93) "дай-ка" (2951), but "wifi" (318)
+         * stays next to "wi-fi" (1419), which is only offered first.
+         */
+        val hyphenRealWordMargin: Double = ln(30.0),
     )
 
     enum class Kind { TYPED, CORRECTION, COMPLETION, SPLIT, MERGE }
@@ -258,8 +266,9 @@ class Corrector(
         if (!known) splits(lower).forEach(::offer)
 
         // The letters of a hyphenated word the dictionary prefers ("ктото" -> "кто-то", even though
-        // "ктото" itself is a rare subtitle typo in it): the same word, so it leads and replaces. Its
-        // score is the usual one (it can still be compared with the others); its place is set here.
+        // "ктото" itself is a rare subtitle typo in it): the same word, so it leads the suggestions,
+        // and replaces the input when [hyphenReplaces] says so. Its score is the usual one (it can
+        // still be compared with the others); its place is set here.
         val hyphenated = if (lower in keptWords || lower in userWords) null else hyphens.ofJoined(lower)
         val ranked = best.values.sortedByDescending { it.score }.let { byScore ->
             if (hyphenated == null) return@let byScore
@@ -277,7 +286,9 @@ class Corrector(
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val auto = when {
-            hyphenated != null -> hyphenated
+            hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> hyphenated
+            // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
+            // like any other typed word below; its hyphenated spelling leads the suggestions.
             !known || disowned -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
@@ -304,6 +315,20 @@ class Corrector(
             else (others.take(OFFERED_AT) + offered + others.drop(OFFERED_AT)).take(config.maxResults)
         val replaced = if (sure) abbreviation.form else auto?.let { matchCase(typed, it) }
         return Result(typed, suggestions, replaced, known, typedScore)
+    }
+
+    /**
+     * Whether [hyphenated], the hyphenated word the letters [typed] spell, replaces them on its own.
+     * Letters the dictionary does not have as a word ("чьегото") are always replaced: the particle
+     * form already asks for a typed word far rarer than its base ([Hyphens.ofJoined]). A dictionary
+     * word is replaced only when the dictionary has the hyphenated spelling far more often
+     * ([Config.hyphenRealWordMargin]), and the user's [boldness] moves that bar by half, as it does
+     * for every other real word: "wifi" stays, "чтото" becomes "что-то".
+     */
+    private fun hyphenReplaces(typed: String, hyphenated: String, boldness: Double): Boolean {
+        val typedLogProb = lexicon.logProb(typed) ?: return true
+        val hyphenatedLogProb = lexicon.logProb(hyphenated) ?: return true
+        return hyphenatedLogProb - typedLogProb >= config.hyphenRealWordMargin - boldness / 2
     }
 
     /**

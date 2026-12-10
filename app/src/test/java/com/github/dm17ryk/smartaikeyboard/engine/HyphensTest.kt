@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +83,56 @@ class HyphensTest {
     }
 
     @Test
+    fun `a hyphenated word about as common as its joined spelling is still offered`() {
+        // "e-mail" 8903 / "email" 6010, "co-worker" 798 / "coworker" 654, "веб-сайт" 239 / "вебсайт"
+        // 155: both spellings are fine, so the hyphenated one completes a prefix and fixes a typo.
+        val cases = listOf(
+            Triple(en, "e-ma", "e-mail"), Triple(en, "e-mial", "e-mail"), Triple(en, "co-wroker", "co-worker"),
+            Triple(ru, "веб-са", "веб-сайт"), Triple(ru, "веб-сафт", "веб-сайт"),
+        )
+        for ((corrector, typed, expected) in cases) {
+            val suggestions = corrector.correct(typed).suggestions.map { it.text }
+            assertTrue("$typed: $suggestions", expected in suggestions)
+        }
+        assertEquals("co-worker", en.correct("co-wroker").autoCorrection)
+        assertEquals("веб-сайт", ru.correct("веб-сафт").autoCorrection)
+    }
+
+    @Test
+    fun `a dictionary word is replaced by its hyphenated spelling only when that is far more common`() {
+        // "wifi" (318) against "wi-fi" (1419), "timeout" (312) against "time-out" (1236): both are
+        // words, so the hyphenated one is only offered, first.
+        for ((typed, hyphenated) in listOf("wifi" to "wi-fi", "timeout" to "time-out", "standup" to "stand-up")) {
+            for (context in listOf(null, BigramModel.START, "the")) {
+                val result = en.correct(typed, context)
+                assertNull("$typed after $context", result.autoCorrection)
+                assertEquals("$typed after $context", hyphenated, result.suggestions.first().text)
+            }
+        }
+        // "чтото" (89) against "что-то" (162833): 1800 times, a typo. Likewise "изза" (1300 times),
+        // "помоему" (140 times) and "дайка" (32 times).
+        for ((typed, hyphenated) in listOf("чтото" to "что-то", "изза" to "из-за", "помоему" to "по-моему", "дайка" to "дай-ка")) {
+            assertEquals(typed, hyphenated, ru.correct(typed).autoCorrection)
+        }
+    }
+
+    @Test
+    fun `the strength setting moves the bar for a hyphenated spelling of a dictionary word`() {
+        val gentle = TestData.corrector("ru").apply { strength = AutocorrectStrength.GENTLE.boldness }
+        // "дайка" is 32 times rarer than "дай-ка": enough for the normal setting, not for the gentle one.
+        assertNull(gentle.correct("дайка").autoCorrection)
+        assertEquals("дай-ка", gentle.correct("дайка").suggestions.first().text)
+        // Far rarer typos are still fixed gently.
+        for ((typed, hyphenated) in listOf("чтото" to "что-то", "изза" to "из-за", "помоему" to "по-моему")) {
+            assertEquals(typed, hyphenated, gentle.correct(typed).autoCorrection)
+        }
+        val gentleEn = TestData.corrector("en").apply { strength = AutocorrectStrength.GENTLE.boldness }
+        assertNull(gentleEn.correct("wifi").autoCorrection)
+        val strongEn = TestData.corrector("en").apply { strength = AutocorrectStrength.STRONG.boldness }
+        assertNull(strongEn.correct("wifi").autoCorrection)
+    }
+
+    @Test
     fun `the dash typed for a hyphen is looked up by parts`() {
         assertEquals("кто-то", ru.hyphenWord(listOf("кто", "то")))
         assertEquals("Из-за", ru.hyphenWord(listOf("Из", "за")))
@@ -137,6 +188,7 @@ class HyphensTest {
             "так" to 3000L, "же" to 2000L, "также" to 800L, "так-же" to 2L,
             "кое-что" to 40L, "что-либо" to 30L, "что" to 6000L, "лето" to 400L,
             "это" to 9000L, "это-то" to 20L, "вот" to 4000L, "вот-вот" to 30L,
+            "веб-сайт" to 239L, "вебсайт" to 155L,
         ))
         val hyphens = Hyphens(lexicon, Languages.hyphenParticles("ru"))
         assertEquals("кто-то", hyphens.ofJoined("ктото")) // a rare typo of a known base
@@ -152,6 +204,9 @@ class HyphensTest {
         assertNull(hyphens.ofParts(listOf("так", "же")))
         assertTrue(hyphens.isDominated("так-же"))
         assertFalse(hyphens.isDominated("кто-нибудь"))
+        // Two fine spellings of about the same frequency: neither replaces the other, both are offered.
+        assertFalse(hyphens.isDominated("веб-сайт"))
+        assertNull(hyphens.ofJoined("вебсайт"))
         // The emphatic "-то" goes on any word: "это" takes one particle only and is no base.
         assertNull(hyphens.ofJoined("этолибо"))
         assertTrue(hyphens.isSpaceMisspelling(listOf("кто", "нибудь"), "кто-нибудь"))

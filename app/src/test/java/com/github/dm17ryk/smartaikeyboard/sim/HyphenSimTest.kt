@@ -84,6 +84,8 @@ class HyphenSimTest {
                         }
                     }
                 }
+                // No hyphenated words means the eval data went missing: say so, rather than report NaN%.
+                if (hyphenated == 0) { failures += "$lang $variant: no hyphenated words in the eval sentences"; continue }
                 report.appendLine("%s %-6s sentences %3d  hyphenated words %3d  restored %3d (%.0f%%)  other words changed %d of %d"
                     .format(lang, variant, sentences.size, hyphenated, restored, 100.0 * restored / hyphenated, broken, others))
                 report.appendLine("  not restored: " + missed.take(EXAMPLES))
