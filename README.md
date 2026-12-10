@@ -114,6 +114,12 @@ Ideas from other keyboards are welcome, but their code, assets and texts are not
 
 [`docs/feature-inventory.md`](docs/feature-inventory.md) compares the features of popular keyboards with this one and feeds the roadmap.
 
+## Legal
+Drafts for the Google Play release, to be reviewed by a lawyer before release:
+- [Privacy Policy](docs/legal/privacy-policy.md)
+- [Terms of Use](docs/legal/terms-of-use.md)
+- [Google Play Data safety answers](docs/legal/data-safety.md), built from the [data inventory](docs/legal/data-inventory.md) of every network call and every piece of stored data
+
 ## License
 The code is licensed under the [Apache License 2.0](LICENSE).
 

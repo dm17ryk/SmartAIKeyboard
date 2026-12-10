@@ -9,12 +9,14 @@ import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
-// Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
+// Pages about how typing feels and behaves: sound and vibration, typing helpers, autocorrect.
 
 fun vibrationPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val style = host.style
     val root = ctx.column {
+        addSoundSection(host)
+
         addView(ctx.section("Vibration"))
         addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
         addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))
@@ -60,8 +62,10 @@ fun typingPage(host: SettingsHost): PageContent {
 private fun LinearLayout.addClipboard(ctx: Context) {
     val prefs = TypingPrefs(ctx)
     val keeps = ClipKeep.entries
-    val keepRow = ctx.choiceRow(keeps.map { it.title }, prefs.clipboardKeep.ordinal) { i -> prefs.clipboardKeep = keeps[i] }
-        .apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
+    val keepRow = ctx.choiceRow(keeps.map { it.title }, keeps.indexOf(prefs.clipboardKeep)) { i ->
+        prefs.clipboardKeep = keeps[i] // the keyboard reschedules its expiry when it sees this change
+        ClipStore.prune(ctx, System.currentTimeMillis(), keeps[i].ms) // copies already past the new time go now
+    }.apply { visibility = if (prefs.clipboardHistory) View.VISIBLE else View.GONE }
     addView(ctx.section("Clipboard"))
     addView(ctx.switch("Keep a clipboard history", prefs.clipboardHistory) { on ->
         prefs.clipboardHistory = on
