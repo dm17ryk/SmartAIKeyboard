@@ -72,6 +72,39 @@ class KeyLightsTest {
         }
     }
 
+    /** Full-intensity lights of every kind: hues, the warm white, and effect lights at a few places and times. */
+    private fun someLights(): List<Int> {
+        val presses = listOf(LightPress(0.5f, 0.5f, 0))
+        val effects = listOf(LightEffect.STATIC, LightEffect.WHITE, LightEffect.WAVE, LightEffect.WATERFALL, LightEffect.SPECTRUM,
+            LightEffect.REACTIVE, LightEffect.RIPPLE, LightEffect.STARLIGHT, LightEffect.RAIN, LightEffect.FIRE)
+        val fromEffects = effects.flatMap { e -> (0..4).map { i -> KeyLights.light(e, i / 4f, 0.5f, 50L + i * 300, presses) } }
+        return ((0 until 360 step 30).map { KeyLights.color(it.toFloat(), 1f) } + fromEffects).filter { it != 0 }
+    }
+
+    @Test
+    fun `a dimmed backlight stays dim under every light`() {
+        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (light in someLights()) {
+            val c = ThemeColors.contrast(KeyLights.backlitLegend(p, light, 0), KeyLights.litFace(p.top, light))
+            assertTrue("${t.id} light ${Integer.toHexString(light)} contrast $c", c < 1.6)
+        }
+    }
+
+    @Test
+    fun `from neutral up the backlight lights legends as before`() {
+        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (pct in listOf(50, 75, 100)) {
+            val backlit = p.copy(legend = Backlight.legend(p.top, p.legend, pct))
+            for (light in someLights()) assertEquals(KeyLights.litLegend(backlit, light), KeyLights.backlitLegend(p, light, pct))
+        }
+    }
+
+    @Test
+    fun `with no light the legend is the backlit one`() {
+        for (t in Themes.ALL) for (pct in listOf(0, 25, 50, 75, 100)) {
+            val p = t.letter
+            assertEquals(Backlight.legend(p.top, p.legend, pct), KeyLights.backlitLegend(p, 0, pct))
+        }
+    }
+
     @Test
     fun `ripple spreads outward from the press`() {
         val p = listOf(LightPress(0.5f, 0.5f, 0))

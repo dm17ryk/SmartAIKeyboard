@@ -525,7 +525,8 @@ class DynamicKeyboardView(
                 imageTintList = ColorStateList.valueOf(hint)
             }
         } ?: tvAlt
-        lights.register(cap, palette.copy(legend = legend), tvMain)
+        // The theme's own legend: the animator lights it and applies the backlight last (#161).
+        lights.register(cap, palette, tvMain)
         // Labels sit on the top surface of the keycap and sink with it.
         // The corner already sits on the resting face, so it moves only by the press travel.
         cap.onFaceMoved = { dy -> tvMain.translationY = dy; corner?.translationY = dy - cap.restingFaceOffset() }

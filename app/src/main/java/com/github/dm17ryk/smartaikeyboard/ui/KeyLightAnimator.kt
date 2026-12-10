@@ -19,7 +19,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.Reflections
  * [KeyLights], the pressed-key color (#48) that lights a key while held and fades after release, and the
  * reflections every colored or lit key casts on its neighbours ([Reflections]). It hands each key's light
  * and reflection to its [KeycapDrawable], which redraws only when they changed; letter legends take on the
- * light while staying readable. It runs only while the keyboard is shown and something moves or fades.
+ * light while staying readable, and stay dimmed when the backlight (#161) is down. It runs only while the
+ * keyboard is shown and something moves or fades.
  */
 class KeyLightAnimator {
 
@@ -36,7 +37,7 @@ class KeyLightAnimator {
         /** Kept lit while up (Shift while it is on, see [keepLit]). */
         var kept = false
         var releasedAt = 0L
-        /** The legend color last set on [label]. */
+        /** The legend color last set on [label]; [register] starts it at the backlit legend the label is built with. */
         var legend = palette.legend
         val lit get() = down || kept
     }
@@ -103,10 +104,11 @@ class KeyLightAnimator {
         pressColor = if (l.pressColor) PressColors.choose(l.pressFrom, l.pressSwatch, accent?.top ?: WHITE, appColor) else 0
     }
 
-    /** Adds a key; its legend [label], if given, is tinted by the light. */
+    /** Adds a key; its legend [label], if given, is tinted by the light. [palette] holds the theme's own legend. */
     fun register(cap: KeycapDrawable, palette: KeyPalette, label: TextView? = null) {
         val glow = if (palette == accent) Reflections.surfaceGlow(palette.top) else 0
         val lit = Lit(cap, label, palette, glow)
+        lit.legend = KeyLights.backlitLegend(palette, 0, lighting.backlightPct)
         if (glow != 0) hasGlow = true
         keys += lit
         cap.onLightPress = { down -> pressed(lit, down) }
@@ -192,7 +194,8 @@ class KeyLightAnimator {
             val light = KeyLights.combine(fx, press)
             k.cap.light = light
             k.label?.let { tv ->
-                val c = KeyLights.litLegend(k.palette, light)
+                // Lit first, backlight last: a light (an effect or the pressed-key color) cannot undo a dimmed legend.
+                val c = KeyLights.backlitLegend(k.palette, light, lighting.backlightPct)
                 if (c != k.legend) { k.legend = c; tv.setTextColor(c) }
             }
             emit[i] = KeyLights.combine(k.glow, light)
@@ -260,8 +263,8 @@ class KeyLightAnimator {
         for (k in keys) {
             k.cap.light = 0
             k.cap.clearReflection()
-            k.legend = k.palette.legend
-            k.label?.setTextColor(k.palette.legend)
+            k.legend = KeyLights.backlitLegend(k.palette, 0, lighting.backlightPct)
+            k.label?.setTextColor(k.legend)
         }
     }
 
