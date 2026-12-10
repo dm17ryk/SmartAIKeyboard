@@ -10,10 +10,10 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
@@ -39,8 +39,8 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     private var tools = emptyList<Tool>()
     private var pinned = emptyList<Tool>()
 
-    private val grid = GridLayout(context).apply {
-        columnCount = COLUMNS
+    private val grid = LinearLayout(context).apply {
+        orientation = VERTICAL
         setPadding(dp(6), dp(4), dp(6), dp(4))
     }
     private val note = TextView(context).apply {
@@ -100,10 +100,19 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
         rebuild()
     }
 
+    /**
+     * Lays the tiles out in rows of [COLUMNS] equal shares of the panel's own width (not the screen's:
+     * the keyboard's padding and case take some of it). A short last row is filled with empty shares,
+     * so every tile keeps the same size.
+     */
     private fun rebuild() {
         grid.removeAllViews()
-        val width = resources.displayMetrics.widthPixels - grid.paddingLeft - grid.paddingRight
-        for (tool in tools) grid.addView(tile(tool), GridLayout.LayoutParams().apply { this.width = width / COLUMNS; height = dp(TILE_DP) })
+        for (row in tools.chunked(COLUMNS)) {
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (tool in row) line.addView(tile(tool), LayoutParams(0, dp(TILE_DP), 1f))
+            repeat(COLUMNS - row.size) { line.addView(Space(context), LayoutParams(0, dp(TILE_DP), 1f)) }
+            grid.addView(line, LayoutParams(MATCH, WRAP))
+        }
     }
 
     private fun tile(tool: Tool) = LinearLayout(context).apply {
