@@ -162,6 +162,7 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        dyn.playEntrance() // the keycaps snap on each time the keyboard opens (#49)
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
     }
@@ -186,6 +187,7 @@ class LlmKeyboardService : InputMethodService() {
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
         closeTools()
+        dyn.finishEntrance()
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)

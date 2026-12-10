@@ -74,9 +74,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun update(newStyle: KeyboardStyle) {
         if (newStyle == style) return
+        val turnedOn = newStyle.entrance && !style.entrance
         style = newStyle
         StylePrefs.save(this, style)
         renderPreview()
+        // Turning the entrance animation on shows it on the keyboard below the page.
+        if (turnedOn && preview.visibility == View.VISIBLE) previewKeyboard.playEntrance()
         content?.onStyle?.invoke(style)
     }
 

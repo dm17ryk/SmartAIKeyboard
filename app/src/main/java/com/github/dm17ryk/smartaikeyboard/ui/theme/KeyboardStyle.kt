@@ -58,6 +58,8 @@ data class KeyboardStyle(
     val depthPct: Int = OWN,
     /** How much of its cell a key fills across (#138); the rest is extra space between keys. */
     val widthPct: Int = 100,
+    /** The keycaps snap onto bare switches when the keyboard opens (#49). */
+    val entrance: Boolean = true,
 ) {
     /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */
     val shapeAdjustable: Boolean get() = !shape.rimmed
@@ -118,6 +120,7 @@ data class KeyboardStyle(
         CORNER to cornerPct.toString(),
         DEPTH to depthPct.toString(),
         WIDTH to widthPct.toString(),
+        ENTRANCE to entrance.toString(),
     )
 
     /** Vibration strength for a key press: the space bar may have its own. */
@@ -160,6 +163,7 @@ data class KeyboardStyle(
         const val CORNER = "corner_pct"
         const val DEPTH = "depth_pct"
         const val WIDTH = "width_pct"
+        const val ENTRANCE = "entrance_animation"
 
         /** [cornerPct] and [depthPct]: follow the key shape. */
         const val OWN = -1
@@ -214,6 +218,7 @@ data class KeyboardStyle(
                 cornerPct = ownOr(CORNER, CORNER_RANGE),
                 depthPct = ownOr(DEPTH, DEPTH_RANGE),
                 widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
+                entrance = bool(ENTRANCE, d.entrance),
             )
         }
 
