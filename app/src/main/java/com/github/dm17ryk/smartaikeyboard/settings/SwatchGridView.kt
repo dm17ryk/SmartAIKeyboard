@@ -49,6 +49,8 @@ class SwatchGridView(
     init {
         isClickable = true
         isFocusable = true
+        // The grid's own name; TalkBack reads each swatch as a child of it.
+        contentDescription = "Pressed-key colors"
         ViewCompat.setAccessibilityDelegate(this, access)
     }
 

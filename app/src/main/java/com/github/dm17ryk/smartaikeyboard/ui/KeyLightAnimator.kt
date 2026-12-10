@@ -143,7 +143,8 @@ class KeyLightAnimator {
             locate()
             if (lit.x >= 0f) presses += LightPress(lit.x, lit.y, now)
         }
-        if (pressColor != 0 || effect.reactive) redrawSoon()
+        // Any light: the press darkens the lit face, so the legend's contrast is worked out again.
+        if (active()) redrawSoon()
     }
 
     /** Draws on the next frame (a press should show at once) and keeps going while anything fades. */
