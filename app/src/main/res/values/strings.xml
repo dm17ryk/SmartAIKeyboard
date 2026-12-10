@@ -1,10 +1,13 @@
 <resources>
-    <string name="app_name">SmartAIKeyboard</string>
+    <string name="app_name">Typegrain</string>
 
     <!-- Подписи подтипов -->
     <string name="subtype_ru">Русский</string>
     <string name="subtype_en">English</string>
 
     <!-- Текст в нашей заглушке клавиатуры -->
-    <string name="ime_placeholder">SmartAIKeyboard: клавиатура подключена</string>
+    <string name="ime_placeholder">Typegrain: клавиатура подключена</string>
+
+    <!-- Полоса подсказок -->
+    <string name="dictionary_loading">Загружаю словарь…</string>
 </resources>

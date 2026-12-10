@@ -1,7 +1,36 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.content.ClipboardManager
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
+import com.github.dm17ryk.smartaikeyboard.engine.Phrases
+import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
+import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
+import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
+import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
+import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
+import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
+import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -20,17 +49,53 @@ import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView.SpecialKey
 
 class LlmKeyboardService : InputMethodService() {
 
-    private data class LanguageSpec(val label: String, val name: String, val resId: Int)
 
     private lateinit var dyn: DynamicKeyboardView
-    private lateinit var languages: List<LanguageSpec>
+    private lateinit var languages: List<KeyboardLanguage>
     private var currentLangIndex: Int = 0
 
     private var inputRoot: View? = null
 
+    // --- автокоррекция ---
+    private lateinit var correctors: CorrectorRepository
+    private lateinit var session: AutocorrectSession
+    private lateinit var learner: FinalEditLearner
+    /** The field's text as last read (see [takeFieldSnapshot]); null when unknown. */
+    private var fieldText: String? = null
+    private val snapshotRunnable = Runnable { takeFieldSnapshot() }
+    private var strip: SuggestionStripView? = null
+
+    // --- toolbar and emoji panel ---
+    private var toolbar: ToolbarView? = null
+    private var emojiPanel: EmojiPanelView? = null
+    private var emojiOpen = false
+    /** Loaded once off the main thread; null until then. */
+    private var emojiGroups: List<EmojiGroup>? = null
+    private val emojiPrefs by lazy { EmojiPrefs(this) }
+    /** Translate & style (#133); made the first time it opens. */
+    private var stylePanel: StylePanelController? = null
+    private var styleOpen = false
+    /** Every tool as a tile (#24); made the first time it opens. */
+    private var toolsPanel: ToolsPanelView? = null
+    private var toolsOpen = false
+    private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
+    private var pinnedTools = Tools.DEFAULT_PINNED
+    /** False in password and private fields: their text never goes to the model. */
+    private var aiAllowed = true
+    /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
+    private var selStart = -1
+    private var selEnd = -1
+    /** The word the visible suggestions were computed for; null while they are outdated. */
+    private var suggestionsWord: String? = null
+    private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
+    private val suggestionGeneration = AtomicInteger()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     // --- режимы: буквы / 123 / {&=} ---
-    private enum class Mode { ALPHA, NUM, SYM }
+    private enum class Mode { ALPHA, NUM, SYM, PAD }
     private var mode: Mode = Mode.ALPHA
+    /** The digit pad the field asks for (#146): its "123" key opens it; null in text fields. */
+    private var padKind: PadKind? = null
     
     @Volatile private var switchingLang = false
 
@@ -47,10 +112,10 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        languages = loadAvailableLanguages()
+        languages = KeyboardLanguage.all(this)
         val sysLang = resources.configuration.locales[0].language
         currentLangIndex = languages.indexOfFirst { it.label.equals(sysLang, true) }.let { if (it >= 0) it else 0 }
-        dyn = DynamicKeyboardView(this) { ev -> handleKeyEvent(ev) }
+        dyn = DynamicKeyboardView(this) { ev -> timedKey(ev) }
 
         // провайдер подписей языков для бабла на пробеле
         dyn.langPeekProvider = {
@@ -59,6 +124,358 @@ class LlmKeyboardService : InputMethodService() {
             val next = languages[wrapIndex(currentLangIndex + 1)].nameOrLabel()
             Triple(prev, curr, next)
         }
+
+        correctors = CorrectorRepository(this) { typingPrefs.dictionaryChangedAt }
+        correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
+        session = AutocorrectSession(EditorTarget()) { currentCorrector() }
+        session.onWordChanged = { showSuggestions(it) }
+        DebugLog.init(this)
+        session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        learner = FinalEditLearner { currentCorrector() }
+        learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        learner.onModelChanged = { correctors.savePersonal(it) }
+        session.onCommitted = { learner.onCommitted(it) }
+        session.onUndone = { learner.onUndone(it) }
+        requestCorrector()
+        suggestionWorker.execute {
+            val groups = try {
+                EmojiCatalog.load(this)
+            } catch (e: java.io.IOException) {
+                android.util.Log.w(TAG, "emoji list not loaded", e)
+                emptyList()
+            }
+            mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
+        }
+    }
+
+    override fun onDestroy() {
+        MainThreadWatch.update(false)
+        watchClipboard(false)
+        mainHandler.removeCallbacks(snapshotRunnable)
+        mainHandler.removeCallbacks(clipExpiry)
+        suggestionWorker.shutdownNow()
+        correctors.shutdown()
+        stylePanel?.destroy()
+        super.onDestroy()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        dyn.resumeLights()
+        MainThreadWatch.update(DebugLog.enabled)
+        watchClipboard(true)
+    }
+
+    /**
+     * Handles a key and, in debug mode, notes one that took long enough to hold up the next touch:
+     * touches wait on the main thread while a key is handled (autocorrect, field edits).
+     */
+    private fun timedKey(ev: DynamicKeyboardView.KeyEvent) {
+        val start = SystemClock.uptimeMillis()
+        handleKeyEvent(ev)
+        val ms = SystemClock.uptimeMillis() - start
+        if (ms >= SLOW_KEY_MS) DebugLog.event("slow_key", "k" to (ev.text ?: ev.special?.name), "ms" to ms)
+    }
+
+    override fun onWindowHidden() {
+        session.reset() // the word being typed stays as typed and joins the journal
+        takeFieldSnapshot()
+        logFieldText("hidden")
+        learner.finish(fieldText)
+        DebugSync.onKeyboardHidden(this)
+        closeEmoji() // the keyboard comes back with its keys
+        closeStyle() // and stops a running style
+        closeTools()
+        dyn.pauseLights()
+        MainThreadWatch.update(false)
+        watchClipboard(false)
+        mainHandler.removeCallbacks(clipExpiry) // onStartInputView checks again when it comes back
+        super.onWindowHidden()
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        // Text from password and private fields never goes to the model, so the panel closes when the
+        // field becomes private too, even on a restart of the same field.
+        val noAi = info == null || isPrivateField(info)
+        aiAllowed = !noAi
+        if (!restarting) { closeEmoji(); closeTools() }
+        if (!restarting || noAi) closeStyle()
+        toolbar?.setAiVisible(!noAi)
+        if (toolsOpen) refreshToolsPanel()
+        // The settings screen may have changed the look since the keys were built.
+        val saved = StylePrefs.load(this)
+        val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
+        // A new field (not a restart of the same one) opens in its own language (#147).
+        val langChanged = !restarting && info != null && applyStartLanguage(info)
+        // A number, phone or date field opens with its digit pad; a text field leaves the pad.
+        val pad = info?.let { PadKind.forInputType(it.inputType) }
+        val newMode = when {
+            restarting && pad == padKind -> mode
+            pad != null -> Mode.PAD
+            mode == Mode.PAD -> Mode.ALPHA
+            else -> mode
+        }
+        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind) {
+            applyStyle(saved)
+            dyn.enterAction = action
+            padKind = pad
+            mode = newMode
+            rerender()
+        }
+        lastSpaceAt = 0L
+        updateAutoCaps()
+        refreshClipChip()
+    }
+
+    // ------------------------------------------------------------------ clipboard chip
+
+    private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
+    /** The text the clipboard chip pastes; null when the chip is hidden. */
+    private var clipText: CharSequence? = null
+    /**
+     * When a copy was first seen and a short key for it, for phones whose clips carry no time
+     * (before Android 8). The key is the length and the first characters, never the whole text.
+     */
+    private var clipSeenAt = 0L
+    private var clipSeenKey: String? = null
+    private var clipWatched = false
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClipChip(copied = true) }
+    /** Hides the chip when its copy grows too old while the keyboard stays open. */
+    private val clipExpiry = Runnable { refreshClipChip() }
+
+    /** Listens for new copies only while the keyboard is on screen, so nothing is read while it is hidden. */
+    private fun watchClipboard(on: Boolean) {
+        if (on == clipWatched) return
+        clipWatched = on
+        if (on) {
+            clipboard?.addPrimaryClipChangedListener(clipListener)
+            refreshClipChip() // catches a copy made between onStartInputView and now
+        } else {
+            clipboard?.removePrimaryClipChangedListener(clipListener)
+        }
+    }
+
+    /**
+     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). [copied] is
+     * true when the clipboard just reported a new copy, even of the same text as before.
+     */
+    private fun refreshClipChip(copied: Boolean = false) {
+        mainHandler.removeCallbacks(clipExpiry)
+        val clip = try {
+            clipboard?.primaryClip
+        } catch (e: RuntimeException) {
+            null // not the active keyboard (SecurityException), or a clip too big to pass over
+        }
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        val now = System.currentTimeMillis()
+        val desc = clip?.description
+        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+            desc.timestamp
+        } else {
+            val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
+            if (key != null && (copied || key != clipSeenKey)) { clipSeenKey = key; clipSeenAt = now }
+            clipSeenAt
+        }
+        // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
+        // and private fields the chip is masked too, since copies from older apps carry no such mark.
+        val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
+            currentInputEditorInfo?.let { isPrivateField(it) } == true
+        val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
+        clipText = text.takeIf { label != null }
+        toolbar?.showClip(label)
+        if (label != null) mainHandler.postDelayed(clipExpiry, ClipChip.FRESH_MS - (now - copiedAt))
+    }
+
+    private fun pasteClip() {
+        refreshClipChip() // the copy may have changed or expired since the chip was drawn
+        val text = clipText ?: return
+        val ic = currentInputConnection ?: return
+        session.reset()
+        ic.commitText(text, 1)
+        lastSpaceAt = 0L
+        DebugLog.event("clip_paste", "chars" to text.length)
+        updateAutoCaps()
+    }
+
+    /** Password fields, and fields that ask the keyboard not to learn (incognito tabs). */
+    private fun isPrivateField(info: EditorInfo): Boolean {
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+        val type = info.inputType
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    /** The action the Enter key performs in this editor, or IME_ACTION_NONE for a plain new line. */
+    private fun enterActionOf(info: EditorInfo): Int {
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EditorInfo.IME_ACTION_NONE
+        return info.imeOptions and EditorInfo.IME_MASK_ACTION
+    }
+
+    /** Turns Shift on at the start of a sentence (see [KeyboardStyle.autoCaps]). */
+    private fun updateAutoCaps() {
+        val info = currentInputEditorInfo
+        val ic = currentInputConnection
+        if (info == null || ic == null || !dyn.style.autoCaps || mode != Mode.ALPHA) { dyn.setAutoShift(false); return }
+        var modes = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        // Plain text fields that ask for nothing still start sentences with a capital, as on paper.
+        if (modes == 0 && allowsCorrection(info)) modes = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        dyn.setAutoShift(modes != 0 && ic.getCursorCapsMode(modes) != 0)
+    }
+
+    /** When the last plain space was typed, for the double-space period. */
+    private var lastSpaceAt = 0L
+
+    /** Two quick spaces after a word or number: replace the first with a period. */
+    private fun doubleSpacePeriod(ic: InputConnection): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        val quick = now - lastSpaceAt < DOUBLE_SPACE_MS
+        lastSpaceAt = now
+        // Passwords, e-mail addresses and URLs keep exactly what was typed (see allowsCorrection).
+        if (!quick || !dyn.style.doubleSpacePeriod || !session.correctionEnabled) return false
+        val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
+        if (before.length < 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
+        lastSpaceAt = 0L
+        session.reset()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText(". ", 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    /** Moves the cursor one character; the word being typed is kept as it is. */
+    private fun moveCursor(ic: InputConnection, keyCode: Int) {
+        ic.finishComposingText()
+        session.reset()
+        sendDownUpKeyEvents(keyCode)
+    }
+
+    /** Deletes the word before the cursor and the spaces after it. */
+    private fun deleteWordBefore(ic: InputConnection) {
+        ic.finishComposingText()
+        session.reset()
+        val before = ic.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString().orEmpty()
+        val count = wordDeleteLength(before)
+        if (count > 0) ic.deleteSurroundingText(count, 0)
+    }
+
+    /** Colors the frame around the keys and the suggestion strip; the keys pick it up on the next render. */
+    private fun applyStyle(style: KeyboardStyle) {
+        dyn.style = style
+        inputRoot?.setBackgroundColor(style.theme.deck)
+        strip?.applyTheme(style.theme)
+        toolbar?.applyTheme(style.theme)
+        emojiPanel?.applyTheme(style.theme)
+        stylePanel?.applyTheme(style.theme)
+        toolsPanel?.applyTheme(style.theme)
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        session.reset()
+        languageNoted = false
+        selStart = attribute?.initialSelStart ?: -1
+        selEnd = attribute?.initialSelEnd ?: -1
+        session.correctionEnabled = attribute != null && allowsCorrection(attribute)
+        // Never learn from or record what is typed in password and private fields.
+        applyTypingPrefs()
+        session.learningEnabled = session.correctionEnabled && typingPrefs.learnFromTyping &&
+            (attribute == null || attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0)
+        DebugLog.paused = !session.learningEnabled
+        learner.enabled = session.learningEnabled
+        fieldText = null
+        DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (finishingInput) { takeFieldSnapshot(); logFieldText("finish") }
+        super.onFinishInputView(finishingInput)
+    }
+
+    /** Debug mode: the whole text of the field, to see how everything came out in the end. */
+    private fun logFieldText(why: String) {
+        if (!DebugLog.enabled || DebugLog.paused) return
+        DebugLog.event("text", "why" to why, "app" to currentInputEditorInfo?.packageName, "text" to fieldText)
+    }
+
+    /**
+     * Reads the field's text, so the learner can compare it with what the keyboard typed. When a
+     * field with text turns empty, the message was most likely sent: its last text is final.
+     * Never in password and private fields.
+     */
+    private fun takeFieldSnapshot() {
+        mainHandler.removeCallbacks(snapshotRunnable)
+        if (!session.learningEnabled) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0) ?: return
+        val after = ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0) ?: ""
+        val text = before.toString() + after.toString()
+        if (text.isBlank() && learner.pending > 0) {
+            // Sent (or cleared): learn from the last text seen; with none, drop the journal so it
+            // does not carry over into the next message.
+            logFieldText("sent")
+            learner.finish(fieldText?.takeIf { it.isNotBlank() })
+        }
+        fieldText = text
+    }
+
+    override fun onFinishInput() {
+        session.reset() // the word being typed stays as typed and joins the journal
+        takeFieldSnapshot()
+        learner.finish(fieldText)
+        fieldText = null
+        super.onFinishInput()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = newSelStart
+        selEnd = newSelEnd
+        // Read the text shortly after the changes stop, not on every key.
+        mainHandler.removeCallbacks(snapshotRunnable)
+        mainHandler.postDelayed(snapshotRunnable, SNAPSHOT_DELAY_MS)
+        // The user moved the cursor away from the word being typed: keep the word as it is.
+        // Wherever the cursor went (a tap, a cursor handle, our own edit), Shift follows the new position.
+        updateAutoCaps()
+        val composing = session.currentWord.isNotEmpty()
+        if (composing && (candidatesEnd < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            session.reset()
+            return
+        }
+        // Where our own last edit left the cursor; any other position means the user moved it.
+        if (awaitingCursor) {
+            awaitingCursor = false
+            expectedCursor = newSelEnd
+        } else if (session.hasPendingEdit && (newSelStart != expectedCursor || newSelEnd != expectedCursor)) {
+            session.onCursorMoved()
+        }
+        // The cursor may have left the word the emoji chip was offered for.
+        if (!composing) toolbar?.showEmoji(emojiAfterSpace())
+    }
+
+    /** Set after a key that changed the text while the session waits on the cursor (see [onUpdateSelection]). */
+    private var awaitingCursor = false
+    private var expectedCursor = -1
+
+    /**
+     * Runs one session edit as a batch, so the editor reports a single cursor update for it. Every
+     * edit that leaves [AutocorrectSession.hasPendingEdit] set has changed the text, so that update comes.
+     */
+    private fun sessionEdit(ic: InputConnection, edit: () -> Unit) {
+        ic.beginBatchEdit()
+        try { edit() } finally { ic.endBatchEdit() }
+        awaitingCursor = session.hasPendingEdit
     }
 
     override fun onInitializeInterface() {
@@ -71,31 +488,47 @@ class LlmKeyboardService : InputMethodService() {
         val view = LayoutInflater.from(this).inflate(R.layout.ime_keyboard, null)
         inputRoot = view
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
+        val stripFrame = view.findViewById<FrameLayout>(R.id.suggestion_strip)
+        val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        strip = SuggestionStripView(this).also { s ->
+            s.onPick = { item -> onSuggestionPicked(item) }
+            s.onEmoji = { e -> replaceWordWithEmoji(e) }
+            stripFrame.addView(s, FrameLayout.LayoutParams(fill))
+        }
+        pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        toolbar = ToolbarView(this).also { t ->
+            t.onTools = { if (toolsOpen) closeTools() else openTools() }
+            t.onTool = { tool -> useTool(tool) }
+            t.setPinned(pinnedTools)
+            t.setAiVisible(aiAllowed)
+            t.onHide = { requestHideSelf(0) }
+            t.onPasteClip = { pasteClip() }
+            t.onEmoji = { e -> addEmojiAfterWord(e) }
+            t.feedback = { v -> tapFeedback(v) }
+            stripFrame.addView(t, FrameLayout.LayoutParams(fill))
+        }
+        // A new input view starts with its keys; the old panel belonged to the old view.
+        emojiPanel?.dismiss()
+        emojiPanel = null
+        emojiOpen = false
+        stylePanel?.close()
+        styleOpen = false
+        toolsPanel = null
+        toolsOpen = false
+        applyStyle(StylePrefs.load(this))
         renderCurrentLayout(container)
+        showSuggestions(session.currentWord)
 
         // ВАЖНО: отступ по нижним inset’ам даём ИМЕННО контейнеру клавиш,
         // и не «съедаем» inset’ы (возвращаем их), чтобы система не рисовала поверх «полосу».
         ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom)
+            dyn.bottomInsetPx = nav.bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom + dyn.caseFramePx())
             insets // не CONSUMED — прокидываем дальше
         }
 
         return view
-    }
-
-    private fun loadAvailableLanguages(): List<LanguageSpec> {
-        val out = mutableListOf<LanguageSpec>()
-        val fields = R.xml::class.java.fields
-        for (f in fields) {
-            val name = f.name
-            if (name.startsWith("layout_")) {
-                val resId = f.getInt(null)
-                val spec = KeyboardLoader.load(this, resId)
-                out.add(LanguageSpec(label = spec.label.ifBlank { name.takeLast(2).uppercase() }, name = spec.name, resId = resId))
-            }
-        }
-        return out
     }
 
     private fun renderCurrentLayout(container: LinearLayout) {
@@ -108,7 +541,8 @@ class LlmKeyboardService : InputMethodService() {
 
                 // В буквенном режиме: нижний левый — "123", слева в последней строке — обычный Shift
                 dyn.bottomModeLabel = "123"
-                dyn.bottomModeToggle = SpecialKey.MODE_NUM
+                // In a number, phone or date field "123" goes back to its digit pad.
+                dyn.bottomModeToggle = if (padKind != null) SpecialKey.MODE_PAD else SpecialKey.MODE_NUM
                 dyn.leftEdgeLabel = null
                 dyn.leftEdgeToggle = null
 
@@ -136,51 +570,587 @@ class LlmKeyboardService : InputMethodService() {
 
                 dyn.buildInto(container, spec)
             }
+            Mode.PAD -> dyn.buildPadInto(container, KeyboardLoader.load(this, (padKind ?: PadKind.NUMBER).layout))
         }
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
         val ic = currentInputConnection ?: return
+        val key = "k" to (ev.text ?: ev.special?.name)
+        val touch = ev.touch
+        if (touch == null || ev.holdMs == null) {
+            DebugLog.event("key", key, "mode" to mode.name)
+        } else {
+            // Where the key was hit (key widths from its centre; the log keeps 2 decimals) and how
+            // long it was held: what the typing simulator (#98) is fitted to.
+            DebugLog.event("key", key, "mode" to mode.name, "dx" to touch.dx.toDouble(), "dy" to touch.dy.toDouble(), "hold" to ev.holdMs)
+        }
         when (ev.special) {
             SpecialKey.SHIFT -> Unit
             SpecialKey.LANG,
             SpecialKey.LANG_NEXT -> handleLang(+1)
             SpecialKey.LANG_PREV -> handleLang(-1)
-            SpecialKey.SPACE -> ic.commitText(" ", 1)
-            SpecialKey.DELETE -> ic.deleteSurroundingText(1, 0)
-            SpecialKey.ENTER -> sendEnter(ic)
+            SpecialKey.SPACE -> if (!doubleSpacePeriod(ic)) sessionEdit(ic) { session.onSpace() }
+            SpecialKey.CURSOR_LEFT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_LEFT)
+            SpecialKey.CURSOR_RIGHT -> moveCursor(ic, KeyEvent.KEYCODE_DPAD_RIGHT)
+            SpecialKey.DELETE_WORD -> deleteWordBefore(ic)
+            SpecialKey.DELETE -> sessionEdit(ic) { session.onBackspace { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) } }
+            SpecialKey.ENTER -> {
+                lastSpaceAt = 0L
+                // Enter may send the message and clear the field: read the final text first.
+                sessionEdit(ic) { session.onEnter { takeFieldSnapshot(); sendEnter(ic) } }
+            }
 
             // Новые спецклавиши режимов
             SpecialKey.MODE_NUM -> { mode = Mode.NUM; rerender() }
             SpecialKey.MODE_SYM -> { mode = Mode.SYM; rerender() }
             SpecialKey.MODE_ALPHA -> { mode = Mode.ALPHA; rerender() }
+            SpecialKey.MODE_PAD -> { mode = Mode.PAD; rerender() }
+            SpecialKey.EMOJI -> openEmoji()
 
             null -> {
                 val out = ev.text ?: return
-                ic.commitText(out, 1)
+                lastSpaceAt = 0L
+                if (mode == Mode.ALPHA && !languageNoted && isWordPart(out)) { languageNoted = true; rememberLanguage() }
+                sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out, ev.touch) else session.onSeparator(out) }
             }
         }
+        if (ev.special != SpecialKey.SHIFT) updateAutoCaps()
     }
 
     private fun rerender() {
+        // Building the keys replaces the emoji or the Translate & style panel.
+        leavePanels()
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         renderCurrentLayout(container)
     }
 
     private fun switchLang(step: Int) {
         if (languages.isEmpty()) return
+        session.reset()
         currentLangIndex = wrapIndex(currentLangIndex + step)
+        rememberLanguage()
         // При смене языка остаёмся в текущем режиме ALPHA/NUM/SYM; если ALPHA — меняется язык.
         rerender()
+        requestCorrector()
+    }
+
+    // ------------------------------------------------------------------ language per app (#147)
+
+    private val appLanguages by lazy { AppLanguages.of(this) }
+
+    /** A letter was typed in this field: its language is noted once, so an app typed in without a switch is remembered too. */
+    private var languageNoted = false
+
+    /** The language on screen is in use: remember it for this app, except in private fields. */
+    private fun rememberLanguage() {
+        val info = currentInputEditorInfo ?: return
+        if (isPrivateField(info)) return
+        appLanguages.remember(info.packageName, currentLangCode())
+    }
+
+    /**
+     * A new field: switch to the language it should open in (see [StartLanguage]). True when the
+     * language changed, so the keys need building again.
+     */
+    private fun applyStartLanguage(info: EditorInfo): Boolean {
+        val code = appLanguages.startLanguage(
+            typingPrefs.startLanguage, typingPrefs.fixedLanguage, info.packageName, languages.map { it.code },
+        ) ?: return false
+        val index = languages.indexOfFirst { it.code == code }
+        if (index < 0 || index == currentLangIndex) return false
+        session.reset()
+        currentLangIndex = index
+        requestCorrector()
+        return true
+    }
+
+    // ------------------------------------------------------------------ автокоррекция
+
+    /** Language code of the active letter layout ("en", "ru", "he"), from the layout's label. */
+    private fun currentLangCode(): String =
+        languages.getOrNull(currentLangIndex)?.label?.lowercase().orEmpty()
+
+    private fun currentCorrector(): Corrector? = correctors.get(currentLangCode())
+
+    private val typingPrefs by lazy { TypingPrefs(this) }
+
+    /** Reads the typing settings, which may have changed in the settings app since the last field. */
+    private fun applyTypingPrefs() {
+        val strength = typingPrefs.autocorrect
+        session.autoCorrectEnabled = strength != AutocorrectStrength.OFF
+        emojiSuggestionsOn = typingPrefs.emojiSuggestions
+        correctors.configure(strength.boldness, typingPrefs.personalSuggestions)
+        if (correctors.reloadIfChanged(typingPrefs.dictionaryChangedAt)) {
+            learner.finish(null) // the words journaled so far belong to what was just removed
+            requestCorrector()
+        }
+    }
+
+    private fun requestCorrector() {
+        val lang = languages.getOrNull(currentLangIndex) ?: return
+        val spec = KeyboardLoader.load(this, lang.resId)
+        val letterRows = spec.rows.drop(1).map { row -> row.keys.map { it.label } } // row 0 = digits
+        val code = currentLangCode()
+        correctors.request(code, letterRows)
+        // So the main thread never reads the files.
+        suggestionWorker.execute { emojiHintsFor(code); phrasesFor(code) }
+    }
+
+    // ------------------------------------------------------------------ phrase suggestions (#140)
+
+    /** Phrase lists per language (assets/phrases), loaded on first use. */
+    private val phrases = java.util.concurrent.ConcurrentHashMap<String, Phrases>()
+
+    private fun phrasesFor(lang: String): Phrases = phrases.getOrPut(lang) {
+        try {
+            if ("$lang.txt" !in assets.list(PHRASES_DIR).orEmpty()) Phrases.EMPTY
+            else assets.open("$PHRASES_DIR/$lang.txt").bufferedReader(Charsets.UTF_8).use { Phrases.load(it) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w(TAG, "cannot read the phrase list of $lang", e)
+            Phrases.EMPTY
+        }
+    }
+
+    /**
+     * The words of the sentence before [word], the word being typed, read from the editor (see
+     * [Phrases.wordsBefore]); null when they cannot be told.
+     */
+    private fun wordsBeforeTyped(word: String): List<String>? {
+        val want = Phrases.CONTEXT_CHARS + word.length
+        val before = currentInputConnection?.getTextBeforeCursor(want, 0)?.toString() ?: return null
+        if (!before.endsWith(word)) return null
+        return Phrases.wordsBefore(before.dropLast(word.length), cutOff = before.length >= want)
+    }
+
+    // ------------------------------------------------------------------ emoji suggestions (#42)
+
+    /** Emoji lists per language (assets/emoji), loaded on first use. */
+    private val emojiHints = java.util.concurrent.ConcurrentHashMap<String, EmojiHints>()
+
+    /** The user's switch (Settings > Autocorrect > Emoji suggestions), read with the other typing settings. */
+    private var emojiSuggestionsOn = true
+
+    private fun emojiHintsFor(lang: String): EmojiHints = emojiHints.getOrPut(lang) {
+        try {
+            if ("$lang.txt" !in assets.list(EMOJI_DIR).orEmpty()) EmojiHints.EMPTY
+            else assets.open("$EMOJI_DIR/$lang.txt").bufferedReader(Charsets.UTF_8).use { EmojiHints.load(it) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w(TAG, "cannot read the emoji list of $lang", e)
+            EmojiHints.EMPTY
+        }
+    }
+
+    /** The emoji to offer for [word] in [lang], or null when the switch is off or none fits. */
+    private fun emojiFor(lang: String, word: String?): String? =
+        if (!emojiSuggestionsOn || word.isNullOrEmpty()) null else emojiHintsFor(lang).lookup(word).firstOrNull()
+
+    /**
+     * The word right before the cursor when exactly one space follows it ("кот |"), or null. A word
+     * that may be cut off at the start of what was read is not trusted.
+     */
+    private fun wordBeforeSpace(): String? {
+        val before = currentInputConnection?.getTextBeforeCursor(WORD_LOOKBACK, 0)?.toString() ?: return null
+        if (!before.endsWith(" ") || before.endsWith("  ")) return null
+        val text = before.dropLast(1)
+        val start = text.indexOfLast { !AutocorrectSession.isWordChar(it) } + 1
+        if (start == 0 && before.length >= WORD_LOOKBACK) return null
+        return text.substring(start).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The emoji chip for the toolbar: the word just finished by a space has one, no panel is open,
+     * and nothing is selected (the emoji would replace the selection instead of following the word).
+     */
+    private fun emojiAfterSpace(): String? {
+        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen) return null
+        if (selStart != selEnd) return null
+        return emojiFor(currentLangCode(), wordBeforeSpace())
+    }
+
+    /** The strip's emoji was tapped while a word is typed: the emoji takes the word's place. */
+    private fun replaceWordWithEmoji(emoji: String) {
+        val ic = currentInputConnection ?: return
+        val typed = session.currentWord
+        // Only for the word the strip was computed for; letters typed since would be lost.
+        if (typed.isEmpty() || suggestionsWord != typed) return
+        DebugLog.event("emoji", "typed" to typed, "emoji" to emoji, "lang" to currentLangCode())
+        lastSpaceAt = 0L
+        sessionEdit(ic) { session.replaceWord(emoji) }
+    }
+
+    /** The toolbar's emoji was tapped after a space: the emoji goes after the word, then a space. */
+    private fun addEmojiAfterWord(emoji: String) {
+        // The chip may be older than the text: add it only while the word it was offered for still ends there.
+        // The selection is asked from the editor too: the last reported one may be older than the text.
+        val selected = currentInputConnection?.getSelectedText(0)
+        if (emojiAfterSpace() != emoji || !selected.isNullOrEmpty()) {
+            toolbar?.showEmoji(null)
+            return
+        }
+        DebugLog.event("emoji_after", "emoji" to emoji, "lang" to currentLangCode())
+        commitEmoji("$emoji ")
+        toolbar?.showEmoji(null)
+    }
+
+    private fun isWordPart(text: String): Boolean =
+        text.isNotEmpty() && text.all { it == '-' || AutocorrectSession.isWordChar(it) }
+
+    /** Password, e-mail, URL, number and "no suggestions" fields are typed exactly as pressed. */
+    private fun allowsCorrection(info: EditorInfo): Boolean {
+        val type = info.inputType
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI -> false
+            else -> true
+        }
+    }
+
+    /** Suggestions are computed off the main thread; only the newest request is shown. */
+    private fun showSuggestions(word: String) {
+        val generation = suggestionGeneration.incrementAndGet()
+        suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
+        val s = strip ?: return
+        // The toolbar takes the strip's place whenever there is no word to suggest for.
+        setToolbarShown(emojiOpen || styleOpen || toolsOpen || !session.correctionEnabled || word.isEmpty())
+        val corrector = if (session.correctionEnabled) currentCorrector() else null
+        s.showEmoji(null)
+        toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
+        when {
+            !session.correctionEnabled -> s.show(emptyList())
+            corrector == null && correctors.isLoading(currentLangCode()) -> s.showStatus(getString(R.string.dictionary_loading))
+            corrector == null || word.isEmpty() -> s.show(emptyList())
+            else -> {
+                // Read the editor on the main thread.
+                val context = session.contextWord()
+                val wordsBefore = wordsBeforeTyped(word)
+                // The same touches Space will use, so the middle suggestion is what Space commits.
+                val touches = session.currentTouches()
+                val lang = currentLangCode()
+                suggestionWorker.execute {
+                    if (suggestionGeneration.get() != generation) return@execute
+                    val result = corrector.correct(word, context, touches)
+                    val emoji = emojiFor(lang, word)
+                    val phrase = wordsBefore?.let { phrasesFor(lang).complete(it, word) }
+                    mainHandler.post {
+                        if (suggestionGeneration.get() == generation) renderSuggestions(word, result, emoji, phrase)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Middle slot = what space will commit; highlighted when that is a correction. A [phrase] the
+     * word starts takes the right slot.
+     */
+    private fun renderSuggestions(word: String, result: Corrector.Result, emoji: String?, phrase: String?) {
+        strip?.showEmoji(emoji)
+        val auto = result.autoCorrection?.takeIf { session.autoCorrectEnabled }
+        val onSpace = auto ?: word
+        val others = result.suggestions.map { it.text }.filter { it != onSpace && it != word }
+        val empty = SuggestionStripView.Item("", "")
+        val left = if (auto != null) {
+            SuggestionStripView.Item(word, label = "\u00AB$word\u00BB")
+        } else {
+            others.getOrNull(0)?.let { SuggestionStripView.Item(it) } ?: empty
+        }
+        val right = phrase?.let { SuggestionStripView.Item(it, phrase = true) }
+            ?: others.getOrNull(if (auto != null) 0 else 1)?.let { SuggestionStripView.Item(it) } ?: empty
+        val middle = SuggestionStripView.Item(onSpace, highlighted = auto != null)
+        strip?.show(listOf(left, middle, right))
+        suggestionsWord = word
+    }
+
+    private fun onSuggestionPicked(item: SuggestionStripView.Item) {
+        if (item.text.isEmpty()) return
+        val typed = session.currentWord
+        // A tap on suggestions computed for an older word would replace letters typed since.
+        if (suggestionsWord != typed) return
+        if (item.phrase) {
+            // Finishing a phrase is not a spelling fix: nothing is learned from it.
+            DebugLog.event("phrase", "typed" to typed, "phrase" to item.text, "lang" to currentLangCode())
+            lastSpaceAt = 0L
+            val ic = currentInputConnection ?: return
+            sessionEdit(ic) { session.replaceWord(item.text) }
+            return
+        }
+        // Choosing exactly what was typed means "this is a real word": stop correcting it.
+        if (item.text == typed && session.learningEnabled) currentCorrector()?.addUserWord(typed)
+        DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
+        session.pick(item.text)
+    }
+
+    private fun setToolbarShown(shown: Boolean) {
+        toolbar?.visibility = if (shown) View.VISIBLE else View.GONE
+        strip?.visibility = if (shown) View.GONE else View.VISIBLE
+    }
+
+    // ------------------------------------------------------------------ emoji panel
+
+    /** Shows the emoji panel in place of the keys, at the same height. */
+    private fun openEmoji() {
+        if (inputRoot == null) return
+        leavePanels()
+        currentInputConnection?.finishComposingText()
+        session.reset()
+        val panel = emojiPanel ?: EmojiPanelView(this, emojiPrefs).also { p ->
+            p.onEmoji = { text -> commitEmoji(text) }
+            p.onBackspace = { handleKeyEvent(DynamicKeyboardView.KeyEvent(special = SpecialKey.DELETE)) }
+            p.onAbc = { closeEmoji() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            emojiGroups?.let { p.setGroups(it) }
+            emojiPanel = p
+        }
+        showInPlaceOfKeys(panel)
+        panel.open()
+        emojiOpen = true
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    /** Puts [panel] where the keys are, at their height. */
+    private fun showInPlaceOfKeys(panel: View) {
+        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        val height = container.height - container.paddingTop - container.paddingBottom
+        (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+        container.removeAllViews()
+        val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
+        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
+    }
+
+    /** Marks the open panel as gone (the caller puts the keys or the other panel in its place). */
+    private fun leavePanels() {
+        if (emojiOpen) {
+            emojiOpen = false
+            emojiPanel?.dismiss()
+        }
+        if (styleOpen) {
+            styleOpen = false
+            stylePanel?.close()
+        }
+        toolsOpen = false
+        markActive()
+    }
+
+    /** Highlights the toolbar button of the open panel. */
+    private fun markActive() {
+        val tool = when {
+            emojiOpen -> Tool.EMOJI
+            styleOpen -> Tool.STYLE
+            else -> null
+        }
+        toolbar?.setActive(tool, toolsOpen)
+    }
+
+    // ------------------------------------------------------------------ tools panel (#24, #80)
+
+    /** Shows every tool as a tile in place of the keys. */
+    private fun openTools() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = toolsPanel ?: ToolsPanelView(this).also { p ->
+            p.onTool = { tool -> useTool(tool) }
+            p.onPin = { tool -> pinTool(tool) }
+            p.onAbc = { closeTools() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            toolsPanel = p
+        }
+        panel.showNote(ToolsPanelView.HOW_TO)
+        showInPlaceOfKeys(panel)
+        toolsOpen = true
+        refreshToolsPanel()
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun closeTools() {
+        if (!toolsOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    /** The tiles: every tool this field allows, with the pinned ones marked. */
+    private fun refreshToolsPanel() {
+        val tools = Tool.entries.filter { it != Tool.STYLE || aiAllowed }
+        toolsPanel?.setTools(tools, pinnedTools)
+    }
+
+    private fun pinTool(tool: Tool) {
+        val next = Tools.toggle(pinnedTools, tool)
+        toolsPanel?.showNote(
+            when {
+                next == pinnedTools -> "The bar is full: take a tool off first (touch and hold it)."
+                tool in next -> "${tool.label} is on the bar."
+                else -> "${tool.label} is off the bar."
+            }
+        )
+        if (next == pinnedTools) return
+        pinnedTools = next
+        toolPrefs.edit().putString(KEY_PINNED, Tools.format(next)).apply()
+        toolbar?.setPinned(next)
+        refreshToolsPanel()
+    }
+
+    /** A tool from the bar or the tools panel. A second tap on an open panel's button closes it. */
+    private fun useTool(tool: Tool) {
+        when (tool) {
+            Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
+            Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
+            Tool.SETTINGS -> openSettings()
+            Tool.LANGUAGE -> {
+                // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
+                switchLang(1)
+                showSuggestions(session.currentWord)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Translate & style panel
+
+    /** Shows the Translate & style panel (#133) in place of the keys. */
+    private fun openStyle() {
+        val info = currentInputEditorInfo
+        if (inputRoot == null || info == null || isPrivateField(info)) return
+        leavePanels()
+        val panel = stylePanel ?: StylePanelController(this, StyleHost()).also { p ->
+            p.applyTheme(dyn.style.theme)
+            stylePanel = p
+        }
+        showInPlaceOfKeys(panel.view)
+        styleOpen = true
+        markActive()
+        panel.open(languages.map { it.label })
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeStyle() {
+        if (!styleOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private inner class StyleHost : StylePanelController.Host {
+        override val inputConnection get() = currentInputConnection
+        override val selStart get() = this@LlmKeyboardService.selStart
+        override val selEnd get() = this@LlmKeyboardService.selEnd
+        override fun finishWord() {
+            currentInputConnection?.finishComposingText()
+            session.reset()
+            lastSpaceAt = 0L
+        }
+        override fun openAiSettings() {
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@LlmKeyboardService, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.AI.name)
+                    // A settings screen left open elsewhere would come back on its own page, not this one.
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+        }
+        override fun feedback(v: View) = tapFeedback(v)
+        override fun close() = closeStyle()
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeEmoji() {
+        if (!emojiOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun commitEmoji(text: String) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        lastSpaceAt = 0L
+        ic.commitText(text, 1)
+    }
+
+    private fun openSettings() {
+        requestHideSelf(0)
+        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** The light tap vibration for toolbar and panel buttons, when the keyboard vibrates at all. */
+    private fun tapFeedback(v: View) {
+        if (dyn.hapticsEnabled && dyn.style.hapticPct > 0) v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    /** Routes the session's edits to the focused editor. */
+    private inner class EditorTarget : TextTarget {
+        override fun setComposing(text: CharSequence) { currentInputConnection?.setComposingText(text, 1) }
+        override fun commit(text: CharSequence) { currentInputConnection?.commitText(text, 1) }
+        override fun finishComposing() { currentInputConnection?.finishComposingText() }
+        override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
+        override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
+        override fun textAfter(count: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(count, 0)
     }
 
     private fun wrapIndex(i: Int): Int {
         val n = languages.size; var x = i % n; if (x < 0) x += n; return x
     }
-    private fun LanguageSpec.nameOrLabel(): String = if (name.isNotBlank()) name else label
 
+    /** Performs the editor's action (search, send, ...) when it has one; otherwise a new line. */
     private fun sendEnter(ic: InputConnection) {
+        val action = dyn.enterAction
+        if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+            return
+        }
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+    }
+
+    companion object {
+        private const val TAG = "LlmKeyboardService"
+        /** ClipDescription.EXTRA_IS_SENSITIVE, by value: the constant itself needs Android 13. */
+        private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+        /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
+        private const val SLOW_KEY_MS = 50L
+        /** Emoji panel height if the keys have not been measured yet. */
+        private const val EMOJI_PANEL_DP = 260
+        /** The tools pinned to the toolbar (#24); see [Tools.parse]. */
+        private const val TOOL_PREFS = "toolbar"
+        private const val KEY_PINNED = "pinned"
+        /** How much of the field's text the debug log records. */
+        private const val FIELD_TEXT_CHARS = 4000
+        /** The field is read this long after its last change. */
+        private const val SNAPSHOT_DELAY_MS = 150L
+        /** Emoji suggestion lists: assets/emoji/<lang>.txt. */
+        private const val EMOJI_DIR = "emoji"
+        /** Phrase suggestion lists: assets/phrases/<lang>.txt. */
+        private const val PHRASES_DIR = "phrases"
+        /** Two spaces closer than this type a period. */
+        const val DOUBLE_SPACE_MS = 600L
+        /** How much text before the cursor is read for one word (Backspace-slide, the emoji chip). */
+        const val WORD_LOOKBACK = 64
+
+        /**
+         * How many characters to delete for one word before the cursor in [before]: trailing spaces,
+         * then the word; a run of punctuation counts as a word of its own.
+         */
+        fun wordDeleteLength(before: String): Int {
+            var i = before.length
+            while (i > 0 && before[i - 1].isWhitespace()) i--
+            if (i == 0) return before.length
+            val wordy = isWordChar(before[i - 1])
+            while (i > 0 && !before[i - 1].isWhitespace() && isWordChar(before[i - 1]) == wordy) i--
+            return before.length - i
+        }
+
+        private fun isWordChar(c: Char) = c.isLetterOrDigit() || c in WORD_MARKS
+
+        /** Characters that belong to a word: apostrophes, hyphens and Hebrew geresh/gershayim. */
+        private val WORD_MARKS = setOf('\'', '\u2019', '-', '\u05F3', '\u05F4')
     }
 }

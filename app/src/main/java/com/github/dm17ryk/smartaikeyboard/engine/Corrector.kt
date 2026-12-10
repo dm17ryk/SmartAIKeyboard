@@ -1,0 +1,631 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Noisy-channel spelling corrector for one language.
+ *
+ * score(candidate) = log P(candidate) - alpha * typingCost(candidate -> typed)
+ *
+ * typingCost is a weighted edit distance where the weights come from the keyboard geometry:
+ * hitting a neighbouring key is cheap, a key across the keyboard is expensive. Space errors are
+ * handled separately: a missing space ([correct] splits a glued word) and an extra space or a
+ * space hit instead of a nearby letter ([tryMerge] joins two tokens).
+ */
+class Corrector(
+    private val lexicon: Lexicon,
+    private val geometry: KeyGeometry,
+    private val config: Config = Config(),
+    /** Letter model for the "real word that is not in the dictionary" hypothesis; null disables it. */
+    private val charModel: CharModel? = null,
+    /** Attached prefixes that still form a valid word with a known remainder (Hebrew ו, ה, ב, ...). */
+    private val wordPrefixes: List<String> = emptyList(),
+    /** Language spelling rule; a string that breaks it can only be a typo. */
+    private val isPlausibleSpelling: (String) -> Boolean = { true },
+    /** Previous-word context model; null scores every word by its frequency alone. */
+    private val bigrams: BigramModel? = null,
+    /** Known abbreviations and their written forms ("usa" -> "USA", "צהל" -> "צה״ל"). */
+    private val abbreviations: Abbreviations = Abbreviations.EMPTY,
+) {
+    data class Config(
+        val alpha: Double = 3.0,
+        val maxResults: Int = 3,
+        /** Minimum score lead of the best correction over the runner-up before auto-replacing. */
+        val autoMargin: Double = 0.7,
+        val splitCost: Double = 0.6,
+        val mergeCost: Double = 1.2,
+        val mergeMargin: Double = 1.0,
+        /**
+         * Penalty for reading a token as a word missing from the dictionary when judging an
+         * accidental space: "бол шое" is two fragments of one word far more often than two new words.
+         */
+        val mergeUnknownPenalty: Double = 3.0,
+        val completionPenalty: Double = 1.5,
+        val userWordLogProb: Double = -11.0,
+        /** log P(the user meant a word that is not in the dictionary). */
+        val oovLogPrior: Double = 2.0,
+        /** How much more likely than the out-of-dictionary reading a correction must be. */
+        val oovMargin: Double = 0.0,
+        /**
+         * The furthest an unknown word may be from its replacement and still be replaced on its own;
+         * further corrections are only offered ("коччит" is not silently turned into "кричит").
+         */
+        val autoMaxCost: Double = 3.0,
+        /** Cost of an intended letter that was never registered. */
+        val missCost: Double = 1.4,
+        /** Cost of an extra letter with no neighbouring key to explain it. */
+        val extraCost: Double = 2.2,
+        /**
+         * How much more likely (in context) a correction must be than the typed word when the typed
+         * word is itself in the dictionary ("приет" after "всем" -> "привет").
+         */
+        val realWordMargin: Double = 5.0,
+        /** How much of the context's unseen-word weight applies to the out-of-dictionary reading (0..1). */
+        val unseenContextWeight: Double = 0.6,
+    )
+
+    enum class Kind { TYPED, CORRECTION, COMPLETION, SPLIT, MERGE }
+
+    data class Suggestion(val text: String, val score: Double, val cost: Double, val kind: Kind)
+
+    data class Result(
+        val typed: String,
+        /** Best first; the typed word itself is not included. */
+        val suggestions: List<Suggestion>,
+        /** What the space key should commit instead of [typed]; null = keep what was typed. */
+        val autoCorrection: String?,
+        val typedIsKnown: Boolean,
+        /** Score of reading the input as a real word missing from the dictionary (debug info). */
+        val typedScore: Double,
+    )
+
+    // Written on the main thread, read by the suggestion worker.
+    private val userWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Dictionary words the user kept as typed: never replaced by a real-word correction again. */
+    private val keptWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Told about every word newly added with [addUserWord], to save the user's dictionary. */
+    @Volatile var onWordLearned: (String) -> Unit = {}
+
+    /** Grows with every change below that can change a result of [correct]. */
+    private val changes = AtomicLong()
+
+    /** What was learned about this user (their words, typos, touches); null = defaults only. */
+    @Volatile var personal: PersonalModel? = null
+        set(value) { field = value; changes.incrementAndGet() }
+
+    /** False: [personal] keeps learning but is not used for suggestions or corrections. */
+    @Volatile var usePersonal: Boolean = true
+        set(value) { field = value; changes.incrementAndGet() }
+
+    /** The user's autocorrect setting, added to the learned boldness: negative = gentler, positive = bolder. */
+    @Volatile var strength: Double = 0.0
+        set(value) { field = value; changes.incrementAndGet() }
+
+    /** The model that shapes suggestions now, if any. */
+    private val habits: PersonalModel? get() = personal?.takeIf { usePersonal }
+
+    /** Remember a word the user insisted on (for example by undoing an auto-correction). */
+    fun addUserWord(word: String) {
+        val w = word.lowercase()
+        if (w.isBlank()) return
+        val added = if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
+        if (added) {
+            changes.incrementAndGet()
+            onWordLearned(w)
+        }
+    }
+
+    /** Everything a result of [correct] depends on; equal requests have equal results. */
+    private data class Request(
+        val typed: String,
+        val previous: String?,
+        val touches: List<Touch?>?,
+        val changes: Long,
+        val personal: PersonalModel?,
+        val personalChanges: Long,
+    )
+
+    /**
+     * The newest [correct] call and its result, finished or still being computed. The suggestion
+     * thread computes every word as it is typed, and the space bar then asks for the same word on
+     * the main thread: it gets that result instead of searching again.
+     */
+    @Volatile private var latest: Pair<Request, FutureTask<Result>>? = null
+
+    /** Every word passed to [addUserWord], to carry the user's choices over to a rebuilt corrector. */
+    fun learnedWords(): List<String> = (userWords + keptWords).sorted()
+
+    fun isKnown(word: String): Boolean {
+        val w = word.lowercase()
+        if (w in userWords) return true
+        if (!isPlausibleSpelling(w)) return false
+        return lexicon.contains(w) || wordPrefixes.any { pre ->
+            w.length - pre.length >= 2 && w.startsWith(pre) && lexicon.contains(w.substring(pre.length))
+        }
+    }
+
+    /** Score of the hypothesis "the user typed exactly what they meant, a word we do not know". */
+    private fun outOfDictionaryScore(word: String): Double = when {
+        !isPlausibleSpelling(word) -> Double.NEGATIVE_INFINITY
+        charModel == null -> UNKNOWN_WORD_SCORE
+        else -> config.oovLogPrior + charModel.logProb(word)
+    }
+
+    private fun logProbOf(w: String): Double? =
+        lexicon.logProb(w) ?: if (w in userWords) config.userWordLogProb else null
+
+    /**
+     * Corrections for [typed]. [previous] is the word before it ([BigramModel.START] at the start of
+     * a sentence, null when unknown); with a context model it reranks the candidates. [touches] are
+     * where each letter's key was hit (same length as [typed]), when known.
+     */
+    fun correct(typed: String, previous: String? = null, touches: List<Touch?>? = null): Result {
+        val me = personal
+        val request = Request(typed, previous, touches?.toList(), changes.get(), me, me?.version ?: 0L)
+        // Waits for the same request if another thread is still computing it.
+        latest?.let { (r, task) ->
+            if (r == request) {
+                try {
+                    return await(task)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt() // keep the flag for the caller, and search here instead
+                    return compute(typed, previous, touches)
+                }
+            }
+        }
+        val task = FutureTask { compute(typed, previous, touches) }
+        latest = request to task
+        task.run()
+        return await(task)
+    }
+
+    private fun await(task: FutureTask<Result>): Result =
+        try {
+            task.get()
+        } catch (e: ExecutionException) {
+            // A failed search (out of memory, say) is not kept: the next request searches again.
+            if (latest?.second === task) latest = null
+            throw e.cause ?: e
+        }
+
+    private fun compute(typed: String, previous: String?, touches: List<Touch?>?): Result {
+        val lower = typed.lowercase()
+        if (lower.isEmpty()) return Result(typed, emptyList(), null, false, 0.0)
+        val known = isKnown(lower)
+        val context = previous?.let { bigrams?.contextId(it) }
+        fun lp(id: Int): Double = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+        val me = habits
+        val prevLower = previous?.lowercase()
+        /** What the user's own habits add to a candidate. */
+        fun personalBonus(w: String): Double =
+            if (me == null) 0.0 else me.wordBonus(w) + me.pairBonus(prevLower, w) + me.fixBonus(lower, w)
+
+        val typing = Typing(lower, touches?.takeIf { it.size == lower.length })
+        val search = TrieSearch(typing)
+        search.run()
+        val best = HashMap<String, Suggestion>()
+        fun offer(s: Suggestion) {
+            if (s.text == lower) return
+            val old = best[s.text]
+            if (old == null || s.score > old.score) best[s.text] = s
+        }
+        search.corrections.forEach { (id, cost) ->
+            val w = lexicon.word(id)
+            offer(Suggestion(w, lp(id) - config.alpha * cost + personalBonus(w), cost, Kind.CORRECTION))
+        }
+        search.completions.forEach { (id, cost) ->
+            val w = lexicon.word(id)
+            if (w.length > lower.length) {
+                val score = lp(id) - config.alpha * cost - config.completionPenalty + personalBonus(w)
+                offer(Suggestion(w, score, cost, Kind.COMPLETION))
+            }
+        }
+        userWords.forEach { w ->
+            val cost = weightedCost(w, typing)
+            if (cost <= search.maxCost) {
+                offer(Suggestion(w, config.userWordLogProb - config.alpha * cost + personalBonus(w), cost, Kind.CORRECTION))
+            }
+        }
+        // The user's own earlier fixes of exactly this input, however far they are from it.
+        me?.fixesOf(lower)?.forEach { w ->
+            val base = lexicon.rank(w)?.let(::lp) ?: logProbOf(w) ?: return@forEach
+            offer(Suggestion(w, base - config.alpha * weightedCost(w, typing) + personalBonus(w), weightedCost(w, typing), Kind.CORRECTION))
+        }
+        if (!known) splits(lower).forEach(::offer)
+
+        val ranked = best.values.sortedByDescending { it.score }
+        // An unknown word after this context is as (un)likely as any word never seen after it.
+        val typedScore = outOfDictionaryScore(lower) +
+            (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
+        val boldness = (me?.boldness ?: 0.0) + strength
+        // A word only the user's dictionary has (perhaps learned on its own after being kept a few
+        // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
+        val disowned = known && lexicon.rank(lower) == null && me != null &&
+            me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
+        val auto = when {
+            !known || disowned -> pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true)
+            // A real word can still be a typo, but only the context (or the user's own habit) can tell.
+            (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
+                lexicon.rank(lower)?.let { id ->
+                    // Swapping a correct word for its ё spelling is not a correction.
+                    val pool = ranked.filter { foldYo(it.text) != foldYo(lower) }
+                    val typedReal = lp(id) + personalBonus(lower)
+                    pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2)
+                }
+            else -> null
+        }
+        val shown = ranked.take(config.maxResults).map { it.copy(text = matchCase(typed, it.text)) }
+        val abbreviation = abbreviationOf(typed, lower)
+            ?: return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore)
+        // An abbreviation is written one way whatever the case typed. It replaces the word and leads
+        // the suggestions, unless it is also an ordinary word ("us") or the user turned it back
+        // before: then it is only offered, second. The strip shows the first two suggestions next to
+        // the word itself (see LlmKeyboardService.renderSuggestions), so second is always in view.
+        val offered = Suggestion(abbreviation.form, 0.0, 0.0, Kind.CORRECTION)
+        val others = shown.filter { it.text != abbreviation.form }
+        val sure = !abbreviation.ambiguous && lower !in userWords && lower !in keptWords
+        val suggestions =
+            if (sure) (listOf(offered) + others).take(config.maxResults)
+            else (others.take(OFFERED_AT) + offered + others.drop(OFFERED_AT)).take(config.maxResults)
+        val replaced = if (sure) abbreviation.form else auto?.let { matchCase(typed, it) }
+        return Result(typed, suggestions, replaced, known, typedScore)
+    }
+
+    /**
+     * The abbreviation [typed] spells, if it is written differently: "usa" -> "USA". In Hebrew it may
+     * follow an attached prefix ("בצהל" -> "בצה״ל"), unless the whole word is in the dictionary.
+     */
+    private fun abbreviationOf(typed: String, lower: String): Abbreviations.Entry? {
+        val exact = abbreviations.lookup(lower)
+        if (exact != null) return exact.takeIf { it.form != typed }
+        // A word the user kept as typed still gets its abbreviation offered; [compute] only stops
+        // putting it in by itself.
+        if (lexicon.contains(lower)) return null
+        for (prefix in wordPrefixes.sortedByDescending { it.length }) {
+            val rest = lower.removePrefix(prefix)
+            if (rest.length == lower.length || rest.length < MIN_ABBREVIATION) continue
+            val entry = abbreviations.lookup(rest) ?: continue
+            return entry.copy(form = typed.substring(0, prefix.length) + entry.form)
+        }
+        return null
+    }
+
+    /**
+     * [truncated]: also accept a word one letter longer than [typed] that starts with it, for an
+     * unknown word whose last letter was never registered ("можн" -> "можно").
+     */
+    private fun pickAutoCorrection(
+        typed: String,
+        ranked: List<Suggestion>,
+        maxCost: Double,
+        typedScore: Double,
+        truncated: Boolean = false,
+    ): String? {
+        val pool = ranked.filter {
+            it.kind == Kind.CORRECTION || it.kind == Kind.SPLIT ||
+                (truncated && typed.length >= MIN_TRUNCATED && it.kind == Kind.COMPLETION && it.text.length == typed.length + 1)
+        }
+        val top = pool.firstOrNull() ?: return null
+        // A fix the user has made by hand more than once is trusted however far it is from the input.
+        val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
+        if (!habit && (top.cost > maxCost || top.cost > config.autoMaxCost)) return null
+        if (top.score < typedScore + config.oovMargin) return null
+        if (!habit && typed.length <= 2 && top.cost > 1.2) return null
+        val runnerUp = pool.getOrNull(1)
+        if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
+        return top.text
+    }
+
+    /**
+     * Was the space between [previous] and [current] an accident? Returns the joined word
+     * (with the case of [previous]) when joining is clearly more likely than two separate words.
+     * [context] is the word before [previous] ([BigramModel.START] at a sentence start).
+     */
+    fun tryMerge(previous: String, current: String, context: String? = null): String? =
+        tryMerge(listOf(previous, current), context)
+
+    /**
+     * Same for several tokens split by accidental spaces ("при в ет"). Every space is either an
+     * extra press (the halves just join) or a press meant for a letter right above the space bar.
+     */
+    fun tryMerge(parts: List<String>, context: String? = null): String? {
+        if (parts.size < 2 || parts.any { it.isEmpty() }) return null
+        val lower = parts.map { it.lowercase() }
+        val start = context?.let { bigrams?.contextId(it) }
+
+        // Reading 1: the tokens are separate words, each in the context of the one before.
+        var separate = 0.0
+        var ctx = start
+        for (w in lower) {
+            separate += scoreInContext(ctx, w)
+            ctx = bigrams?.contextId(w)
+        }
+
+        // Reading 2: one word.
+        var bestWord: String? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        fun consider(word: String, cost: Double) {
+            val lp = logProbInContext(start, word) ?: return
+            val score = lp - config.alpha * cost
+            if (score > bestScore) { bestScore = score; bestWord = word }
+        }
+        fun join(i: Int, acc: String, cost: Double) {
+            if (i == lower.size) { consider(acc, cost); return }
+            join(i + 1, acc + lower[i], cost + config.mergeCost)
+            for (x in lettersNearSpace) join(i + 1, acc + x + lower[i], cost + spaceSubCost(x))
+        }
+        join(1, lower[0], 0.0)
+
+        val word = bestWord ?: return null
+        return if (bestScore > separate + config.mergeMargin) matchCase(parts[0], word) else null
+    }
+
+    private fun logProbInContext(context: Int?, word: String): Double? {
+        val id = lexicon.rank(word) ?: return logProbOf(word)
+        return if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+    }
+
+    /** A token read as its own word: its probability in context if known, else its best reading. */
+    private fun scoreInContext(context: Int?, word: String): Double =
+        if (lexicon.contains(word)) logProbInContext(context, word)!! else bestScore(word, context)
+
+    /**
+     * Score of the most plausible reading of a single token, for comparisons. Corrections are
+     * scored in [context] like the joined word they compete with, so context is fair to both.
+     */
+    private fun bestScore(word: String, context: Int? = null): Double {
+        logProbOf(word)?.let { return it }
+        val search = TrieSearch(Typing(word, null)).also { it.run() }
+        fun lp(id: Int) = if (context == null) lexicon.logProb(id) else bigrams!!.logProb(context, id)
+        val bestCorrection = search.corrections.maxOfOrNull { (id, cost) -> lp(id) - config.alpha * cost }
+        val unseen = context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0
+        return maxOf(bestCorrection ?: UNKNOWN_WORD_SCORE, outOfDictionaryScore(word) + unseen - config.mergeUnknownPenalty)
+    }
+
+    /** Glued words: "приветкак" -> "привет как", or a letter typed instead of the space. */
+    private fun splits(typed: String): List<Suggestion> {
+        if (typed.length < 3) return emptyList()
+        val out = ArrayList<Suggestion>()
+        for (i in 1 until typed.length) {
+            val left = typed.substring(0, i)
+            val lpLeft = logProbOf(left) ?: continue
+            logProbOf(typed.substring(i))?.let { lpRight ->
+                out += split(left, typed.substring(i), lpLeft + lpRight, config.splitCost)
+            }
+            if (i < typed.length - 1) {
+                val cost = spaceSubCost(typed[i])
+                if (cost < MAX_SUB_COST) {
+                    val right = typed.substring(i + 1)
+                    logProbOf(right)?.let { lpRight -> out += split(left, right, lpLeft + lpRight, cost) }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun split(left: String, right: String, logProb: Double, cost: Double) =
+        Suggestion("$left $right", logProb - config.alpha * cost, cost, Kind.SPLIT)
+
+    // ---------------------------------------------------------------- costs
+
+    private val lettersNearSpace: List<Char> =
+        ALL_LETTERS.filter { geometry.contains(it) && (geometry.spaceDistance(it) ?: 99.0) <= NEAR_SPACE }
+
+    private fun spaceSubCost(ch: Char): Double {
+        val d = geometry.spaceDistance(ch) ?: return MAX_SUB_COST
+        return minOf(0.5 + 0.5 * d * d, MAX_SUB_COST)
+    }
+
+    /** Cost of typing [typedCh] when [intended] was meant, from the key centres alone. */
+    private fun subCost(intended: Char, typedCh: Char): Double {
+        if (intended == typedCh) return 0.0
+        if (EQUIVALENT[intended] == typedCh || EQUIVALENT[typedCh] == intended) return 0.2
+        val d = geometry.distance(intended, typedCh) ?: return MAX_SUB_COST
+        return minOf(0.5 + 0.5 * d * d, MAX_SUB_COST)
+    }
+
+    /**
+     * What was typed: the letters, where each key was hit, and the user's habits, which together
+     * set the cost of each letter standing for another one.
+     */
+    private inner class Typing(val t: String, private val touches: List<Touch?>?) {
+        private val me = habits
+
+        /** [subRow] of the letters with small char codes (Latin, Cyrillic, Hebrew, ...). */
+        private val rowsByCode = arrayOfNulls<DoubleArray>(TABLE_CHARS)
+        private val otherRows = HashMap<Char, DoubleArray>()
+
+        /**
+         * [sub] of [intended] for every typed letter: index j (1-based) for the j-th letter. The
+         * trie search asks for the same few letters millions of times; each is worked out once.
+         */
+        fun subRow(intended: Char): DoubleArray {
+            val code = intended.code
+            if (code < TABLE_CHARS) {
+                return rowsByCode[code] ?: newSubRow(intended).also { rowsByCode[code] = it }
+            }
+            return otherRows.getOrPut(intended) { newSubRow(intended) }
+        }
+
+        private fun newSubRow(intended: Char) = DoubleArray(t.length + 1) { j -> if (j == 0) 0.0 else sub(intended, j) }
+
+        /** Cost of the [j]-th typed letter (1-based) when [intended] was meant. */
+        private fun sub(intended: Char, j: Int): Double {
+            val typedCh = t[j - 1]
+            if (intended == typedCh) return 0.0
+            val base = touchCost(intended, typedCh, touches?.get(j - 1)) ?: subCost(intended, typedCh)
+            return if (me == null) base else base * me.confusionFactor(intended, typedCh)
+        }
+
+        /**
+         * A touch near the edge of a key makes its neighbour on that side cheap: compares how far the
+         * touch was from where the user usually hits each of the two keys.
+         */
+        private fun touchCost(intended: Char, typedCh: Char, touch: Touch?): Double? {
+            if (touch == null || EQUIVALENT[intended] == typedCh || EQUIVALENT[typedCh] == intended) return null
+            val (ix, iy) = geometry.center(intended) ?: return null
+            val (tx, ty) = geometry.center(typedCh) ?: return null
+            val px = tx + touch.dx
+            val py = ty + touch.dy
+            val (iox, ioy) = me?.touchOffset(intended) ?: (0.0 to 0.0)
+            val (tox, toy) = me?.touchOffset(typedCh) ?: (0.0 to 0.0)
+            val toIntended = sq(px - ix - iox) + sq(py - iy - ioy)
+            val toTyped = sq(px - tx - tox) + sq(py - ty - toy)
+            return (0.5 + 0.5 * (toIntended - toTyped)).coerceIn(MIN_TOUCH_SUB_COST, MAX_SUB_COST)
+        }
+
+        private fun sq(x: Double) = x * x
+    }
+
+    /** Cost of an intended letter that never got typed. */
+    private fun missCost(intended: Char, previousIntended: Char?): Double =
+        if (intended == previousIntended) 1.0 else config.missCost
+
+    private fun extraCosts(t: String): DoubleArray = DoubleArray(t.length + 1) { j ->
+        if (j == 0) return@DoubleArray 0.0
+        val ch = t[j - 1]
+        val before = t.getOrNull(j - 2)
+        val after = t.getOrNull(j)
+        when {
+            ch == before -> 1.0 // key registered twice
+            listOfNotNull(before, after).any { (geometry.distance(ch, it) ?: 99.0) <= 1.2 } -> 1.4 // finger touched two keys
+            else -> config.extraCost
+        }
+    }
+
+    private fun maxCostFor(length: Int): Double = when {
+        length <= 2 -> 1.3
+        length == 3 -> 2.0
+        length == 4 -> 2.6
+        else -> minOf(2.0 + 0.35 * length, 4.6)
+    }
+
+    /** Weighted edit cost of a single [word] against what was typed (user dictionary, past fixes). */
+    private fun weightedCost(word: String, typing: Typing): Double {
+        val typed = typing.t
+        val extra = extraCosts(typed)
+        var prev2: DoubleArray? = null
+        var prev = DoubleArray(typed.length + 1)
+        for (j in 1..typed.length) prev[j] = prev[j - 1] + extra[j]
+        for (i in word.indices) {
+            val row = DoubleArray(typed.length + 1)
+            fillRow(row, prev, prev2, word[i], word.getOrNull(i - 1), typing, extra)
+            prev2 = prev; prev = row
+        }
+        return prev[typed.length]
+    }
+
+    private fun fillRow(
+        row: DoubleArray, prev: DoubleArray, prev2: DoubleArray?,
+        c: Char, parent: Char?, typing: Typing, extra: DoubleArray,
+    ) {
+        val t = typing.t
+        val subs = typing.subRow(c)
+        val miss = missCost(c, parent)
+        row[0] = prev[0] + miss
+        for (j in 1..t.length) {
+            var v = prev[j - 1] + subs[j]
+            v = minOf(v, prev[j] + miss)
+            v = minOf(v, row[j - 1] + extra[j])
+            if (prev2 != null && parent != null && j >= 2 && c != parent && c == t[j - 2] && parent == t[j - 1]) {
+                v = minOf(v, prev2[j - 2] + TRANSPOSE_COST)
+            }
+            row[j] = v
+        }
+    }
+
+    // ---------------------------------------------------------------- trie search
+
+    private inner class TrieSearch(private val typing: Typing) {
+        private val t = typing.t
+        val maxCost = maxCostFor(t.length)
+        private val completionMaxCost = if (t.length >= 3) 1.2 else 0.0
+        private val extra = extraCosts(t)
+        private val rows = ArrayList<DoubleArray>()
+        val corrections = HashMap<Int, Double>()
+        val completions = HashMap<Int, Double>()
+
+        private fun row(depth: Int): DoubleArray {
+            while (rows.size <= depth) rows.add(DoubleArray(t.length + 1))
+            return rows[depth]
+        }
+
+        fun run() {
+            val root = row(0)
+            for (j in 0..t.length) root[j] = if (j == 0) 0.0 else root[j - 1] + extra[j]
+            var child = lexicon.firstChild[Lexicon.ROOT]
+            while (child >= 0) {
+                visit(child, 1, null)
+                child = lexicon.nextSibling[child]
+            }
+        }
+
+        private fun visit(node: Int, depth: Int, parent: Char?) {
+            if (depth > t.length + MAX_EXTRA_DEPTH) return
+            val c = lexicon.nodeChar[node]
+            val cur = row(depth)
+            fillRow(cur, row(depth - 1), if (depth >= 2) row(depth - 2) else null, c, parent, typing, extra)
+            val cost = cur[t.length]
+            val wordId = lexicon.wordAt[node]
+            if (wordId >= 0 && cost <= maxCost) keepMin(corrections, wordId, cost)
+            if (depth == t.length && cost <= completionMaxCost) {
+                lexicon.topWords(node).forEach { keepMin(completions, it, cost) }
+            }
+            // Keep descending while a transposition from this row could still fit the budget.
+            if (cur.min() > maxCost && row(depth - 1).min() + TRANSPOSE_COST > maxCost) return
+            var child = lexicon.firstChild[node]
+            while (child >= 0) {
+                visit(child, depth + 1, c)
+                child = lexicon.nextSibling[child]
+            }
+        }
+
+        private fun keepMin(map: HashMap<Int, Double>, id: Int, cost: Double) {
+            val old = map[id]
+            if (old == null || cost < old) map[id] = cost
+        }
+    }
+
+    companion object {
+        private const val MAX_SUB_COST = 4.0
+        /** Even a touch right on the border between two keys costs a little. */
+        private const val MIN_TOUCH_SUB_COST = 0.15
+        /** Times the user must have made a fix by hand before it is applied however far it reaches. */
+        private const val TRUSTED_FIX_COUNT = 2.0
+        private const val TRANSPOSE_COST = 1.4
+        private const val MAX_EXTRA_DEPTH = 4
+        /** Letters below this char code get a slot in [Typing]'s cost table (up to the end of Hebrew). */
+        private const val TABLE_CHARS = 0x600
+        private const val UNKNOWN_WORD_SCORE = -25.0
+        /** Shortest unknown word read as a longer word missing its last letter. */
+        private const val MIN_TRUNCATED = 3
+        /** Shortest abbreviation recognised after a Hebrew prefix ("בצהל"). */
+        private const val MIN_ABBREVIATION = 2
+        /** Where an abbreviation that is only offered goes among the suggestions: second, always shown. */
+        private const val OFFERED_AT = 1
+        /** Bottom-row letters sit about 1.45 key widths above the space bar. */
+        private const val NEAR_SPACE = 2.0
+
+        private val ALL_LETTERS: List<Char> =
+            ('a'..'z') + ('а'..'я') + 'ё' + ('א'..'ת')
+
+        /** Pairs that are practically the same key: ё/е, Hebrew final and regular letter forms. */
+        private val EQUIVALENT: Map<Char, Char> = mapOf(
+            'ё' to 'е',
+            'ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ',
+        )
+
+        /** Give [candidate] the capitalisation pattern of what the user typed. */
+        private fun foldYo(word: String): String = word.replace('ё', 'е')
+
+        fun matchCase(typed: String, candidate: String): String = when {
+            typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> candidate.uppercase()
+            typed.firstOrNull()?.isUpperCase() == true -> candidate.replaceFirstChar { it.uppercaseChar() }
+            else -> candidate
+        }
+    }
+}

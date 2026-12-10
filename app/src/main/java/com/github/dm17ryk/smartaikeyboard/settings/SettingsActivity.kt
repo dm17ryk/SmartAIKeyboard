@@ -1,0 +1,165 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+
+/**
+ * The app's only screen: a home list of settings categories, each opening its own page (built by
+ * [buildPage]). Pages about the look and feel keep a live keyboard pinned at the bottom, like the
+ * real one, so every change shows at once while the options scroll above it. Changes are saved
+ * immediately and the keyboard picks them up the next time it opens.
+ */
+class SettingsActivity : AppCompatActivity(), SettingsHost {
+
+    override val activity: AppCompatActivity get() = this
+    override var style = KeyboardStyle()
+        private set
+
+    private lateinit var back: TextView
+    private lateinit var heading: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var preview: LinearLayout
+    private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
+
+    /** The open category; null is the home list. Pages are one level deep, so this is the back stack. */
+    private var page: SettingsPage? = null
+    private var content: PageContent? = null
+    private var homeScrollY = 0
+
+    private val backToHome = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = show(null)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        DebugLog.ensureInit(this) // the keyboard service may not have started in this process yet
+        style = StylePrefs.load(this)
+        setContentView(buildScreen())
+        onBackPressedDispatcher.addCallback(this, backToHome)
+        renderPreview()
+        show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE) ?: intent.getStringExtra(EXTRA_PAGE)))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_PAGE, page?.name)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (preview.visibility == View.VISIBLE) previewKeyboard.resumeLights()
+    }
+
+    override fun onStop() {
+        previewKeyboard.pauseLights()
+        super.onStop()
+    }
+
+    override fun update(newStyle: KeyboardStyle) {
+        if (newStyle == style) return
+        style = newStyle
+        StylePrefs.save(this, style)
+        renderPreview()
+        content?.onStyle?.invoke(style)
+    }
+
+    /** Header, the scrolling page, and the pinned keyboard under it. */
+    private fun buildScreen(): View {
+        back = TextView(this).apply {
+            text = "←"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            contentDescription = "Back"
+            val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
+            setBackgroundResource(ripple.resourceId)
+            setOnClickListener { show(null) }
+        }
+        heading = TextView(this).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(12), dp(16), dp(4))
+            addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        }
+        scroll = ScrollView(this).apply { isFillViewport = true }
+        preview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            elevation = dp(8).toFloat()
+        }
+        val screen = column {
+            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        // Android 15+ draws apps edge to edge: keep the screen clear of the status and navigation bars.
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        return screen
+    }
+
+    /** Opens [target], or the home list when null. */
+    private fun show(target: SettingsPage?) {
+        if (page == null) homeScrollY = scroll.scrollY
+        page = target
+        val built = if (target == null) homePage(this) { show(it) } else buildPage(target, this)
+        content = built
+        scroll.removeAllViews()
+        scroll.addView(built.root.apply { setPadding(dp(16), dp(8), dp(16), dp(32)) })
+        scroll.post { scroll.scrollTo(0, if (target == null) homeScrollY else 0) }
+
+        back.visibility = if (target == null) View.GONE else View.VISIBLE
+        heading.text = target?.title ?: getString(R.string.app_name)
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (target == null) 26f else 22f)
+        heading.setPadding(if (target == null) dp(12) else 0, 0, 0, 0)
+        setPreviewShown(target?.preview == true)
+        backToHome.isEnabled = target != null
+    }
+
+    /**
+     * In a short window (landscape, split screen) the keyboard would leave no room for the options:
+     * the preview is shown only when the window is tall enough for both. Resizing recreates the screen.
+     */
+    private fun previewFits(): Boolean = resources.configuration.screenHeightDp >= MIN_HEIGHT_FOR_PREVIEW_DP
+
+    private fun setPreviewShown(wanted: Boolean) {
+        val shown = wanted && previewFits()
+        preview.visibility = if (shown) View.VISIBLE else View.GONE
+        if (shown) previewKeyboard.resumeLights() else previewKeyboard.pauseLights()
+    }
+
+    private fun renderPreview() {
+        previewKeyboard.style = style
+        preview.setBackgroundColor(style.theme.deck)
+        previewKeyboard.buildInto(preview, KeyboardLoader.load(this, R.xml.layout_en_qwerty))
+    }
+
+    companion object {
+        /** The page to open on, by [SettingsPage] name (the keyboard's panel opens On-device AI). */
+        const val EXTRA_PAGE = "page"
+        private const val KEY_PAGE = "settings_page"
+        /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
+        private const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
+    }
+}

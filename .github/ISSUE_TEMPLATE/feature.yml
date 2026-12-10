@@ -1,0 +1,21 @@
+name: Feature
+description: Something the keyboard should be able to do
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What it should do
+      description: Describe it from the user's side. A screenshot of another keyboard that does it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: When you would use it.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Keys and layouts, Autocorrect and suggestions, Toolbar and tools, Look and themes, Sound and vibration, Settings, Languages, Other]

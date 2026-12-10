@@ -7,16 +7,11 @@
     android:background="@color/keyboard_background"
     android:padding="6dp">
 
-    <TextView
-        android:id="@+id/label"
+    <!-- Полоса подсказок автокоррекции (SuggestionStripView добавляется из кода) -->
+    <FrameLayout
+        android:id="@+id/suggestion_strip"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/ime_placeholder"
-        android:textSize="14sp"
-        android:textColor="#FFFFFF"
-        android:gravity="center"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp" />
+        android:layout_height="40dp" />
 
     <!-- Контейнер, в который будем программно рендерить раскладку -->
     <LinearLayout

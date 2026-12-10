@@ -1,0 +1,89 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+/**
+ * What the Translate & style panel rewrites, and how its answer goes back into the field (#133).
+ * Pure text logic: every position is absolute in the field, as the editor reports the selection.
+ */
+object RewriteEdit {
+    /** The longest text the panel rewrites at once; the model's context holds the text and its answer. */
+    const val MAX_CHARS = 1500
+
+    /** How much text on each side of the cursor the panel reads: one more than it accepts, to tell "too long". */
+    const val WINDOW = MAX_CHARS + 1
+
+    /**
+     * The field around the cursor: [before] the selection, the [selected] text and what comes [after],
+     * with the selection at [selStart]..[selEnd]. [before] and [after] are cut at [WINDOW] characters.
+     */
+    data class Field(val before: String, val selected: String, val after: String, val selStart: Int, val selEnd: Int) {
+        val text get() = before + selected + after
+        /** Where [text] starts in the field. */
+        val offset get() = selStart - before.length
+    }
+
+    /** The text to rewrite and where it sits in the field. */
+    data class Scope(val start: Int, val end: Int, val text: String)
+
+    /** Replaces the field's text at [start]..[end] with [replacement]. */
+    data class Edit(val start: Int, val end: Int, val replacement: String)
+
+    sealed interface Pick {
+        data class Ok(val scope: Scope) : Pick
+        /** Nothing to rewrite: an empty field, or only spaces selected. */
+        data object Empty : Pick
+        /** More than [MAX_CHARS]: the user should select a part. */
+        data object TooLong : Pick
+    }
+
+    /** The selection if there is one, otherwise the whole field; without the spaces around it. */
+    fun pick(field: Field): Pick {
+        val hasSelection = field.selected.isNotEmpty()
+        val start = if (hasSelection) field.selStart else field.offset
+        val raw = if (hasSelection) field.selected else field.text
+        if (!hasSelection && (field.before.length >= WINDOW || field.after.length >= WINDOW)) return Pick.TooLong
+        val lead = raw.length - raw.trimStart().length
+        val text = raw.trim()
+        return when {
+            text.isEmpty() -> Pick.Empty
+            text.length > MAX_CHARS -> Pick.TooLong
+            else -> Pick.Ok(Scope(start + lead, start + lead + text.length, text))
+        }
+    }
+
+    /** Insert: the answer replaces the text it was made from. */
+    fun insert(scope: Scope, answer: String) = Edit(scope.start, scope.end, answer.trim())
+
+    /** Add: the answer goes after the text, on a new line when either of them has more than one line. */
+    fun add(scope: Scope, answer: String): Edit {
+        val result = answer.trim()
+        val separator = if ('\n' in scope.text || '\n' in result) "\n" else " "
+        return Edit(scope.end, scope.end, separator + result)
+    }
+
+    /** The edit that takes [edit] back, given the [original] text it replaced. */
+    fun undo(edit: Edit, original: String) = Edit(edit.start, edit.start + edit.replacement.length, original)
+
+    /** The text [edit] replaced: the scope's text for Insert, nothing for Add. */
+    fun replaced(scope: Scope, edit: Edit): String = if (edit.start == edit.end) "" else scope.text
+
+    /** Whether [edit] would leave the field as it is (an Insert of the text that is already there). */
+    fun changesNothing(scope: Scope, edit: Edit) =
+        edit.start == scope.start && edit.end == scope.end && edit.replacement == scope.text
+
+    /** Undo is safe only while the field still holds exactly what [edit] put there. */
+    fun canUndo(field: Field, edit: Edit) = holds(field, edit.start, edit.replacement)
+
+    /** Insert and Add are safe only while the field still holds the text the answer was made from. */
+    fun stillHolds(field: Field, scope: Scope) = holds(field, scope.start, scope.text)
+
+    /** Whether the part of the field read in [field] has exactly [text] at absolute position [start]. */
+    fun holds(field: Field, start: Int, text: String): Boolean {
+        val from = start - field.offset
+        val to = from + text.length
+        val read = field.text
+        return from >= 0 && to <= read.length && read.substring(from, to) == text
+    }
+
+    /** How much to read on each side of the cursor to see [length] characters ending or starting there. */
+    fun windowFor(length: Int) = maxOf(WINDOW, length + 1)
+}

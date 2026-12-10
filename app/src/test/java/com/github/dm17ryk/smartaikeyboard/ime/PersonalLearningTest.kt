@@ -1,0 +1,292 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
+import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Learning on the phone: from the final text, from undo, from where the keys are touched. */
+class PersonalLearningTest {
+
+    private val ru: Corrector = TestData.corrector("ru").also { it.personal = PersonalModel("ru") }
+    private val model get() = ru.personal!!
+    private val learner = FinalEditLearner { ru }
+
+    private fun commit(typed: String, committed: String = typed, corrected: Boolean = false) =
+        learner.onCommitted(CommittedWord(typed, committed, corrected, touches = null))
+
+    @Test
+    fun `a typo the user fixed by hand twice is corrected on its own afterwards`() {
+        assertNull(ru.correct("коччит", "не").autoCorrection) // too far for the defaults
+        repeat(2) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        assertEquals("косячит", ru.correct("коччит", "не").autoCorrection)
+    }
+
+    @Test
+    fun `a typo deleted and typed again is learned as a fix`() {
+        commit("не")
+        commit("коччит")
+        commit("косячит") // the typo was deleted, the word typed again with this keyboard
+        learner.finish("Не косячит")
+        assertEquals(setOf("косячит"), model.fixesOf("коччит"))
+        assertTrue(model.boldness > 0)
+        assertEquals(1.0, model.wordCount("косячит"), 0.0) // counted once
+    }
+
+    @Test
+    fun `one fix by hand already puts the word first among the suggestions`() {
+        commit("тв")
+        learner.finish("ты")
+        assertEquals("ты", ru.correct("тв").suggestions.first().text)
+    }
+
+    @Test
+    fun `a missed typo makes auto-correction bolder`() {
+        commit("неного")
+        learner.finish("немного")
+        assertTrue(model.boldness > 0)
+    }
+
+    @Test
+    fun `reverting a correction keeps the typed word and makes the keyboard gentler`() {
+        commit("привкт", "привет", corrected = true)
+        learner.finish("привкт")
+        assertTrue(ru.isKnown("привкт"))
+        assertTrue(model.boldness < 0)
+    }
+
+    @Test
+    fun `an undone correction makes the keyboard gentler`() {
+        commit("привкт", "привет", corrected = true)
+        learner.onUndone("привкт")
+        assertTrue(model.boldness < 0)
+    }
+
+    @Test
+    fun `an unknown word kept three times joins the dictionary`() {
+        repeat(3) {
+            assertFalse(ru.isKnown("зюзяка"))
+            commit("зюзяка")
+            learner.finish("Вот зюзяка!")
+        }
+        assertTrue(ru.isKnown("зюзяка"))
+    }
+
+    @Test
+    fun `kept words count as the user's words and pairs`() {
+        commit("клод")
+        commit("ты")
+        learner.finish("Клод ты видишь?")
+        assertEquals(1.0, model.wordCount("ты"), 0.0)
+        assertTrue(model.pairBonus("клод", "ты") > 0)
+    }
+
+    @Test
+    fun `word pairs are learned with the context the keyboard asks with`() {
+        commit("да")
+        commit("привет")
+        commit("клод")
+        commit("ты")
+        learner.finish("Да. Привет, клод ты")
+        assertTrue(model.pairBonus(BigramModel.START, "привет") > 0) // after a sentence end
+        assertEquals(0.0, model.pairBonus("да", "привет"), 0.0)
+        assertEquals(0.0, model.pairBonus("привет", "клод"), 0.0) // after a comma the context is unknown
+        assertTrue(model.pairBonus("клод", "ты") > 0)
+    }
+
+    @Test
+    fun `a correction deleted and the original typed again counts as reverted`() {
+        commit("привкт", "привет", corrected = true)
+        commit("привкт")
+        learner.finish("привкт")
+        assertTrue(model.boldness < 0)
+        assertTrue(ru.isKnown("привкт"))
+    }
+
+    @Test
+    fun `a typo learned as a word is still fixed once the user keeps fixing it`() {
+        repeat(3) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не коччит")
+        }
+        assertTrue(ru.isKnown("коччит"))
+        repeat(4) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        assertEquals("косячит", ru.correct("коччит", "не").autoCorrection)
+    }
+
+    @Test
+    fun `a rewritten word is not taken for a typo`() {
+        commit("кошка")
+        learner.finish("собака")
+        assertTrue(model.fixesOf("кошка").isEmpty())
+        assertEquals(0.0, model.boldness, 0.0)
+    }
+
+    @Test
+    fun `nothing is learned in private fields`() {
+        learner.enabled = false
+        commit("неного")
+        learner.finish("немного")
+        assertEquals(0.0, model.boldness, 0.0)
+        assertTrue(model.fixesOf("неного").isEmpty())
+    }
+
+    @Test
+    fun `older text before the typed words does not confuse the alignment`() {
+        commit("поткстирую")
+        commit("как")
+        learner.finish("Привет! Сейчас потестирую как")
+        assertEquals(setOf("потестирую"), model.fixesOf("поткстирую"))
+    }
+
+    @Test
+    fun `kept letters teach where the finger lands`() {
+        repeat(20) {
+            learner.onCommitted(CommittedWord("ты", "ты", false, listOf(Touch(0.3f, 0f), Touch(0f, 0f))))
+            learner.finish("ты")
+        }
+        val (dx, _) = model.touchOffset('т')!!
+        assertEquals(0.3, dx, 0.01)
+    }
+
+    @Test
+    fun `a touch near the edge of a key makes its neighbour on that side cheaper`() {
+        val en = TestData.corrector("en")
+        fun scoreOfThe(dx: Float): Double = en.correct("thw", touches = listOf(null, null, Touch(dx, 0f)))
+            .suggestions.first { it.text == "the" }.score
+        // "e" is to the right of "w".
+        assertTrue(scoreOfThe(0.45f) > scoreOfThe(-0.45f))
+    }
+
+    @Test
+    fun `the session passes touches and commits to the learner`() {
+        val editor = object : TextTarget {
+            val text = StringBuilder()
+            override fun setComposing(text: CharSequence) {}
+            override fun commit(text: CharSequence) { this.text.append(text) }
+            override fun finishComposing() {}
+            override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+            override fun textBefore(count: Int): CharSequence = text.takeLast(count)
+        }
+        val session = AutocorrectSession(editor) { ru }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        "да".forEach { session.onLetter(it.toString(), Touch(0.1f, 0f)) }
+        session.onSpace()
+        assertEquals(1, got.size)
+        assertEquals("да", got[0].committed)
+        assertEquals(2, got[0].touches?.size)
+    }
+
+    @Test
+    fun `the model survives saving and loading`() {
+        model.learnWord("клод", "ты")
+        model.learnFix("тв", "ты")
+        model.learnRejectedCorrection()
+        repeat(20) { model.learnTouch('т', Touch(0.2f, -0.1f)) }
+        val text = StringBuilder().also { model.save(it) }.toString()
+        val loaded = PersonalModel.load("ru", text.reader().buffered())
+        assertEquals(1.0, loaded.wordCount("ты"), 0.0)
+        assertTrue(loaded.pairBonus("клод", "ты") > 0)
+        assertEquals(setOf("ты"), loaded.fixesOf("тв"))
+        assertEquals(model.boldness, loaded.boldness, 0.0)
+        assertEquals(0.2, loaded.touchOffset('т')!!.first, 0.001)
+        assertNotEquals(1.0, loaded.confusionFactor('ы', 'в'))
+    }
+
+    @Test
+    fun `undoing a correction the user made a habit of forgets the habit`() {
+        repeat(2) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        assertEquals("косячит", ru.correct("коччит", "не").autoCorrection)
+        commit("коччит", "косячит", corrected = true)
+        learner.onUndone("коччит")
+        ru.addUserWord("коччит") // what the session does on undo
+        assertNull(ru.correct("коччит", "не").autoCorrection)
+    }
+
+    @Test
+    fun `the word still being typed when the field closes is journaled`() {
+        val editor = object : TextTarget {
+            override fun setComposing(text: CharSequence) {}
+            override fun commit(text: CharSequence) {}
+            override fun finishComposing() {}
+            override fun deleteBefore(count: Int) {}
+            override fun textBefore(count: Int): CharSequence = ""
+        }
+        val session = AutocorrectSession(editor) { ru }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        "да".forEach { session.onLetter(it.toString(), Touch(0f, 0f)) }
+        session.reset()
+        assertEquals(listOf("да"), got.map { it.committed })
+    }
+
+    @Test
+    fun `a contraction typed as it is is not taken for a fix`() {
+        val en = TestData.corrector("en").also { it.personal = PersonalModel("en") }
+        val enLearner = FinalEditLearner { en }
+        // The keyboard journals "it"; the apostrophe is a separator and "s" is attached to it.
+        enLearner.onCommitted(CommittedWord("it", "it", false, null))
+        enLearner.finish("it's")
+        assertTrue(en.personal!!.fixesOf("it").isEmpty())
+        assertEquals(0.0, en.personal!!.boldness, 0.0)
+    }
+
+    @Test
+    fun `with personal suggestions off the learned habits are not used`() {
+        repeat(2) {
+            commit("не")
+            commit("коччит")
+            learner.finish("Не косячит")
+        }
+        fun scoreOfFix() = ru.correct("коччит", "не").suggestions.first { it.text == "косячит" }.score
+        val withHabits = scoreOfFix()
+        ru.usePersonal = false
+        // The fixed word stays a saved word, but the habit no longer lifts it.
+        assertTrue(scoreOfFix() < withHabits)
+    }
+
+    @Test
+    fun `the autocorrect setting makes corrections gentler or bolder`() {
+        assertEquals("привет", ru.correct("привкт").autoCorrection)
+        ru.strength = -100.0
+        assertNull(ru.correct("привкт").autoCorrection)
+    }
+
+    @Test
+    fun `with autocorrect off the typed word is kept`() {
+        val editor = object : TextTarget {
+            val text = StringBuilder()
+            override fun setComposing(text: CharSequence) {}
+            override fun commit(text: CharSequence) { this.text.append(text) }
+            override fun finishComposing() {}
+            override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+            override fun textBefore(count: Int): CharSequence = text.takeLast(count)
+        }
+        val session = AutocorrectSession(editor) { ru }
+        session.autoCorrectEnabled = false
+        "привкт".forEach { session.onLetter(it.toString()) }
+        session.onSpace()
+        assertEquals("привкт ", editor.text.toString())
+    }
+}

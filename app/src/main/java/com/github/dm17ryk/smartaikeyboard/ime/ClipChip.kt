@@ -1,0 +1,38 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+/**
+ * The last copied text, offered as a chip in the toolbar while nothing is being typed; one tap
+ * pastes it. Pure logic, so it can be tested without Android: what the chip says, and how long a
+ * copy stays on offer.
+ */
+object ClipChip {
+    /** A copy is offered this long after it was made, then the chip goes away. */
+    const val FRESH_MS = 60L * 60 * 1000
+    /** The chip shows at most this many characters of the copied text. */
+    const val MAX_LABEL = 40
+    /** Shown instead of text the copying app marked as sensitive (a password, a code). */
+    const val HIDDEN = "••••••"
+    /** Only this many characters of a copy are looked at, so a huge copy costs no time on the main thread. */
+    const val SCAN_CHARS = 200
+
+    /** Whether a copy made at [copiedAt] is still offered at [now] (both in ms). */
+    fun isFresh(copiedAt: Long, now: Long): Boolean = now >= copiedAt && now - copiedAt < FRESH_MS
+
+    /**
+     * The chip's text: the copied [text] on one line, shortened to [MAX_LABEL] characters, or
+     * [HIDDEN] when it is [sensitive]; null when there is nothing worth pasting.
+     */
+    fun label(text: CharSequence?, sensitive: Boolean): String? {
+        if (text == null) return null
+        val head = text.subSequence(0, minOf(text.length, SCAN_CHARS)).toString()
+        val oneLine = head.trim().replace(WHITESPACE, " ")
+        if (oneLine.isEmpty()) return null // a copy of only spaces, or one that starts with 200 of them
+        if (sensitive) return HIDDEN
+        if (oneLine.length <= MAX_LABEL && head.length == text.length) return oneLine
+        var cut = minOf(oneLine.length, MAX_LABEL - 1)
+        if (cut > 0 && oneLine[cut - 1].isHighSurrogate()) cut-- // never split an emoji in half
+        return oneLine.take(cut).trimEnd() + "…"
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+}

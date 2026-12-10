@@ -31,9 +31,11 @@ class SpaceBarView @JvmOverloads constructor(
     private fun dp(v: Float) = (v * dm.density).roundToInt()
 
     private val left = TextView(context).apply {
-        text = "◀"
+        text = "\u2039"
         setTextColor(0xFF84C1FF.toInt())
-        textSize = 16f
+        textSize = 22f
+        typeface = CHEVRON_FONT
+        setPadding(dp(10f), 0, 0, dp(2f))
         gravity = Gravity.CENTER
         setSingleLine(true)
     }
@@ -46,9 +48,11 @@ class SpaceBarView @JvmOverloads constructor(
         isAllCaps = false
     }
     private val right = TextView(context).apply {
-        text = "▶"
+        text = "\u203A"
         setTextColor(0xFF84C1FF.toInt())
-        textSize = 16f
+        textSize = 22f
+        typeface = CHEVRON_FONT
+        setPadding(0, 0, dp(10f), dp(2f))
         gravity = Gravity.CENTER
         setSingleLine(true)
     }
@@ -87,6 +91,18 @@ class SpaceBarView @JvmOverloads constructor(
         maxOffset = usable * 0.45f
     }
 
+    /** Draws the space bar as a keycap: [legend] for the language name, [arrows] for the swipe arrows. */
+    fun applyKeycap(keycap: com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable, legend: Int, arrows: Int, textSp: Float) {
+        background = keycap
+        center.setTextColor(legend)
+        center.textSize = textSp
+        left.setTextColor(arrows)
+        right.setTextColor(arrows)
+        left.textSize = textSp * 1.6f
+        right.textSize = textSp * 1.6f
+        keycap.onFaceMoved = { dy -> center.translationY = dy; left.translationY = dy; right.translationY = dy }
+    }
+
     /** Установить полное имя языка в центр */
     fun setLanguageName(name: String) {
         center.text = name
@@ -121,6 +137,11 @@ class SpaceBarView @JvmOverloads constructor(
         val d = other?.background?.constantState?.newDrawable()?.mutate()
         if (d != null) background = d
     }*/
+
+    private companion object {
+        /** Thin chevrons read as "slide here", lighter than filled triangles. */
+        val CHEVRON_FONT: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+    }
 
     // ==== helpers ====
 

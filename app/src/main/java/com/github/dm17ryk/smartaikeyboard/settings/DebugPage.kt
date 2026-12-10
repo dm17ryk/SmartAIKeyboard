@@ -1,0 +1,120 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.text.InputType
+import android.util.TypedValue
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.pm.PackageInfoCompat
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
+import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
+import java.util.concurrent.Executors
+
+/**
+ * Debug mode: typing logs go to the private debug repository, and new development builds are
+ * installed from it. Both need a GitHub token limited to that repository.
+ */
+fun debugPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val prefs = DebugPrefs(ctx)
+    // The field is never filled with the saved token: its hint shows only the last characters.
+    fun tokenHint(saved: String) = if (saved.isEmpty()) "GitHub token" else "Saved ${TokenStore.masked(saved)}; type a new one to replace it"
+    val token = EditText(ctx).apply {
+        hint = tokenHint("")
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    }
+    // Keystore calls can take a noticeable time, so they run off the main thread, one at a time.
+    tokenWork.execute {
+        val saved = prefs.token
+        // Saved but unreadable (damaged, or a passing Keystore error): say so instead of looking empty.
+        val hint = if (saved.isEmpty() && prefs.hasToken) "The saved token cannot be read; type it again" else tokenHint(saved)
+        ctx.runOnUiThread { token.hint = hint }
+    }
+    val status = TextView(ctx).apply {
+        text = prefs.status
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(0, ctx.dp(6), 0, 0)
+    }
+    fun show(msg: String) = ctx.runOnUiThread { status.text = msg }
+    val root = ctx.column {
+        addView(ctx.section("Debug"))
+        addView(ctx.note(
+            "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
+                "and the text of the field when you close the keyboard, and sends it to the developer's private " +
+                "repository. Never in password fields. Updates come from the same place."
+        ))
+        addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
+        addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(ctx.row(
+            ctx.button("Save token") {
+                val typed = token.text.toString().trim()
+                if (typed.isEmpty()) {
+                    show("Type a token first")
+                } else {
+                    token.text.clear()
+                    tokenWork.execute {
+                        val saved = prefs.saveToken(typed)
+                        ctx.runOnUiThread {
+                            if (saved) token.hint = tokenHint(typed) else token.setText(typed)
+                            status.text = if (saved) "Token saved" else "Could not save the token on this phone"
+                        }
+                    }
+                }
+            },
+            ctx.button("Delete token") {
+                token.text.clear()
+                tokenWork.execute {
+                    val deleted = prefs.saveToken("")
+                    ctx.runOnUiThread {
+                        if (deleted) token.hint = tokenHint("")
+                        status.text = if (deleted) "Token deleted" else "Could not delete the token"
+                    }
+                }
+            },
+        ))
+        addView(ctx.row(
+            ctx.button("Send logs") { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } },
+            ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
+        ))
+        addView(status)
+
+        addView(ctx.section("Vibration test"))
+        addView(ctx.note("Each button plays one way to vibrate at full strength. Tell the developer by number which ones you feel and which feels like a good key press."))
+        val haptics = KeyHaptics(ctx)
+        addView(ctx.note(haptics.describe()))
+        KeyHaptics.Sample.entries.chunked(2).forEach { samples ->
+            addView(ctx.row(*samples.map { sample ->
+                // The status line is on screen whenever a button can be tapped, so it plays the effect.
+                ctx.button(sample.label) {
+                    show(haptics.test(status, sample)?.let { "${sample.label}: $it" } ?: "Played: ${sample.label}")
+                }
+            }.toTypedArray()))
+        }
+    }
+    return PageContent(root)
+}
+
+/** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
+private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token").apply { isDaemon = true } }
+
+fun aboutPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    val build = PackageInfoCompat.getLongVersionCode(info)
+    val root = ctx.column {
+        addView(ctx.section(ctx.getString(R.string.app_name)))
+        addView(TextView(ctx).apply {
+            text = "Version ${info.versionName}\nBuild $build"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextIsSelectable(true)
+        })
+        addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
+    }
+    return PageContent(root)
+}

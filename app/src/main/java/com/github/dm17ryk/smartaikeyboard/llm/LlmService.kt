@@ -1,0 +1,181 @@
+package com.github.dm17ryk.smartaikeyboard.llm
+
+import android.app.Service
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import android.os.SystemClock
+import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Runs the model in its own process (":llm", see the manifest): the model takes gigabytes and a GPU
+ * or NPU driver fault kills the process it runs in, which must never be the keyboard's.
+ *
+ * Clients talk to it through LlmClient with the messages in LlmProtocol. One request runs at a time on
+ * the worker thread; a cancel is handled at once on the main thread. The model stays loaded between
+ * requests and is released after IDLE_MS without one.
+ */
+class LlmService : Service() {
+    private val worker = HandlerThread("llm-worker").apply { start() }
+    private val work = Handler(worker.looper)
+    private val incoming = Messenger(Handler(Looper.getMainLooper()) { onMessage(it); true })
+
+    /**
+     * Guards [handle] and [runningId]: a cancel on the main thread reaches the native engine only while
+     * holding it, and releaseModel() clears the handle while holding it before freeing the engine, so a
+     * cancel never touches a freed engine.
+     */
+    private val lock = Any()
+    private var handle = 0L
+    private var runningId = NO_REQUEST
+    /** Requests the client cancelled, kept until each one finishes: a cancel can come during loading. */
+    private val cancelled = ConcurrentHashMap.newKeySet<Int>()
+    private var loadedKey: String? = null
+    private var loadedDevice = ""
+    private val release = Runnable { releaseModel() }
+
+    override fun onBind(intent: Intent?): IBinder = incoming.binder
+
+    override fun onDestroy() {
+        work.post { releaseModel() }
+        worker.quitSafely()
+        super.onDestroy()
+    }
+
+    private fun onMessage(msg: Message) {
+        val replyTo = msg.replyTo ?: return
+        // The message is recycled once this returns, so everything the worker needs is copied now.
+        val id = msg.arg1
+        val data = Bundle(msg.data)
+        when (msg.what) {
+            LlmProtocol.STATUS -> work.post { replyStatus(replyTo, id) }
+            LlmProtocol.GENERATE -> work.post { generate(replyTo, id, data) }
+            LlmProtocol.CANCEL -> cancel(id)
+            LlmProtocol.UNLOAD -> work.post { releaseModel() }
+        }
+    }
+
+    private fun cancel(id: Int) {
+        cancelled.add(id)
+        synchronized(lock) {
+            if (runningId == id && handle != 0L) NativeLlm.nativeCancel(handle)
+        }
+    }
+
+    private fun replyStatus(to: Messenger, id: Int) {
+        val available = NativeLlm.ensureLoaded(this)
+        send(to, LlmProtocol.STATUS_REPLY, id, Bundle().apply {
+            putBoolean(LlmProtocol.KEY_AVAILABLE, available)
+            putString(LlmProtocol.KEY_DEVICES, if (available) NativeLlm.nativeDevices() else "")
+            putString(LlmProtocol.KEY_DEVICE, loadedDevice)
+        })
+    }
+
+    private fun generate(to: Messenger, id: Int, data: Bundle) {
+        work.removeCallbacks(release)
+        try {
+            if (!NativeLlm.ensureLoaded(this)) {
+                error(to, id, "This phone cannot run the on-device model (it needs Android 14 and a 64-bit ARM processor).")
+                return
+            }
+            val path = data.getString(LlmProtocol.KEY_MODEL_PATH).orEmpty()
+            val device = data.getInt(LlmProtocol.KEY_DEVICE_CHOICE)
+            if (id in cancelled) return done(to, id, NOTHING_DONE)
+            if (!ensureModel(to, id, path, device)) return
+            // Stop pressed while the model was loading.
+            if (id in cancelled) return done(to, id, NOTHING_DONE)
+            val stats = run(to, id, data)
+            if (stats != null) done(to, id, stats)
+        } finally {
+            synchronized(lock) { runningId = NO_REQUEST }
+            cancelled.remove(id)
+            work.postDelayed(release, IDLE_MS)
+        }
+    }
+
+    private fun done(to: Messenger, id: Int, stats: String) {
+        send(to, LlmProtocol.DONE, id, Bundle().apply { putString(LlmProtocol.KEY_STATS, stats) })
+    }
+
+    /** Loads the model unless it is already loaded the same way. False after reporting the error. */
+    private fun ensureModel(to: Messenger, id: Int, path: String, device: Int): Boolean {
+        val key = "$path#$device"
+        if (handle != 0L && key == loadedKey) return true
+        releaseModel()
+        send(to, LlmProtocol.LOADING, id, Bundle())
+        val start = SystemClock.elapsedRealtime()
+        val h = NativeLlm.nativeLoad(path, device, N_CTX, N_THREADS)
+        if (h == 0L) {
+            error(to, id, "The model did not load. ${NativeLlm.nativeLastError()}".trim())
+            return false
+        }
+        synchronized(lock) { handle = h }
+        loadedKey = key
+        loadedDevice = NativeLlm.nativeUsedDevice(h)
+        Log.i(TAG, "Loaded $path on $loadedDevice in ${SystemClock.elapsedRealtime() - start} ms")
+        send(to, LlmProtocol.LOADED, id, Bundle().apply {
+            putString(LlmProtocol.KEY_DEVICE, loadedDevice)
+            putLong(LlmProtocol.KEY_MILLIS, SystemClock.elapsedRealtime() - start)
+        })
+        return true
+    }
+
+    /** Streams one answer to the client; the stats line, or null after reporting an error. */
+    private fun run(to: Messenger, id: Int, data: Bundle): String? {
+        val prompt = data.getString(LlmProtocol.KEY_PROMPT).orEmpty().toByteArray(Charsets.UTF_8)
+        // From here a cancel for this request also stops the native engine (see cancel()).
+        val h = synchronized(lock) { runningId = id; handle }
+        val result = NativeLlm.nativeGenerate(
+            h, prompt,
+            data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256),
+            data.getFloat(LlmProtocol.KEY_TEMPERATURE, 0.7f),
+            0.95f,
+            SystemClock.elapsedRealtime().toInt(),
+        ) { utf8 ->
+            // The native engine clears its own cancel flag when it starts, so a cancel that lands
+            // just then is caught here on the next piece. A client that went away stops it too.
+            id !in cancelled &&
+                send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
+        }
+        if (result == null) error(to, id, NativeLlm.nativeLastError())
+        return result
+    }
+
+    private fun releaseModel() {
+        val h = synchronized(lock) { handle.also { handle = 0L } }
+        if (h == 0L) return
+        loadedKey = null
+        loadedDevice = ""
+        NativeLlm.nativeRelease(h)
+        Log.i(TAG, "Released the model")
+    }
+
+    private fun error(to: Messenger, id: Int, text: String) {
+        send(to, LlmProtocol.ERROR, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, text) })
+    }
+
+    private fun send(to: Messenger, what: Int, id: Int, data: Bundle): Boolean = try {
+        to.send(Message.obtain(null, what, id, 0).apply { this.data = data })
+        true
+    } catch (e: RemoteException) {
+        false
+    }
+
+    private companion object {
+        const val TAG = "TypegrainLlm"
+        const val N_CTX = 2048
+        const val N_THREADS = 4
+        /** Keep the model warm for the next rewrite, but give the memory back after a few idle minutes. */
+        const val IDLE_MS = 5 * 60_000L
+        const val NO_REQUEST = Int.MIN_VALUE
+        /** Stats for a request stopped before the model wrote anything (see NativeLlm.Stats.parse). */
+        const val NOTHING_DONE = "0 0 0 0"
+    }
+}

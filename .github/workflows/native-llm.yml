@@ -1,0 +1,47 @@
+name: Native LLM libraries
+
+# Builds the on-device model's native libraries (native/llm, #131) in Qualcomm's public toolchain image
+# and publishes them as the release asset the app build downloads. Run it by hand after changing
+# native/llm; bump native/llm/VERSION first (a published version is never replaced, since builds pin
+# its SHA-256), then commit the printed hash to native/llm/release.sha256.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < native/llm/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to replace a published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "native-llm-${{ steps.version.outputs.version }}" > /dev/null 2>&1; then
+            echo "native-llm-${{ steps.version.outputs.version }} is already published; bump native/llm/VERSION." >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: OUT="$PWD/out" bash native/llm/build.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.version.outputs.version }}
+          gh release create "native-llm-$v" --prerelease --title "Native LLM libraries $v" \
+            --notes "On-device model engine for the app build (native/llm). llama.cpp $(cat native/llm/LLAMA_CPP_COMMIT). Not an app release." \
+            "out/typegrain-llm-$v.zip" "out/typegrain-llm-$v.zip.sha256" out/tg_cli
+          echo "Commit this to native/llm/release.sha256:"
+          cat "out/typegrain-llm-$v.zip.sha256"

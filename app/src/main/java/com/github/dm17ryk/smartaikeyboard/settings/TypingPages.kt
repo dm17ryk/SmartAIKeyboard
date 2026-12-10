@@ -1,0 +1,100 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.content.Context
+import android.view.View
+import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
+import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+
+// Pages about how typing feels and behaves: vibration, typing helpers, autocorrect.
+
+fun vibrationPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val style = host.style
+    val root = ctx.column {
+        addView(ctx.section("Vibration"))
+        addView(ctx.slider("Vibration", KeyboardStyle.HAPTIC_RANGE, style.hapticPct, "%") { host.update(host.style.copy(hapticPct = it)) })
+        addView(ctx.note("0% turns all keyboard vibration off, including the space bar and ticks below. Bigger keys vibrate deeper, like a real switch."))
+        addView(ctx.switch("Vibrate on key release too", style.releaseHaptic) { host.update(host.style.copy(releaseHaptic = it)) })
+        addView(ctx.note("Press the keys below to feel it."))
+
+        addView(ctx.section("Space bar"))
+        val spaceSlider = ctx.slider("Space bar vibration", KeyboardStyle.HAPTIC_RANGE, style.spaceHapticPct, "%") {
+            host.update(host.style.copy(spaceHapticPct = it))
+        }.apply { visibility = if (style.spaceHapticOwn) View.VISIBLE else View.GONE }
+        addView(ctx.switch("Own strength for the space bar", style.spaceHapticOwn) {
+            spaceSlider.visibility = if (it) View.VISIBLE else View.GONE
+            host.update(host.style.copy(spaceHapticOwn = it))
+        })
+        addView(spaceSlider)
+        addView(ctx.note("Off: the space bar follows the key vibration above. 0% keeps the space bar silent."))
+
+        addView(ctx.section("Ticks"))
+        addView(ctx.switch("Tick while moving the cursor", style.cursorTicks) { host.update(host.style.copy(cursorTicks = it)) })
+        addView(ctx.note("Hold the space bar and slide: a light tick for each letter the cursor moves."))
+        addView(ctx.switch("Tick while deleting", style.deleteTicks) { host.update(host.style.copy(deleteTicks = it)) })
+        addView(ctx.note("Hold Delete, or slide left on it to delete words."))
+    }
+    return PageContent(root)
+}
+
+fun typingPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val style = host.style
+    val root = ctx.column {
+        addView(ctx.section("Typing"))
+        addView(ctx.switch("Capitalize the start of sentences", style.autoCaps) { host.update(host.style.copy(autoCaps = it)) })
+        addView(ctx.switch("Double space types a period", style.doubleSpacePeriod) { host.update(host.style.copy(doubleSpacePeriod = it)) })
+        addView(ctx.switch("Hold space and slide to move the cursor", style.spaceCursor) { host.update(host.style.copy(spaceCursor = it)) })
+        addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
+        addStartLanguage(ctx)
+    }
+    return PageContent(root)
+}
+
+/** Which language the keyboard opens in (#147): each app's own, the last used, or always one. */
+private fun LinearLayout.addStartLanguage(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    val modes = StartLanguage.entries
+    val languages = KeyboardLanguage.all(ctx)
+    val explain = ctx.note(prefs.startLanguage.description)
+    val fixedIndex = languages.indexOfFirst { it.code == prefs.fixedLanguage }.coerceAtLeast(0)
+    val fixedRow = ctx.choiceRow(languages.map { it.nameOrLabel() }, fixedIndex) { i ->
+        prefs.fixedLanguage = languages[i].code
+    }.apply { visibility = if (prefs.startLanguage == StartLanguage.FIXED) View.VISIBLE else View.GONE }
+    addView(ctx.section("Language"))
+    addView(ctx.choiceRow(modes.map { it.title }, prefs.startLanguage.ordinal) { i ->
+        prefs.startLanguage = modes[i]
+        explain.text = modes[i].description
+        fixedRow.visibility = if (modes[i] == StartLanguage.FIXED) View.VISIBLE else View.GONE
+        // "Always one" needs a language from the start: the one shown selected.
+        if (modes[i] == StartLanguage.FIXED && prefs.fixedLanguage == null) prefs.fixedLanguage = languages.getOrNull(fixedIndex)?.code
+    })
+    addView(explain)
+    addView(fixedRow)
+    addView(ctx.note("Private fields, such as passwords, are never remembered."))
+}
+
+fun autocorrectPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    val prefs = TypingPrefs(ctx)
+    val strengths = AutocorrectStrength.entries
+    val explain = ctx.note(prefs.autocorrect.description)
+    val root = ctx.column {
+        addView(ctx.section("Autocorrect"))
+        addView(ctx.note("When you finish a word with space or punctuation, the keyboard may replace it with the word you most likely meant. Press Delete right after to get back what you typed."))
+        addView(ctx.choiceRow(strengths.map { it.title }, prefs.autocorrect.ordinal) { i ->
+            prefs.autocorrect = strengths[i]
+            explain.text = strengths[i].description
+        })
+        addView(explain)
+
+        addView(ctx.section("Suggestions"))
+        addView(ctx.switch("Personal suggestions", prefs.personalSuggestions) { prefs.personalSuggestions = it })
+        addView(ctx.note("Use what was learned from your typing: the words and phrases you use most and the typos you usually make. Off: only the dictionary and your saved words count."))
+        addView(ctx.switch("Emoji suggestions", prefs.emojiSuggestions) { prefs.emojiSuggestions = it })
+        addView(ctx.note("Shows an emoji for the word you type, at the right of the suggestions. Tap it before the space to put it in place of the word, or after the space to add it after the word."))
+    }
+    return PageContent(root)
+}

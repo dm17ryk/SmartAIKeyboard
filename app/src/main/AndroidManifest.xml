@@ -3,6 +3,13 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Debug mode: logs go to the private debug repository, development builds come from it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets later self-updates (development builds) install without a confirmation prompt. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -12,6 +19,16 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar" >
+
+        <activity
+            android:name="com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name="com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService"
@@ -26,6 +43,22 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <receiver
+            android:name="com.github.dm17ryk.smartaikeyboard.debug.InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- The on-device language model runs in its own process: it takes gigabytes, and a GPU or NPU
+             driver fault must not take the keyboard down (#131). -->
+        <service
+            android:name="com.github.dm17ryk.smartaikeyboard.llm.LlmService"
+            android:exported="false"
+            android:process=":llm" />
+
+        <!-- Vendor libraries the model's NPU (FastRPC) and GPU (OpenCL) backends open; optional, so
+             phones without them still install and run the keyboard. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
     </application>
 
