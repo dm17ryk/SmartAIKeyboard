@@ -36,19 +36,74 @@ class ExitMarkTest {
         assertEquals(mark, mark.after(4_000, 2))
     }
 
+    /** An exit record: its time and process id. */
+    private data class Exit(val time: Long, val pid: Int)
+
+    private fun ExitMark.handle(exits: List<Exit>, marks: MutableList<ExitMark> = mutableListOf(), save: (Exit) -> Boolean) =
+        advance(exits, { it.time }, { it.pid }, onMark = { marks += it }, save = save)
+
     @Test
-    fun `a failed save stops the mark before that exit`() {
-        // Handled oldest first; the save of the exit at 3_000 fails, so the mark stays at 2_000.
-        var mark = ExitMark(1_000)
-        val exits = listOf(2_000L to 11, 3_000L to 12, 4_000L to 13)
-        for ((time, pid) in exits) {
-            val saved = time != 3_000L
-            if (!saved) break
-            mark = mark.after(time, pid)
+    fun `a failed save stops the mark before that exit, and later exits wait too`() {
+        val saved = mutableListOf<Exit>()
+        val mark = ExitMark(1_000).handle(listOf(Exit(2_000, 11), Exit(3_000, 12), Exit(4_000, 13))) {
+            if (it.time == 3_000L) false else saved.add(it)
         }
         assertEquals(ExitMark(2_000, setOf(11)), mark)
+        assertEquals(listOf(Exit(2_000, 11)), saved) // the exit after the failed one is not saved
         assertTrue(mark.isNew(3_000, 12))
         assertTrue(mark.isNew(4_000, 13))
+    }
+
+    @Test
+    fun `the exit whose save failed is tried again next time`() {
+        val exits = listOf(Exit(2_000, 11), Exit(3_000, 12))
+        val first = ExitMark(1_000).handle(exits) { it.time != 3_000L }
+        val tried = mutableListOf<Exit>()
+        val second = first.handle(exits) { tried.add(it) }
+        assertEquals(listOf(Exit(3_000, 12)), tried)
+        assertEquals(ExitMark(3_000, setOf(12)), second)
+    }
+
+    @Test
+    fun `exits are handled oldest first, whatever order the system gives`() {
+        val order = mutableListOf<Exit>()
+        val marks = mutableListOf<ExitMark>()
+        val exits = listOf(Exit(3_000, 5), Exit(1_500, 9), Exit(3_000, 2), Exit(2_000, 7))
+        val mark = ExitMark(1_000).handle(exits, marks) { order.add(it) }
+        assertEquals(listOf(Exit(1_500, 9), Exit(2_000, 7), Exit(3_000, 2), Exit(3_000, 5)), order)
+        assertEquals(ExitMark(3_000, setOf(2, 5)), mark)
+        assertEquals(mark, marks.last()) // the mark is kept after every exit, not only at the end
+        assertEquals(4, marks.size)
+    }
+
+    @Test
+    fun `exits already handled are skipped`() {
+        val tried = mutableListOf<Exit>()
+        val mark = ExitMark(2_000, setOf(7)).handle(listOf(Exit(1_000, 1), Exit(2_000, 7), Exit(2_000, 8), Exit(2_500, 3))) {
+            tried.add(it)
+        }
+        assertEquals(listOf(Exit(2_000, 8), Exit(2_500, 3)), tried)
+        assertEquals(ExitMark(2_500, setOf(3)), mark)
+    }
+
+    @Test
+    fun `an engine crash behind many other exits is still reached`() {
+        // Low-memory kills and swipe-aways add records too; every one the system gives is read.
+        val crash = Exit(1_500, 42)
+        val others = (1..40).map { Exit(2_000L + it, 100 + it) }
+        val saved = mutableListOf<Exit>()
+        val mark = ExitMark(1_000).handle((others + crash).reversed()) { saved.add(it) }
+        assertEquals(crash, saved.first())
+        assertEquals(41, saved.size)
+        assertEquals(ExitMark(2_040, setOf(140)), mark)
+    }
+
+    @Test
+    fun `no new exits leave the mark as it was`() {
+        val mark = ExitMark(5_000, setOf(1))
+        val marks = mutableListOf<ExitMark>()
+        assertEquals(mark, mark.handle(listOf(Exit(4_000, 2), Exit(5_000, 1)), marks) { error("nothing to save") })
+        assertTrue(marks.isEmpty())
     }
 
     @Test

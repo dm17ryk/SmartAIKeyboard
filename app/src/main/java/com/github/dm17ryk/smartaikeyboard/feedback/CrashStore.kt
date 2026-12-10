@@ -45,7 +45,7 @@ class CrashStore(private val dir: File) {
     }.sortedByDescending { it.info.time }
 
     /** Crashes not yet sent to the debug repository, oldest first. */
-    fun unsent(): List<File> = files().filter { it.name.endsWith(NEW) }.sortedBy { it.name }
+    fun unsent(): List<File> = files().filter { it.name.endsWith(NEW) }.sortedWith(compareBy({ timeOf(it) }, { it.name }))
 
     /** Marks [file] as sent to the debug repository; it stays until it is reported or dismissed. */
     fun markSent(file: File): Boolean {

@@ -42,8 +42,12 @@ class CrashPrefs(context: Context) {
  */
 object CrashCatcher {
     private const val TAG = "CrashCatcher"
-    /** Exit records asked for at a time; the system keeps only a few per app anyway. */
-    private const val MAX_EXITS = 10
+    /**
+     * Exit records asked for: 0 means every record the system still keeps. Each process death adds
+     * one (also ordinary low-memory kills of the model's process), so a cap would let an engine
+     * crash slip past unread while the mark moves on.
+     */
+    private const val ALL_EXITS = 0
     /** A "not responding" dump is read only this far; the main thread comes first. */
     private const val MAX_DUMP_BYTES = 1 shl 20
 
@@ -120,27 +124,23 @@ object CrashCatcher {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun collectExitsR(context: Context): Boolean {
         val prefs = CrashPrefs(context)
-        var mark = prefs.exitsMark ?: run {
+        val mark = prefs.exitsMark ?: run {
             prefs.exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
             return false
         }
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
-        val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, MAX_EXITS)
-            .filter { mark.isNew(it.timestamp, it.pid) }
-            .sortedWith(compareBy({ it.timestamp }, { it.pid }))
-        if (exits.isEmpty()) return false
+        val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, ALL_EXITS)
         val record = shouldRecord(context)
-        val store = store(context)
-        val updatedAt = lastUpdateTime(context)
+        val store by lazy { store(context) }
+        val updatedAt by lazy { lastUpdateTime(context) }
         var added = false
-        for (exit in exits) {
+        mark.advance(exits, { it.timestamp }, { it.pid }, onMark = { prefs.exitsMark = it }) { exit ->
             val info = if (record) toInfo(context, exit, updatedAt) else null
-            if (info != null) {
-                if (store.save(info) == null) break
-                added = true
+            when {
+                info == null -> true // nothing to keep for this exit
+                store.save(info) == null -> false
+                else -> { added = true; true }
             }
-            mark = mark.after(exit.timestamp, exit.pid)
-            prefs.exitsMark = mark
         }
         return added
     }

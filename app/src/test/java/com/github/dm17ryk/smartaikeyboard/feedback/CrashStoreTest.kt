@@ -34,6 +34,15 @@ class CrashStoreTest {
     }
 
     @Test
+    fun `crashes not yet sent come oldest first by time, not by file name`() {
+        // "crash-10000-..." sorts before "crash-9000-..." as text; the times decide.
+        store.save(crash(10_000))
+        store.save(crash(9_000))
+        store.save(crash(200))
+        assertEquals(listOf(200L, 9_000L, 10_000L), store.unsent().map { CrashReport.parse(it.readText())!!.time })
+    }
+
+    @Test
     fun `a dismissed or reported crash is deleted`() {
         store.save(crash(1_000))
         val saved = store.pending().single()

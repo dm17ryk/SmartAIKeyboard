@@ -48,8 +48,16 @@ internal fun Activity.noBrowser(url: String) {
         .show()
 }
 
-/** Puts [text] on the clipboard. Android 13+ confirms on its own; older versions get a short note. */
+/**
+ * Puts [text] on the clipboard. Android 13+ confirms on its own; older versions get a short note.
+ * Without a clipboard nothing is copied, and the note says so on every version.
+ */
 internal fun Context.copyText(label: String, text: String) {
-    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clipboard = getSystemService(ClipboardManager::class.java)
+    if (clipboard == null) {
+        Toast.makeText(this, "Could not copy", Toast.LENGTH_SHORT).show()
+        return
+    }
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
 }
