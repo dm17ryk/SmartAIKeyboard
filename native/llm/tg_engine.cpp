@@ -213,7 +213,11 @@ std::string used_device(const Engine * engine) {
 bool generate(Engine * engine, const std::string & prompt, const GenerateOptions & options,
               const PieceCallback & on_piece, Stats & stats, std::string & error) {
     stats = Stats();
-    engine->cancelled = false;
+    // The stop flag is not cleared here but by the caller (reset_cancel), so a cancel between the
+    // caller's start and this call is kept: it stops the request before the prompt is read.
+    if (engine->cancelled) {
+        return true;
+    }
     const llama_vocab * vocab = llama_model_get_vocab(engine->model);
     llama_memory_clear(llama_get_memory(engine->ctx), true);
 
@@ -281,6 +285,12 @@ bool generate(Engine * engine, const std::string & prompt, const GenerateOptions
 void cancel(Engine * engine) {
     if (engine) {
         engine->cancelled = true;
+    }
+}
+
+void reset_cancel(Engine * engine) {
+    if (engine) {
+        engine->cancelled = false;
     }
 }
 

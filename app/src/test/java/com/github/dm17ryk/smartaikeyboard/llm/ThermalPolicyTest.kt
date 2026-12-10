@@ -67,12 +67,15 @@ class ThermalPolicyTest {
             ThermalPolicy.CRITICAL, ThermalPolicy.MODERATE, ThermalPolicy.LIGHT, ThermalPolicy.NONE,
         )
         val seen = walk.map { ThermalPolicy.limits(it, asked) }
+        val full = ThermalPolicy.FULL_THREADS
+        val warm = ThermalPolicy.WARM_THREADS
+        val warmTokens = ThermalPolicy.WARM_MAX_TOKENS
         assertEquals(
-            listOf(4, 4, 2, 0, 0, 2, 4, 4),
+            listOf(full, full, warm, 0, 0, warm, full, full),
             seen.map { it.threads },
         )
         assertEquals(
-            listOf(asked, asked, 256, 0, 0, 256, asked, asked),
+            listOf(asked, asked, warmTokens, 0, 0, warmTokens, asked, asked),
             seen.map { it.maxTokens },
         )
         assertEquals(ThermalPolicy.limits(ThermalPolicy.NONE, asked), seen.last())

@@ -53,7 +53,9 @@ class RunningRequestTest {
     @Test
     fun `a request cancelled before it starts never starts, so the engine never runs it`() {
         // Stop came after the last check before starting: the start sees it in the same locked step.
-        assertFalse(running.startUnlessCancelled(7) { it == 7 })
+        var resets = 0
+        assertFalse(running.startUnlessCancelled(7, cancelled = { it == 7 }, resetEngineStop = { resets++ }))
+        assertEquals(0, resets)
         assertFalse(running.isRunning(7))
         assertNull(running.overheat())
         assertFalse(running.finish())
@@ -61,8 +63,24 @@ class RunningRequestTest {
 
     @Test
     fun `a request not cancelled starts, and a later cancel finds it running`() {
-        assertTrue(running.startUnlessCancelled(7) { it == 8 })
+        assertTrue(running.startUnlessCancelled(7, cancelled = { it == 8 }, resetEngineStop = {}))
         assertTrue(running.isRunning(7))
+    }
+
+    @Test
+    fun `the engine's stop flag is cleared once, in the start, before a cancel can find the request running`() {
+        // The flag is still set by the request before; only the start of the next one clears it.
+        var engineStop = true
+        var runningWhenCleared: Boolean? = null
+        assertTrue(running.startUnlessCancelled(8, cancelled = { false }, resetEngineStop = {
+            runningWhenCleared = running.isRunning(8)
+            engineStop = false
+        }))
+        assertFalse(engineStop)
+        // Cleared before the request counts as running: a cancel that finds it running sets the flag
+        // after the clear, never before it.
+        assertEquals(false, runningWhenCleared)
+        assertTrue(running.isRunning(8))
     }
 
     @Test
