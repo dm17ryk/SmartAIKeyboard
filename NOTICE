@@ -1,0 +1,43 @@
+Typegrain
+Copyright 2026 dm17ryk and the Typegrain contributors
+
+The source code in this repository is licensed under the Apache License,
+Version 2.0 (see LICENSE). Third-party material listed below keeps its own
+license.
+
+Name and logo
+-------------
+"Typegrain" and the Typegrain logo (docs/brand) identify this project. The
+Apache License does not grant permission to use them (see section 6 of the
+license). A fork or a modified build must use its own name and icon.
+
+Third-party material shipped in the app
+---------------------------------------
+Word frequency lists (app/src/main/assets/dict/{en,ru,he}.txt)
+  FrequencyWords by Hermit Dave, https://github.com/hermitdave/FrequencyWords
+  (built from the OpenSubtitles 2018 corpus, http://www.opensubtitles.org/)
+  License: Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0).
+  Changed here: filtered and cleaned; see app/src/main/assets/dict/NOTICE.txt.
+  The changed lists are shared under the same license.
+
+Word pair counts (app/src/main/assets/dict/*.bigrams.txt)
+  Counted from the Tatoeba sentence collection, https://tatoeba.org/
+  License: Creative Commons Attribution 2.0 France (CC BY 2.0 FR).
+
+Emoji data (app/src/main/assets/emoji/emoji.tsv)
+  Generated from Unicode emoji-test.txt, Unicode Emoji 18.0.
+  Copyright (c) 1991-2026 Unicode, Inc. License: Unicode License v3,
+  https://www.unicode.org/license.txt
+
+On-device model runtime (native libraries, built from native/llm)
+  llama.cpp and ggml, https://github.com/ggml-org/llama.cpp
+  Copyright (c) The ggml authors. License: MIT.
+
+AndroidX and Material Components for Android
+  Copyright The Android Open Source Project. License: Apache License 2.0.
+
+Test data (not shipped in the app)
+----------------------------------
+Evaluation sentences (app/src/test/resources/eval/sentences_*.txt)
+  From Tatoeba, https://tatoeba.org/
+  License: Creative Commons Attribution 2.0 France (CC BY 2.0 FR).
