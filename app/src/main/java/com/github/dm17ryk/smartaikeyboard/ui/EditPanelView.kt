@@ -198,7 +198,8 @@ class EditPanelView(context: Context) : LinearLayout(context) {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
-                    stopRepeat()
+                    // Another finger may hold a newer button: only the button that repeats stops it.
+                    if (held == action) stopRepeat()
                 }
             }
             true
