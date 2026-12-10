@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import java.util.concurrent.Executors
 
 /**
@@ -127,6 +128,7 @@ fun aboutPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
+        addView(ctx.note(LegendFont.noticeText()))
     }
     return PageContent(root)
 }
