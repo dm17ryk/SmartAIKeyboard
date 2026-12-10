@@ -25,6 +25,8 @@ class LlmTranslator(private val context: Context) : Translator {
     private var client: LlmClient? = null
     private var requestId = 0
     private var generation = 0
+    /** Every llm_run gets one llm_end: done, cancelled, failed or hot (#200). */
+    private val ends = RunEnds()
 
     /** Whether the model is downloaded and checked. */
     fun ready() = store.state(model) == ModelStore.State.Ready
@@ -42,10 +44,12 @@ class LlmTranslator(private val context: Context) : Translator {
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
         )
         if (!limits.allowed) {
+            logEnd(RunEnds.HOT)
             listener.onError(ThermalPolicy.HOT_MESSAGE)
             return
         }
         val run = ++generation
+        ends.started(run)
         // The text's language (chosen in From, or found by Detect) goes in the task, so a word spelled the
         // same in two languages is read in the right one; when it is unknown the model finds it itself.
         val prompt = StylePrompt.prompt(
@@ -75,11 +79,18 @@ class LlmTranslator(private val context: Context) : Translator {
 
                 // [slowed] is what the service applied, not the reading above, taken before the model loaded.
                 override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
+                    if (ends.end(run)) logEnd(RunEnds.onDone(run, generation), stats)
                     if (run == generation) listener.onDone(model.format.clean(answer).trim(), note(device, slowed))
                 }
 
                 override fun onError(message: String) {
+                    if (ends.end(run)) logEnd(RunEnds.FAILED)
                     if (run == generation) listener.onError(message)
+                }
+
+                override fun onHot() {
+                    if (ends.end(run)) logEnd(RunEnds.HOT)
+                    if (run == generation) listener.onError(ThermalPolicy.HOT_MESSAGE)
                 }
             },
         )
@@ -102,8 +113,18 @@ class LlmTranslator(private val context: Context) : Translator {
 
     override fun close() {
         cancel()
+        // A closed client reports nothing more, so the runs still open end here.
+        ends.endAll().forEach { _ -> logEnd(RunEnds.CANCELLED) }
         client?.close()
         client = null
+    }
+
+    /** Debug mode: how a run ended and the thermal status then, as the style panel logs it (#148, #200). */
+    private fun logEnd(outcome: String, stats: NativeLlm.Stats? = null) {
+        DebugLog.event(
+            "llm_end", "tool" to "translate", "outcome" to outcome, "thermal" to ThermalPolicy.name(thermal.status()),
+            "tokens" to stats?.outputTokens, "ms" to stats?.let { it.promptMs + it.outputMs },
+        )
     }
 
     private fun note(device: String, slowed: Boolean): String {
