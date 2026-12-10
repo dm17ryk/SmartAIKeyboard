@@ -41,6 +41,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.functionLegend
 import com.github.dm17ryk.smartaikeyboard.ui.theme.hintLegend
 import com.github.dm17ryk.smartaikeyboard.ui.theme.letterLegend
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class DynamicKeyboardView(
     private val context: Context,
@@ -99,6 +100,20 @@ class DynamicKeyboardView(
      * The case frame is added on top of it, so a rebuild never pushes keys under the bar.
      */
     var bottomInsetPx: Int = 0
+
+    /**
+     * One-handed mode (#30): the width in px the keys get, the same share the side strip leaves them
+     * ([com.github.dm17ryk.smartaikeyboard.ime.OneHanded.Split.keysWidthPx]); 0 = the whole screen width.
+     * Gaps and vibration are rated against a letter of this narrower row; takes effect on the next build.
+     */
+    var keysWidthPx: Int = 0
+
+    /** One-handed mode (#30): how much the fixed-width bottom-row keys shrink (1 = not at all). */
+    var bottomKeyScale: Float = 1f
+
+    /** The width of one letter's cell in a full row of keys. */
+    private fun letterCellPx(): Int =
+        (keysWidthPx.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels) / LETTERS_PER_ROW
 
     /** The case frame thickness in px for the current style. */
     fun caseFramePx(): Int = dp(style.case.frameDp)
@@ -351,7 +366,7 @@ class DynamicKeyboardView(
         val keyH = dp(48 * style.heightPct / 100)
         val gap = dp(style.gapDp)
         // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
-        val cell = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
+        val cell = letterCellPx()
         val halfGap = gap / 2 + cell * (100 - style.widthPct) / 200
         // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
         // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
@@ -385,7 +400,7 @@ class DynamicKeyboardView(
         haptics.strengthPct = style.hapticPct
         haptics.onRelease = style.releaseHaptic
         // About ten letters across a row; other keys are rated against one letter's width.
-        haptics.letterWidthPx = context.resources.displayMetrics.widthPixels / LETTERS_PER_ROW
+        haptics.letterWidthPx = letterCellPx()
         lights.effect = style.lights
         lights.brightness = style.lightPct / 100f
         lights.backlightPct = style.lighting.backlightPct
@@ -825,9 +840,12 @@ class DynamicKeyboardView(
     /** Extra space between bottom-row keys taken from each fixed-width key there (#138). */
     private var bottomNarrowPx = 0
 
-    /** A fixed-width bottom-row key, narrowed by [bottomNarrowPx] so its footprint stays [fixedDp] plus the gap. */
+    /**
+     * A fixed-width bottom-row key, narrowed by [bottomNarrowPx] so its footprint stays [fixedDp] plus the gap,
+     * and by [bottomKeyScale] in one-handed mode, so the space bar keeps its share of a narrower row.
+     */
     private fun bottomKeyWidth(fixedDp: Int): Int =
-        (dp(context, fixedDp) - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
+        ((dp(context, fixedDp) * bottomKeyScale).roundToInt() - bottomNarrowPx).coerceAtLeast(dp(context, MIN_BOTTOM_KEY_DP))
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
