@@ -97,7 +97,7 @@ class LlmKeyboardService : InputMethodService() {
         OneHandedController(this, dyn).also { h ->
             h.feedback = { v -> tapFeedback(v) }
             // Keys on screen are rebuilt for the new width; an open panel just resizes, and the keys follow when it closes.
-            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen && !clipOpen) rerender() }
+            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen && !clipOpen && !editOpen) rerender() }
         }
     }
     /** False in password and private fields: their text never goes to the model. */
