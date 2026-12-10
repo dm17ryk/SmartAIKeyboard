@@ -17,7 +17,7 @@ class RunningRequest {
     @Volatile private var runningId = NO_REQUEST
     @Volatile private var hot = false
 
-    /** [requestId] starts running: from now a cancel or a heat stop reaches it. */
+    /** [requestId] starts running: from now a cancel or a heat stop reaches it. LlmService uses [startUnlessCancelled]. */
     fun start(requestId: Int) {
         hot = false
         runningId = requestId
@@ -25,12 +25,17 @@ class RunningRequest {
 
     /**
      * Starts [requestId] unless [cancelled] says the client has already cancelled it; true when it started.
-     * LlmService calls it under the lock its cancel() takes after recording the cancel, so a cancel lands
-     * either before this (the request never starts) or after it (the request is running, and cancel()
-     * stops the engine): no cancel falls between the check and the start.
+     * When it starts, [resetEngineStop] first clears the native engine's stop flag (left set by an earlier
+     * cancel or heat stop), and only this clears it: the engine never clears the flag itself.
+     *
+     * LlmService calls it under the lock that cancel() (after recording the cancel) and onThermal() take
+     * to set that flag. A cancel or a heat stop therefore lands either before this (the request never
+     * starts, or the heat check that follows stops it) or after it: the request is running, the flag it
+     * sets stays set until the next start, and the engine stops at its next check, also during the prompt.
      */
-    fun startUnlessCancelled(requestId: Int, cancelled: (Int) -> Boolean): Boolean {
+    fun startUnlessCancelled(requestId: Int, cancelled: (Int) -> Boolean, resetEngineStop: () -> Unit): Boolean {
         if (cancelled(requestId)) return false
+        resetEngineStop()
         start(requestId)
         return true
     }

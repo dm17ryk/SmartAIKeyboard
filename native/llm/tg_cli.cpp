@@ -50,6 +50,7 @@ int main(int argc, char ** argv) {
     }
     std::printf("device: %s\n---\n", tg::used_device(engine).c_str());
     tg::Stats stats;
+    tg::reset_cancel(engine);  // generate() leaves the stop flag to its caller (see tg_engine.h)
     const bool ok = tg::generate(
             engine, buffer.str(), gen,
             [](const std::string & piece) {

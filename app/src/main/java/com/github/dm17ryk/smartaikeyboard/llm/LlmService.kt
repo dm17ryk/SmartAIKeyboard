@@ -31,9 +31,10 @@ class LlmService : Service() {
     private val incoming = Messenger(Handler(Looper.getMainLooper()) { onMessage(it); true })
 
     /**
-     * Guards [handle] and [running]: a cancel or a heat stop on the main thread reaches the native engine
-     * only while holding it, and releaseModel() clears the handle while holding it before freeing the
-     * engine, so a cancel never touches a freed engine.
+     * Guards [handle] and [running]: a cancel or a heat stop on the main thread sets the native engine's
+     * stop flag only while holding it, and only while a request runs; a request start clears that flag
+     * while holding it. releaseModel() clears the handle while holding it before freeing the engine, so a
+     * cancel never touches a freed engine.
      */
     private val lock = Any()
     private var handle = 0L
@@ -118,11 +119,15 @@ class LlmService : Service() {
                 ensureModel(to, id, path, device, threads)
             } ?: return
             if (!limits.allowed) return hot(to, id)
-            // From here cancel() and onThermal() stop this request, so a change to severe after the check
-            // below is not lost. This is the only place a request starts running, and it starts only if Stop
-            // was not pressed (while loading, or just now): one step under the lock cancel() takes, so a
-            // cancel lands either before (nothing starts) or after (cancel() stops the engine).
-            val started = synchronized(lock) { running.startUnlessCancelled(id) { it in cancelled } }
+            // This is the only place a request starts running, and it starts only if Stop was not pressed
+            // (while loading, or just now). The check, the reset of the engine's stop flag and the start are
+            // one step under the lock cancel() and onThermal() take to set that flag, so a stop lands either
+            // before (nothing starts; a heat change is caught by the check below) or after: then the flag
+            // stays set (only the next start clears it) and the engine stops at its next check, also while
+            // it reads the prompt.
+            val started = synchronized(lock) {
+                running.startUnlessCancelled(id, cancelled = { it in cancelled }, resetEngineStop = { NativeLlm.nativeResetCancel(handle) })
+            }
             if (!started) return done(to, id, NOTHING_DONE)
             if (ThermalPolicy.tooHot(thermal.status())) return hot(to, id)
             val stats = run(to, id, data, limits.maxTokens)
@@ -186,9 +191,9 @@ class LlmService : Service() {
             0.95f,
             SystemClock.elapsedRealtime().toInt(),
         ) { utf8 ->
-            // The native engine clears its own cancel flag when it starts, so a cancel that lands
-            // just then is caught here on the next piece. A client that went away stops it too.
-            // stoppedByHeat() is a lock-free read (see RunningRequest), so streaming never waits for the lock.
+            // The engine's own flag stops it (see generate()); this also stops the stream on a cancel or a
+            // heat stop and when the client went away. stoppedByHeat() is a lock-free read (see
+            // RunningRequest), so streaming never waits for the lock.
             id !in cancelled && !running.stoppedByHeat(id) &&
                 send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
         }
