@@ -37,6 +37,13 @@ object ClipHistory {
         return added.filter { it !in dropped }
     }
 
+    /**
+     * Tells one copy from another without keeping its text: when it was made and how long it is. Two
+     * different copies never share both; a clock set back does not hide new copies, as "newer than the
+     * last one" would.
+     */
+    fun eventKey(at: Long, length: Int): String = "$at:$length"
+
     fun togglePin(items: List<ClipItem>, text: String): List<ClipItem> =
         items.map { if (it.text == text) it.copy(pinned = !it.pinned) else it }
 

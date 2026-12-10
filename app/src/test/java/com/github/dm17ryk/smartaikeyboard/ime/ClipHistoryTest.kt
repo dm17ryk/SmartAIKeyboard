@@ -92,6 +92,14 @@ class ClipHistoryTest {
     }
 
     @Test
+    fun `a copy is told apart by its time and length, not by being newer`() {
+        assertEquals(ClipHistory.eventKey(5000, 3), ClipHistory.eventKey(5000, 3))
+        assertTrue(ClipHistory.eventKey(5000, 3) != ClipHistory.eventKey(5000, 4))
+        // A clock set back gives an earlier time: still a new copy.
+        assertTrue(ClipHistory.eventKey(4000, 3) != ClipHistory.eventKey(5000, 3))
+    }
+
+    @Test
     fun `keep times parse from their names`() {
         assertEquals(ClipKeep.DEFAULT, ClipKeep.byName(null))
         assertEquals(ClipKeep.HOURS_6, ClipKeep.byName("HOURS_6"))

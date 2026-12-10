@@ -20,8 +20,12 @@ object ClipStore {
 
     private var loaded = false
     private var items = emptyList<ClipItem>()
-    /** When the newest copy the keyboard recorded was made, so a copy removed from the history is not added back. */
-    private var lastRecordedAt = 0L
+    /**
+     * The last copy the keyboard saw, recorded or skipped ([ClipHistory.eventKey]), so the same copy is
+     * not taken again each time the keyboard opens: a card the user deleted stays deleted, and a copy
+     * skipped as private is not recorded later in an ordinary field.
+     */
+    private var lastSeen: String? = null
     private val saver = Executors.newSingleThreadExecutor { r -> Thread(r, "clipboard-save").apply { isDaemon = true } }
 
     fun items(context: Context): List<ClipItem> {
@@ -35,11 +39,21 @@ object ClipStore {
      */
     fun record(context: Context, text: String, at: Long): Boolean {
         load(context)
-        if (at <= lastRecordedAt) return false
-        lastRecordedAt = at
+        val key = ClipHistory.eventKey(at, text.length)
+        if (key == lastSeen) return false
+        lastSeen = key
         items = ClipHistory.add(items, text, at)
         save(context)
         return true
+    }
+
+    /** Marks a copy of [length] characters made at [at] as seen without keeping it (a private or too long copy). */
+    fun skip(context: Context, at: Long, length: Int) {
+        load(context)
+        val key = ClipHistory.eventKey(at, length)
+        if (key == lastSeen) return
+        lastSeen = key
+        save(context)
     }
 
     /** Pins, deletes or clears: [change] gets the history and returns the new one. */
@@ -72,12 +86,12 @@ object ClipStore {
             return // nothing saved yet
         }
         val header = saved.substringBefore('\n')
-        if (header.startsWith("@")) lastRecordedAt = header.drop(1).toLongOrNull() ?: 0L
+        if (header.startsWith("@")) lastSeen = header.drop(1).ifEmpty { null }
         items = ClipHistory.decode(saved)
     }
 
     private fun save(context: Context) {
-        val text = "@$lastRecordedAt\n" + ClipHistory.encode(items)
+        val text = "@${lastSeen.orEmpty()}\n" + ClipHistory.encode(items)
         val target = file(context)
         saver.execute {
             target.baseFile.parentFile?.mkdirs()

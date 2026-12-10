@@ -157,6 +157,7 @@ class LlmKeyboardService : InputMethodService() {
         watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
         mainHandler.removeCallbacks(clipExpiry)
+        mainHandler.removeCallbacks(clipPanelExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         stylePanel?.destroy()
@@ -287,7 +288,7 @@ class LlmKeyboardService : InputMethodService() {
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
             currentInputEditorInfo?.let { isPrivateField(it) } == true
         // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one.
-        if (text != null && !sensitive) recordClip(text, copiedAt)
+        if (text != null) recordClip(text, copiedAt, sensitive)
         val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
         toolbar?.showClip(label)
@@ -947,7 +948,10 @@ class LlmKeyboardService : InputMethodService() {
             stylePanel?.close()
         }
         toolsOpen = false
-        clipOpen = false
+        if (clipOpen) {
+            clipOpen = false
+            mainHandler.removeCallbacks(clipPanelExpiry)
+        }
         markActive()
     }
 
@@ -1029,11 +1033,23 @@ class LlmKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------------ clipboard panel (#22)
 
-    /** Keeps a copy in the history, when the history is on; the open panel shows it at once. */
-    private fun recordClip(text: CharSequence, copiedAt: Long) {
-        if (!typingPrefs.clipboardHistory || text.length > ClipHistory.MAX_CHARS) return
+    /**
+     * Keeps a copy in the history, when the history is on; the open panel shows it at once. A
+     * [sensitive] or too long copy is only marked as seen, so it is not kept later in another field.
+     * Expired copies leave the phone here too, whether or not the panel is ever opened.
+     */
+    private fun recordClip(text: CharSequence, copiedAt: Long, sensitive: Boolean) {
+        if (!typingPrefs.clipboardHistory) return
+        ClipStore.prune(this, System.currentTimeMillis(), typingPrefs.clipboardKeep.ms)
+        if (sensitive || text.length > ClipHistory.MAX_CHARS) {
+            ClipStore.skip(this, copiedAt, text.length)
+            return
+        }
         if (ClipStore.record(this, text.toString(), copiedAt) && clipOpen) refreshClipPanel()
     }
+
+    /** Takes a card off the open panel when its time is up. */
+    private val clipPanelExpiry = Runnable { if (clipOpen) refreshClipPanel() }
 
     /** Shows the copied texts as cards in place of the keys. */
     private fun openClipboard() {
@@ -1075,6 +1091,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** The cards: pinned ones first, then the copies that have not expired, newest first. */
     private fun refreshClipPanel() {
+        mainHandler.removeCallbacks(clipPanelExpiry)
         val panel = clipPanel ?: return
         if (!typingPrefs.clipboardHistory) {
             panel.setItems(emptyList(), ClipboardPanelView.OFF)
@@ -1083,7 +1100,11 @@ class LlmKeyboardService : InputMethodService() {
         val keep = typingPrefs.clipboardKeep.ms
         val now = System.currentTimeMillis()
         ClipStore.prune(this, now, keep) // expired copies leave the phone, not only the panel
-        panel.setItems(ClipHistory.visible(ClipStore.items(this), now, keep), ClipboardPanelView.EMPTY)
+        val shown = ClipHistory.visible(ClipStore.items(this), now, keep)
+        panel.setItems(shown, ClipboardPanelView.EMPTY)
+        // The next card to expire goes when its time is up, even if the panel is left open.
+        val nextExpiry = shown.filter { !it.pinned }.minOfOrNull { it.at + keep } ?: return
+        mainHandler.postDelayed(clipPanelExpiry, (nextExpiry - now).coerceAtLeast(MIN_EXPIRY_DELAY_MS))
     }
 
     /** A tap on a card: its text goes into the field; the panel stays open for more. */
@@ -1200,6 +1221,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
         private const val SLOW_KEY_MS = 50L
+        /** The open clipboard panel checks for expired cards no more often than this. */
+        private const val MIN_EXPIRY_DELAY_MS = 1000L
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
         /** The tools pinned to the toolbar (#24); see [Tools.parse]. */
