@@ -185,8 +185,12 @@ class StylePanelController(private val context: Context, private val host: Host)
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
         )
         if (!limits.allowed) {
+            // A late status line of the last answer must not replace the warning, and a new target or
+            // style must still show its own button label.
+            generation++
             logEnd("hot", null)
             view.showStatus(ThermalPolicy.HOT_MESSAGE)
+            refresh()
             return
         }
         val run = ++generation

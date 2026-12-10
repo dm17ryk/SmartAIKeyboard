@@ -47,7 +47,8 @@ object ThermalPolicy {
      * Loads the model for the status now, then reads the status again: loading takes seconds, and the
      * phone may warm up or cool down meanwhile. If the thread count it needs changed, loads again (at
      * most [MAX_LOADS] loads in all). Returns the limits to run with (not allowed when the phone is too
-     * hot), or null when [load] failed (it has reported the error).
+     * hot), or null when [load] returned false: it failed, or the request was cancelled before it (it has
+     * reported which), and nothing more is loaded.
      */
     fun prepare(status: () -> Int, maxTokens: Int, load: (threads: Int) -> Boolean): Limits? {
         var loaded = 0

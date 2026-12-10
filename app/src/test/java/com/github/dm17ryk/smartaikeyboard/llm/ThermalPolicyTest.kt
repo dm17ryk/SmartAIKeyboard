@@ -136,6 +136,22 @@ class ThermalPolicyTest {
     }
 
     @Test
+    fun `a request cancelled during the first load is not loaded again when the phone warms up`() {
+        // LlmService's load declines (sends the empty DONE) once the request is cancelled.
+        var cancelled = false
+        val loads = mutableListOf<Int>()
+        val statuses = listOf(ThermalPolicy.NONE, ThermalPolicy.MODERATE, ThermalPolicy.MODERATE).iterator()
+        val limits = ThermalPolicy.prepare({ statuses.next() }, asked) { threads ->
+            if (cancelled) return@prepare false
+            loads += threads
+            cancelled = true // Stop arrives while this load runs.
+            true
+        }
+        assertEquals(null, limits)
+        assertEquals(listOf(ThermalPolicy.FULL_THREADS), loads)
+    }
+
+    @Test
     fun `a status that keeps changing stops reloading and runs on the model as loaded`() {
         val (limits, loads) = prepare(ThermalPolicy.NONE, ThermalPolicy.MODERATE, ThermalPolicy.NONE)
         assertEquals(ThermalPolicy.MAX_LOADS, loads.size)
