@@ -10,6 +10,11 @@
     <!-- Lets later self-updates (development builds) install without a confirmation prompt. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Legend fonts download on demand from the Google Fonts provider in Play services (#162). -->
+    <queries>
+        <provider android:authorities="com.google.android.gms.fonts" />
+    </queries>
+
     <!-- TypegrainApp keeps crashes for a report (#171), in every process. -->
     <application
         android:name="com.github.dm17ryk.smartaikeyboard.TypegrainApp"
