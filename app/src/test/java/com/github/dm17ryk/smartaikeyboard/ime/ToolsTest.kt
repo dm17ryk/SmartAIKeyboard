@@ -10,6 +10,7 @@ class ToolsTest {
     fun `nothing saved gives the default bar, without the emoji button`() {
         assertEquals(Tools.DEFAULT_PINNED, Tools.parse(null))
         assertFalse(Tool.EMOJI in Tools.DEFAULT_PINNED)
+        assertFalse(Tool.ONE_HANDED in Tools.DEFAULT_PINNED)
     }
 
     @Test
@@ -28,6 +29,12 @@ class ToolsTest {
     fun `format and parse round-trip`() {
         val pins = listOf(Tool.LANGUAGE, Tool.EMOJI)
         assertEquals(pins, Tools.parse(Tools.format(pins)))
+    }
+
+    @Test
+    fun `Edit text is in the tools panel but not pinned by default`() {
+        assertFalse(Tool.EDIT in Tools.DEFAULT_PINNED)
+        assertEquals(listOf(Tool.EDIT), Tools.parse("EDIT"))
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
+import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
+import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
 import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
 
 /** How boldly the keyboard replaces what was typed. */
@@ -54,6 +57,21 @@ class TypingPrefs(context: Context) {
         get() = prefs.getString(KEY_FIXED_LANGUAGE, null)
         set(v) = prefs.edit().putString(KEY_FIXED_LANGUAGE, v).apply()
 
+    /** Keep a history of copied texts for the clipboard panel (#22). */
+    var clipboardHistory: Boolean
+        get() = prefs.getBoolean(KEY_CLIPBOARD, true)
+        set(v) = prefs.edit().putBoolean(KEY_CLIPBOARD, v).apply()
+
+    /** How long an unpinned copy stays in the clipboard history. */
+    var clipboardKeep: ClipKeep
+        get() = ClipKeep.byName(prefs.getString(KEY_CLIPBOARD_KEEP, null))
+        set(v) = prefs.edit().putString(KEY_CLIPBOARD_KEEP, v.name).apply()
+
+    /** Keep the tools behind the toolbar's grid button (#160); off shows the pinned tools all the time. */
+    var groupTools: Boolean
+        get() = prefs.getBoolean(KEY_GROUP_TOOLS, true)
+        set(v) = prefs.edit().putBoolean(KEY_GROUP_TOOLS, v).apply()
+
     /**
      * When the saved words last changed in the settings (a word removed, everything forgotten;
      * epoch ms, 0 = never). The keyboard drops what it holds in memory and reloads when it changes.
@@ -64,6 +82,19 @@ class TypingPrefs(context: Context) {
 
     fun markDictionaryChanged() { dictionaryChangedAt = System.currentTimeMillis() }
 
+    /** One-handed mode (#30): off, or the keys docked to the left or right. Setting a side also remembers it. */
+    var oneHanded: OneHandedMode
+        get() = OneHanded.parse(prefs.getString(KEY_ONE_HANDED, null))
+        set(v) {
+            val edit = prefs.edit().putString(KEY_ONE_HANDED, OneHanded.format(v))
+            if (v != OneHandedMode.OFF) edit.putString(KEY_ONE_HANDED_SIDE, OneHanded.format(v))
+            edit.apply()
+        }
+
+    /** The side one-handed mode used last, where the tool turns it on again. */
+    val oneHandedSide: OneHandedMode
+        get() = OneHanded.parseSide(prefs.getString(KEY_ONE_HANDED_SIDE, null))
+
     companion object {
         const val FILE = "typing"
         const val KEY_AUTOCORRECT = "autocorrect"
@@ -73,5 +104,10 @@ class TypingPrefs(context: Context) {
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
         const val KEY_START_LANGUAGE = "start_language"
         const val KEY_FIXED_LANGUAGE = "fixed_language"
+        const val KEY_ONE_HANDED = "one_handed"
+        const val KEY_ONE_HANDED_SIDE = "one_handed_side"
+        const val KEY_CLIPBOARD = "clipboard_history"
+        const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
+        const val KEY_GROUP_TOOLS = "group_tools"
     }
 }

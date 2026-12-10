@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -14,6 +15,8 @@ import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
+import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
+import com.github.dm17ryk.smartaikeyboard.ui.EditPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
@@ -31,6 +34,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -78,8 +82,24 @@ class LlmKeyboardService : InputMethodService() {
     /** Every tool as a tile (#24); made the first time it opens. */
     private var toolsPanel: ToolsPanelView? = null
     private var toolsOpen = false
+    /** The clipboard history (#22); made the first time it opens. */
+    private var clipPanel: ClipboardPanelView? = null
+    private var clipOpen = false
+    /** The editing panel (#28); made the first time it opens. */
+    private var editPanel: EditPanelView? = null
+    private var editOpen = false
+    /** Select on the editing panel: the arrows extend the selection. */
+    private var editSelecting = false
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
+    /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
+    private val oneHand by lazy {
+        OneHandedController(this, dyn).also { h ->
+            h.feedback = { v -> tapFeedback(v) }
+            // Keys on screen are rebuilt for the new width; an open panel just resizes, and the keys follow when it closes.
+            h.onChanged = { if (!emojiOpen && !styleOpen && !toolsOpen && !clipOpen && !editOpen) rerender() }
+        }
+    }
     /** False in password and private fields: their text never goes to the model. */
     private var aiAllowed = true
     /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
@@ -146,13 +166,32 @@ class LlmKeyboardService : InputMethodService() {
             }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
         }
+        // Copies that expired while the keyboard was not running; the file is read off the main thread.
+        ClipStore.preload(this) { if (!destroyed) pruneClipStore() }
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(clipPrefsListener)
+    }
+
+    private var destroyed = false
+
+    /**
+     * The settings screen (same process) changed the history's on/off or keep time: expire by the new
+     * time now and wake up for the next expiry, not the one planned under the old time.
+     */
+    private val clipPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != TypingPrefs.KEY_CLIPBOARD && key != TypingPrefs.KEY_CLIPBOARD_KEEP) return@OnSharedPreferenceChangeListener
+        pruneClipStore()
+        if (clipOpen) refreshClipPanel() // the chip follows when the keys come back (onStartInputView)
     }
 
     override fun onDestroy() {
+        destroyed = true
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(clipPrefsListener)
         MainThreadWatch.update(false)
         watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
         mainHandler.removeCallbacks(clipExpiry)
+        mainHandler.removeCallbacks(clipPanelExpiry)
+        mainHandler.removeCallbacks(clipStoreExpiry)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         stylePanel?.destroy()
@@ -162,6 +201,7 @@ class LlmKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         dyn.resumeLights()
+        dyn.playEntrance() // the keycaps snap on each time the keyboard opens (#49)
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
     }
@@ -185,7 +225,12 @@ class LlmKeyboardService : InputMethodService() {
         DebugSync.onKeyboardHidden(this)
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
+        stylePanel?.keyboardHidden() // a hot phone also unloads the model (#148)
         closeTools()
+        dyn.finishEntrance()
+        closeClipboard()
+        closeEdit()
+        toolbar?.collapse()
         dyn.pauseLights()
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -199,9 +244,10 @@ class LlmKeyboardService : InputMethodService() {
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); toolbar?.collapse() }
         if (!restarting || noAi) closeStyle()
         toolbar?.setAiVisible(!noAi)
+        toolbar?.setGrouped(typingPrefs.groupTools)
         if (toolsOpen) refreshToolsPanel()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
@@ -216,7 +262,9 @@ class LlmKeyboardService : InputMethodService() {
             mode == Mode.PAD -> Mode.ALPHA
             else -> mode
         }
-        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind) {
+        // The settings screen may have changed one-handed mode too (read first: || stops early).
+        val handChanged = oneHand.reload()
+        if (saved != dyn.style || action != dyn.enterAction || langChanged || newMode != mode || pad != padKind || handChanged) {
             applyStyle(saved)
             dyn.enterAction = action
             padKind = pad
@@ -233,6 +281,16 @@ class LlmKeyboardService : InputMethodService() {
     private val clipboard: ClipboardManager? by lazy { getSystemService(ClipboardManager::class.java) }
     /** The text the clipboard chip pastes; null when the chip is hidden. */
     private var clipText: CharSequence? = null
+    /** The key of the copy on the chip (its history key, or before Android 8 [clipSeenKey]); null when hidden. */
+    private var clipKey: String? = null
+    /** [clipKey] when it is the copy's history key ([ClipHistory.eventKey], Android 8 and later), else null. */
+    private var clipEventKey: String? = null
+    /**
+     * The copy whose card the user deleted or cleared: the chip no longer offers it. From Android 8 its
+     * key is also saved with the history ([ClipStore.dismiss]), so this holds after the keyboard
+     * restarts; before Android 8 the key holds the copy's first characters and stays in memory only.
+     */
+    private var clipDismissedKey: String? = null
     /**
      * When a copy was first seen and a short key for it, for phones whose clips carry no time
      * (before Android 8). The key is the length and the first characters, never the whole text.
@@ -257,7 +315,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     /**
-     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.FRESH_MS]). [copied] is
+     * Shows the last copied text in the toolbar while it is fresh ([ClipChip.window]). [copied] is
      * true when the clipboard just reported a new copy, even of the same text as before.
      */
     private fun refreshClipChip(copied: Boolean = false) {
@@ -268,23 +326,54 @@ class LlmKeyboardService : InputMethodService() {
             null // not the active keyboard (SecurityException), or a clip too big to pass over
         }
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        pruneClipStore() // also when the clipboard is empty
         val now = System.currentTimeMillis()
         val desc = clip?.description
-        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
-            desc.timestamp
-        } else {
-            val key = text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" }
-            if (key != null && (copied || key != clipSeenKey)) { clipSeenKey = key; clipSeenAt = now }
-            clipSeenAt
-        }
+        // Android 8 and later: the clip carries the time it was made.
+        val clipTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) desc?.timestamp else null
+        // Before Android 8 the chip times a copy from when the keyboard first saw it (now, for a copy
+        // just reported), told apart in memory only by its length and first characters; never saved.
+        val seenKey = if (clipTime == null) text?.let { "${it.length}:${it.subSequence(0, minOf(it.length, ClipChip.SCAN_CHARS))}" } else null
+        if (seenKey != null && (copied || seenKey != clipSeenKey)) { clipSeenKey = seenKey; clipSeenAt = now }
+        val copiedAt = clipTime ?: clipSeenAt
         // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
         // and private fields the chip is masked too, since copies from older apps carry no such mark.
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
             currentInputEditorInfo?.let { isPrivateField(it) } == true
-        val label = if (ClipChip.isFresh(copiedAt, now)) ClipChip.label(text, sensitive) else null
+        // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one; see
+        // ClipHistory.action for phones without clip times.
+        val eventKey = if (clipTime != null) text?.let { ClipHistory.eventKey(clipTime, it.length) } else null
+        if (text != null) recordClip(text, copiedAt, eventKey, copied, sensitive)
+        val key = eventKey ?: seenKey
+        val historyOn = typingPrefs.clipboardHistory
+        if (copied) {
+            clipDismissedKey = null
+            if (historyOn) ClipStore.dismiss(this, null)
+        }
+        // After a restart only the saved key is left (Android 8 and later).
+        val dismissedKey = clipDismissedKey ?: if (eventKey != null && historyOn) ClipStore.dismissed(this) else null
+        // The chip agrees with the clipboard panel: it goes when the history lets the copy go, or when
+        // the user deletes or clears its card.
+        val window = ClipChip.window(historyOn, typingPrefs.clipboardKeep.ms)
+        val offered = ClipChip.isFresh(copiedAt, now, window) && ClipChip.offered(key, dismissedKey, copied)
+        val label = if (offered) ClipChip.label(text, sensitive) else null
         clipText = text.takeIf { label != null }
+        clipKey = key.takeIf { label != null }
+        clipEventKey = eventKey.takeIf { label != null }
         toolbar?.showClip(label)
-        if (label != null) mainHandler.postDelayed(clipExpiry, ClipChip.FRESH_MS - (now - copiedAt))
+        if (label != null) mainHandler.postDelayed(clipExpiry, window - (now - copiedAt))
+    }
+
+    /** Hides the chip when it offers [text], whose card the user just deleted or cleared. */
+    private fun dismissClipChip(text: String) {
+        if (clipText?.toString() != text) return
+        clipDismissedKey = clipKey
+        clipEventKey?.let { ClipStore.dismiss(this, it) } // never the pre-Android 8 key: it holds text
+        clipText = null
+        clipKey = null
+        clipEventKey = null
+        mainHandler.removeCallbacks(clipExpiry)
+        toolbar?.showClip(null)
     }
 
     private fun pasteClip() {
@@ -376,6 +465,9 @@ class LlmKeyboardService : InputMethodService() {
         emojiPanel?.applyTheme(style.theme)
         stylePanel?.applyTheme(style.theme)
         toolsPanel?.applyTheme(style.theme)
+        oneHand.applyTheme(style.theme)
+        clipPanel?.applyTheme(style.theme)
+        editPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -490,15 +582,18 @@ class LlmKeyboardService : InputMethodService() {
         val container = view.findViewById<LinearLayout>(R.id.keyboard_container)
         val stripFrame = view.findViewById<FrameLayout>(R.id.suggestion_strip)
         val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        strip = SuggestionStripView(this).also { s ->
-            s.onPick = { item -> onSuggestionPicked(item) }
-            s.onEmoji = { e -> replaceWordWithEmoji(e) }
-            stripFrame.addView(s, FrameLayout.LayoutParams(fill))
+        val s = SuggestionStripView(this).apply {
+            onPick = { item -> onSuggestionPicked(item) }
+            onEmoji = { e -> replaceWordWithEmoji(e) }
         }
+        strip = s
         pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        // The strip sits in the toolbar's row, next to its grid button, while a word is typed (#160).
         toolbar = ToolbarView(this).also { t ->
             t.onTools = { if (toolsOpen) closeTools() else openTools() }
             t.onTool = { tool -> useTool(tool) }
+            t.setSuggestions(s)
+            t.setGrouped(typingPrefs.groupTools)
             t.setPinned(pinnedTools)
             t.setAiVisible(aiAllowed)
             t.onHide = { requestHideSelf(0) }
@@ -515,7 +610,12 @@ class LlmKeyboardService : InputMethodService() {
         styleOpen = false
         toolsPanel = null
         toolsOpen = false
+        clipPanel = null
+        clipOpen = false
+        editPanel = null
+        editOpen = false
         applyStyle(StylePrefs.load(this))
+        oneHand.attach(view as LinearLayout, view.findViewById(R.id.keyboard_body), dyn.style.theme)
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
 
@@ -763,7 +863,8 @@ class LlmKeyboardService : InputMethodService() {
      * and nothing is selected (the emoji would replace the selection instead of following the word).
      */
     private fun emojiAfterSpace(): String? {
-        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen) return null
+        // Not while editing (#28) either: the arrows stop after spaces all the time.
+        if (!session.correctionEnabled || session.currentWord.isNotEmpty() || emojiOpen || styleOpen || toolsOpen || editOpen) return null
         if (selStart != selEnd) return null
         return emojiFor(currentLangCode(), wordBeforeSpace())
     }
@@ -817,8 +918,8 @@ class LlmKeyboardService : InputMethodService() {
         val generation = suggestionGeneration.incrementAndGet()
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
-        // The toolbar takes the strip's place whenever there is no word to suggest for.
-        setToolbarShown(emojiOpen || styleOpen || toolsOpen || !session.correctionEnabled || word.isEmpty())
+        // The toolbar shows the suggestions only while there is a word to suggest for.
+        toolbar?.setTyping(!(emojiOpen || styleOpen || toolsOpen || clipOpen || editOpen || !session.correctionEnabled || word.isEmpty()))
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
@@ -887,11 +988,6 @@ class LlmKeyboardService : InputMethodService() {
         session.pick(item.text)
     }
 
-    private fun setToolbarShown(shown: Boolean) {
-        toolbar?.visibility = if (shown) View.VISIBLE else View.GONE
-        strip?.visibility = if (shown) View.GONE else View.VISIBLE
-    }
-
     // ------------------------------------------------------------------ emoji panel
 
     /** Shows the emoji panel in place of the keys, at the same height. */
@@ -921,6 +1017,7 @@ class LlmKeyboardService : InputMethodService() {
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
         val height = container.height - container.paddingTop - container.paddingBottom
         (panel.parent as? android.view.ViewGroup)?.removeView(panel)
+        dyn.finishEntrance() // the keys leave now: no snaps or switch plate left behind the panel
         container.removeAllViews()
         val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
         container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
@@ -937,6 +1034,11 @@ class LlmKeyboardService : InputMethodService() {
             stylePanel?.close()
         }
         toolsOpen = false
+        if (clipOpen) {
+            clipOpen = false
+            mainHandler.removeCallbacks(clipPanelExpiry)
+        }
+        editOpen = false
         markActive()
     }
 
@@ -945,6 +1047,8 @@ class LlmKeyboardService : InputMethodService() {
         val tool = when {
             emojiOpen -> Tool.EMOJI
             styleOpen -> Tool.STYLE
+            clipOpen -> Tool.CLIPBOARD
+            editOpen -> Tool.EDIT
             else -> null
         }
         toolbar?.setActive(tool, toolsOpen)
@@ -1000,17 +1104,222 @@ class LlmKeyboardService : InputMethodService() {
         refreshToolsPanel()
     }
 
-    /** A tool from the bar or the tools panel. A second tap on an open panel's button closes it. */
+    /**
+     * A tool from the bar or the tools panel. A second tap on an open panel's button closes it. The
+     * tool row closes too (#160).
+     */
     private fun useTool(tool: Tool) {
+        toolbar?.collapse()
         when (tool) {
             Tool.STYLE -> if (styleOpen) closeStyle() else openStyle()
             Tool.EMOJI -> if (emojiOpen) closeEmoji() else openEmoji()
+            Tool.CLIPBOARD -> if (clipOpen) closeClipboard() else openClipboard()
+            Tool.EDIT -> if (editOpen) closeEdit() else openEdit()
             Tool.SETTINGS -> openSettings()
             Tool.LANGUAGE -> {
                 // Back to the keys (switchLang rebuilds them, closing any panel), in the next language.
                 switchLang(1)
                 showSuggestions(session.currentWord)
             }
+            Tool.ONE_HANDED -> {
+                // Back to the keys, at the new width.
+                oneHand.toggle()
+                rerender()
+                showSuggestions(session.currentWord)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ clipboard panel (#22)
+
+    /**
+     * Keeps a copy in the history, when the history is on; the open panel shows it at once. On
+     * Android 8 and later ([eventKey] set) a [sensitive] or too long copy is only marked as seen, so it
+     * is not kept later in another field. Before Android 8 (no [eventKey]) only a copy just reported
+     * ([copied]) is kept, and nothing is saved about the others ([ClipHistory.action]). Expired copies
+     * leave the phone in [pruneClipStore].
+     */
+    private fun recordClip(text: CharSequence, copiedAt: Long, eventKey: String?, copied: Boolean, sensitive: Boolean) {
+        if (!typingPrefs.clipboardHistory) return
+        val keepable = !sensitive && text.length <= ClipHistory.MAX_CHARS
+        when (ClipHistory.action(timed = eventKey != null, copied = copied, keepable = keepable)) {
+            ClipAction.NONE -> return
+            ClipAction.MARK_SEEN -> {
+                if (eventKey != null) ClipStore.skip(this, eventKey)
+                return
+            }
+            ClipAction.RECORD -> if (!ClipStore.record(this, text.toString(), copiedAt, eventKey, copied)) return
+        }
+        pruneClipStore() // the new copy may be the next to expire
+        if (clipOpen) refreshClipPanel()
+    }
+
+    /** Drops expired copies from the phone when their time is up, whether or not the panel is open. */
+    private val clipStoreExpiry = Runnable { pruneClipStore() }
+
+    /**
+     * Removes the expired copies from memory and the history file, and wakes up again for the next
+     * one. Runs when the keyboard starts and each time it looks at the clipboard, empty or not; the
+     * keyboard service stays alive while it is the chosen keyboard, so the timer runs with the keys
+     * shown or hidden.
+     */
+    private fun pruneClipStore() {
+        mainHandler.removeCallbacks(clipStoreExpiry)
+        if (!typingPrefs.clipboardHistory) return
+        val keep = typingPrefs.clipboardKeep.ms
+        val now = System.currentTimeMillis()
+        ClipStore.prune(this, now, keep)
+        val next = ClipHistory.nextExpiry(ClipStore.items(this), keep) ?: return
+        mainHandler.postDelayed(clipStoreExpiry, (next - now).coerceAtLeast(MIN_EXPIRY_DELAY_MS))
+    }
+
+    /** Takes a card off the open panel when its time is up. */
+    private val clipPanelExpiry = Runnable { if (clipOpen) refreshClipPanel() }
+
+    /** Shows the copied texts as cards in place of the keys. */
+    private fun openClipboard() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = clipPanel ?: ClipboardPanelView(this).also { p ->
+            p.onPaste = { item -> pasteFromHistory(item) }
+            p.onPin = { item ->
+                val now = System.currentTimeMillis()
+                // The state the card goes to, not a flip, so making the change again gives the same result.
+                changeClips { ClipHistory.setPin(it, item.text, !item.pinned, now) }
+            }
+            p.onDelete = { item ->
+                changeClips { ClipHistory.delete(it, item.text) }
+                dismissClipChip(item.text)
+            }
+            p.onClear = {
+                val pinned = ClipStore.items(this).filter { it.pinned }.map { it.text }.toSet()
+                changeClips { ClipHistory.clear(it) }
+                clipText?.toString()?.takeIf { it !in pinned }?.let { dismissClipChip(it) }
+                p.showNote("Cleared. Pinned cards stay.")
+            }
+            p.onAbc = { closeClipboard() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            clipPanel = p
+        }
+        panel.showNote(ClipboardPanelView.HOW_TO)
+        showInPlaceOfKeys(panel)
+        clipOpen = true
+        refreshClipChip() // a copy made while the keyboard was away joins the history now
+        refreshClipPanel()
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    /**
+     * Back to the keys (ABC, the toolbar button, or the keyboard hiding). [rerender] starts with
+     * [leavePanels], which clears [clipOpen], cancels [clipPanelExpiry] and unmarks the button.
+     */
+    private fun closeClipboard() {
+        if (!clipOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private fun changeClips(change: (List<ClipItem>) -> List<ClipItem>) {
+        ClipStore.update(this, change)
+        pruneClipStore() // a card just unpinned gets its expiry, even after the panel closes
+        refreshClipPanel()
+    }
+
+    /** The cards: pinned ones first, then the copies that have not expired, newest first. */
+    private fun refreshClipPanel() {
+        mainHandler.removeCallbacks(clipPanelExpiry)
+        val panel = clipPanel ?: return
+        if (!typingPrefs.clipboardHistory) {
+            panel.setItems(emptyList(), ClipboardPanelView.OFF)
+            return
+        }
+        val keep = typingPrefs.clipboardKeep.ms
+        val now = System.currentTimeMillis()
+        ClipStore.prune(this, now, keep) // expired copies leave the phone, not only the panel
+        val shown = ClipHistory.visible(ClipStore.items(this), now, keep)
+        panel.setItems(shown, ClipboardPanelView.EMPTY)
+        // The next card to expire goes when its time is up, even if the panel is left open.
+        val nextExpiry = ClipHistory.nextExpiry(shown, keep) ?: return
+        mainHandler.postDelayed(clipPanelExpiry, (nextExpiry - now).coerceAtLeast(MIN_EXPIRY_DELAY_MS))
+    }
+
+    /** A tap on a card: its text goes into the field; the panel stays open for more. */
+    private fun pasteFromHistory(item: ClipItem) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        ic.commitText(item.text, 1)
+        lastSpaceAt = 0L
+        DebugLog.event("clip_history_paste", "chars" to item.text.length, "pinned" to item.pinned)
+        updateAutoCaps()
+    }
+
+    // ------------------------------------------------------------------ editing panel (#28)
+
+    /** Shows the arrows, Select, Copy, Cut, Paste, Undo and Redo in place of the keys. Select starts off. */
+    private fun openEdit() {
+        if (inputRoot == null) return
+        leavePanels()
+        val panel = editPanel ?: EditPanelView(this).also { p ->
+            p.onAction = { action -> editAction(action) }
+            p.onAbc = { closeEdit() }
+            p.feedback = { v -> tapFeedback(v) }
+            p.applyTheme(dyn.style.theme)
+            editPanel = p
+        }
+        editSelecting = false
+        panel.setSelecting(false)
+        showInPlaceOfKeys(panel)
+        editOpen = true
+        markActive()
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the toolbar button, or the keyboard hiding). */
+    private fun closeEdit() {
+        if (!editOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    /**
+     * A button of the editing panel. The word being typed is finished first, as it stands. Copy, Cut,
+     * Paste and Select all are the editor's own commands; the rest are keys (see [EditKeys]).
+     */
+    private fun editAction(action: EditAction) {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+        session.reset()
+        lastSpaceAt = 0L
+        val menu = EditKeys.menuFor(action)
+        if (menu != null) {
+            ic.performContextMenuAction(
+                when (menu) {
+                    EditMenu.SELECT_ALL -> android.R.id.selectAll
+                    EditMenu.COPY -> android.R.id.copy
+                    EditMenu.CUT -> android.R.id.cut
+                    EditMenu.PASTE -> android.R.id.paste
+                }
+            )
+        } else {
+            EditKeys.keyFor(action, editSelecting)?.let { sendEditKey(ic, it) }
+        }
+        editSelecting = EditKeys.selectingAfter(action, editSelecting)
+        editPanel?.setSelecting(editSelecting)
+    }
+
+    /** Sends [key] with its modifiers, as the soft keyboard (see [EditKeys.strokes]). */
+    private fun sendEditKey(ic: InputConnection, key: EditKey) {
+        val now = SystemClock.uptimeMillis()
+        for (s in EditKeys.strokes(key)) {
+            ic.sendKeyEvent(
+                KeyEvent(
+                    now, now, if (s.down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, s.keyCode, 0, s.meta,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+                )
+            )
         }
     }
 
@@ -1117,6 +1426,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
         private const val SLOW_KEY_MS = 50L
+        /** The open clipboard panel checks for expired cards no more often than this. */
+        private const val MIN_EXPIRY_DELAY_MS = 1000L
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
         /** The tools pinned to the toolbar (#24); see [Tools.parse]. */

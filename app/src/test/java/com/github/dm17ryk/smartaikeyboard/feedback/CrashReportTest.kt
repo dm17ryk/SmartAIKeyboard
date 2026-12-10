@@ -169,6 +169,12 @@ class CrashReportTest {
     }
 
     @Test
+    fun `an indented main thread header is still found`() {
+        val dump = "  \"main\" prio=5 tid=1 Blocked\n    at a.B.c(B.kt:1)\n"
+        assertEquals("main thread\n    at a.B.c(B.kt:1)", CrashReport.anrTrace(dump))
+    }
+
+    @Test
     fun `native crashes name the signal`() {
         assertEquals("11 (SIGSEGV)", CrashReport.signalTitle(11))
         assertEquals("6 (SIGABRT)", CrashReport.signalTitle(6))

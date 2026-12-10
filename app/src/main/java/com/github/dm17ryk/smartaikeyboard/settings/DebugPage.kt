@@ -16,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
+import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
 import java.util.concurrent.Executors
 
 /**
@@ -49,7 +50,7 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.note(
             "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
                 "and the text of the field when you close the keyboard, and sends it to the developer's private " +
-                "repository. Never in password fields. Updates come from the same place."
+                "repository, with the crash reports kept on the phone. Never in password fields. Updates come from the same place."
         ))
         addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -136,6 +137,7 @@ fun aboutPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
+        addView(ctx.note(LegendFont.noticeText()))
 
         addView(legalLinks(host))
     }

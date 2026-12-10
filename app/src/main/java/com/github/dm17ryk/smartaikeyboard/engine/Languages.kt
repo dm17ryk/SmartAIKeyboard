@@ -26,6 +26,16 @@ object Languages {
         else -> true
     }
 
+    /** Russian indefinite particles: "кто-то", "где-либо", "что-нибудь", "кое-что" (#177). */
+    private val RUSSIAN_PARTICLES = HyphenParticles(suffixes = listOf("то", "либо", "нибудь"), prefixes = listOf("кое"))
+
+    /** Hyphen particles of [lang]; null for a language whose hyphens are not put back (Hebrew: no maqaf for now). */
+    fun hyphenParticles(lang: String): HyphenParticles? = when (lang) {
+        "ru" -> RUSSIAN_PARTICLES
+        "he" -> null
+        else -> HyphenParticles.NONE
+    }
+
     fun buildCorrector(
         lang: String,
         lexicon: Lexicon,
@@ -43,5 +53,6 @@ object Languages {
         isPlausibleSpelling = { isPlausibleSpelling(lang, it) },
         bigrams = bigrams,
         abbreviations = abbreviations,
+        hyphenParticles = hyphenParticles(lang),
     )
 }

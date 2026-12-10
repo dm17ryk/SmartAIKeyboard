@@ -51,6 +51,13 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
          */
         fun allUpTo(time: Long): ExitMark = ExitMark(time + 1)
 
+        /**
+         * The mark before the very first look: exits up to when the installed build was installed
+         * or updated ([updatedAt]) are old, and those since then are read on this look. When
+         * [updatedAt] is unknown (0) or later than [now], only exits after [now] count.
+         */
+        fun firstLook(updatedAt: Long, now: Long): ExitMark = allUpTo(if (updatedAt in 1..now) updatedAt else now)
+
         /** Reads what [serialize] wrote; null when there is no mark yet (or it is damaged). */
         fun parse(text: String?): ExitMark? {
             if (text.isNullOrBlank()) return null
@@ -59,4 +66,16 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
             return ExitMark(time, pids)
         }
     }
+}
+
+/**
+ * Which exits a look keeps as crash reports. In Debug mode every one, for the debug log to take.
+ * Otherwise only those after [offeredAfter] while crash offers are on: [offeredAfter] is the last
+ * time the offer switch moved, so an exit from while offers were off is never offered later.
+ * Kept apart from [ExitMark], which only says how far the records were read: moving the switch
+ * never skips an exit that has not been read yet. Pure logic, so it is tested on the JVM.
+ */
+data class ExitKeeping(val offer: Boolean, val debug: Boolean, val offeredAfter: Long) {
+    /** Whether the exit at [time] is kept. */
+    fun keeps(time: Long): Boolean = debug || (offer && time > offeredAfter)
 }

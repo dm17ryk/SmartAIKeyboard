@@ -27,10 +27,16 @@ class CrashPrefs(context: Context) {
         get() = ExitMark.parse(prefs.getString(KEY_EXITS_MARK, null))
         set(v) = prefs.edit().putString(KEY_EXITS_MARK, v?.serialize()).apply()
 
+    /** Exits up to this time are not offered ([ExitKeeping]): when the offer switch last moved; 0 before. */
+    var offeredAfter: Long
+        get() = prefs.getLong(KEY_OFFERED_AFTER, 0L)
+        set(v) = prefs.edit().putLong(KEY_OFFERED_AFTER, v).apply()
+
     companion object {
         const val FILE = "crash"
         private const val KEY_OFFER = "offer"
         private const val KEY_EXITS_MARK = "exits_mark"
+        private const val KEY_OFFERED_AFTER = "offered_after"
     }
 }
 
@@ -94,8 +100,10 @@ object CrashCatcher {
 
     /**
      * Reads the system's records of engine crashes and "not responding" closes since the last look
-     * (Android 11+) and keeps them. The first look only notes the time, so old exits from before
-     * this feature are not offered. True when something new was kept. Off the main thread.
+     * (Android 11+) and keeps them. The first look reads only exits since the installed build was
+     * installed or updated ([ExitMark.firstLook]): older builds' exits are not offered, but an engine
+     * crash on this build before Settings first opened is. True when something new was kept. Off
+     * the main thread.
      */
     @Synchronized
     fun collectExits(context: Context): Boolean {
@@ -109,12 +117,14 @@ object CrashCatcher {
     }
 
     /**
-     * Exits from before now are never offered: used when crash offers are turned off or on, so
-     * exits that happened while they were off do not show up later.
+     * Exits up to [time] are never offered: called when crash offers are turned off or on, with the
+     * time the switch moved, before the new choice is saved. Exits from while offers were off do not
+     * show up later; exits after the switch moved are offered as usual. The read mark does not move:
+     * an exit not read yet is still kept in Debug mode, for the debug log. Never moves back.
      */
-    @Synchronized
-    fun skipExitsUntilNow(context: Context) {
-        CrashPrefs(context).exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
+    fun stopOffersUntil(context: Context, time: Long) {
+        val prefs = CrashPrefs(context)
+        if (time > prefs.offeredAfter) prefs.offeredAfter = time
     }
 
     /**
@@ -124,18 +134,19 @@ object CrashCatcher {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun collectExitsR(context: Context): Boolean {
         val prefs = CrashPrefs(context)
-        val mark = prefs.exitsMark ?: run {
-            prefs.exitsMark = ExitMark.allUpTo(System.currentTimeMillis())
-            return false
-        }
+        val updatedAt by lazy { lastUpdateTime(context) }
+        val mark = prefs.exitsMark
+            ?: ExitMark.firstLook(updatedAt, System.currentTimeMillis()).also { prefs.exitsMark = it }
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
         val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, ALL_EXITS)
-        val record = shouldRecord(context)
+        // The choice first, then the cutoff: the switch saves the cutoff first, so a look that sees
+        // offers turned on also sees the time they were turned on.
+        val offer = prefs.offer
+        val keeping = ExitKeeping(offer, DebugPrefs(context).enabled, prefs.offeredAfter)
         val store by lazy { store(context) }
-        val updatedAt by lazy { lastUpdateTime(context) }
         var added = false
         mark.advance(exits, { it.timestamp }, { it.pid }, onMark = { prefs.exitsMark = it }) { exit ->
-            val info = if (record) toInfo(context, exit, updatedAt) else null
+            val info = if (keeping.keeps(exit.timestamp)) toInfo(context, exit, updatedAt) else null
             when {
                 info == null -> true // nothing to keep for this exit
                 store.save(info) == null -> false

@@ -1,0 +1,93 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import android.content.Context
+import android.view.View
+import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
+import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
+import com.github.dm17ryk.smartaikeyboard.ui.OneHandedStrip
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
+
+/**
+ * One-handed mode (#30) in the keyboard: remembers the mode, docks the keyboard body (toolbar, keys
+ * and the panels shown in their place) to one side with [OneHandedStrip] on the other, and tells
+ * [keys] how narrow its rows are. The decisions themselves are in [OneHanded].
+ */
+class OneHandedController(private val context: Context, private val keys: DynamicKeyboardView) {
+
+    private val prefs = TypingPrefs(context)
+
+    var mode: OneHandedMode = prefs.oneHanded
+        private set
+
+    /** A strip button changed the mode: the keys must be rebuilt for the new width. */
+    var onChanged: () -> Unit = {}
+
+    /** Plays the tap vibration if the keyboard's vibration is on. */
+    var feedback: (View) -> Unit = {}
+
+    private var strip: OneHandedStrip? = null
+    private var row: LinearLayout? = null
+    private var body: View? = null
+
+    /**
+     * Takes over a new input view: [row] is the horizontal root, [body] the toolbar and keys inside it.
+     * Call before the keys are built, so they are built for the right width.
+     */
+    fun attach(row: LinearLayout, body: View, theme: KeyboardTheme) {
+        this.row = row
+        this.body = body
+        strip = OneHandedStrip(context).also { s ->
+            s.onSwap = { change(OneHanded.swap(mode)) }
+            s.onFullWidth = { change(OneHandedMode.OFF) }
+            s.feedback = { v -> feedback(v) }
+            s.applyTheme(theme)
+        }
+        mode = prefs.oneHanded
+        apply()
+    }
+
+    fun applyTheme(theme: KeyboardTheme) {
+        strip?.applyTheme(theme)
+    }
+
+    /** Picks up a change made in the settings. True when it changed: the caller rebuilds the keys. */
+    fun reload(): Boolean {
+        val saved = prefs.oneHanded
+        if (saved == mode) return false
+        mode = saved
+        apply()
+        return true
+    }
+
+    /** The tool: on at the side used last, or back to full width. The caller rebuilds the keys. */
+    fun toggle() {
+        set(OneHanded.toggle(mode, prefs.oneHandedSide))
+    }
+
+    private fun change(next: OneHandedMode) {
+        if (set(next)) onChanged()
+    }
+
+    private fun set(next: OneHandedMode): Boolean {
+        if (next == mode) return false
+        mode = next
+        prefs.oneHanded = next
+        apply()
+        return true
+    }
+
+    private fun apply() {
+        val row = row ?: return
+        val body = body ?: return
+        val strip = strip ?: return
+        // The IME window spans the display's width (also in split screen), so the row is the screen
+        // less its padding. The strip shares the row by weight, so the layout follows its real width.
+        val metrics = context.resources.displayMetrics
+        val width = metrics.widthPixels - row.paddingLeft - row.paddingRight
+        val split = OneHanded.split(mode, width, metrics.density)
+        keys.keysWidthPx = split.keysWidthPx
+        keys.bottomKeyScale = split.bottomKeyScale
+        strip.place(row, body, split)
+    }
+}

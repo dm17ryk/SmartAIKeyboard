@@ -9,15 +9,19 @@ import com.github.dm17ryk.smartaikeyboard.R
  */
 enum class Tool(val label: String, val icon: Int) {
     STYLE("Translate & style", R.drawable.ic_tb_ai),
+    CLIPBOARD("Clipboard", R.drawable.ic_tb_clipboard),
+    EDIT("Edit text", R.drawable.ic_tb_edit),
     LANGUAGE("Next language", R.drawable.ic_tb_language),
     EMOJI("Emoji", R.drawable.ic_tb_emoji),
     SETTINGS("Settings", R.drawable.ic_tb_settings),
+    /** Narrower keys at one side of the screen (#30); a second tap goes back to full width. */
+    ONE_HANDED("One-handed", R.drawable.ic_tb_one_hand),
 }
 
 /** Which tools are pinned to the toolbar, as saved in the preferences (pure, so it can be tested). */
 object Tools {
     const val MAX_PINNED = 4
-    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.LANGUAGE, Tool.SETTINGS)
+    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.CLIPBOARD, Tool.LANGUAGE, Tool.SETTINGS)
 
     /** The saved pins ("STYLE,SETTINGS"), or the defaults when nothing is saved. Unknown names are dropped. */
     fun parse(saved: String?): List<Tool> {
