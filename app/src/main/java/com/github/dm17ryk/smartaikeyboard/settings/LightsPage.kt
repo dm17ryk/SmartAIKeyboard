@@ -14,26 +14,39 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.LightingStyle
 
 fun lightsPage(host: SettingsHost): PageContent {
     val ctx = host.activity
-    val start = host.style.lighting
+    val start = host.style
     fun set(change: (LightingStyle) -> LightingStyle) = host.update(host.style.copy(lighting = change(host.style.lighting)))
 
     val previews = mutableListOf<Pair<LightPreviewView, LightEffect>>()
     val cards = LightEffect.entries.map { effect -> ctx.lightCard(effect, host, previews) }
+    val backlightSlider = ctx.slider("Backlight brightness", LightingStyle.PCT_RANGE, start.lighting.backlightPct, "%") { v ->
+        set { it.copy(backlightPct = v) }
+    }
+    val functionSlider = ctx.slider("Function key legends", LightingStyle.PCT_RANGE, start.lighting.functionLegendPct, "%") { v ->
+        set { it.copy(functionLegendPct = v) }
+    }
+    val lightSlider = ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, start.lightPct, "%") {
+        host.update(host.style.copy(lightPct = it))
+    }
 
     val root = ctx.column {
         addView(ctx.section("Backlight"))
-        addView(ctx.slider("Backlight brightness", LightingStyle.PCT_RANGE, start.backlightPct, "%") { v -> set { it.copy(backlightPct = v) } })
+        addView(backlightSlider)
         addView(ctx.note("Up: the letters get whiter and glow. Down: they fade until the light looks off."))
-        addView(ctx.slider("Function key legends", LightingStyle.PCT_RANGE, start.functionLegendPct, "%") { v -> set { it.copy(functionLegendPct = v) } })
+        addView(functionSlider)
         addView(ctx.note("Shift, Delete, Enter and the page keys. Lower blends their symbols into the key."))
 
         addView(ctx.section("RGB effects"))
         addView(ctx.twoColumns(cards))
-        addView(ctx.slider("Light brightness", KeyboardStyle.LIGHT_RANGE, host.style.lightPct, "%") { host.update(host.style.copy(lightPct = it)) })
+        addView(lightSlider)
     }
 
+    // The sliders follow the style too, so they stay true if it changes from elsewhere.
     fun sync(s: KeyboardStyle) {
         previews.forEach { (v, e) -> v.theme = s.theme; v.chosen = e == s.lights }
+        backlightSlider.setSlider(s.lighting.backlightPct)
+        functionSlider.setSlider(s.lighting.functionLegendPct)
+        lightSlider.setSlider(s.lightPct)
     }
     return PageContent(root) { s -> sync(s) }
 }
