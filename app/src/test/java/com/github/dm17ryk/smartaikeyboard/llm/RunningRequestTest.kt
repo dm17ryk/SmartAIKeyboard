@@ -51,6 +51,33 @@ class RunningRequestTest {
     }
 
     @Test
+    fun `a request cancelled before it starts never starts, so the engine never runs it`() {
+        // Stop came after the last check before starting: the start sees it in the same locked step.
+        assertFalse(running.startUnlessCancelled(7) { it == 7 })
+        assertFalse(running.isRunning(7))
+        assertNull(running.overheat())
+        assertFalse(running.finish())
+    }
+
+    @Test
+    fun `a request not cancelled starts, and a later cancel finds it running`() {
+        assertTrue(running.startUnlessCancelled(7) { it == 8 })
+        assertTrue(running.isRunning(7))
+    }
+
+    @Test
+    fun `a heat stop reaches a client as a flag it words itself, by default the hot message`() {
+        var shown: String? = null
+        val listener = object : LlmClient.Listener {
+            override fun onError(message: String) {
+                shown = message
+            }
+        }
+        listener.onHot()
+        assertEquals(ThermalPolicy.HOT_MESSAGE, shown)
+    }
+
+    @Test
     fun `a new request does not inherit the heat stop of the one before`() {
         running.start(7)
         running.overheat()

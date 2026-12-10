@@ -224,8 +224,13 @@ class StylePanelController(private val context: Context, private val host: Host)
                     }
                 }
 
-                override fun onError(message: String) {
-                    logEnd(if (message == ThermalPolicy.HOT_MESSAGE) "hot" else "error", null)
+                override fun onError(message: String) = failed("error", message)
+
+                /** The service flags a heat stop (LlmProtocol.KEY_HOT); the panel chooses the words. */
+                override fun onHot() = failed("hot", ThermalPolicy.HOT_MESSAGE)
+
+                private fun failed(outcome: String, message: String) {
+                    logEnd(outcome, null)
                     if (run != generation) return
                     running = false
                     view.showStatus(message)
