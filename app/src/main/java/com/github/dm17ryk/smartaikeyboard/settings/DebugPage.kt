@@ -142,11 +142,11 @@ fun aboutPage(host: SettingsHost): PageContent {
         })
         addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
 
-        addView(crashSettings(host))
-
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
         addView(ctx.note(LegendFont.noticeText()))
+
+        addView(legalLinks(host))
     }
     return PageContent(root)
 }

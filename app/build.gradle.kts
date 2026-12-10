@@ -124,6 +124,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
+    // Custom Tabs: the wiki opens inside the app (#172).
+    implementation(libs.androidx.browser)
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language.id)
     testImplementation(libs.junit)

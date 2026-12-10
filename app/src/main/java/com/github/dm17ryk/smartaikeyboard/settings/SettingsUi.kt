@@ -2,7 +2,9 @@ package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -122,6 +124,46 @@ internal fun Context.twoColumns(cells: List<View>) = column {
         addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 }
+
+/** A tappable row: glyph, title, one-line description and a chevron (settings categories, help links). */
+internal fun Context.navRow(glyph: String, title: String, description: String, onClick: () -> Unit): View = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    setPadding(dp(12), dp(12), dp(12), dp(12))
+    background = outline()
+    foreground = TypedValue().let {
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+        context.getDrawable(it.resourceId)
+    }
+    addView(TextView(context).apply {
+        text = glyph
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+    }, LinearLayout.LayoutParams(dp(44), WRAP_CONTENT).apply { marginEnd = dp(12) })
+    addView(column {
+        addView(TextView(context).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        })
+        addView(TextView(context).apply {
+            text = description
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            alpha = 0.7f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
+    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    addView(TextView(context).apply {
+        text = "›"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+        alpha = 0.5f
+    })
+    contentDescription = "$title. $description"
+    setOnClickListener { onClick() }
+}
+
+/** Full width with a gap under it, for a list of [navRow]s. */
+internal fun navRowParams(ctx: Context) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.dp(8) }
 
 /** Mid-grey with low alpha: visible on both the light and the dark system theme. */
 internal const val OUTLINE = 0x40888888

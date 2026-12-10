@@ -25,8 +25,9 @@ enum class SettingsPage(
     AUTOCORRECT("✅", "Autocorrect & suggestions", "How boldly typos are fixed, personal suggestions", false),
     DICTIONARY("📖", "Dictionary & learning", "Your saved words, learning from your typing", false),
     AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
+    HELP("💬", "Help & feedback", "Report a bug, ask for a feature, share an idea, read the help", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
-    ABOUT("ℹ️", "About", "Version, build and crash reports", false);
+    ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false);
 
     companion object {
         fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
@@ -60,6 +61,7 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.AUTOCORRECT -> autocorrectPage(host)
     SettingsPage.DICTIONARY -> dictionaryPage(host)
     SettingsPage.AI -> aiPage(host)
+    SettingsPage.HELP -> helpPage(host)
     SettingsPage.DEBUG -> debugPage(host)
     SettingsPage.ABOUT -> aboutPage(host)
 }

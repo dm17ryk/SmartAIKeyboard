@@ -13,6 +13,44 @@ object GithubLinks {
     /** Longer links risk being cut by a browser or refused by GitHub. */
     const val MAX_URL = 7000
 
+    /** Discussion categories, by the slug GitHub gives them. */
+    const val IDEAS = "ideas"
+    const val QUESTIONS = "q-a"
+
+    /** A page of the project's wiki: its [title] as the sidebar shows it, its [page] name in the link, and what it covers. */
+    data class WikiPage(val title: String, val page: String, val about: String)
+
+    /** The wiki's pages for people using the keyboard, in the sidebar's order (_Sidebar.md). */
+    val WIKI_PAGES = listOf(
+        WikiPage("Home", "Home", "What Typegrain is and where to start"),
+        WikiPage("Install and enable", "Install-and-enable", "Get the app and turn the keyboard on"),
+        WikiPage("Typing and autocorrect", "Typing-and-autocorrect", "Corrections, suggestions and learning"),
+        WikiPage("Keys and long press", "Keys-and-long-press", "Long press, the space bar, the toolbar, symbols"),
+        WikiPage("Themes and look", "Themes-and-look", "Themes, key shapes and lights"),
+        WikiPage("Settings reference", "Settings", "Every setting, one by one"),
+        WikiPage("Privacy", "Privacy", "What stays on the phone"),
+        WikiPage("FAQ", "FAQ", "Common questions"),
+    )
+
+    /** Where the legal documents live (#175); the one place to change if they move. */
+    const val LEGAL_DOCS = "$REPO/blob/master/docs/legal"
+    const val PRIVACY_POLICY = "$LEGAL_DOCS/privacy-policy.md"
+    const val TERMS_OF_USE = "$LEGAL_DOCS/terms-of-use.md"
+
+    /** The wiki's list of every page. */
+    const val ALL_WIKI_PAGES = "$REPO/wiki/_pages"
+
+    /** [page] of the wiki; Home is the wiki's front page. */
+    fun wikiPage(page: String): String = if (page == "Home") "$REPO/wiki" else "$REPO/wiki/${encode(page)}"
+
+    /** The bug form with only the [build] and the phone ([device]) filled in: never typed text or settings. */
+    fun bugReport(build: String, device: String): String = issueForm("bug.yml", listOf("build" to build, "device" to device))
+
+    fun featureRequest(): String = issueForm("feature.yml")
+
+    /** A new discussion in [category] ([IDEAS] or [QUESTIONS]). */
+    fun newDiscussion(category: String): String = "$REPO/discussions/new" + query(listOf("category" to category))
+
     /** A new issue from [template] (a file in .github/ISSUE_TEMPLATE) with [fields] filled in, by field id. */
     fun issueForm(template: String, fields: List<Pair<String, String>> = emptyList()): String =
         "$REPO/issues/new" + query(listOf("template" to template) + fields)
