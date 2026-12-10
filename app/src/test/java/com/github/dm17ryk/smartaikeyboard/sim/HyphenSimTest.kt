@@ -92,13 +92,20 @@ class HyphenSimTest {
             }
         }
         print(report)
+        // A convenience copy, as TypingSimulatorTest does; a failure to write it must not hide the assert below.
         runCatching {
-            File(TestData.resourceDir, "../../../build/hyphen-sim.txt").normalize().writeText(report.toString(), Charsets.UTF_8)
-        }
+            val file = File(TestData.resourceDir, "../../../build/hyphen-sim.txt").normalize()
+            file.parentFile?.mkdirs()
+            file.writeText(report.toString(), Charsets.UTF_8)
+        }.onFailure { println("hyphen-sim.txt not written: $it") }
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
 
-    private fun isHyphenated(word: String) = word.trim { !it.isLetter() }.let { w -> w.indexOf('-') > 0 && w.last() != '-' }
+    /** A hyphen with letters on both sides of it; an empty or all-punctuation token is not hyphenated. */
+    private fun isHyphenated(word: String): Boolean {
+        val w = word.trim { !it.isLetter() }
+        return w.isNotEmpty() && w.indexOf('-') in 1 until w.lastIndex
+    }
 
     private companion object {
         const val SEED = 177

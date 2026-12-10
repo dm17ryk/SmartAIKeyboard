@@ -258,10 +258,15 @@ class Corrector(
         if (!known) splits(lower).forEach(::offer)
 
         // The letters of a hyphenated word the dictionary prefers ("ктото" -> "кто-то", even though
-        // "ктото" itself is a rare subtitle typo in it): the same word, so it leads and replaces.
+        // "ктото" itself is a rare subtitle typo in it): the same word, so it leads and replaces. Its
+        // score is the usual one (it can still be compared with the others); its place is set here.
         val hyphenated = if (lower in keptWords || lower in userWords) null else hyphens.ofJoined(lower)
         val ranked = best.values.sortedByDescending { it.score }.let { byScore ->
-            if (hyphenated == null) byScore else listOf(hyphenSuggestion(hyphenated, byScore)) + byScore.filter { it.text != hyphenated }
+            if (hyphenated == null) return@let byScore
+            val cost = weightedCost(hyphenated, typing)
+            val base = lexicon.rank(hyphenated)?.let(::lp) ?: logProbOf(hyphenated) ?: UNKNOWN_WORD_SCORE
+            val lead = Suggestion(hyphenated, base - config.alpha * cost + personalBonus(hyphenated), cost, Kind.CORRECTION)
+            listOf(lead) + byScore.filter { it.text != hyphenated }
         }
         // An unknown word after this context is as (un)likely as any word never seen after it.
         val typedScore = outOfDictionaryScore(lower) +
@@ -344,13 +349,6 @@ class Corrector(
         val runnerUp = pool.getOrNull(1)
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
         return top.text
-    }
-
-    /** [word] typed without its hyphens, ranked above every other candidate in [byScore]. */
-    private fun hyphenSuggestion(word: String, byScore: List<Suggestion>): Suggestion {
-        val cost = config.hyphenMissCost * word.count { it == '-' }
-        val score = maxOf(logProbOf(word) ?: UNKNOWN_WORD_SCORE, (byScore.firstOrNull()?.score ?: 0.0) + config.autoMargin)
-        return Suggestion(word, score, cost, Kind.CORRECTION)
     }
 
     /**
