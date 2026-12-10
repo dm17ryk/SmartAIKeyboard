@@ -70,6 +70,16 @@ object PhotoEffects {
         return intArrayOf(left.toInt(), top.toInt(), w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
     }
 
+    /**
+     * The power-of-two step that brings a [w] x [h] picture down to about [maxSide] without going
+     * under it; 1 for a picture already small enough or of unknown size.
+     */
+    fun sampleSize(w: Int, h: Int, maxSide: Int): Int {
+        var s = 1
+        while (maxSide > 0 && maxOf(w, h) / (s * 2) >= maxSide) s *= 2
+        return s
+    }
+
     /** The average color, opaque. */
     fun mean(pixels: IntArray): Int = BackdropKeys.Range.of(pixels).mean
 

@@ -82,10 +82,22 @@ class BackdropTest {
         val wood = KeyboardStyle().withBackdrop(Backdrop.WALNUT)
         assertEquals(wood, KeyboardStyle.fromMap(wood.toMap()))
         val photo = KeyboardStyle(photoZoomPct = 180, photoXPct = 20, photoYPct = 75, photoDimPct = 45, photoBlurPct = 60)
-            .withNewPhoto(0xFF336699.toInt()).copy(photoZoomPct = 180).withPhotoDim(45)
+            .withNewPhoto(0xFF336699.toInt(), 1_700_000_000_123L).copy(photoZoomPct = 180).withPhotoDim(45)
         val back = KeyboardStyle.fromMap(photo.toMap())
         assertEquals(photo, back)
         assertEquals(BackdropKeys.PHOTO_ID, back.theme.id)
+        assertEquals(1_700_000_000_123L, back.photoRev)
+    }
+
+    @Test
+    fun `a new photo always changes the style, even with the same colors and frame`() {
+        val first = KeyboardStyle().withNewPhoto(0xFF336699.toInt(), 10L)
+        val second = first.withNewPhoto(0xFF336699.toInt(), 11L)
+        assertNotEquals(first, second)
+        assertNotEquals(BackdropSpec.of(first, 100, 60, first.photoRev), BackdropSpec.of(second, 100, 60, second.photoRev))
+        // Built-in backgrounds do not depend on the photo.
+        assertEquals(BackdropSpec.of(first.withBackdrop(Backdrop.FELT), 100, 60, 10L),
+            BackdropSpec.of(second.withBackdrop(Backdrop.FELT), 100, 60, 11L))
     }
 
     @Test
@@ -123,10 +135,10 @@ class BackdropTest {
 
     @Test
     fun `dimming the photo darkens its keys' worst case and a new photo is framed whole`() {
-        val s = KeyboardStyle().withNewPhoto(0xFF808080.toInt()).copy(photoZoomPct = 250, photoXPct = 10)
+        val s = KeyboardStyle().withNewPhoto(0xFF808080.toInt(), 1L).copy(photoZoomPct = 250, photoXPct = 10)
         val dimmer = s.withPhotoDim(80)
         assertNotEquals(s.theme, dimmer.theme)
-        val again = dimmer.withNewPhoto(0xFF204060.toInt())
+        val again = dimmer.withNewPhoto(0xFF204060.toInt(), 2L)
         assertEquals(100, again.photoZoomPct)
         assertEquals(50, again.photoXPct)
         assertEquals(Backdrop.PHOTO, again.backdrop)

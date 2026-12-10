@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
@@ -25,6 +26,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropRenderer
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import java.lang.ref.WeakReference
 
 /**
  * The app's only screen: a home list of settings categories, each opening its own page (built by
@@ -62,26 +64,32 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         photoPicker.launch(PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
     }
 
-    /** Copies the picked photo into the app's own files off the main thread, then puts it behind the keys. */
+    /**
+     * Copies the picked photo into the app's own files off the main thread, then puts it behind the
+     * keys. The result does not depend on this screen: turning the phone recreates it meanwhile.
+     */
     private fun importPhoto(uri: Uri) {
         val app = applicationContext
-        BackdropRenderer.work({ BackdropPhoto.save(app, uri) }) { tint ->
-            if (isDestroyed) return@work
-            if (tint == null) {
-                Toast.makeText(this, "Could not open that picture. Try another one.", Toast.LENGTH_LONG).show()
-                return@work
-            }
-            style = style.withNewPhoto(tint)
-            StylePrefs.save(this, style)
-            renderPreview() // even when the style is the same, the photo is new
-            content?.onStyle?.invoke(style)
-        }
+        BackdropRenderer.work({ BackdropPhoto.save(app, uri) }) { saved -> photoImported(app, saved) }
+    }
+
+    /** Shows a style that was saved without this screen (a photo imported across a rotation). */
+    private fun showSaved(saved: KeyboardStyle) {
+        style = saved
+        renderPreview()
+        content?.onStyle?.invoke(style)
+    }
+
+    override fun onDestroy() {
+        if (shown?.get() === this) shown = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugLog.ensureInit(this) // the keyboard service may not have started in this process yet
         style = StylePrefs.load(this)
+        shown = WeakReference(this)
         setContentView(buildScreen())
         onBackPressedDispatcher.addCallback(this, backToHome)
         renderPreview()
@@ -192,5 +200,23 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         private const val KEY_PAGE = "settings_page"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
         private const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
+
+        /** The settings screen on show, if any (main thread only). */
+        private var shown: WeakReference<SettingsActivity>? = null
+
+        /**
+         * A photo import ended: the new photo goes behind the keys in the saved style, which the
+         * keyboard and any recreated screen read; the screen on show, if any, follows at once.
+         */
+        private fun photoImported(app: Context, saved: BackdropPhoto.Saved?) {
+            val screen = shown?.get()?.takeUnless { it.isDestroyed }
+            if (saved == null) {
+                Toast.makeText(app, "Could not open that picture. Try another one.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val style = (screen?.style ?: StylePrefs.load(app)).withNewPhoto(saved.tint, saved.rev)
+            StylePrefs.save(app, style)
+            screen?.showSaved(style)
+        }
     }
 }

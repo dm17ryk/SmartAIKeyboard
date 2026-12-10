@@ -72,6 +72,17 @@ class PhotoEffectsTest {
     }
 
     @Test
+    fun `a big picture is read at a power of two step that stays at least the wanted size`() {
+        assertEquals(1, PhotoEffects.sampleSize(1200, 800, 1600))
+        assertEquals(1, PhotoEffects.sampleSize(3199, 2000, 1600))
+        assertEquals(2, PhotoEffects.sampleSize(3200, 2000, 1600))
+        assertEquals(4, PhotoEffects.sampleSize(2000, 8000, 1600))
+        // A size the bounds decode could not read stays at full size.
+        assertEquals(1, PhotoEffects.sampleSize(-1, -1, 1600))
+        assertEquals(1, PhotoEffects.sampleSize(4000, 3000, 0))
+    }
+
+    @Test
     fun `the average color is the mean of each channel`() {
         assertEquals(0xFF7F7F7F.toInt(), PhotoEffects.mean(intArrayOf(white, black)))
     }

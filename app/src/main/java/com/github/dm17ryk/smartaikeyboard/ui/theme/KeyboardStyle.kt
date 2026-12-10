@@ -61,6 +61,11 @@ data class KeyboardStyle(
     val photoBlurPct: Int = 0,
     /** Own photo: its average color, for the matching keys (see [BackdropKeys.forPhoto]). */
     val photoTint: Int = DEFAULT_TINT,
+    /**
+     * Own photo: which photo it is (see [BackdropPhoto.version]). A new photo always changes the style,
+     * even with the same colors and frame, so the keyboard draws it again.
+     */
+    val photoRev: Long = 0L,
     /** Font of the key legends. */
     val font: LegendFont = LegendFont.SANS,
     /** Weight of the key legends as chosen; drawn as the [font]'s nearest (see [legendWeightShown]). */
@@ -132,9 +137,10 @@ data class KeyboardStyle(
         return if (theme.id == BackdropKeys.PHOTO_ID) s.copy(theme = BackdropKeys.forPhoto(photoTint, s.photoDimPct)) else s
     }
 
-    /** This style with a newly chosen photo of average color [tint], framed whole, behind the keys. */
-    fun withNewPhoto(tint: Int): KeyboardStyle =
-        copy(photoTint = tint or (0xFF shl 24), photoZoomPct = 100, photoXPct = 50, photoYPct = 50).withBackdrop(Backdrop.PHOTO)
+    /** This style with a newly chosen photo [rev] of average color [tint], framed whole, behind the keys. */
+    fun withNewPhoto(tint: Int, rev: Long): KeyboardStyle =
+        copy(photoTint = tint or (0xFF shl 24), photoRev = rev, photoZoomPct = 100, photoXPct = 50, photoYPct = 50)
+            .withBackdrop(Backdrop.PHOTO)
 
     fun toMap(): Map<String, String> = mapOf(
         THEME to theme.id,
@@ -168,6 +174,7 @@ data class KeyboardStyle(
         PHOTO_DIM to photoDimPct.toString(),
         PHOTO_BLUR to photoBlurPct.toString(),
         PHOTO_TINT to Integer.toHexString(photoTint),
+        PHOTO_REV to photoRev.toString(),
         FONT to font.name,
         WEIGHT to legendWeight.name,
         CORNER to cornerPct.toString(),
@@ -218,6 +225,7 @@ data class KeyboardStyle(
         const val PHOTO_DIM = "photo_dim_pct"
         const val PHOTO_BLUR = "photo_blur_pct"
         const val PHOTO_TINT = "photo_tint"
+        const val PHOTO_REV = "photo_rev"
         const val FONT = "legend_font"
         const val WEIGHT = "legend_weight"
         const val CORNER = "corner_pct"
@@ -288,6 +296,7 @@ data class KeyboardStyle(
                 photoDimPct = dim,
                 photoBlurPct = int(PHOTO_BLUR, PHOTO_BLUR_RANGE, d.photoBlurPct),
                 photoTint = tint,
+                photoRev = m[PHOTO_REV]?.toLongOrNull() ?: d.photoRev,
                 font = font,
                 // Saved before weights existed: the font's own weight, so the keys look as they did.
                 legendWeight = LegendWeight.byName(m[WEIGHT]) ?: font.defaultWeight,

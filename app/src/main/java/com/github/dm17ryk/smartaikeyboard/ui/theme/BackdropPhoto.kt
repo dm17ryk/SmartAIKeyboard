@@ -32,11 +32,14 @@ object BackdropPhoto {
     /** A key that changes whenever a new photo is saved, for caches of drawn pictures. */
     fun version(ctx: Context): Long = file(ctx).let { if (it.isFile) it.lastModified() xor it.length() else 0L }
 
+    /** A photo put in place: its average color and its revision (see [KeyboardStyle.photoRev]). */
+    class Saved(val tint: Int, val rev: Long)
+
     /**
-     * Copies the picture at [uri] into the private folder and returns its average color, or null if
-     * it cannot be read. Slow: call off the main thread.
+     * Copies the picture at [uri] into the private folder, or returns null if it cannot be read.
+     * Slow: call off the main thread.
      */
-    fun save(ctx: Context, uri: Uri): Int? {
+    fun save(ctx: Context, uri: Uri): Saved? {
         val bitmap = try {
             decode(ctx, uri)
         } catch (e: IOException) {
@@ -59,7 +62,8 @@ object BackdropPhoto {
         }
         val small = Bitmap.createScaledBitmap(bitmap, 48, 48, true)
         val pixels = IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }
-        return PhotoEffects.mean(pixels)
+        // The clock tells photos apart even when two have the same colors, size and frame.
+        return Saved(PhotoEffects.mean(pixels), System.currentTimeMillis())
     }
 
     /** The saved photo, at about [maxSide] pixels on its longest side, or null if there is none. */
@@ -68,7 +72,7 @@ object BackdropPhoto {
         if (!f.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, bounds)
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
+        val opts = BitmapFactory.Options().apply { inSampleSize = PhotoEffects.sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
         return BitmapFactory.decodeFile(f.path, opts)
     }
 
@@ -90,8 +94,11 @@ object BackdropPhoto {
         }
         val resolver = ctx.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }
+        // A bounds-only decode always returns null: what counts is that the picture opened and the
+        // options got its size.
+        val opened = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true } ?: false
+        if (!opened || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = PhotoEffects.sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }
         val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
         val degrees = resolver.openInputStream(uri)?.use {
             when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
@@ -103,12 +110,5 @@ object BackdropPhoto {
         } ?: 0f
         if (degrees == 0f) return raw
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
-    }
-
-    /** The power-of-two step that brings [w] x [h] down to about [maxSide] without going under it. */
-    private fun sampleSize(w: Int, h: Int, maxSide: Int): Int {
-        var s = 1
-        while (maxOf(w, h) / (s * 2) >= maxSide) s *= 2
-        return s
     }
 }

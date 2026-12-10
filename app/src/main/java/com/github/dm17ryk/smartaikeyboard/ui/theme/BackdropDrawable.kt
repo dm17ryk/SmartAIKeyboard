@@ -121,8 +121,8 @@ class BackdropDrawable(context: Context, private val style: KeyboardStyle, priva
         val scale = minOf(1f, maxSide.toFloat() / maxOf(bounds.width(), bounds.height()))
         val w = (bounds.width() * scale).roundToInt().coerceAtLeast(1)
         val h = (bounds.height() * scale).roundToInt().coerceAtLeast(1)
-        val version = if (style.backdrop == Backdrop.PHOTO) BackdropPhoto.version(app) else 0L
-        val s = BackdropSpec.of(style, w, h, version)
+        // The style's photo revision tells photos apart: a new one is never taken from the cache.
+        val s = BackdropSpec.of(style, w, h, style.photoRev)
         if (s == spec) return
         spec = s
         bitmap = BackdropRenderer.cached(s) ?: BackdropRenderer.similar(s)
