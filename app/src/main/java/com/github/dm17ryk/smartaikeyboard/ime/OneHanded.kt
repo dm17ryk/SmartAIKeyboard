@@ -25,7 +25,8 @@ object OneHanded {
 
     /**
      * The keys are never wider than this. A phone held upright is narrower, so this only matters on a
-     * wide screen (landscape, a tablet), where 80% would still be out of reach of one thumb.
+     * wide screen (landscape, a tablet), where 80% would still be out of reach of one thumb. On a row
+     * wider than twice this, the strip ends up wider than the keys.
      */
     const val MAX_KEYS_DP = 420
 
@@ -93,9 +94,15 @@ object OneHanded {
         if (mode == OneHandedMode.OFF || widthPx < MIN_SPLIT_PX) return Split(widthPx.coerceAtLeast(0), 0, false, 1f)
         val minStrip = (MIN_STRIP_DP * density).roundToInt()
         val maxKeys = (MAX_KEYS_DP * density).roundToInt()
-        // The strip never takes more than half: the keys stay the bigger part on any screen.
-        val strip = maxOf(widthPx - (widthPx * KEYS_SHARE).roundToInt(), minStrip, widthPx - maxKeys)
-            .coerceAtMost(widthPx / 2)
+        // The strip takes the larger of: what [KEYS_SHARE] leaves, the [MIN_STRIP_DP] minimum, and
+        // what the [MAX_KEYS_DP] cap leaves. Only the minimum is limited to half the row, so a tiny row
+        // is not all strip; the cap is not, so on a row wider than twice the cap the strip is wider
+        // than the keys and the keys still stay within one thumb's reach.
+        val strip = maxOf(
+            widthPx - (widthPx * KEYS_SHARE).roundToInt(),
+            minOf(minStrip, widthPx / 2),
+            widthPx - maxKeys,
+        )
         val keys = widthPx - strip
         val keysDp = keys / density
         return Split(

@@ -91,7 +91,36 @@ class OneHandedTest {
     }
 
     @Test
-    fun `the strip never takes more than half`() {
+    fun `a tablet in landscape keeps the key cap, the strip takes the rest`() {
+        // 1280 dp at 2 px per dp: twice the cap would be 840 dp, so the strip is wider than the keys.
+        val split = OneHanded.split(OneHandedMode.RIGHT, 2560, 2f)
+        assertEquals(OneHanded.MAX_KEYS_DP * 2, split.keysPx)
+        assertEquals(2560 - OneHanded.MAX_KEYS_DP * 2, split.stripPx)
+        assertTrue("the strip is the bigger part here", split.stripPx > split.keysPx)
+        assertEquals(1f, split.bottomKeyScale, 0f)
+
+        // The same tablet less some row padding (2536 px): still capped.
+        val padded = OneHanded.split(OneHandedMode.LEFT, 2536, 2f)
+        assertEquals(OneHanded.MAX_KEYS_DP * 2, padded.keysPx)
+        assertEquals(2536, padded.keysPx + padded.stripPx)
+    }
+
+    @Test
+    fun `a row just wider than twice the cap keeps the key cap`() {
+        // 841 dp at 1 px per dp: half would leave 421 dp of keys.
+        val split = OneHanded.split(OneHandedMode.LEFT, 841, 1f)
+        assertEquals(OneHanded.MAX_KEYS_DP, split.keysPx)
+        assertEquals(421, split.stripPx)
+
+        // A large phone in landscape, 915 dp at 3 px per dp.
+        val phone = OneHanded.split(OneHandedMode.RIGHT, 2745, 3f)
+        assertTrue(phone.keysPx <= OneHanded.MAX_KEYS_DP * 3)
+        assertEquals(OneHanded.MAX_KEYS_DP * 3, phone.keysPx)
+    }
+
+    @Test
+    fun `on a row narrower than twice the minimum strip, the strip takes half`() {
+        // 60 dp: the 48 dp minimum would leave 12 dp of keys.
         val split = OneHanded.split(OneHandedMode.RIGHT, 60, 1f)
         assertEquals(30, split.stripPx)
         assertEquals(30, split.keysPx)
