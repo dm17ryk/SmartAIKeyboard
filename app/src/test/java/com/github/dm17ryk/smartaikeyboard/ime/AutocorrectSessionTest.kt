@@ -69,11 +69,21 @@ class AutocorrectSessionTest {
         type("при")
         assertFalse("a word of its own", session.continuesText)
         type(" ")
+        editor.after = "ла" // the cursor sits inside a word: "при" cannot be picked up again (#188)
         backspace() // removes the space: the cursor is right after "при"
         type("вет")
         assertTrue("only the letters after the cursor are known", session.continuesText)
         type(" ")
         assertFalse("no word is being typed", session.continuesText)
+    }
+
+    @Test
+    fun `a word picked up again after a backspace is not a fragment (#189)`() {
+        type("при ")
+        backspace() // nothing after the cursor: "при" becomes the word being typed again (#188)
+        type("вет")
+        assertEquals("привет", session.currentWord)
+        assertFalse("the whole word is known", session.continuesText)
     }
 
     @Test
