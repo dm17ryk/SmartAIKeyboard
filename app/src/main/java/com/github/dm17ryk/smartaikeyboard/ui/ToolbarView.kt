@@ -12,35 +12,39 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The row above the keys while no word is being typed: emoji, Translate & style and settings buttons, the last copied
- * text as a chip to paste, and the hide-keyboard button. While a word is typed the suggestion strip
- * takes its place.
+ * The row above the keys while no word is being typed (#80): the tools button (a grid, opens every tool,
+ * #24), the tools pinned to the bar, the last copied text as a chip to paste, and the hide-keyboard
+ * button. While a word is typed the suggestion strip takes its place.
  */
 class ToolbarView(context: Context) : LinearLayout(context) {
 
-    var onEmoji: () -> Unit = {}
-    /** Translate & style (#133). */
-    var onAi: () -> Unit = {}
-    var onSettings: () -> Unit = {}
+    /** The grid button: open or close the tools panel. */
+    var onTools: () -> Unit = {}
+    /** A pinned tool was tapped. */
+    var onTool: (Tool) -> Unit = {}
     var onHide: () -> Unit = {}
+    /** The clipboard chip was tapped: paste the last copied text. */
+    var onPasteClip: () -> Unit = {}
     /** Plays the tap vibration if the keyboard's vibration is on. */
     var feedback: (View) -> Unit = {}
 
     private var iconColor = 0xFFE0E0E0.toInt()
     private var accent = 0xFF4FC3F7.toInt()
     private var accentIcon = 0xFF000000.toInt()
-    private var emojiActive = false
-    private var aiActive = false
 
-    /** The clipboard chip was tapped: paste the last copied text. */
-    var onPasteClip: () -> Unit = {}
+    private var pinned = emptyList<Tool>()
+    /** The tool whose panel is open (highlighted), or null. */
+    private var active: Tool? = null
+    private var toolsOpen = false
+    private var aiVisible = true
 
-    private val emoji = button(R.drawable.ic_tb_emoji, "Emoji") { onEmoji() }
-    private val ai = button(R.drawable.ic_tb_ai, "Translate and style") { onAi() }
-    private val settings = button(R.drawable.ic_tb_settings, "Keyboard settings") { onSettings() }
+    private val tools = button(R.drawable.ic_tb_tools, "All tools") { onTools() }
+    private val pins = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val pinButtons = HashMap<Tool, ImageView>()
     private val hide = button(R.drawable.ic_tb_hide, "Hide keyboard") { onHide() }
 
     /** The last copied text, in the middle; one tap pastes it. Hidden when there is none. */
@@ -59,11 +63,37 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), 0, dp(4), 0)
-        addView(emoji, buttonParams())
-        addView(ai, buttonParams())
-        addView(settings, buttonParams())
+        addView(tools, buttonParams())
+        addView(pins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(clip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(hide, buttonParams())
+        refresh()
+    }
+
+    /** The tools pinned to the bar, in their order. */
+    fun setPinned(tools: List<Tool>) {
+        if (tools == pinned) return
+        pinned = tools
+        pins.removeAllViews()
+        pinButtons.clear()
+        for (tool in tools) {
+            val b = button(tool.icon, tool.label) { onTool(tool) }
+            pinButtons[tool] = b
+            pins.addView(b, buttonParams())
+        }
+        refresh()
+    }
+
+    /** Highlights the pinned [tool] whose panel is open (or none), and the grid button while the tools panel is open. */
+    fun setActive(tool: Tool?, toolsPanelOpen: Boolean) {
+        active = tool
+        toolsOpen = toolsPanelOpen
+        refresh()
+    }
+
+    /** Hides Translate & style in password and private fields: their text never goes to the model. */
+    fun setAiVisible(visible: Boolean) {
+        aiVisible = visible
         refresh()
     }
 
@@ -82,23 +112,6 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         clip.visibility = if (label == null) INVISIBLE else VISIBLE
     }
 
-    /** Highlights the emoji button while the emoji panel is open. */
-    fun setEmojiActive(active: Boolean) {
-        emojiActive = active
-        refresh()
-    }
-
-    /** Highlights the AI button while the Translate & style panel is open. */
-    fun setAiActive(active: Boolean) {
-        aiActive = active
-        refresh()
-    }
-
-    /** Hides the AI button in password and private fields: their text never goes to the model. */
-    fun setAiVisible(visible: Boolean) {
-        ai.visibility = if (visible) VISIBLE else GONE
-    }
-
     private fun refresh() {
         clip.setTextColor(iconColor)
         clip.background = InsetDrawable(
@@ -108,13 +121,17 @@ class ToolbarView(context: Context) : LinearLayout(context) {
             },
             dp(4), dp(7), dp(4), dp(7),
         )
-        for (b in listOf(emoji, ai, settings, hide)) {
-            val on = (b === emoji && emojiActive) || (b === ai && aiActive)
-            b.imageTintList = ColorStateList.valueOf(if (on) accentIcon else iconColor)
-            b.background = if (on) InsetDrawable(
-                GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accent) }, dp(2), dp(5), dp(2), dp(5),
-            ) else null
-        }
+        pinButtons[Tool.STYLE]?.visibility = if (aiVisible) VISIBLE else GONE
+        paint(tools, toolsOpen)
+        paint(hide, false)
+        for ((tool, b) in pinButtons) paint(b, tool == active)
+    }
+
+    private fun paint(b: ImageView, on: Boolean) {
+        b.imageTintList = ColorStateList.valueOf(if (on) accentIcon else iconColor)
+        b.background = if (on) InsetDrawable(
+            GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accent) }, dp(2), dp(5), dp(2), dp(5),
+        ) else null
     }
 
     private fun button(icon: Int, description: String, action: () -> Unit) = ImageView(context).apply {
