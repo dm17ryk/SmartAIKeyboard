@@ -148,7 +148,7 @@ class LlmKeyboardService : InputMethodService() {
         learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         learner.onModelChanged = { correctors.savePersonal(it) }
         session.onCommitted = { learner.onCommitted(it) }
-        session.onUndone = { learner.onUndone(it) }
+        session.onUndone = { restored, learned -> learner.onUndone(restored, learned) }
         requestCorrector()
         suggestionWorker.execute {
             val groups = try {
@@ -1320,6 +1320,20 @@ class LlmKeyboardService : InputMethodService() {
         override fun deleteBefore(count: Int) { currentInputConnection?.deleteSurroundingText(count, 0) }
         override fun textBefore(count: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(count, 0)
         override fun textAfter(count: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(count, 0)
+        /**
+         * Deletes and composes in one batch, so the editor reports a single cursor update with the
+         * composing region in place (see [onUpdateSelection]): no relative offsets go stale.
+         */
+        override fun composeBefore(count: Int, text: CharSequence) {
+            val ic = currentInputConnection ?: return
+            ic.beginBatchEdit()
+            try {
+                ic.deleteSurroundingText(count, 0)
+                ic.setComposingText(text, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
     }
 
     private fun wrapIndex(i: Int): Int {
