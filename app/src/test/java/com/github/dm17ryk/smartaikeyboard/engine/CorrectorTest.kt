@@ -81,15 +81,43 @@ class CorrectorTest {
 
     @Test
     fun `two different words that tie are not auto-corrected`() {
-        // "far" and "farm" (a word one letter longer, its last letter never registered) are
+        // "ночь" and "ночи" (each a word one letter longer, its last letter never registered) are
         // within autoMargin of each other: guessing between two words is left to the user.
-        val fsr = en.correct("fsr", "a")
-        assertEquals(fsr.suggestions.toString(), listOf("far", "farm"), fsr.suggestions.take(2).map { it.text })
-        assertNull(fsr.suggestions.toString(), fsr.autoCorrection)
-        // "ночь" and "ночи", the same way.
         val noch = ru.correct("ноч")
         assertEquals(noch.suggestions.toString(), setOf("ночь", "ночи"), noch.suggestions.take(2).map { it.text }.toSet())
         assertNull(noch.suggestions.toString(), noch.autoCorrection)
+        assertEquals(Corrector.Kept.MARGIN, noch.kept)
+    }
+
+    @Test
+    fun `a word with a lost last letter does not block the word itself`() {
+        // "нлрм" after "все" (#206): "норм" (one near key) and "норме" (the same key, and a last
+        // letter that never registered) were within autoMargin, so the clear typo stayed. The
+        // reading with no lost press wins, whichever of the two scores higher.
+        val r = ru.correct("нлрм", "все")
+        val norm = r.suggestions.first { it.text == "норм" }
+        val norme = r.suggestions.first { it.text == "норме" }
+        assertTrue("норм ${norm.score}, норме ${norme.score}", norme.score > norm.score)
+        assertTrue("норм ${norm.score}, норме ${norme.score}", norme.score - norm.score < Corrector.Config().autoMargin)
+        assertEquals(r.suggestions.toString(), "норм", r.autoCorrection)
+        assertNull(r.kept)
+        // "far" and "farm" for "fsr" the same way (before #206 a tie left to the user).
+        val fsr = en.correct("fsr", "a")
+        assertEquals(fsr.suggestions.toString(), listOf("far", "farm"), fsr.suggestions.take(2).map { it.text })
+        assertEquals(fsr.suggestions.toString(), "far", fsr.autoCorrection)
+    }
+
+    @Test
+    fun `the result names the rule that kept the typed word`() {
+        // Read in the debug log's word event (#206).
+        assertEquals(Corrector.Kept.COST, ru.correct("сеьодня").kept)
+        assertEquals(Corrector.Kept.OTHER_SCRIPT, en.correct("regex", "про").kept)
+        assertEquals(Corrector.Kept.KNOWN, ru.correct("мама").kept)
+        assertEquals(Corrector.Kept.TYPED, en.correct("xq").kept)
+        assertEquals(Corrector.Kept.NO_CANDIDATE, en.correct("zxqv").kept)
+        assertNull(en.correct("hrllo").kept)
+        assertEquals(listOf("none", "cost", "otherScript", "typed", "short", "margin", "known"),
+            Corrector.Kept.entries.map { it.tag })
     }
 
     @Test
