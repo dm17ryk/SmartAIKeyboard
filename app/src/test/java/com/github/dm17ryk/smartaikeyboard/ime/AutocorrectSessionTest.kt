@@ -48,7 +48,7 @@ class AutocorrectSessionTest {
     private fun type(s: String) {
         for (ch in s) when (ch) {
             ' ' -> session.onSpace()
-            ',', '.', '!', '?' -> session.onSeparator(ch.toString())
+            ',', '.', '!', '?', ':' -> session.onSeparator(ch.toString())
             else -> session.onLetter(ch.toString())
         }
     }
@@ -160,6 +160,51 @@ class AutocorrectSessionTest {
         type("итак ")
         session.onSeparator(":")
         assertEquals("итак:", editor.toString())
+    }
+
+    @Test
+    fun `an emoji code is neither corrected nor learned (#42)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        type(":привкт")
+        assertEquals("привкт", session.emojiCode)
+        type(" ")
+        assertEquals(":привкт ", editor.toString())
+        type(":привкт.")
+        assertEquals(":привкт :привкт.", editor.toString())
+        type(" :привкт")
+        session.reset() // the cursor moved away from the code
+        assertTrue("nothing was journaled: $got", got.isEmpty())
+    }
+
+    @Test
+    fun `a colon that took a space gives it back when a code follows (#42)`() {
+        type("итак :роз")
+        assertEquals("итак :роз", editor.toString())
+        assertEquals("роз", session.emojiCode)
+    }
+
+    @Test
+    fun `picking an emoji replaces the whole code, colon included (#42)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        type("итак :роз")
+        assertTrue(session.replaceEmojiCode("🌹"))
+        assertEquals("итак 🌹 ", editor.toString())
+        assertEquals("", session.currentWord)
+        assertEquals(listOf("итак"), got.map { it.typed })
+    }
+
+    @Test
+    fun `a colon inside a word or a time starts no code (#42)`() {
+        type("да:нет")
+        assertEquals(null, session.emojiCode)
+        assertFalse(session.replaceEmojiCode("🌹"))
+        assertEquals("да:нет", editor.toString())
+        session.reset()
+        editor.commit(" 10:")
+        type("ab")
+        assertEquals(null, session.emojiCode)
     }
 
     @Test

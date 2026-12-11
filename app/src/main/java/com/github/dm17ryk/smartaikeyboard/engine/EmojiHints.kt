@@ -9,7 +9,10 @@ import java.io.BufferedReader
  * comment. A word ending in "*" is a stem: it also matches the word with up to [MAX_ENDING] more
  * letters ("люб*" matches "любовь", "люблю"), so inflected forms need no line of their own.
  */
-class EmojiHints(entries: List<Pair<String, List<String>>>) {
+class EmojiHints(
+    /** The list as read: a word (a stem ends in [STEM]) and its emoji, best first, in file order. */
+    val entries: List<Pair<String, List<String>>>,
+) {
 
     private val exact = HashMap<String, List<String>>()
     private val stems = HashMap<String, List<String>>()
@@ -35,7 +38,8 @@ class EmojiHints(entries: List<Pair<String, List<String>>>) {
     companion object {
         val EMPTY = EmojiHints(emptyList())
 
-        private const val STEM = "*"
+        /** Ends a stem in the list ("люб*"). */
+        const val STEM = "*"
         /** The longest ending a stem takes: Russian case and verb endings ("ами", "ешь"). */
         const val MAX_ENDING = 3
         /** Shorter stems would match too many unrelated words. */

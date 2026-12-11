@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.EmojiSearch
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.layout.Accents
@@ -39,6 +40,8 @@ interface TextTarget {
  * - A letter or Backspace right at the end of a word already in the field picks the whole word up
  *   again, so it is suggested for and corrected like a typed word.
  * - The word before the current one (read from the editor) is passed to the corrector as context.
+ * - Letters right after a colon that starts a word (":rose") are an emoji code (#42): they are
+ *   searched for emoji instead, and never corrected or learned.
  */
 class AutocorrectSession(
     private val target: TextTarget,
@@ -102,6 +105,11 @@ class AutocorrectSession(
     private var attached = false
     /** A comma (or ; ! ?) was just typed right after a word: a letter now gets a space first. */
     private var spaceDue = false
+    /**
+     * Spaces the colon just typed took from before it ("итак :" -> "итак:"). A letter right after
+     * it gives them back: "итак :rose" is an emoji code (#42), not "итак:rose".
+     */
+    private var colonTook = 0
 
     val currentWord: String get() = word.toString()
 
@@ -116,12 +124,27 @@ class AutocorrectSession(
      * undo the last correction, or the next word may still be merged with the previous ones.
      */
     val hasPendingEdit: Boolean get() =
-        undo != null || previousWords.isNotEmpty() || spaceDue || head != null || restored != null
+        undo != null || previousWords.isNotEmpty() || spaceDue || head != null || restored != null || colonTook > 0
+
+    /**
+     * The letters of the emoji code being typed (":rose" -> "rose", #42), or null when the word being
+     * typed is not one (see [EmojiSearch.codeBefore]). A code is never corrected or learned.
+     */
+    val emojiCode: String? get() = emojiCodeAt()?.query
+
+    private fun emojiCodeAt(): EmojiSearch.Code? {
+        if (word.isEmpty() || !correctionEnabled) return null
+        val want = word.length + 2 // the colon and the character before it
+        val before = target.textBefore(want) ?: return null
+        val code = EmojiSearch.codeBefore(before, fieldStart = before.length < want) ?: return null
+        return code.takeIf { it.query == currentWord }
+    }
 
     /** The cursor moved away from where the keyboard left it: forget the undo and the previous words. */
     fun onCursorMoved() {
         keepRestored()
         spaceDue = false
+        colonTook = 0
         undo = null
         head = null
         previousWords = emptyList()
@@ -141,6 +164,12 @@ class AutocorrectSession(
 
     fun onLetter(text: String, touch: Touch? = null) {
         undo = null
+        if (colonTook > 0 && word.isEmpty() && target.textBefore(1)?.toString() == ":") {
+            target.deleteBefore(1)
+            target.commit(" ".repeat(colonTook) + ":")
+            trace("colon_unglue", listOf("spaces" to colonTook))
+        }
+        colonTook = 0
         if (spaceDue && word.isEmpty()) {
             target.commit(" ")
             trace("space_after_punct", emptyList())
@@ -204,6 +233,7 @@ class AutocorrectSession(
     fun onSpace() {
         keepRestored()
         spaceDue = false
+        colonTook = 0
         finishWord(" ")
     }
 
@@ -220,6 +250,7 @@ class AutocorrectSession(
             target.deleteBefore(spaces)
             trace("punct_glue", listOf("punct" to text, "spaces" to spaces))
         }
+        colonTook = if (text == ":") spaces else 0
         finishWord("", apostrophe = text.takeIf { it.length == 1 && it[0] in APOSTROPHES })
         target.commit(text)
         previousWords = emptyList()
@@ -248,6 +279,7 @@ class AutocorrectSession(
     fun onEnter(sendEnter: () -> Unit) {
         keepRestored()
         spaceDue = false
+        colonTook = 0
         finishWord("")
         previousWords = emptyList()
         undo = null
@@ -256,6 +288,7 @@ class AutocorrectSession(
 
     fun onBackspace(deleteOne: () -> Unit) {
         spaceDue = false
+        colonTook = 0
         if (word.isNotEmpty()) {
             // Editing the letters after an apostrophe keeps the waiting correction ("o'mm" -> "o'm").
             word.setLength(word.length - 1)
@@ -333,16 +366,42 @@ class AutocorrectSession(
     }
 
     /**
+     * The user tapped an emoji found for the code being typed (":rose", #42): [emoji] takes the place
+     * of the whole code, colon included, followed by a space. Nothing is learned. False, with nothing
+     * changed, when the word being typed is not a code.
+     */
+    fun replaceEmojiCode(emoji: String): Boolean {
+        val code = emojiCodeAt() ?: return false
+        keepRestored()
+        spaceDue = false
+        replacesUndone = false
+        val typed = currentWord
+        word.setLength(0)
+        touches.clear()
+        target.setComposing("")
+        target.deleteBefore(code.length - typed.length) // the colon
+        target.commit("$emoji ")
+        trace("emoji_code", listOf("typed" to typed, "emoji" to emoji))
+        previousWords = emptyList()
+        undo = null
+        head = null
+        onWordChanged("")
+        return true
+    }
+
+    /**
      * The cursor moved or the field changed: forget everything about the current word. The word
      * stays in the editor as typed, so it is reported as committed (for learning) like any other.
      */
     fun reset() {
         keepRestored()
         spaceDue = false
+        colonTook = 0
         if (word.isNotEmpty()) {
+            val code = emojiCodeAt() != null
             target.finishComposing()
             val typed = currentWord
-            if (correctionEnabled && !attached && typed.none(::isMark)) {
+            if (correctionEnabled && !attached && typed.none(::isMark) && !code) {
                 onCommitted(CommittedWord(typed, typed, corrected = false, touches = touches.toList(), replaces = takeReplaces()))
             }
         }
@@ -373,8 +432,9 @@ class AutocorrectSession(
         val typed = currentWord
         if (pending != null && attached && finishContraction(pending, typed, trailing)) return
         // Acronyms and transliterations ("צה״ל", "צ׳רלי") and letters chosen with a stress mark or
-        // dagesh ("за́мок", "בּ") are not in the dictionary: keep them as typed.
-        val correctable = correctionEnabled && !attached && typed.none(::isMark)
+        // dagesh ("за́мок", "בּ") are not in the dictionary: keep them as typed. So is an emoji code
+        // (":rose", #42) left without picking an emoji.
+        val correctable = correctionEnabled && !attached && typed.none(::isMark) && emojiCodeAt() == null
         val context = if (correctable) contextWord() else null
         val touched = touches.toList()
         val replaces = takeReplaces()
