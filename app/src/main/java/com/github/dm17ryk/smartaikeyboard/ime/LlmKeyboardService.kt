@@ -1982,7 +1982,7 @@ class LlmKeyboardService : InputMethodService() {
         override val selStart get() = this@LlmKeyboardService.selStart
         override val selEnd get() = this@LlmKeyboardService.selEnd
         // Unknown field: keep the line breaks, as before #282.
-        override val multiLine get() = currentInputEditorInfo?.let { RewriteEdit.isMultiLine(it.inputType) } ?: true
+        override val multiLine get() = currentInputEditorInfo?.let { RewriteEdit.isMultiLine(it.inputType, isFullscreenMode) } ?: true
         override fun finishWord() {
             connection?.finishComposingText()
             session.reset()

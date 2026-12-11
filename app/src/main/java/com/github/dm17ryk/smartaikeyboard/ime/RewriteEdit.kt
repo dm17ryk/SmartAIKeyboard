@@ -65,11 +65,15 @@ object RewriteEdit {
 
     /**
      * Whether a field of EditorInfo.[inputType] takes line breaks: a text field with
-     * TYPE_TEXT_FLAG_MULTI_LINE. A search, URL or name field has one line.
+     * TYPE_TEXT_FLAG_MULTI_LINE, or with TYPE_TEXT_FLAG_IME_MULTI_LINE while the keyboard edits it
+     * [fullscreen] (the app takes several lines from a fullscreen keyboard). A search, URL or name
+     * field has one line.
      */
-    fun isMultiLine(inputType: Int) =
-        (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
-            (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+    fun isMultiLine(inputType: Int, fullscreen: Boolean = false): Boolean {
+        if ((inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        if ((inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return true
+        return fullscreen && (inputType and InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) != 0
+    }
 
     /**
      * The answer as the field takes it: as it is in a field of several lines; in a field of one line its

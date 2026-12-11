@@ -148,6 +148,16 @@ class RewriteEditTest {
     }
 
     @Test
+    fun `a field that takes several lines only from a fullscreen keyboard takes them there`() {
+        val imeMulti = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+        assertTrue(RewriteEdit.isMultiLine(imeMulti, fullscreen = true))
+        assertFalse(RewriteEdit.isMultiLine(imeMulti, fullscreen = false))
+        assertFalse(RewriteEdit.isMultiLine(InputType.TYPE_CLASS_TEXT, fullscreen = true))
+        assertTrue(RewriteEdit.isMultiLine(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, fullscreen = false))
+        assertFalse(RewriteEdit.isMultiLine(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE, fullscreen = true))
+    }
+
+    @Test
     fun `add starts a new line when the text has several lines`() {
         val scope = Scope(0, 9, "One\nTwo 3")
         assertEquals("\nУно\nДва", RewriteEdit.add(scope, "Уно\nДва").replacement)
