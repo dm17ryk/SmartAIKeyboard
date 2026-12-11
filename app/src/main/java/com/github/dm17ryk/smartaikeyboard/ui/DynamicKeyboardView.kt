@@ -58,14 +58,25 @@ class DynamicKeyboardView(
         EMOJI,
         /** Opens the digit pad of a number, phone or date field (#146). */
         MODE_PAD,
+        /** Delete with Shift on (#38): deletes the character after the cursor, or the selection. */
+        DELETE_FORWARD,
+        /**
+         * Sliding left from Delete (#38): shows the [KeyEvent.count] words before the cursor selected,
+         * the ones the release deletes; 0 puts the cursor back where the slide started.
+         */
+        SELECT_WORDS,
     }
-    /** [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector). */
-    /** [touch]: where a letter key was hit; [holdMs]: how long it was held, from down to up (debug log). */
+    /**
+     * [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector);
+     * [holdMs]: how long it was held, from down to up (debug log); [count]: how many words
+     * [SpecialKey.DELETE_WORD] deletes or [SpecialKey.SELECT_WORDS] selects.
+     */
     data class KeyEvent(
         val text: String? = null,
         val special: SpecialKey? = null,
         val touch: Touch? = null,
         val holdMs: Long? = null,
+        val count: Int = 1,
     )
 
     /** Look and feel of the keys; takes effect on the next [buildInto]. */
@@ -726,13 +737,21 @@ class DynamicKeyboardView(
         var repeated = false
         // Set once the slide reached word delete: coming back below the threshold cancels, it never taps.
         var slid = false
+        // Shift + Delete (#38): a Shift the user turned on (not the sentence-start one) makes this press
+        // delete forward, every repeat of it too.
+        var forward = false
+        // One delete of this press; a forward one uses up a one-shot Shift, as a letter does.
+        fun deleteOnce() {
+            if (forward) consumeOneShot()
+            onKey(KeyEvent(special = if (forward) SpecialKey.DELETE_FORWARD else SpecialKey.DELETE))
+        }
         val repeatRunnable = object : Runnable {
             override fun run() {
                 if (!isDown) return
                 repeated = true
                 sounds.play(KeySound.DELETE, SoundRules.REPEAT_GAIN)
                 if (vibrates() && style.deleteTicks) haptics.tick()
-                onKey(KeyEvent(special = SpecialKey.DELETE))
+                deleteOnce()
                 handler.postDelayed(this, repeatDelay)
             }
         }
@@ -740,28 +759,46 @@ class DynamicKeyboardView(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     b.isPressed = true; isDown = true; downX = ev.rawX; words = 0; repeated = false; slid = false
+                    forward = isShiftActive() && !autoShifted
                     handler.postDelayed(repeatRunnable, initialDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val pulled = downX - ev.rawX
-                    val now = if (pulled >= dp(WORD_START_DP)) 1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt() else 0
+                    // Back on Delete, or up off the keys: no words, so the release deletes nothing.
+                    val now = if (pulled >= dp(WORD_START_DP) && !aboveKeys(ev.rawY)) {
+                        1 + ((pulled - dp(WORD_START_DP)) / dp(WORD_STEP_DP)).toInt()
+                    } else 0
                     if (now > 0) { handler.removeCallbacks(repeatRunnable); isDown = false; slid = true }
                     if (now != words) {
                         words = now
                         sounds.play(KeySound.DELETE, SoundRules.REPEAT_GAIN)
                         if (vibrates() && style.deleteTicks) haptics.tick()
+                        // The editor shows the words the release will delete (#38).
+                        onKey(KeyEvent(special = SpecialKey.SELECT_WORDS, count = words))
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
-                    if (words > 0) repeat(words) { onKey(KeyEvent(special = SpecialKey.DELETE_WORD)) }
-                    else if (!repeated && !slid) onKey(KeyEvent(special = SpecialKey.DELETE))
+                    if (words > 0) onKey(KeyEvent(special = SpecialKey.DELETE_WORD, count = words))
+                    else if (!repeated && !slid) deleteOnce()
                 }
-                MotionEvent.ACTION_CANCEL -> { b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable) }
+                MotionEvent.ACTION_CANCEL -> {
+                    b.isPressed = false; isDown = false; handler.removeCallbacks(repeatRunnable)
+                    // Nothing is deleted: the cursor goes back where the slide started.
+                    if (words > 0) { words = 0; onKey(KeyEvent(special = SpecialKey.SELECT_WORDS, count = 0)) }
+                }
             }; true
         }
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = halfGap; rightMargin = halfGap }
         row.addView(b, lp); specialIconButtons[SpecialKey.DELETE] = b
+    }
+
+    /** Whether the screen point at height [rawY] is above the keys (a slide from Delete left them). */
+    private fun aboveKeys(rawY: Float): Boolean {
+        val keys = root ?: return false
+        val at = IntArray(2)
+        keys.getLocationOnScreen(at)
+        return rawY < at[1]
     }
 
     /**
