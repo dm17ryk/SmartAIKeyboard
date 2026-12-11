@@ -30,8 +30,9 @@ class TypistFitterTest {
 
         fun key(k: String, dx: Double = 0.0, dy: Double = 0.0, after: Long = 200) {
             t += after
-            if (k.length == 1) letters++
-            lines += if (k.length == 1) {
+            val letter = k.length == 1 && k[0].isLetter()
+            if (letter) letters++
+            lines += if (letter) {
                 String.format(Locale.ROOT, """{"e":"key","k":"%s","mode":"ALPHA","dx":%.2f,"dy":%.2f,"hold":80,"t":%d}""", k, dx, dy, t)
             } else {
                 """{"e":"key","k":"$k","mode":"ALPHA","t":$t}"""
@@ -65,17 +66,20 @@ class TypistFitterTest {
         // A neighbour hit and fixed by hand: "s" for "a", deleted, then "at".
         listOf("c", "s", "DELETE", "a", "t", "SPACE").forEach { log.key(it) }
         log.word("cat")
+        // Two letters swapped, fixed by tapping a suggestion: the pick commits it with its own space,
+        // so no Space key comes before the next word.
+        listOf("t", "e", "h").forEach { log.key(it) }
+        log.event("""{"e":"pick","typed":"teh","picked":"the","lang":"en"}""")
         // A lost press the keyboard put back, with a long time where it was lost.
         log.key("h"); log.key("l", after = 400); log.key("l", after = 150); log.key("o", after = 150); log.key("SPACE")
         log.word("hllo", "hello", corrected = true)
-        // Two letters swapped, fixed by tapping a suggestion.
-        listOf("t", "e", "h").forEach { log.key(it) }
-        log.event("""{"e":"pick","typed":"teh","picked":"the","lang":"en"}""")
-        log.key("SPACE")
-        // A correction the typist took back: not a slip.
+        // Corrections the typist took back: not slips. An undo logs the committed text with what followed it.
         listOf("a", "b", "c", "SPACE").forEach { log.key(it) }
         log.word("abc", "abd", corrected = true)
-        log.event("""{"e":"undo","committed":"abd","restored":"abc","lang":"en"}""")
+        log.event("""{"e":"undo","committed":"abd ","restored":"abc","lang":"en"}""")
+        listOf("x", "y", "z", ",").forEach { log.key(it) }
+        log.word("xyz", "xaz", corrected = true)
+        log.event("""{"e":"undo","committed":"xaz, ","restored":"xyz","lang":"en"}""")
         val dir = tmp.newFolder("logs", "2026-12-10")
         File(dir, "a.jsonl").writeText(log.lines.joinToString("\n") + "\n", Charsets.UTF_8)
         return tmp.root.resolve("logs") to log
@@ -94,6 +98,7 @@ class TypistFitterTest {
         assertEquals(1, model.slips.getValue(SlipKind.OMISSION).count)
         assertEquals(1, model.slips.getValue(SlipKind.TRANSPOSITION).count)
         for (k in listOf(SlipKind.OTHER_SUBSTITUTION, SlipKind.DOUBLING, SlipKind.INSERTION)) assertEquals(k.json, 0, model.slips.getValue(k).count)
+        // The lost press comes right after a picked suggestion: its word is tracked on its own, with its times.
         assertEquals(400.0 / 150, model.lostGapRatio!!, 0.01)
         assertEquals(1, model.lost.sumOf { it.lost })
         assertEquals(mapOf("E" to 1), model.substitutionDirections)
@@ -105,7 +110,7 @@ class TypistFitterTest {
         val (dir, _) = syntheticLogs()
         val json = Json.write(TypistFitter(layouts).fit(TypistFitter.readLogs(dir)).toJson())
         assertEquals(emptyList<String>(), FitPrivacy.problems(Json.parse(json)))
-        for (word in listOf("hllo", "hello", "teh", "abd", "cat")) assertFalse(word, json.contains("\"$word\""))
+        for (word in listOf("hllo", "hello", "teh", "abd", "xaz", "cat")) assertFalse(word, json.contains("\"$word\""))
         @Suppress("UNCHECKED_CAST")
         val again = Json.write(TypistModel.fromJson(Json.parse(json) as Map<String, Any?>).toJson())
         assertEquals(json, again)

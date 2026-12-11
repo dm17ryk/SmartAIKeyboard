@@ -14,7 +14,7 @@
     "spaces": 841,
     "words": 811,
     "slowKeys": 333,
-    "multiEditChanges": 51
+    "multiEditChanges": 50
   },
   "keyHeight": 1.58,
   "touch": {
@@ -504,9 +504,9 @@
       "source": "data"
     },
     "otherSubstitution": {
-      "count": 16,
+      "count": 15,
       "of": 4181,
-      "rate": 0.0038,
+      "rate": 0.0036,
       "source": "data"
     },
     "omission": {
@@ -535,7 +535,7 @@
     }
   },
   "substitutionDirections": {
-    "E": 133,
+    "E": 132,
     "NE": 2,
     "NW": 1,
     "S": 3,

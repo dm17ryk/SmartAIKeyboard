@@ -127,8 +127,14 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             compare(typed, kept, keys)
         }
 
-        /** A correction that was taken back is not a slip the typist made. */
-        fun dropPending(committed: String?) { pending.removeAll { it.kept == committed } }
+        /**
+         * A correction that was taken back is not a slip the typist made. An undo logs the committed
+         * text with what followed it ("car ", "car, "), so only its word part is matched.
+         */
+        fun dropPending(committed: String?) {
+            val word = committed?.let(::wordPart) ?: return
+            pending.removeAll { wordPart(it.kept) == word }
+        }
 
         fun settle(now: Int) {
             val due = pending.filter { now - it.at > SETTLE_EVENTS }
@@ -143,7 +149,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             when (ev.str("e")) {
                 "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
                 "word" -> w.wordEvent(ev, i)
-                "pick" -> w.pair(ev.str("typed"), ev.str("picked"))
+                // A picked suggestion is committed with its own space: no Space key closes the word.
+                "pick" -> { w.pair(ev.str("typed"), ev.str("picked")); w.boundary() }
                 "learn_fix" -> w.pair(ev.str("typed"), ev.str("final"))
                 "undo" -> w.dropPending(ev.str("committed"))
                 "pick_up" -> w.dropPending(ev.str("word"))
@@ -236,6 +243,9 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
     }
 
     private fun List<Key>.text() = joinToString("") { it.ch.toString() }
+
+    /** [text] without the space or punctuation after it, lower case. */
+    private fun wordPart(text: String) = text.trimEnd { !it.isLetterOrDigit() }.lowercase()
 
     companion object {
         /** Letters further apart than this are not one burst of typing. */

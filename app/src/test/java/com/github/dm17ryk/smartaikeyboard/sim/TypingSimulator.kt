@@ -30,7 +30,12 @@ internal object TypingSimulator {
         enum class Kind { SUBSTITUTED, LOST, DOUBLED, EXTRA, TRANSPOSED, SPACE_FOR_LETTER, LETTER_FOR_SPACE, MISSED_SPACE, OFF }
     }
 
-    class Typed(val strokes: List<Stroke>, val slips: List<Slip>)
+    /**
+     * [presses]: how many presses the typist aimed (letter keys and the space bar between words),
+     * the denominator of its slips. Characters off the layout and the final space that finishes the
+     * last word are typed exactly, not by the typist, and are not counted.
+     */
+    class Typed(val strokes: List<Stroke>, val slips: List<Slip>, val presses: Int)
 
     /** [strokes], with the slips the typist made on the way. */
     fun type(sentence: String, keyboard: SimKeyboard, typist: SimTypist): Typed {
@@ -38,20 +43,21 @@ internal object TypingSimulator {
         val slips = ArrayList<Slip>()
         val text = reorder(sentence, keyboard, typist)
         var word = 0
+        var presses = 0
         text.forEachIndexed { i, c ->
             if (i > 0 && c == ' ' && text[i - 1] != ' ') word++
             // A swap shows at two places; it is one slip, noted at the first.
             if (c != sentence[i] && text.getOrNull(i + 1) == sentence[i]) slips += Slip(word, Slip.Kind.TRANSPOSED, sentence[i], c.toString())
             when {
-                c == ' ' -> press(typist.pressSpace(), ' ', word, keyboard, strokes, slips)
-                keyboard.center(c) != null -> press(typist.pressKey(c), c, word, keyboard, strokes, slips)
+                c == ' ' -> { presses++; press(typist.pressSpace(), ' ', word, keyboard, strokes, slips) }
+                keyboard.center(c) != null -> { presses++; press(typist.pressKey(c), c, word, keyboard, strokes, slips) }
                 // Not on the letter layout (digits, punctuation, long-press letters such as ё): typed exactly.
                 isWordPart(c) -> strokes += Stroke.Letter(c.toString(), null)
                 else -> strokes += Stroke.Mark(c.toString())
             }
         }
         strokes += Stroke.Space
-        return Typed(strokes, slips)
+        return Typed(strokes, slips, presses)
     }
 
     /** [sentence] in the order the typist presses its letters: [SimTypist.order] on each run of layout letters. */

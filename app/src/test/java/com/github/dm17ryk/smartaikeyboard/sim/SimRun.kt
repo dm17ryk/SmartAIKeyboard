@@ -26,6 +26,7 @@ internal class SimTally(val lang: String, val typist: String) {
     val brokenWords = HashMap<String, Int>()
     val brokenExamples = ArrayList<String>()
     val missedExamples = ArrayList<String>()
+    /** Presses the typist aimed, spaces between words included ([TypingSimulator.Typed.presses]). */
     var presses = 0
 
     fun pct(n: Int, of: Int) = if (of == 0) 0.0 else 100.0 * n / of
@@ -58,7 +59,7 @@ internal object SimRun {
     }
 
     private fun count(t: SimTally, sentence: String, typed: TypingSimulator.Typed, raw: String, fixed: String) {
-        t.presses += sentence.count { it != ' ' } + 1
+        t.presses += typed.presses
         for (s in typed.slips) {
             t.slips.merge(s.kind, 1, Int::plus)
             if (s.kind == TypingSimulator.Slip.Kind.SUBSTITUTED || s.kind == TypingSimulator.Slip.Kind.SPACE_FOR_LETTER ||

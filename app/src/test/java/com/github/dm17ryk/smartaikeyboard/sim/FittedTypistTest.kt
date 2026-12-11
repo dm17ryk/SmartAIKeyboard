@@ -42,6 +42,23 @@ class FittedTypistTest {
     }
 
     @Test
+    fun `presses count every aimed letter and space but not what is typed exactly`() {
+        val typist = FittedTypist(en, model(0.0, 0.0, 0.001), Random(1), "en")
+        // 4 + 3 + 2 letters and 2 spaces; the digits and the dot are off the layout, the final space is not aimed.
+        assertEquals(11, TypingSimulator.type("abcd efg h1i.", en, typist).presses)
+    }
+
+    @Test
+    fun `slips per press include the slips and presses of spaces between words`() {
+        val m = model(0.0, 0.0, 0.001).copy(missedSpace = Rate(1, 1, 1.0, true))
+        val lang = SimLanguage.load("en")
+        val t = SimRun.run(lang, 1, 3) { kb, rnd -> FittedTypist(kb, m, rnd, "en") }
+        val spaces = lang.sentences.take(3).sumOf { s -> s.count { it == ' ' } }
+        assertEquals(spaces, t.slips[TypingSimulator.Slip.Kind.MISSED_SPACE])
+        assertEquals(lang.sentences.take(3).sumOf { s -> s.count { it == ' ' || en.center(it) != null } }, t.presses)
+    }
+
+    @Test
     fun `a typist landing a key to the right types the next key`() {
         assertEquals("wert", typed(model(1.0, 0.0, 0.001), "qwer"))
     }
