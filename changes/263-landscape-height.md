@@ -9,6 +9,7 @@ Test:
 - Turn the phone with two apps in split screen and type in one of them: the keys are shorter there too.
 - Set Key height to 130% in Settings and turn the phone: the keys are taller than at 100%.
 - On a turned phone, open Picture art and switch on Taller: the panel still grows.
+- On a turned phone, choose a photo as the keyboard's background in Settings: the frame shows the part of the photo the keyboard shows.
 
 Watch for:
 - Keys hard to hit, or labels cut off, on a turned phone.

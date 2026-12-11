@@ -156,7 +156,7 @@ class DynamicKeyboardView(
         (keysWidthPx.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels) / LETTERS_PER_ROW
 
     /** The case frame thickness in px for the current style. */
-    fun caseFramePx(): Int = dp(style.case.frameDp) // as KeyboardSize.backdropHeightPx counts it
+    fun caseFramePx(): Int = KeyboardSize.caseFramePx(style, density)
 
     /** Draws the background, the case or the plain deck behind the keys and makes room for a case frame. */
     private fun applyCase(container: LinearLayout) {

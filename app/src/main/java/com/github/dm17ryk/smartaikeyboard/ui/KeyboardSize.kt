@@ -12,10 +12,27 @@ import kotlin.math.roundToInt
  * keyboard on screen.
  */
 object KeyboardSize {
-    /** The keyboard's padding at each side (`ime_root` in ime_keyboard.xml). */
+    /** The keyboard's padding at each side, above and below too (`ime_root` in ime_keyboard.xml). */
     const val SIDE_PADDING_DP = 6
 
+    /** The toolbar's row above the keys (`suggestion_strip` in ime_keyboard.xml). */
+    const val TOOLBAR_ROW_DP = 40
+
     private fun px(dp: Int, density: Float) = (density * dp).toInt()
+
+    /** [dp] in px rounded as Android rounds a layout's dp size or padding. */
+    private fun layoutPx(dp: Int, density: Float) = (dp * density + 0.5f).toInt()
+
+    /** The case frame's thickness on each side of the keys (#160), as [DynamicKeyboardView] pads them. */
+    fun caseFramePx(style: KeyboardStyle, density: Float): Int = px(style.case.frameDp, density)
+
+    /**
+     * What the keyboard takes besides the page of keys, as [windowFit] counts it: the padding above and
+     * below, the toolbar row and the case frame above and below. The navigation bar's room is left out:
+     * the keyboard knows it only once it is laid out, and the keys must not change height then.
+     */
+    fun aroundPagePx(style: KeyboardStyle, density: Float): Int =
+        2 * layoutPx(SIDE_PADDING_DP, density) + layoutPx(TOOLBAR_ROW_DP, density) + 2 * caseFramePx(style, density)
 
     /** The gap above a row of keys. */
     fun rowGapPx(style: KeyboardStyle, density: Float): Int = px(style.gapDp + 2, density)
@@ -89,11 +106,19 @@ object KeyboardSize {
         return maxOf(fitted, floor.toFloat() / own).coerceAtMost(1f)
     }
 
+    /**
+     * The rows' fit (#263) in a window [windowPx] high, with what the keyboard takes besides the page
+     * ([aroundPagePx]): the one the keyboard builds its rows with and the photo frame in the settings
+     * measures the area behind them with, so the two always agree.
+     */
+    fun windowFit(style: KeyboardStyle, density: Float, windowPx: Int): Float =
+        windowFit(style, density, windowPx, aroundPagePx(style, density))
+
     /** Float rounding: 40dp at a density of 2.625 is 105 px, not 106. */
     private const val FLOAT_SLACK = 0.001f
 
     /** The side padding in px, rounded as Android rounds a layout's dp padding. */
-    private fun sidePaddingPx(density: Float) = (SIDE_PADDING_DP * density + 0.5f).toInt()
+    private fun sidePaddingPx(density: Float) = layoutPx(SIDE_PADDING_DP, density)
 
     /**
      * Width of the area behind the keys on a screen [screenWidthPx] wide: the row inside the side
@@ -104,11 +129,13 @@ object KeyboardSize {
         OneHanded.split(oneHanded, screenWidthPx - 2 * sidePaddingPx(density), density).keysPx
 
     /**
-     * Height of the area behind the keys (the suggestion strip above it is not part of it): the page,
-     * the case frame above and below, and the room kept for a navigation bar [bottomInsetPx] high.
+     * Height of the area behind the keys (the suggestion strip above it is not part of it) in a window
+     * [windowPx] high: the page with its rows fitted to the window as the keyboard fits them
+     * ([windowFit]), the case frame above and below, and the room kept for a navigation bar
+     * [bottomInsetPx] high.
      */
-    fun backdropHeightPx(style: KeyboardStyle, density: Float, bottomInsetPx: Int): Int =
-        pageHeightPx(style, density) + 2 * px(style.case.frameDp, density) + bottomInsetPx
+    fun backdropHeightPx(style: KeyboardStyle, density: Float, windowPx: Int, bottomInsetPx: Int): Int =
+        pageHeightPx(style, density, windowFit(style, density, windowPx)) + 2 * caseFramePx(style, density) + bottomInsetPx
 
     /** The share of the screen's height the whole keyboard takes while the art panel is taller (#236). */
     const val TALLER_SCREEN_SHARE = 0.7f
@@ -122,12 +149,14 @@ object KeyboardSize {
     fun tallerAreaPx(normalPx: Int, screenPx: Int, aroundPx: Int): Int =
         maxOf(normalPx, (screenPx * TALLER_SCREEN_SHARE).toInt() - aroundPx)
 
-    /** Width over height of the area behind the keys. */
+    /** Width over height of the area behind the keys on a screen [screenWidthPx] by [screenHeightPx]. */
     fun backdropAspect(
         style: KeyboardStyle,
         screenWidthPx: Int,
+        screenHeightPx: Int,
         density: Float,
         bottomInsetPx: Int,
         oneHanded: OneHandedMode = OneHandedMode.OFF,
-    ): Float = backdropWidthPx(screenWidthPx, density, oneHanded) / backdropHeightPx(style, density, bottomInsetPx).toFloat()
+    ): Float = backdropWidthPx(screenWidthPx, density, oneHanded) /
+        backdropHeightPx(style, density, screenHeightPx, bottomInsetPx).toFloat()
 }

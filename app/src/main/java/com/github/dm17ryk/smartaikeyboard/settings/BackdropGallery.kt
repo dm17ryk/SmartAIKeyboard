@@ -220,7 +220,8 @@ internal class BackdropGallery(private val host: SettingsHost) {
 
     /**
      * Width over height of the area the keyboard draws the photo on (the keys, not the suggestion
-     * strip), from the style as the keyboard lays itself out, so the frame matches what it crops.
+     * strip), from the style as the keyboard lays itself out, so the frame matches what it crops. A short
+     * screen (a phone turned sideways) gets shorter rows of keys (#263), as on the keyboard.
      */
     private fun keyboardAspect(s: KeyboardStyle): Float {
         val dm = ctx.resources.displayMetrics
@@ -228,7 +229,7 @@ internal class BackdropGallery(private val host: SettingsHost) {
         val nav = ViewCompat.getRootWindowInsets(ctx.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         // One-handed mode (#30) narrows the keys, and the background behind them, to one side.
-        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.density, nav, typing.oneHanded)
+        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.heightPixels, dm.density, nav, typing.oneHanded)
     }
 
     /**

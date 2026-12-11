@@ -956,15 +956,13 @@ class LlmKeyboardService : InputMethodService() {
      * keeps the keys' height and the system's split layout moves the app above the keyboard; on a
      * turned phone the display itself is short, so the rows get shorter there.
      *
-     * Around the keys: the paddings, the toolbar row and the case frame. The navigation bar's room is
-     * left out: it is known only once the view is laid out, and the keys must not change height then.
+     * Around the keys: the paddings, the toolbar row and the case frame ([KeyboardSize.aroundPagePx]).
+     * The photo frame in the settings measures the keys with the same fit, so it shows the part of a
+     * photo the keyboard shows.
      */
     private fun fitRowsToWindow() {
-        val root = inputRoot ?: return
-        val strip = root.findViewById<View>(R.id.suggestion_strip)?.layoutParams?.height?.coerceAtLeast(0) ?: 0
-        val around = root.paddingTop + root.paddingBottom + strip + 2 * dyn.caseFramePx()
         val metrics = resources.displayMetrics
-        dyn.rowFit = KeyboardSize.windowFit(dyn.style, metrics.density, metrics.heightPixels, around)
+        dyn.rowFit = KeyboardSize.windowFit(dyn.style, metrics.density, metrics.heightPixels)
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
