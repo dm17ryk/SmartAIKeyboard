@@ -19,16 +19,117 @@ internal sealed interface Stroke {
 internal object TypingSimulator {
 
     /** The key events of typing [sentence]; a final space finishes the last word. */
-    fun strokes(sentence: String, keyboard: SimKeyboard, typist: Typist): List<Stroke> = buildList {
-        for (c in sentence) when {
-            c == ' ' -> typist.pressSpace().forEach { (x, y) -> stroke(keyboard.hit(x, y), upper = false)?.let(::add) }
-            keyboard.center(c) != null ->
-                typist.pressKey(c).forEach { (x, y) -> stroke(keyboard.hit(x, y), c.isUpperCase())?.let(::add) }
-            // Not on the letter layout (digits, punctuation, long-press letters such as ё): typed exactly.
-            isWordPart(c) -> add(Stroke.Letter(c.toString(), null))
-            else -> add(Stroke.Mark(c.toString()))
+    fun strokes(sentence: String, keyboard: SimKeyboard, typist: SimTypist): List<Stroke> = type(sentence, keyboard, typist).strokes
+
+    /**
+     * What went wrong with one press: [word] is the index of the intended word in the sentence
+     * ([words]), [intended] the key aimed at (' ' for the space bar) and [got] what registered
+     * ("" when nothing did, " " for a space).
+     */
+    data class Slip(val word: Int, val kind: Kind, val intended: Char, val got: String) {
+        enum class Kind { SUBSTITUTED, LOST, DOUBLED, EXTRA, TRANSPOSED, SPACE_FOR_LETTER, LETTER_FOR_SPACE, MISSED_SPACE, OFF }
+    }
+
+    /**
+     * [presses]: how many presses the typist aimed (letter keys and the space bar between words),
+     * the denominator of its slips. Characters off the layout and the final space that finishes the
+     * last word are typed exactly, not by the typist, and are not counted.
+     */
+    class Typed(val strokes: List<Stroke>, val slips: List<Slip>, val presses: Int)
+
+    /** [strokes], with the slips the typist made on the way. */
+    fun type(sentence: String, keyboard: SimKeyboard, typist: SimTypist): Typed {
+        val strokes = ArrayList<Stroke>()
+        val slips = ArrayList<Slip>()
+        val swaps = HashSet<Int>()
+        val text = reorder(sentence, keyboard, typist, swaps)
+        var word = 0
+        var presses = 0
+        text.forEachIndexed { i, c ->
+            if (i > 0 && c == ' ' && text[i - 1] != ' ') word++
+            // A swap changes two places; it is one slip, noted at the first.
+            if (i in swaps) slips += Slip(word, Slip.Kind.TRANSPOSED, sentence[i], c.toString())
+            when {
+                c == ' ' -> { presses++; press(typist.pressSpace(), ' ', word, keyboard, strokes, slips) }
+                keyboard.center(c) != null -> { presses++; press(typist.pressKey(c), c, word, keyboard, strokes, slips) }
+                // Not on the letter layout (digits, punctuation, long-press letters such as ё): typed exactly.
+                isWordPart(c) -> strokes += Stroke.Letter(c.toString(), null)
+                else -> strokes += Stroke.Mark(c.toString())
+            }
         }
-        add(Stroke.Space)
+        strokes += Stroke.Space
+        return Typed(strokes, slips, presses)
+    }
+
+    /**
+     * [sentence] in the order the typist presses its letters: [SimTypist.order] on each run of layout
+     * letters. The first position of every swap of two neighbouring letters goes to [swaps].
+     */
+    private fun reorder(sentence: String, keyboard: SimKeyboard, typist: SimTypist, swaps: MutableSet<Int>): String {
+        val out = StringBuilder(sentence.length)
+        var i = 0
+        while (i < sentence.length) {
+            if (keyboard.center(sentence[i]) == null) { out.append(sentence[i++]); continue }
+            val start = i
+            while (i < sentence.length && keyboard.center(sentence[i]) != null) i++
+            val run = sentence.substring(start, i)
+            val ordered = typist.order(run).takeIf { it.length == run.length } ?: run
+            swapStarts(run, ordered).forEach { swaps += start + it }
+            out.append(ordered)
+        }
+        return out.toString()
+    }
+
+    /**
+     * Where [ordered] swaps two neighbouring letters of [run], each swap once at its first position
+     * ("all" -> "lal": 0; "hello" -> "hlelo": 1). Swaps do not overlap ([SimTypist.order]).
+     */
+    fun swapStarts(run: String, ordered: String): List<Int> {
+        val starts = ArrayList<Int>()
+        var j = 0
+        while (j < run.lastIndex) {
+            if (ordered[j] != run[j] && ordered[j] == run[j + 1] && ordered[j + 1] == run[j]) { starts += j; j += 2 } else j++
+        }
+        return starts
+    }
+
+    /**
+     * Registers the [touches] of a press aimed at [aimed], in their order, and its slips: the primary
+     * touch is judged against [aimed] (lost, or on another key); every extra touch, before or after
+     * it, is one slip of its own: doubled when it hits the primary touch's key again, else extra.
+     */
+    private fun press(
+        touches: Touches, aimed: Char, word: Int, keyboard: SimKeyboard,
+        strokes: MutableList<Stroke>, slips: MutableList<Slip>,
+    ) {
+        touches.points.forEach { (x, y) -> stroke(keyboard.hit(x, y), aimed.isUpperCase())?.let(strokes::add) }
+        val primary = touches.primary?.let { (x, y) -> keyboard.hit(x, y) }
+        if (primary == null) {
+            slips += Slip(word, if (aimed == ' ') Slip.Kind.MISSED_SPACE else Slip.Kind.LOST, aimed, "")
+        } else {
+            slipOf(primary, aimed, word)?.let(slips::add)
+        }
+        for ((x, y) in touches.extras) {
+            val got = got(keyboard.hit(x, y))
+            val kind = if (primary != null && got == got(primary)) Slip.Kind.DOUBLED else Slip.Kind.EXTRA
+            slips += Slip(word, kind, aimed, got)
+        }
+    }
+
+    private fun slipOf(hit: SimKeyboard.Hit, aimed: Char, word: Int): Slip? = when (hit) {
+        is SimKeyboard.Hit.Key -> when {
+            aimed == ' ' -> Slip(word, Slip.Kind.LETTER_FOR_SPACE, aimed, hit.ch.toString())
+            hit.ch != aimed.lowercaseChar() -> Slip(word, Slip.Kind.SUBSTITUTED, aimed, hit.ch.toString())
+            else -> null
+        }
+        SimKeyboard.Hit.Space -> if (aimed == ' ') null else Slip(word, Slip.Kind.SPACE_FOR_LETTER, aimed, " ")
+        SimKeyboard.Hit.Off -> Slip(word, Slip.Kind.OFF, aimed, "")
+    }
+
+    private fun got(hit: SimKeyboard.Hit) = when (hit) {
+        is SimKeyboard.Hit.Key -> hit.ch.toString()
+        SimKeyboard.Hit.Space -> " "
+        SimKeyboard.Hit.Off -> ""
     }
 
     private fun stroke(hit: SimKeyboard.Hit, upper: Boolean): Stroke? = when (hit) {

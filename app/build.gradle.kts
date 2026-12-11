@@ -42,16 +42,10 @@ val screenshotRun = providers.gradleProperty("screenshots").isPresent ||
     gradle.startParameter.taskNames.any { it.contains("Roborazzi") }
 val screenshotTests = "com.github.dm17ryk.smartaikeyboard.screenshots.*"
 
-// The screenshots show the app as released, with the crash relay's parts (the first-run step's crash
-// reports, the crash card's switch). A screenshot run that builds no APK gets an address that never
-// resolves (.invalid), so nothing can be sent; -PcrashRelayUrl still wins.
-val screenshotRelayUrl = "https://crash-relay.invalid/v1/crash"
-val buildsApk = gradle.startParameter.taskNames.any { name -> listOf("assemble", "bundle", "install").any { it in name } }
-
-// The crash relay's address (#248), from -PcrashRelayUrl. Only an https address with no quotes,
+// The crash relay's address (#248), from -PcrashRelayUrl only, never from the tasks run (the screenshot
+// tests turn the relay's parts on themselves, RelayShown). Only an https address with no quotes,
 // backslashes or spaces is taken, so it is safe inside the generated Java string.
-val crashRelayUrl = ((findProperty("crashRelayUrl") as String?)
-    ?: if (screenshotRun && !buildsApk) screenshotRelayUrl else "").trim().also { url ->
+val crashRelayUrl = ((findProperty("crashRelayUrl") as String?) ?: "").trim().also { url ->
     if (url.isNotEmpty() && !Regex("https://[^\\s\"\\\\]+").matches(url)) {
         throw GradleException("crashRelayUrl must be an https:// address without spaces or quotes, got: $url")
     }
@@ -177,6 +171,29 @@ val fetchLlmNative by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(fetchLlmNative) }
+
+// The PC typing simulator (#250): tools in the unit tests (sim/SimTools.kt), run on their own with
+// their settings passed as system properties; the normal test run skips them.
+//   ./gradlew :app:fitTypist -PsimLogs=<folder of Debug-mode *.jsonl> [-PsimFitOut=<file>]
+//   ./gradlew :app:simulate [-PsimLangs=uk,de] [-PsimProfile=compare] [-PsimSeed=98] [-PsimSentences=300]
+fun registerSimTool(name: String, testMethod: String, what: String, paths: List<String>, settings: List<String>) =
+    tasks.register<Test>(name) {
+        group = "verification"
+        description = what
+        val unitTest = tasks.named<Test>("testDebugUnitTest").get()
+        testClassesDirs = unitTest.testClassesDirs
+        classpath = unitTest.classpath
+        useJUnit()
+        filter.includeTestsMatching("com.github.dm17ryk.smartaikeyboard.sim.SimTools.$testMethod")
+        maxHeapSize = "2g"
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
+        paths.forEach { p -> (findProperty(p) as String?)?.let { systemProperty(p, rootProject.file(it).absolutePath) } }
+        settings.forEach { p -> (findProperty(p) as String?)?.let { systemProperty(p, it) } }
+        if (testMethod == "simulate") systemProperty("simRun", "true")
+    }
+registerSimTool("fitTypist", "fitTypist", "Fits the simulated typist to Debug-mode logs (-PsimLogs=<dir>).", listOf("simLogs", "simFitOut"), emptyList())
+registerSimTool("simulate", "simulate", "Runs the typing simulator (-PsimLangs, -PsimProfile, -PsimSeed, -PsimSentences).", emptyList(), listOf("simLangs", "simProfile", "simSeed", "simSentences"))
 
 /**
  * Collects the change notes (changes/ *.md at the repository root, #223) into the asset

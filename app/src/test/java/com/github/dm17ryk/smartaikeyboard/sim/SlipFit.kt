@@ -1,0 +1,470 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Counts typing slips in Debug-mode logs by comparing what was typed with what was kept:
+ * - a run of Delete presses and the letters typed after it (the typist fixed a slip by hand);
+ * - `word` and `contraction` events that the keyboard corrected and the typist kept;
+ * - `pick` (a suggestion tapped instead of the typed word) and `learn_fix` (typed and final word);
+ * - `merge` (a word typed in two parts).
+ *
+ * A correction, pick or merge is only a claim until its log ends (a file and the files that go on
+ * with it after a cut at the size limit, see [TypistFitter.readLogs]): an `undo` or `pick_up` soon
+ * after it, a `merge` of its word, or a `learn_revert` at any time takes it back, and a `learn_fix` of
+ * its word replaces what it became. Each typed word is counted once, against what it finally became.
+ *
+ * `learn_fix` and `learn_revert` come from the learner's check of the finished text
+ * (FinalEditLearner.finish): one event per word occurrence in its journal, all together, after
+ * which the journal is empty. The events carry no occurrence id, only the words. So each such
+ * event settles a different claim of that word, never one of a message checked before, nor one the
+ * journal no longer has (an undo kept, `learn_undo`; a merge or a re-edit of undone text replaced
+ * it). The learner checks the text right after every `text` event (the field hidden, finished or
+ * sent), even when it writes nothing, so a `text` event closes the claims before it to every check
+ * but the next one.
+ *
+ * Of the claims a finished-text event may name, one an undo or pick-up took back comes first: the
+ * typist went back to that word, so it is the one put back or edited in the end. That also keeps an
+ * undo and a `learn_revert` of the same word from taking back two claims. Among equals, the earliest.
+ *
+ * Events that move away from the word being typed (another field, a paste, the cursor moved) drop
+ * it and its Delete run unjudged. [SlipEvents] says what every event of the app does here.
+ *
+ * Only counts and times leave this class; the words themselves are compared and dropped.
+ */
+internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
+
+    private val layoutOf: Map<Char, String> = layouts.flatMap { (id, kb) -> kb.letters.map { it to id } }.toMap()
+
+    /** A slip: its kind, where in the typed word, and the letters typed and meant there. */
+    data class Edit(val kind: SlipKind, val pos: Int, val typed: Char? = null, val intended: Char? = null)
+
+    class Result(
+        val letters: Int,
+        val spaces: Int,
+        val words: Int,
+        val slips: Map<SlipKind, Int>,
+        /** Slips that were not one simple edit (two or more changes). */
+        val otherChanges: Int,
+        val directions: Map<String, Int>,
+        /** Times between registered letter presses within words (ms). */
+        val intervals: List<Long>,
+        /** For each lost press with known times: half the time between the presses around it (ms). */
+        val lostAt: List<Long>,
+        val gapRatios: List<Double>,
+        val letterForSpace: Int,
+        val spaceForLetter: Int,
+        val missedSpace: Int,
+    )
+
+    private class Key(val ch: Char, val t: Long)
+
+    /**
+     * A typed word and what it became ([kept]), at event [at]. [byKeyboard]: an autocorrection, which
+     * an undo or pick-up of the text it [shown] can take back. [gone]: taken back, not a slip.
+     */
+    private class Claim(
+        val typed: String, var kept: String, val keys: List<Key>?, val at: Int, val byKeyboard: Boolean,
+        val shown: String = kept,
+    ) {
+        /** What the word became when it was claimed: the finished-text events name it so. */
+        val committed = kept
+        var gone = false
+        /** Named by a finished-text event already: the next one of the same word names another claim. */
+        var settled = false
+        /** No longer in the learner's journal: no finished-text event names it. */
+        var dropped = false
+    }
+
+    private val slips = HashMap<SlipKind, Int>()
+    private val directions = HashMap<String, Int>()
+    private val intervals = ArrayList<Long>()
+    private val lostAt = ArrayList<Long>()
+    private val gapRatios = ArrayList<Double>()
+    private var letters = 0; private var spaces = 0; private var words = 0; private var otherChanges = 0
+    private var letterForSpace = 0; private var spaceForLetter = 0; private var missedSpace = 0
+
+    /** Counts the slips in [logs] ([TypistFitter.readLogs]): one walk per log. */
+    fun fit(logs: List<List<Map<String, Any?>>>): Result {
+        logs.forEach(::walk)
+        return Result(
+            letters, spaces, words, slips.toMap(), otherChanges, directions.toMap(), intervals.toList(), lostAt.toList(),
+            gapRatios.toList(), letterForSpace, spaceForLetter, missedSpace,
+        )
+    }
+
+    /** The state of one log's walk: the word being typed, a Delete run being watched, the claims. */
+    private inner class Walk {
+        val word = ArrayList<Key>()
+        var lastWord: List<Key>? = null
+        var beforeDelete: List<Key>? = null
+        var shortest = 0
+        var deleting = false
+        val claims = ArrayList<Claim>()
+        /** The claim the last `undo` took back: a `learn_undo` or a pick-up of its text drops it from the journal. */
+        var undone: Claim? = null
+        /** Claims before this event were in a journal the learner has checked and emptied. */
+        var checkedBefore = 0
+        /** The last finished-text event, and whether the events since it belong to the same check. */
+        var lastChecked = -1
+        var checking = false
+
+        /** The last `text` event: the learner checks the journal right after it. */
+        var lastText = 0
+
+        /**
+         * A finished-text event (`learn_fix`, `learn_revert`, `learn_word`) at [at]. The first of a check
+         * closes the journal of the check before it: claims up to that check's last event.
+         */
+        fun checked(at: Int) {
+            if (!checking) checkedBefore = max(checkedBefore, lastChecked + 1)
+            checking = true
+            lastChecked = at
+        }
+
+        /**
+         * A `text` event at [at]: the learner checks and empties its journal right after it, written or
+         * silent. Claims before the `text` event before it were checked then.
+         */
+        fun textRead(at: Int) {
+            checkedBefore = max(checkedBefore, lastText)
+            lastText = at
+        }
+
+        fun key(k: String, mode: String?, t: Long) {
+            when (SlipEvents.keyUse(k, mode)) {
+                SlipEvents.KeyUse.LETTER -> letter(k.single().lowercaseChar(), t)
+                SlipEvents.KeyUse.DELETE -> delete()
+                SlipEvents.KeyUse.END -> { if (k == "SPACE") spaces++; boundary() }
+                SlipEvents.KeyUse.RESET -> reset()
+                SlipEvents.KeyUse.NONE -> Unit
+            }
+        }
+
+        /** The text moved away from the word being typed: it and its Delete run are dropped unjudged. */
+        fun reset() {
+            beforeDelete = null
+            deleting = false
+            word.clear()
+            lastWord = null
+        }
+
+        private fun letter(c: Char, t: Long) {
+            letters++
+            val prev = word.lastOrNull()
+            if (prev != null && !deleting && t - prev.t in 1..MAX_INTERVAL_MS) intervals += t - prev.t
+            deleting = false
+            word += Key(c, t)
+        }
+
+        private fun delete() {
+            if (!deleting) { closeDeletion(wordDone = false); beforeDelete = word.toList(); shortest = word.size; deleting = true }
+            if (word.isEmpty()) beforeDelete = null // deleting text typed earlier: no longer followed
+            else { word.removeAt(word.lastIndex); shortest = min(shortest, word.size) }
+        }
+
+        fun boundary() {
+            closeDeletion(wordDone = true)
+            lastWord = word.toList()
+            word.clear()
+            deleting = false
+        }
+
+        /**
+         * A Delete run and what was typed after it, against the letters before it ([beforeDelete]):
+         * - the word goes on with the letters deleted typed again ("ca", Delete, "at"): nothing changed;
+         * - when [wordDone], the whole repaired word, if it is one edit away: "ct", Delete, "at" is a
+         *   lost "a"; "catt", Delete is a doubled "t", with no letters typed again;
+         * - otherwise the repaired word as far as it was typed, the deleted length, one more or one
+         *   fewer: the first that is one edit away (the word may go on after the repair).
+         */
+        fun closeDeletion(wordDone: Boolean) {
+            val before = beforeDelete ?: return
+            beforeDelete = null
+            val deleted = before.size - shortest
+            if (deleted !in 1..MAX_DELETED || word.isEmpty()) return
+            val typed = before.text()
+            val now = word.text()
+            if (now.startsWith(typed)) return
+            if (wordDone) classify(typed, now)?.let { record(it, before); return }
+            if (word.size <= shortest) return
+            for (m in listOf(before.size, before.size + 1, before.size - 1)) {
+                if (m <= shortest || m > word.size) continue
+                val edit = classify(typed, now.substring(0, m)) ?: continue
+                record(edit, before)
+                return
+            }
+        }
+
+        fun wordEvent(ev: Map<String, Any?>, at: Int) {
+            val typed = ev.str("typed") ?: return
+            val committed = ev.str("committed") ?: return
+            words++
+            val keys = lastWord?.takeIf { it.text() == typed.lowercase() }
+            lastWord = null
+            if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) claims += Claim(typed, committed, keys, at, byKeyboard = true)
+        }
+
+        /**
+         * The keyboard corrected the word before an apostrophe once the ending after it came ("o'm" to
+         * "i'm"): the `word` event of that word logged it as typed, so the correction is claimed here.
+         * The claim is the word before the apostrophe ("o" to "i"), as the finished-text events name
+         * it; an undo names the whole text shown.
+         */
+        fun contraction(typed: String?, committed: String?, at: Int) {
+            if (typed == null || committed == null || typed.lowercase() == committed.lowercase()) return
+            // The apostrophe and what follows it, the same in what was typed and what was committed.
+            val ending = typed.indexOfFirst { !it.isLetter() }.takeIf { it > 0 }?.let(typed::substring)?.takeIf { committed.endsWith(it) }
+            claims += if (ending == null) {
+                Claim(typed, committed, null, at, byKeyboard = true)
+            } else {
+                Claim(typed.dropLast(ending.length), committed.dropLast(ending.length), null, at, byKeyboard = true, shown = committed)
+            }
+        }
+
+        /** A suggestion picked for the word being typed. */
+        fun pick(typed: String?, picked: String?, at: Int) {
+            if (typed == null || picked == null) return
+            claims += Claim(typed, picked, keysOf(typed), at, byKeyboard = false)
+        }
+
+        /**
+         * The typist edited [committed] (what [typed] was committed as) into [final] in the finished
+         * text: a correction or pick of that word becomes [final]; otherwise [typed] became [final].
+         */
+        fun learnFix(typed: String?, committed: String?, final: String?, at: Int) {
+            if (typed == null || final == null) return
+            val claim = committed?.let { open(typed, it) }
+            claim?.settled = true
+            if (claim != null && !claim.gone) {
+                claim.kept = final
+            } else {
+                // A word kept as typed, or a correction taken back and then edited: what was typed became final.
+                claims += Claim(typed, final, keysOf(typed), at, byKeyboard = false).also { it.settled = true }
+            }
+        }
+
+        /**
+         * The typist put the typed word back in place of the keyboard's correction, at any time later.
+         * When that correction was already taken back (an undo the journal kept), nothing more is.
+         */
+        fun learnRevert(typed: String?, corrected: String?) {
+            if (typed == null || corrected == null) return
+            open(typed, corrected)?.let { it.settled = true; it.gone = true }
+        }
+
+        /**
+         * An undo or pick-up soon after the keyboard's correction takes it back. An undo logs the
+         * committed text with what followed it ("car ", "car, "), so only its word part is matched;
+         * only the latest such correction is taken back.
+         */
+        fun takeBack(committed: String?, now: Int): Claim? {
+            val word = committed?.let(::wordPart) ?: return null
+            return claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && wordPart(it.shown) == word }
+                ?.also { it.gone = true }
+        }
+
+        /** An `undo`: [takeBack], remembering the claim for the `learn_undo` that may follow. */
+        fun undo(committed: String?, now: Int) {
+            undone = takeBack(committed, now)
+        }
+
+        /** The learner dropped the word the last undo took back (`learn_undo`, or undone text picked up and retyped). */
+        fun dropUndone() {
+            undone?.dropped = true
+            undone = null
+        }
+
+        /**
+         * Words typed in parts and merged into one: a claim of the parts, joined by their spaces,
+         * becoming the merged word (an undo takes it back, as any correction). The keyboard's
+         * corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
+         */
+        fun merged(ev: Map<String, Any?>, now: Int) {
+            val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
+            val merged = ev.str("merged") ?: return
+            // The merged word replaces the parts in the learner's journal too.
+            for (part in parts.dropLast(1)) {
+                claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && it.typed.lowercase() == part.lowercase() }
+                    ?.let { it.gone = true; it.dropped = true }
+            }
+            claims += Claim(parts.joinToString(" "), merged, null, now, byKeyboard = true)
+        }
+
+        /** Counts what every claim not taken back finally became. */
+        fun finish() {
+            boundary()
+            claims.filter { !it.gone }.forEach { compare(it.typed, it.kept, it.keys) }
+            claims.clear()
+        }
+
+        /**
+         * The claim a finished-text event of [typed] committed as [committed] names, of those no such event
+         * named yet, still in the learner's journal and not checked before: one taken back first, then
+         * the earliest (see [SlipFit]).
+         */
+        private fun open(typed: String, committed: String): Claim? {
+            val open = claims.filter {
+                !it.settled && !it.dropped && it.at >= checkedBefore &&
+                    it.typed.lowercase() == typed.lowercase() && it.committed.lowercase() == committed.lowercase()
+            }
+            return open.firstOrNull { it.gone } ?: open.firstOrNull()
+        }
+
+        /** The keys of [typed], copied: the word being typed is cleared when it ends. */
+        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }?.toList()
+    }
+
+    /** Walks one log's events as [SlipEvents] says. */
+    private fun walk(events: List<Map<String, Any?>>) {
+        val w = Walk()
+        events.forEachIndexed { i, ev ->
+            val name = ev.str("e") ?: return@forEachIndexed
+            // A finished-text check writes its events together; app-health events from other threads may come between.
+            if (name in CHECK_EVENTS) w.checked(i) else if (SlipEvents.use(name) != SlipEvents.Use.IGNORED) w.checking = false
+            when (name) {
+                "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
+                "word" -> w.wordEvent(ev, i)
+                "contraction" -> w.contraction(ev.str("typed"), ev.str("committed"), i)
+                // A picked suggestion is committed with its own space: no Space key closes the word.
+                "pick" -> { w.pick(ev.str("typed"), ev.str("picked"), i); w.boundary() }
+                "learn_fix" -> w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
+                "learn_revert" -> w.learnRevert(ev.str("typed"), ev.str("corrected"))
+                "undo" -> w.undo(ev.str("committed"), i)
+                // Undone text picked up: the word committed next replaces the undone one in the journal.
+                "pick_up" -> { w.takeBack(ev.str("word"), i); if (ev["undone"] == true) w.dropUndone(); w.reset() }
+                "learn_undo" -> w.dropUndone()
+                "text" -> { w.reset(); w.textRead(i) }
+                "merge" -> w.merged(ev, i)
+                else -> when (val use = SlipEvents.use(name)) {
+                    SlipEvents.Use.RESET -> w.reset()
+                    SlipEvents.Use.IGNORED, null -> Unit
+                    else -> error("event '$name' is $use in SlipEvents but SlipFit does not handle it")
+                }
+            }
+        }
+        w.finish()
+    }
+
+    private fun compare(typedRaw: String, keptRaw: String, keys: List<Key>?) {
+        val typed = typedRaw.lowercase()
+        val kept = keptRaw.lowercase()
+        if (' ' in typed && ' ' !in kept) {
+            // Two parts typed for one word (a merge): a space inside it, instead of a letter or as an extra.
+            val parts = typed.split(' ')
+            if (parts.size == 2 && kept.length in parts.sumOf { it.length }..parts.sumOf { it.length } + 1) spaceForLetter++
+            return
+        }
+        if (' ' in kept && ' ' !in typed) {
+            when {
+                kept.length == typed.length && kept.indices.count { kept[it] != typed[it] } == 1 -> letterForSpace++
+                kept.length == typed.length + 1 && kept.replaceFirst(" ", "") == typed -> missedSpace++
+                else -> otherChanges++
+            }
+            return
+        }
+        val edit = classify(typed, kept)
+        if (edit == null) { if (typed != kept) otherChanges++; return }
+        record(edit, keys)
+    }
+
+    private fun record(edit: Edit, keys: List<Key>?) {
+        slips.merge(edit.kind, 1, Int::plus)
+        if (edit.typed != null && edit.intended != null) direction(edit.intended, edit.typed)?.let { directions.merge(it, 1, Int::plus) }
+        if (edit.kind == SlipKind.OMISSION && keys != null && edit.pos in 1 until keys.size) {
+            val span = keys[edit.pos].t - keys[edit.pos - 1].t
+            if (span in 1..2 * MAX_INTERVAL_MS) {
+                lostAt += span / 2
+                val others = (1 until keys.size).filter { it != edit.pos }.map { keys[it].t - keys[it - 1].t }.filter { it > 0 }
+                if (others.size >= 2) gapRatios += span.toDouble() / others.sorted()[others.size / 2]
+            }
+        }
+    }
+
+    private fun direction(from: Char, to: Char): String? {
+        val layout = layoutOf[from] ?: return null
+        if (layoutOf[to] != layout) return null
+        val kb = layouts.getValue(layout)
+        val (x0, y0) = kb.center(from)!!
+        val (x1, y1) = kb.center(to)!!
+        return Moves.sector(x1 - x0, y1 - y0)
+    }
+
+    /** One simple edit that turns [intended] into [typed], or null (no change, or more than one). */
+    fun classify(typed: String, intended: String): Edit? {
+        if (typed == intended) return null
+        val i = typed.indices.firstOrNull { it >= intended.length || typed[it] != intended[it] } ?: typed.length
+        return when (typed.length - intended.length) {
+            0 -> sameLength(typed, intended, i)
+            -1 -> if (typed == intended.removeRange(i, i + 1)) Edit(SlipKind.OMISSION, i, intended = intended[i]) else null
+            1 -> if (typed.removeRange(i, i + 1) == intended) {
+                val doubled = typed[i] == typed.getOrNull(i - 1) || typed[i] == typed.getOrNull(i + 1)
+                Edit(if (doubled) SlipKind.DOUBLING else SlipKind.INSERTION, i)
+            } else {
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun sameLength(typed: String, intended: String, i: Int): Edit? {
+        val diffs = typed.indices.filter { typed[it] != intended[it] }
+        return when {
+            diffs.size == 1 -> {
+                val neighbour = isNeighbour(intended[i], typed[i])
+                Edit(if (neighbour) SlipKind.NEIGHBOUR else SlipKind.OTHER_SUBSTITUTION, i, typed[i], intended[i])
+            }
+            diffs.size == 2 && diffs[1] == i + 1 && typed[i] == intended[i + 1] && typed[i + 1] == intended[i] ->
+                Edit(SlipKind.TRANSPOSITION, i)
+            else -> null
+        }
+    }
+
+    private fun isNeighbour(a: Char, b: Char): Boolean {
+        val layout = layoutOf[a] ?: return false
+        return layoutOf[b] == layout && b in layouts.getValue(layout).neighbours(a)
+    }
+
+    private fun List<Key>.text() = joinToString("") { it.ch.toString() }
+
+    /** [text] without the space or punctuation after it, lower case. */
+    private fun wordPart(text: String) = text.trimEnd { !it.isLetterOrDigit() }.lowercase()
+
+    companion object {
+        /** Letters further apart than this are not one burst of typing. */
+        const val MAX_INTERVAL_MS = 1500L
+        /** Longer Delete runs rewrite rather than fix one slip. */
+        const val MAX_DELETED = 3
+        /** Events after a correction within which an undo or pick-up takes it back. */
+        const val SETTLE_EVENTS = 30
+        /** The events of the learner's check of the finished text (FinalEditLearner.finish). */
+        private val CHECK_EVENTS = setOf("learn_fix", "learn_revert", "learn_word")
+
+        /** Lost-press table edges (ms since the previous press). */
+        val LOST_EDGES = listOf(0, 80, 120, 180, 300)
+        /** Pseudo-presses that pull a thin bin towards the overall rate. */
+        const val LOST_SMOOTHING = 200.0
+
+        /**
+         * The lost-press table: the shape of the chance over time from the omissions with times, and
+         * its level from all omissions ([omissionRate], per letter press).
+         */
+        fun lostBins(result: Result, omissionRate: Double): List<LostBin> {
+            fun bin(ms: Long) = LOST_EDGES.indexOfLast { ms >= it }
+            val presses = IntArray(LOST_EDGES.size).also { a -> result.intervals.forEach { a[bin(it)]++ } }
+            val lost = IntArray(LOST_EDGES.size).also { a -> result.lostAt.forEach { a[bin(it)]++ } }
+            val total = presses.sum() + lost.sum()
+            val overall = if (total == 0) 0.0 else lost.sum().toDouble() / total
+            val raw = DoubleArray(LOST_EDGES.size) { (lost[it] + LOST_SMOOTHING * overall) / (presses[it] + lost[it] + LOST_SMOOTHING) }
+            val mean = if (total == 0) 0.0 else raw.indices.sumOf { raw[it] * (presses[it] + lost[it]) } / total
+            val scale = if (mean > 0) omissionRate / mean else 0.0
+            return LOST_EDGES.indices.map { b ->
+                val p = if (mean > 0) min(MAX_LOST, raw[b] * scale) else omissionRate
+                LostBin(LOST_EDGES[b], LOST_EDGES.getOrNull(b + 1), presses[b], lost[b], max(0.0, p))
+            }
+        }
+
+        private const val MAX_LOST = 0.5
+    }
+}

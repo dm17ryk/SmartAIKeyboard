@@ -16,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -50,6 +51,9 @@ data class SettingsCase(val screen: SettingsScreen, val device: Device, val look
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsScreenshotTest(private val case: SettingsCase) {
+
+    @get:Rule
+    val relay = RelayShown()
 
     @Test
     fun settings() {

@@ -1,0 +1,277 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.sqrt
+
+/**
+ * Fits a [TypistModel] to Debug-mode logs (#250): where fingers land on keys and how that moves with
+ * the previous key, how long keys are held and how fast they follow, how often presses are lost
+ * and what slips are made ([SlipFit]). [layouts] are the phone layouts the logs were typed on, by id.
+ *
+ * Only statistics come out. Log text is read in memory, compared, and dropped. One instance makes one fit.
+ */
+internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
+
+    private val layoutOf: Map<Char, String> = layouts.flatMap { (id, kb) -> kb.letters.map { it to id } }.toMap()
+
+    /** One logged letter press with its touch point. */
+    class Press(
+        val layout: String, val ch: Char, val slot: SimKeyboard.Slot,
+        val dx: Double, val dy: Double, val hold: Int?, val move: Pair<Double, Double>?,
+    )
+
+    private enum class Kind { LETTER, SPACE, DELETE }
+
+    private class Prev(val pos: Pair<Double, Double>, val layout: String, val t: Long, val kind: Kind)
+
+    private val presses = ArrayList<Press>()
+    private val intervals = HashMap<String, MutableList<Long>>()
+    private var keyEvents = 0
+    private var gaps = 0
+    private var slowKeys = 0
+    private var minT = Long.MAX_VALUE
+    private var maxT = Long.MIN_VALUE
+
+    /**
+     * Fits [logs] ([readLogs]). Key times follow on across the files of one log; between logs they do
+     * not, and in any case only times up to [SlipFit.MAX_INTERVAL_MS] and moves within
+     * [MOVE_WINDOW_MS] count, so a pause is never a key interval.
+     */
+    fun fit(logs: List<List<Map<String, Any?>>>): TypistModel {
+        logs.forEach(::walk)
+        require(presses.size >= MIN_LEVEL) { "only ${presses.size} presses with touch points: too few to fit" }
+        val slips = SlipFit(layouts).fit(logs)
+        val keyHeight = round(2 * presses.maxOf { abs(it.dy) } * 100) / 100
+        val offsets = Offsets(keyHeight)
+        val global = offsets.of(presses)
+        val rows = levels { TypistModel.rowName(it.slot) }.mapValues { offsets.of(it.value) }
+        val groups = levels { TypistModel.groupName(it.slot) }.mapValues { offsets.of(it.value) }
+        val keys = levels { "${it.layout}:${it.ch}" }.mapValues { offsets.of(it.value) }
+        fun level(p: Press) = keys["${p.layout}:${p.ch}"] ?: groups[TypistModel.groupName(p.slot)] ?: rows[TypistModel.rowName(p.slot)] ?: global
+        val residuals = presses.map { p -> level(p).let { p.dx - it.mx to p.dy - it.my } }
+        val moves = presses.indices.groupBy { Moves.name(presses[it].move) }
+            .filterValues { it.size >= MIN_MOVE }
+            .mapValues { (_, idx) -> offsets.ofPairs(idx.map { residuals[it] }) }
+        val omission = Rate.of(slips.slips[SlipKind.OMISSION] ?: 0, slips.letters, PRIOR_LOST)
+        return TypistModel(
+            source = source(slips),
+            keyHeight = keyHeight,
+            global = global, rows = rows, groups = groups, keys = keys,
+            moves = moves,
+            residual = offsets.ofPairs(residuals),
+            overshoot = overshoot(moves),
+            hold = holds(),
+            interval = intervals.filterValues { it.size >= MIN_TIMING }.mapValues { timing(it.value) } +
+                ("all" to timing(intervals.filterKeys { it in DISTANCES }.values.flatten())),
+            lost = SlipFit.lostBins(slips, omission.rate),
+            lostGapRatio = slips.gapRatios.sorted().let { if (it.isEmpty()) null else it[it.size / 2] },
+            slips = SlipKind.entries.associateWith { Rate.of(slips.slips[it] ?: 0, slips.letters, PRIORS.getValue(it)) },
+            substitutionDirections = slips.directions,
+            letterForSpace = Rate.of(slips.letterForSpace, slips.spaces, PRIOR_SPACE),
+            spaceForLetter = Rate.of(slips.spaceForLetter, slips.spaces, PRIOR_SPACE),
+            missedSpace = Rate.of(slips.missedSpace, slips.spaces, PRIOR_SPACE),
+            gapPresses = Rate.of(gaps, presses.size, 0.0),
+        )
+    }
+
+    private fun levels(name: (Press) -> String) = presses.groupBy(name).filterValues { it.size >= MIN_LEVEL }
+
+    private fun walk(events: List<Map<String, Any?>>) {
+        var prev: Prev? = null
+        for (ev in events) {
+            val t = ev.num("t")?.toLong() ?: continue
+            minT = min(minT, t); maxT = maxOf(maxT, t)
+            when (ev.str("e")) {
+                "key" -> { keyEvents++; prev = key(ev, t, prev) }
+                "gap" -> gaps++
+                "slow_key" -> slowKeys++
+            }
+        }
+    }
+
+    /** Notes a key event and returns where the finger now is. */
+    private fun key(ev: Map<String, Any?>, t: Long, prev: Prev?): Prev? {
+        if (ev.str("mode") != "ALPHA") return null
+        val k = ev.str("k") ?: return null
+        val c = k.singleOrNull()?.lowercaseChar()
+        val layout = c?.let { layoutOf[it] }
+        val recent = prev?.takeIf { t - it.t in 0..MOVE_WINDOW_MS }
+        if (c != null && layout != null) {
+            val kb = layouts.getValue(layout)
+            val pos = kb.center(c)!!
+            val from = recent?.takeIf { it.layout == layout }
+            val move = from?.let { pos.first - it.pos.first to pos.second - it.pos.second }
+            when (from?.kind) {
+                Kind.LETTER -> interval(Moves.distance(hypot(move!!.first, move.second)), t - from.t)
+                Kind.SPACE -> interval(FROM_SPACE, t - from.t)
+                else -> Unit
+            }
+            val dx = ev.num("dx")
+            val dy = ev.num("dy")
+            if (dx != null && dy != null) presses += Press(layout, c, kb.slot(c)!!, dx, dy, ev.num("hold")?.toInt(), move)
+            return Prev(pos, layout, t, Kind.LETTER)
+        }
+        val layoutNow = prev?.layout ?: return null
+        val kb = layouts.getValue(layoutNow)
+        return when (k) {
+            "SPACE" -> {
+                if (recent?.kind == Kind.LETTER) interval(TO_SPACE, t - recent.t)
+                Prev(kb.space, layoutNow, t, Kind.SPACE)
+            }
+            "DELETE" -> Prev(kb.delete, layoutNow, t, Kind.DELETE)
+            else -> null
+        }
+    }
+
+    private fun interval(name: String, ms: Long) {
+        if (ms in 1..SlipFit.MAX_INTERVAL_MS) intervals.getOrPut(name) { ArrayList() } += ms
+    }
+
+    private fun holds(): Map<String, Timing> {
+        val byMove = presses.filter { it.hold != null }.groupBy { p ->
+            Moves.name(p.move).let { if (it == Moves.START || it == Moves.SAME) it else Moves.distance(hypot(p.move!!.first, p.move.second)) }
+        }
+        return byMove.filterValues { it.size >= MIN_TIMING }.mapValues { (_, ps) -> timing(ps.map { it.hold!!.toLong() }) } +
+            ("all" to timing(presses.mapNotNull { it.hold?.toLong() }))
+    }
+
+    /**
+     * The shift along the direction of travel per key width travelled: a least-squares line through
+     * the fitted shifts of the moves ([moves]), each at its direction and typical length.
+     */
+    private fun overshoot(moves: Map<String, Offset>): Double {
+        var num = 0.0
+        var den = 0.0
+        for ((name, o) in moves) {
+            val parts = name.split('/')
+            if (parts.size != 2) continue
+            val angle = SECTOR_ANGLES.getValue(parts[0])
+            val travel = min(TYPICAL_TRAVEL.getValue(parts[1]), TypistModel.MAX_TRAVEL)
+            val along = o.mx * kotlin.math.cos(angle) + o.my * kotlin.math.sin(angle)
+            num += o.n * along * travel
+            den += o.n * travel * travel
+        }
+        return if (den == 0.0) 0.0 else num / den
+    }
+
+    private fun source(slips: SlipFit.Result): Map<String, Any?> {
+        fun day(t: Long) = Instant.ofEpochMilli(t).atZone(ZoneOffset.UTC).toLocalDate().toString()
+        return linkedMapOf(
+            "from" to if (minT == Long.MAX_VALUE) null else day(minT),
+            "to" to if (maxT == Long.MIN_VALUE) null else day(maxT),
+            "keyEvents" to keyEvents,
+            "letterPresses" to slips.letters,
+            "touchPoints" to presses.size,
+            "touchPointsByLayout" to presses.groupingBy { it.layout }.eachCount().toSortedMap(),
+            "spaces" to slips.spaces,
+            "words" to slips.words,
+            "slowKeys" to slowKeys,
+            "multiEditChanges" to slips.otherChanges,
+        )
+    }
+
+    /** Offsets fitted with [KeyNormal]: keys 1 width apart across, rows [keyHeight] widths apart down. */
+    private class Offsets(val keyHeight: Double) {
+        fun of(ps: List<Press>): Offset = ofPairs(ps.map { it.dx to it.dy })
+
+        fun ofPairs(xy: List<Pair<Double, Double>>): Offset {
+            val fx = KeyNormal.fit(xy.map { it.first }.toDoubleArray(), 1.0)
+            val fy = KeyNormal.fit(xy.map { it.second }.toDoubleArray(), keyHeight)
+            return Offset(xy.size, fx.mean, fy.mean, fx.sd, fy.sd, correlation(xy))
+        }
+    }
+
+    companion object {
+        /** Presses a key, place or row needs for its own offsets; fewer fall back to the next level. */
+        const val MIN_LEVEL = 40
+        const val MIN_MOVE = 30
+        const val MIN_TIMING = 20
+        /** A press within this time of the previous key moved from it. */
+        const val MOVE_WINDOW_MS = 1500L
+        const val TO_SPACE = "toSpace"
+        const val FROM_SPACE = "fromSpace"
+        private val DISTANCES = setOf(Moves.SAME, "near", "mid", "far")
+        private val SECTOR_ANGLES = listOf("E", "SE", "S", "SW", "W", "NW", "N", "NE")
+            .mapIndexed { i, s -> s to i * Math.PI / 4 }.toMap()
+        /** A typical length (key widths) of each move class of [Moves.distance]. */
+        private val TYPICAL_TRAVEL = mapOf("near" to 1.0, "mid" to 2.5, "far" to 4.5)
+
+        // Priors where the logs hold too few events: the guessed "normal" typist's numbers.
+        const val PRIOR_LOST = 0.004
+        const val PRIOR_SPACE = 0.002
+        private val PRIORS = mapOf(
+            SlipKind.NEIGHBOUR to 0.0, SlipKind.OTHER_SUBSTITUTION to 0.0, SlipKind.OMISSION to PRIOR_LOST,
+            SlipKind.DOUBLING to 0.003, SlipKind.INSERTION to 0.001, SlipKind.TRANSPOSITION to 0.001,
+        )
+
+        /**
+         * The logs in the `*.jsonl` files under [dir], as their parsed events; lines that do not parse
+         * are skipped. A log is one file, or a file and the ones that go on with it: the app cuts a
+         * file that grows past [DebugLog.MAX_FILE_BYTES] and starts the next with the next event, in
+         * the same session, so a correction in one file may be undone or edited in the next.
+         *
+         * Every file starts with `log_start` (phone and app version) and nothing else marks a new
+         * session, so the next file in path order (`<install>/<day>/<name>`, names by time) goes on
+         * with a file only when that file is past the size limit, the next starts no earlier than it
+         * ended and both name the same phone and app version. Any other file is a new log. The other
+         * cut, by an upload when the keyboard hides, comes after the keyboard dropped its undo and
+         * finished the text it learns from (AutocorrectSession.reset, FinalEditLearner.finish): nothing
+         * after it can take back or change a word before it.
+         */
+        fun readLogs(dir: File): List<List<Map<String, Any?>>> {
+            require(dir.isDirectory) { "$dir is not a directory" }
+            val logs = ArrayList<MutableList<Map<String, Any?>>>()
+            var full = false
+            for (f in dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sortedBy { it.path }) {
+                val events = f.readLines(Charsets.UTF_8).mapNotNull(::parseLine)
+                if (full && goesOn(logs.last(), events)) logs.last() += events else logs += events.toMutableList()
+                full = f.length() > DebugLog.MAX_FILE_BYTES
+            }
+            return logs
+        }
+
+        /** Whether the file of [next] goes on with [log] after a cut at the size limit: see [readLogs]. */
+        private fun goesOn(log: List<Map<String, Any?>>, next: List<Map<String, Any?>>): Boolean {
+            val start = next.firstOrNull()?.takeIf { it.str("e") == LOG_START } ?: return false
+            val before = log.lastOrNull { it.str("e") == LOG_START } ?: return false
+            val ended = log.lastOrNull()?.num("t")?.toLong() ?: return false
+            val began = start.num("t")?.toLong() ?: return false
+            return began >= ended && start - "t" == before - "t"
+        }
+
+        private const val LOG_START = "log_start"
+
+        @Suppress("UNCHECKED_CAST")
+        fun parseLine(line: String): Map<String, Any?>? =
+            if (line.isBlank()) null else runCatching { Json.parse(line) as? Map<String, Any?> }.getOrNull()
+
+        fun correlation(xy: List<Pair<Double, Double>>): Double {
+            val n = xy.size
+            if (n < 2) return 0.0
+            val mx = xy.sumOf { it.first } / n
+            val my = xy.sumOf { it.second } / n
+            val cov = xy.sumOf { (it.first - mx) * (it.second - my) }
+            val vx = xy.sumOf { (it.first - mx) * (it.first - mx) }
+            val vy = xy.sumOf { (it.second - my) * (it.second - my) }
+            return if (vx == 0.0 || vy == 0.0) 0.0 else cov / sqrt(vx * vy)
+        }
+
+        fun timing(ms: List<Long>): Timing {
+            val sorted = ms.filter { it > 0 }.sorted()
+            if (sorted.isEmpty()) return Timing(0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            val logs = sorted.map { ln(it.toDouble()) }
+            val mu = logs.average()
+            val sigma = sqrt(logs.sumOf { (it - mu) * (it - mu) } / logs.size)
+            fun q(p: Double) = sorted[min(sorted.lastIndex, (p * sorted.size).toInt())].toDouble()
+            return Timing(sorted.size, mu, sigma, q(0.1), q(0.5), q(0.9))
+        }
+    }
+}

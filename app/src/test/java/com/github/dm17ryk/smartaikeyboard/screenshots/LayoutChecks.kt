@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.screenshots
 
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -80,10 +81,23 @@ object LayoutChecks {
             problems += "the page has only ${dp(scroll.height, density)}dp of the window, less than $MIN_PAGE_DP"
         }
         val content = scroll.getChildAt(0) ?: return problems + "the page is empty"
-        val maxScroll = (content.height - scroll.height).coerceAtLeast(0)
-        scroll.scrollTo(0, Int.MAX_VALUE)
+        val viewport = scroll.height - scroll.paddingTop - scroll.paddingBottom
+        val maxScroll = (content.height - viewport).coerceAtLeast(0)
+        // Past the end, where the scroll stops. Not Int.MAX_VALUE: ScrollView's clamp adds it to the
+        // viewport, overflows and lets it through, so the check could never fail (#280).
+        scroll.scrollTo(0, content.height)
         if (scroll.scrollY < maxScroll - SLACK_PX) {
             problems += "the page scrolls to ${scroll.scrollY}px of ${maxScroll}px: its end cannot be reached"
+        }
+        // Scrolled to the end, the page's bottom edge is on screen: not cut by the scrolling view or by
+        // a window too short for it.
+        val shown = Rect()
+        val at = IntArray(2)
+        content.getLocationInWindow(at)
+        val end = at[1] + content.height
+        if (!content.getGlobalVisibleRect(shown) || shown.bottom < end - SLACK_PX) {
+            problems += "the end of the page is at ${end}px in the window, but it shows down to " +
+                "${shown.bottom}px only, scrolled to the end"
         }
         scroll.scrollTo(0, 0)
         problems += clipped(content)
