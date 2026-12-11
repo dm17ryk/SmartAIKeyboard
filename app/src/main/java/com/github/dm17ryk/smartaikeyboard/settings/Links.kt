@@ -6,9 +6,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
@@ -23,6 +25,60 @@ internal fun Activity.openLink(url: String): Boolean = try {
     true
 } catch (e: ActivityNotFoundException) {
     noBrowser(url)
+    false
+}
+
+/**
+ * Opens a GitHub form [url] (an issue form or a new discussion) in a real browser (#241). A plain
+ * link would go to an app that catches github.com links, and the GitHub app opens its own empty
+ * screen there, without the form or the fields filled in. So the default browser is named by its
+ * package ([BrowserChoice]); without one, a browser's Custom Tab; then the plain link, which says
+ * when there is no browser at all. True when something opened.
+ */
+internal fun Activity.openForm(url: String): Boolean {
+    val uri = Uri.parse(url)
+    val browser = browserPackage()
+    if (browser != null && startOrFalse(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser))) {
+        return true
+    }
+    val tabs = customTabsPackage()
+    if (tabs != null) {
+        val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+        tab.intent.setPackage(tabs)
+        try {
+            tab.launchUrl(this, uri)
+            return true
+        } catch (e: ActivityNotFoundException) {
+            // fall through to the plain link
+        }
+    }
+    return openLink(url)
+}
+
+/** The browser for a form: the default one, or the first other browser ([BrowserChoice.pick]). */
+private fun Context.browserPackage(): String? = try {
+    val probe = Intent(Intent.ACTION_VIEW, Uri.parse(BrowserChoice.NEUTRAL_URL)).addCategory(Intent.CATEGORY_BROWSABLE)
+    @Suppress("DEPRECATION") // the flag-object overloads are Android 13+ only
+    val default = packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    @Suppress("DEPRECATION")
+    val all = packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.distinct()
+    BrowserChoice.pick(default, all)
+} catch (e: RuntimeException) {
+    null
+}
+
+/** A browser with Custom Tabs, never the GitHub app; null when there is none. */
+private fun Context.customTabsPackage(): String? = try {
+    CustomTabsClient.getPackageName(this, null)?.takeIf { it != BrowserChoice.GITHUB_APP }
+} catch (e: RuntimeException) {
+    null
+}
+
+/** Starts [intent]; false when no app takes it. */
+private fun Activity.startOrFalse(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (e: ActivityNotFoundException) {
     false
 }
 
@@ -49,15 +105,19 @@ internal fun Activity.noBrowser(url: String) {
 }
 
 /**
- * Puts [text] on the clipboard. Android 13+ confirms on its own; older versions get a short note.
- * Without a clipboard nothing is copied, and the note says so on every version.
+ * Puts [text] on the clipboard. Android 13+ confirms on its own; older versions get a short note,
+ * [note] when given (shown on every version then). Without a clipboard nothing is copied, and the
+ * note says so on every version.
  */
-internal fun Context.copyText(label: String, text: String) {
+internal fun Context.copyText(label: String, text: String, note: String? = null) {
     val clipboard = getSystemService(ClipboardManager::class.java)
     if (clipboard == null) {
         Toast.makeText(this, "Could not copy", Toast.LENGTH_SHORT).show()
         return
     }
     clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    when {
+        note != null -> Toast.makeText(this, note, Toast.LENGTH_LONG).show()
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    }
 }
