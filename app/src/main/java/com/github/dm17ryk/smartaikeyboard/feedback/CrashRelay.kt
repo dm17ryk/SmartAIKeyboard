@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.feedback
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.github.dm17ryk.smartaikeyboard.BuildConfig
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.InstallId
@@ -50,8 +51,20 @@ class RelayPrefs(context: Context) {
 object CrashRelay {
     private const val TAG = "CrashRelay"
 
-    /** The relay's address from the build; empty when this build has none. */
-    val url: String get() = BuildConfig.CRASH_RELAY_URL
+    /**
+     * The relay's address from the build; empty when this build has none. Every part of the app that
+     * shows or uses the relay asks here (or [available]), never BuildConfig itself.
+     */
+    val url: String get() = urlForTests ?: BuildConfig.CRASH_RELAY_URL
+
+    /**
+     * An address in place of the build's, for tests only: the screenshot tests set one before each
+     * image, so the screens show the relay's parts as a released build does, and clear it after.
+     * Null (always, in the app) uses the build's.
+     */
+    @VisibleForTesting
+    @Volatile
+    var urlForTests: String? = null
 
     /** Whether this build can send through the relay at all. */
     val available: Boolean get() = url.isNotEmpty()

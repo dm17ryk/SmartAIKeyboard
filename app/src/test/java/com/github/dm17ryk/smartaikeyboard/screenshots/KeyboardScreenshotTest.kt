@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -37,6 +38,9 @@ data class KeyboardCase(val screen: KeyboardScreen, val device: Device, val look
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class KeyboardScreenshotTest(private val case: KeyboardCase) {
+
+    @get:Rule
+    val relay = RelayShown()
 
     @Test
     fun keyboard() {
