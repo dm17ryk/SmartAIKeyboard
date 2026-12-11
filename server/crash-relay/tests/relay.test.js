@@ -78,6 +78,34 @@ test('a known signature in a new app version adds one comment', async () => {
   assert.match(comments[0].body.body, /1\.5\.0 \(build 10500\)/);
 });
 
+test('a failed version comment is posted by a later report of the signature', async () => {
+  const github = fakeGithub({ failing: ['comment'] });
+  const { send, env } = setup({ github });
+  await send(javaReport());
+  await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  assert.equal(github.of('comment').length, 1);
+  github.heal('comment');
+  await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  const comments = github.of('comment');
+  assert.equal(comments.length, 2);
+  assert.match(comments[1].body.body, /1\.5\.0 \(build 10500\)/);
+  assert.deepEqual(JSON.parse(env.DB.query('SELECT pending_versions FROM signatures')[0].pending_versions), []);
+});
+
+test('versions seen before the issue opened are in its body, not in comments', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send } = setup({ github });
+  await send(javaReport());
+  await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  github.heal('issue');
+  await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  await send(javaReport());
+  const issues = github.of('issue');
+  assert.match(issues[issues.length - 1].body.body, /1\.4\.0 \(build 10400\)[\s\S]*1\.5\.0 \(build 10500\)/);
+  assert.equal(github.of('comment').length, 0);
+});
+
 test('the dump goes to the private repo under the signature and report id', async () => {
   const { send, github } = setup();
   const { json } = await send(javaReport({ dump: 'State\nbattery: 80%' }));
@@ -217,6 +245,38 @@ test('new issues stop at the daily cap; the reports are still stored', async () 
   for (let i = 0; i <= MAX_NEW_ISSUES_PER_DAY; i++) assert.equal((await send(javaReport({ stack: stack(i) }))).status, 202);
   assert.equal(github.of('issue').length, MAX_NEW_ISSUES_PER_DAY);
   assert.equal(env.DB.query('SELECT * FROM reports').length, MAX_NEW_ISSUES_PER_DAY + 1);
+});
+
+/** A Java stack of its own signature for [i]. */
+const bugStack = (i) => `java.lang.IllegalStateException\n    at com.github.dm17ryk.smartaikeyboard.Bug${i}.run(Bug${i}.kt:1)`;
+const openedIssues = (env) => env.DB.query('SELECT count(*) AS n FROM signatures WHERE issue_number IS NOT NULL')[0].n;
+
+test('two concurrent new signatures at one issue below the cap end at the cap', async () => {
+  const github = fakeGithub();
+  const { send, env } = setup({ github });
+  for (let i = 0; i < MAX_NEW_ISSUES_PER_DAY - 1; i++) await send(javaReport({ stack: bugStack(i) }));
+  assert.equal(openedIssues(env), MAX_NEW_ISSUES_PER_DAY - 1);
+  // Both requests get past their checks while GitHub is still creating the first issue.
+  github.hold('issue');
+  const both = Promise.all([send(javaReport({ stack: bugStack('A') })), send(javaReport({ stack: bugStack('B') }))]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  github.release();
+  await both;
+  assert.equal(openedIssues(env), MAX_NEW_ISSUES_PER_DAY);
+});
+
+test('an old signature that gets its issue late counts against that day', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const earlier = NOW - 3 * 24 * 3600_000;
+  const early = setup({ github, now: earlier });
+  assert.equal((await early.send(javaReport({ stack: bugStack('old'), time: earlier - 60_000 }))).status, 202);
+  github.heal('issue');
+  const { send, env } = setup({ github, env: { DB: early.env.DB } });
+  for (let i = 0; i < MAX_NEW_ISSUES_PER_DAY - 1; i++) await send(javaReport({ stack: bugStack(i) }));
+  await send(javaReport({ stack: bugStack('old') }));
+  assert.equal(openedIssues(env), MAX_NEW_ISSUES_PER_DAY);
+  await send(javaReport({ stack: bugStack('new') }));
+  assert.equal(openedIssues(env), MAX_NEW_ISSUES_PER_DAY);
 });
 
 test('an uploaded dump is dropped from D1; a failed one is kept there', async () => {

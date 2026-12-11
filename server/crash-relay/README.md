@@ -16,14 +16,16 @@ D1 database, no R2 (#103).
 - **GitHub:**
   - The first report of a signature opens an issue in `dm17ryk/SmartAIKeyboard`, labelled
     `type: bug` and `area: release`. It holds the device line, the app version and the stack.
-  - A known signature in a new app version adds one comment to its issue.
+  - A known signature in a new app version adds one comment to its issue. If GitHub refuses the
+    comment, the version waits in D1 and the next report of that signature posts it.
   - The dump, if the phone sent one, goes to the private `dm17ryk/SmartAIKeyboard-debug` repo as
     `crashes/relay/<signature>/<report id>.txt`.
 - **Order:** the report is stored first, then the Worker answers, then it calls GitHub in the
   background. If GitHub fails, nothing is lost: the report stays in D1, and a missing issue is
   created on the next report of that signature.
 - **Caps against flooding** (the endpoint is open to anyone):
-  - at most 20 new issues a day; a signature over the cap gets its issue from a later report;
+  - at most 20 new issues in any 24 hours, counted by when each issue is opened (issues being
+    created hold a slot); a signature over the cap gets its issue from a later report;
   - at most 20 app versions listed (and commented on) per signature;
   - only the first 10 reports of a signature keep their dump.
 - **Cleanup:** once a dump is in the private repo, it is dropped from D1. A daily cron trigger

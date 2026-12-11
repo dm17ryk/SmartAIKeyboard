@@ -5,18 +5,17 @@
 import { error, json, mediaType, readBodyCapped } from './http.js';
 import { LIMITS, validateReport } from './validate.js';
 import { signatureOf } from './signature.js';
-import { claimIssue, deleteReportsBefore, dropStoredDump, issuesOpenedSince, releaseIssueClaim, saveReport, setIssue } from './store.js';
+import {
+  MAX_NEW_ISSUES_PER_DAY, claimIssue, deleteReportsBefore, dropStoredDump, releaseIssueClaim, restorePendingVersions, saveReport,
+  setIssue, takePendingVersions,
+} from './store.js';
 import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment } from './github.js';
 import { githubClient } from './github-api.js';
 
 export const CRASH_PATH = '/v1/crash';
 /** Reports are kept this many days; signatures stay. */
 export const REPORT_DAYS = 90;
-/**
- * New public issues a day at most, so crafted reports cannot flood the repo. Over the cap the
- * report is stored, and a later report of its signature opens the issue.
- */
-export const MAX_NEW_ISSUES_PER_DAY = 20;
+export { MAX_NEW_ISSUES_PER_DAY };
 const DAY_MS = 24 * 3600 * 1000;
 /** Rate-limit key for reports without an install id. */
 const ANON_KEY = 'anon';
@@ -111,7 +110,7 @@ async function followUp(env, deps, job) {
 
 /**
  * Creates the signature's issue when it has none (one request only, at most MAX_NEW_ISSUES_PER_DAY
- * a day), or comments on a new version.
+ * in 24 hours), or comments on new versions.
  */
 async function issueWork(env, deps, job) {
   if (!env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is not set; the report is kept in D1 only');
@@ -119,23 +118,38 @@ async function issueWork(env, deps, job) {
   const { report, signature, saved } = job;
   const repo = env.ISSUE_REPO || DEFAULT_ISSUE_REPO;
   if (saved.issueNumber !== null) {
-    if (saved.newVersion) await github.addComment(repo, saved.issueNumber, versionComment(report));
+    await commentNewVersions(env, github, repo, job);
     return;
   }
-  if ((await issuesOpenedSince(env.DB, deps.now() - DAY_MS)) >= MAX_NEW_ISSUES_PER_DAY) {
-    deps.log.warn(`crash-relay: ${signature.slice(0, 12)}: ${MAX_NEW_ISSUES_PER_DAY} new issues today; this one waits for a later report`);
+  if (!(await claimIssue(env.DB, signature, deps.now()))) {
+    deps.log.info(`crash-relay: ${signature.slice(0, 12)}: no issue now (another request is creating it, or the day's ${MAX_NEW_ISSUES_PER_DAY} are used); a later report retries`);
     return;
   }
-  if (!(await claimIssue(env.DB, signature, deps.now()))) return;
   let number;
   try {
-    number = await github.createIssue(repo, { title: issueTitle(report), body: issueBody(report, signature, job.received), labels: [...ISSUE_LABELS] });
+    const body = issueBody(report, signature, job.received, saved.versions);
+    number = await github.createIssue(repo, { title: issueTitle(report), body, labels: [...ISSUE_LABELS] });
   } catch (e) {
     await releaseIssueClaim(env.DB, signature).catch(() => {});
     throw e;
   }
   // The issue exists now: if this fails, the claim lapses after CLAIM_TIMEOUT_MS instead of at once.
-  await setIssue(env.DB, signature, number);
+  await setIssue(env.DB, signature, number, deps.now());
+}
+
+/**
+ * Posts one comment naming the versions still waiting for one, if this request gets them. When
+ * GitHub refuses it, they wait again, so a later report of the signature retries.
+ */
+async function commentNewVersions(env, github, repo, job) {
+  const versions = await takePendingVersions(env.DB, job.signature);
+  if (versions.length === 0) return;
+  try {
+    await github.addComment(repo, job.saved.issueNumber, versionComment(versions, job.report));
+  } catch (e) {
+    await restorePendingVersions(env.DB, job.signature, versions).catch(() => {});
+    throw e;
+  }
 }
 
 /**

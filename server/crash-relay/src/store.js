@@ -8,6 +8,12 @@ export const CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
 export const MAX_VERSIONS = 20;
 /** Reports of one signature that keep their dump; later dumps add little and fill D1 and the repo. */
 export const MAX_DUMPS_PER_SIGNATURE = 10;
+/**
+ * New public issues in any 24 hours at most, so crafted reports cannot flood the repo. Over the
+ * cap the report is stored, and a later report of its signature opens the issue.
+ */
+export const MAX_NEW_ISSUES_PER_DAY = 20;
+const DAY_MS = 24 * 3600 * 1000;
 
 /**
  * Stores one report and counts it under its signature, in one transaction.
@@ -17,9 +23,12 @@ export const MAX_DUMPS_PER_SIGNATURE = 10;
  * - issueNumber: the signature's GitHub issue, or null while there is none.
  * - count: the signature's reports so far.
  * - dumpKept: the report has a dump and it was kept (one of the first MAX_DUMPS_PER_SIGNATURE).
+ * - versions: the app versions the signature was seen in, oldest first.
+ * A version added to a known signature also waits in pending_versions until its comment is posted
+ * (takePendingVersions).
  * @param {D1Database} db
  * @param {{id: string, signature: string, received: number, report: import('./validate.js').CrashReport}} entry
- * @returns {Promise<{isNew: boolean, newVersion: boolean, issueNumber: number | null, count: number, dumpKept: boolean}>}
+ * @returns {Promise<{isNew: boolean, newVersion: boolean, issueNumber: number | null, count: number, dumpKept: boolean, versions: string[]}>}
  */
 export async function saveReport(db, { id, signature, received, report }) {
   const [, versionAdded, , dumpDropped] = await db.batch([
@@ -30,15 +39,16 @@ export async function saveReport(db, { id, signature, received, report }) {
          ON CONFLICT (signature) DO UPDATE SET last_seen = max(last_seen, excluded.last_seen), count = count + 1`,
       )
       .bind(signature, received, received, report.appVersion),
-    // Adds the version only when it is not listed yet (and the list is not full): the one request
-    // that adds it comments.
+    // Adds the version only when it is not listed yet (and the list is not full), and keeps its
+    // comment pending until one is posted.
     db
       .prepare(
-        `UPDATE signatures SET versions = json_insert(versions, '$[#]', ?)
+        `UPDATE signatures SET versions = json_insert(versions, '$[#]', ?),
+           pending_versions = json_insert(pending_versions, '$[#]', ?)
          WHERE signature = ? AND json_array_length(versions) < ?
            AND NOT EXISTS (SELECT 1 FROM json_each(signatures.versions) WHERE json_each.value = ?)`,
       )
-      .bind(report.appVersion, signature, MAX_VERSIONS, report.appVersion),
+      .bind(report.appVersion, report.appVersion, signature, MAX_VERSIONS, report.appVersion),
     db
       .prepare('INSERT INTO reports (id, signature, received, app_version, device, payload) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(id, signature, received, report.appVersion, deviceLine(report), JSON.stringify(report)),
@@ -50,14 +60,46 @@ export async function saveReport(db, { id, signature, received, report }) {
       )
       .bind(id, signature, MAX_DUMPS_PER_SIGNATURE),
   ]);
-  const row = await db.prepare('SELECT count, issue_number FROM signatures WHERE signature = ?').bind(signature).first();
+  const row = await db.prepare('SELECT count, issue_number, versions FROM signatures WHERE signature = ?').bind(signature).first();
   return {
     isNew: row.count === 1,
     newVersion: versionAdded.meta.changes === 1,
     issueNumber: row.issue_number ?? null,
     count: row.count,
     dumpKept: report.dump !== undefined && dumpDropped.meta.changes === 0,
+    versions: JSON.parse(row.versions),
   };
+}
+
+/**
+ * Takes the versions of [signature] whose comment is still to be posted, and empties the list.
+ * Only one of several requests at once gets them (the list is swapped only if it did not change).
+ * Give them back with restorePendingVersions when the comment fails.
+ * @returns {Promise<string[]>}
+ */
+export async function takePendingVersions(db, signature) {
+  const pending = await db.prepare('SELECT pending_versions FROM signatures WHERE signature = ?').bind(signature).first('pending_versions');
+  if (pending === null || pending === '[]') return [];
+  const taken = await db
+    .prepare(`UPDATE signatures SET pending_versions = '[]' WHERE signature = ? AND pending_versions = ?`)
+    .bind(signature, pending)
+    .run();
+  return taken.meta.changes === 1 ? JSON.parse(pending) : [];
+}
+
+/** Puts [versions] back as pending (after a failed comment), keeping any added meanwhile, once each. */
+export async function restorePendingVersions(db, signature, versions) {
+  if (versions.length === 0) return;
+  await db.batch(
+    versions.map((version) =>
+      db
+        .prepare(
+          `UPDATE signatures SET pending_versions = json_insert(pending_versions, '$[#]', ?)
+           WHERE signature = ? AND NOT EXISTS (SELECT 1 FROM json_each(signatures.pending_versions) WHERE json_each.value = ?)`,
+        )
+        .bind(version, signature, version),
+    ),
+  );
 }
 
 /** Drops the dump from report [id] in D1, once it is safe in the private repo. */
@@ -65,32 +107,39 @@ export async function dropStoredDump(db, id) {
   await db.prepare(`UPDATE reports SET payload = json_remove(payload, '$.dump') WHERE id = ?`).bind(id).run();
 }
 
-/** Issues of signatures first seen at or after [since] (ms): for the daily cap on new issues. */
-export async function issuesOpenedSince(db, since) {
-  return db.prepare('SELECT count(*) AS n FROM signatures WHERE issue_number IS NOT NULL AND first_seen >= ?').bind(since).first('n');
-}
-
 /**
- * Takes the right to create the missing issue of [signature] at [now]. False when the issue exists
- * or another request holds a claim younger than CLAIM_TIMEOUT_MS: only one issue per signature.
+ * Takes the right to create the missing issue of [signature] at [now], and with it one of the
+ * day's MAX_NEW_ISSUES_PER_DAY slots. False when the issue exists, another request holds a claim
+ * younger than CLAIM_TIMEOUT_MS (one issue per signature), or the slots of the last 24 hours are
+ * used up: issues opened in them plus live claims. One statement checks and claims, so two
+ * requests for different signatures cannot both take the last slot.
  */
 export async function claimIssue(db, signature, now) {
+  const stale = now - CLAIM_TIMEOUT_MS;
   const claimed = await db
     .prepare(
       `UPDATE signatures SET issue_claim = ?
-       WHERE signature = ? AND issue_number IS NULL AND (issue_claim IS NULL OR issue_claim < ?)`,
+       WHERE signature = ? AND issue_number IS NULL AND (issue_claim IS NULL OR issue_claim < ?)
+         AND (SELECT count(*) FROM signatures WHERE issue_opened >= ?)
+           + (SELECT count(*) FROM signatures WHERE issue_claim >= ? AND issue_number IS NULL) < ?`,
     )
-    .bind(now, signature, now - CLAIM_TIMEOUT_MS)
+    .bind(now, signature, stale, now - DAY_MS, stale, MAX_NEW_ISSUES_PER_DAY)
     .run();
   return claimed.meta.changes === 1;
 }
 
-/** Keeps the created issue's [number] and ends the claim. */
-export async function setIssue(db, signature, number) {
-  await db.prepare('UPDATE signatures SET issue_number = ?, issue_claim = NULL WHERE signature = ?').bind(number, signature).run();
+/**
+ * Keeps the created issue's [number] and when it was opened ([now], for the daily cap), and ends
+ * the claim. Versions waiting for a comment are cleared: the new issue's body lists them.
+ */
+export async function setIssue(db, signature, number, now) {
+  await db
+    .prepare(`UPDATE signatures SET issue_number = ?, issue_opened = ?, issue_claim = NULL, pending_versions = '[]' WHERE signature = ?`)
+    .bind(number, now, signature)
+    .run();
 }
 
-/** Ends a claim whose issue could not be created, so the next report tries again. */
+/** Ends a claim whose issue could not be created, freeing its slot; the next report tries again. */
 export async function releaseIssueClaim(db, signature) {
   await db.prepare('UPDATE signatures SET issue_claim = NULL WHERE signature = ? AND issue_number IS NULL').bind(signature).run();
 }

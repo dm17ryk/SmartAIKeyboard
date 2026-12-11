@@ -93,6 +93,9 @@ export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
   const calls = [];
   let nextIssue = firstIssue;
   const fail = new Set(failing);
+  const held = new Set();
+  let openGate = () => {};
+  let gate = Promise.resolve();
   const answer = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   async function fetch(input, init = {}) {
     const url = new URL(typeof input === 'string' ? input : input.url);
@@ -101,6 +104,7 @@ export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
     calls.push(call);
     const kind = callKind(call);
     if (kind === null) return answer(404, { message: 'Not Found' });
+    if (held.has(kind)) await gate;
     if (fail.has(kind)) return answer(500, { message: 'Server Error' });
     if (kind === 'issue') return answer(201, { number: nextIssue++ });
     return answer(201, {});
@@ -112,6 +116,16 @@ export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
     of: (kind) => calls.filter((call) => callKind(call) === kind),
     /** Lets calls of [kind] succeed from now on. */
     heal: (kind) => fail.delete(kind),
+    /** Makes calls of [kind] wait until release(): for races between requests. */
+    hold(kind) {
+      held.add(kind);
+      gate = new Promise((resolve) => { openGate = resolve; });
+    },
+    /** Lets the held calls go on. */
+    release() {
+      held.clear();
+      openGate();
+    },
   };
 }
 

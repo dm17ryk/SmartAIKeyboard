@@ -27,15 +27,18 @@ export function issueTitle(report) {
  * @param {import('./validate.js').CrashReport} report
  * @param {string} signature
  * @param {number} received ms since the epoch.
+ * @param {string[]} [versions] All app versions the signature was seen in so far.
  */
-export function issueBody(report, signature, received) {
+export function issueBody(report, signature, received, versions = [report.appVersion]) {
   const stack = cutStack(report.stack);
   const fence = fenceFor(stack);
+  const others = versions.filter((v) => v !== report.appVersion);
   return [
     'Reported by the app through the crash relay, from a phone without a GitHub account.',
     '',
     `- **Kind:** ${report.kind}, ${code(report.process)} process`,
     `- **App version:** ${code(report.appVersion)}`,
+    ...(others.length > 0 ? [`- **Seen in versions:** ${versions.map(code).join(', ')}`] : []),
     `- **Phone:** ${code(deviceLine(report))}`,
     `- **Crashed:** ${utc(report.time)}`,
     `- **Received:** ${utc(received)}`,
@@ -51,9 +54,13 @@ export function issueBody(report, signature, received) {
   ].join('\n');
 }
 
-/** The comment on an existing issue when its crash shows up in a new app version. */
-export function versionComment(report) {
-  return `Seen in a new app version: ${code(report.appVersion)} on ${code(deviceLine(report))}, ${utc(report.time)}.`;
+/**
+ * The comment on an existing issue when its crash shows up in new app [versions] (usually one;
+ * more when an earlier comment failed), with the [report] that posts it.
+ */
+export function versionComment(versions, report) {
+  const seen = versions.length === 1 ? `a new app version: ${code(versions[0])}` : `new app versions: ${versions.map(code).join(', ')}`;
+  return `Seen in ${seen}. Latest report: ${code(report.appVersion)} on ${code(deviceLine(report))}, ${utc(report.time)}.`;
 }
 
 /** Where a dump goes in the private repo. */

@@ -74,9 +74,19 @@ test('a very long stack is cut to fit an issue body', () => {
 });
 
 test('the version comment names the new version and the phone', () => {
-  const text = versionComment(javaReport({ appVersion: '1.5.0 (build 10500)' }));
-  assert.match(text, /1\.5\.0 \(build 10500\)/);
+  const text = versionComment(['1.5.0 (build 10500)'], javaReport({ appVersion: '1.5.0 (build 10500)' }));
+  assert.match(text, /a new app version: `1\.5\.0 \(build 10500\)`/);
   assert.match(text, /samsung SM-S938B/);
+});
+
+test('a version comment can name several versions (after a failed comment)', () => {
+  const text = versionComment(['1.5', '1.6'], javaReport({ appVersion: '1.6' }));
+  assert.match(text, /new app versions: `1\.5`, `1\.6`/);
+});
+
+test('the issue body lists the versions seen when there are others', () => {
+  assert.match(issueBody(javaReport(), SIG, NOW, ['1.3', '1.4.0 (build 10400)']), /Seen in versions:\*\* `1\.3`, `1\.4\.0 \(build 10400\)`/);
+  assert.doesNotMatch(issueBody(javaReport(), SIG, NOW), /Seen in versions/);
 });
 
 test('dumps go under crashes/relay/<signature>/<report id>.txt', () => {
