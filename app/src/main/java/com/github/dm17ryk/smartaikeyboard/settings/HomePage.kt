@@ -26,7 +26,9 @@ fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
         addView(EditText(ctx).apply { hint = "Try typing here" }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.section("Settings"))
         SettingsPage.home.forEach { page ->
-            addView(ctx.navRow(page.glyph, page.title, page.description) { open(page) }, navRowParams(ctx))
+            // About carries the test guide's reminder: how many changes are still to test (#223).
+            val description = if (page == SettingsPage.ABOUT) withToTest(ctx, page.description) else page.description
+            addView(ctx.navRow(page.glyph, page.title, description) { open(page) }, navRowParams(ctx))
         }
         addView(ctx.section("Start over"))
         addView(ctx.button("Restore default settings") { confirmRestore(host) })

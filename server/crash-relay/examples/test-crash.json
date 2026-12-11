@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kind": "java",
+  "time": 1765454400000,
+  "appVersion": "0.0.0 (relay test)",
+  "maker": "Test",
+  "model": "curl",
+  "android": "0 (API 0)",
+  "process": "app",
+  "stack": "java.lang.IllegalStateException\n    at com.github.dm17ryk.smartaikeyboard.relay.RelayTest.check(RelayTest.kt:1)",
+  "dump": "State\nsent by: curl, to test the relay",
+  "installId": "relay-test-0001"
+}

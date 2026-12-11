@@ -15,6 +15,13 @@ class SettingsPageTest {
     }
 
     @Test
+    fun `What's new and the test guide open from About`() {
+        assertEquals(SettingsPage.ABOUT, SettingsPage.WHATS_NEW.parent)
+        assertEquals(SettingsPage.ABOUT, SettingsPage.TEST_GUIDE.parent)
+        assertFalse(SettingsPage.TEST_GUIDE in SettingsPage.home)
+    }
+
+    @Test
     fun `the home list keeps its order`() {
         assertEquals(SettingsPage.entries.filter { it.parent == null }, SettingsPage.home)
         assertEquals(SettingsPage.THEMES, SettingsPage.home.first())
