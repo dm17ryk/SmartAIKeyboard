@@ -15,6 +15,13 @@ class ToolsGridTest {
 
     private val tools = Tool.entries.size
 
+    @Test
+    fun `a tile's padding keeps its icon and label inside the drawn shape and its outline`() {
+        assertTrue(ToolsGrid.TILE_PADDING_DP > ToolsGrid.TILE_MARGIN_DP + ToolsGrid.TILE_OUTLINE_DP)
+        // The smallest row still leaves the 28dp icon room in the drawn shape.
+        assertTrue(ToolsGrid.MIN_TILE_HEIGHT_DP - 2 * ToolsGrid.TILE_PADDING_DP >= 28)
+    }
+
     private fun grid(screenWidthDp: Int, heightDp: Int = USUAL_HEIGHT_DP) = ToolsGrid.of(tools, screenWidthDp - 24, heightDp)
 
     /** Every tool has a cell, and the rows hold no more than one short row. */
