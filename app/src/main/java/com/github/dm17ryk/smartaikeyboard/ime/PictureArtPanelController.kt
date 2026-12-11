@@ -64,6 +64,11 @@ class PictureArtPanelController(private val context: Context, private val host: 
         redraw()
     }
 
+    /** Incognito was switched on while the panel is open (#36): from now on nothing is remembered. */
+    fun stopRemembering() {
+        app = null
+    }
+
     /** The panel is going away: the picture is dropped. */
     fun close() {
         picture = null

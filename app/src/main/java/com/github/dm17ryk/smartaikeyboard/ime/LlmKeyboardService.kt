@@ -611,7 +611,11 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Incognito was switched here or on the settings page: the open field follows at once. */
     private fun incognitoChanged() {
+        // The word being typed is left as typed while learning is still as it was, so a word typed in
+        // incognito is never learned after the switch is turned off (a second call finds no word).
+        session.reset()
         applyLearning(currentInputEditorInfo)
+        if (typingPrefs.incognito) artPanel?.stopRemembering()
         toolbar?.setSwitchedOn(switchedOnTools())
         if (toolsOpen) refreshToolsPanel()
         if (clipOpen) clipPanel?.showNote(clipPanelNote())
