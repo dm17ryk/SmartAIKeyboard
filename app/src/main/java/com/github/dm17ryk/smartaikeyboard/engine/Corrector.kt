@@ -35,6 +35,11 @@ class Corrector(
      * null: no hyphens are put back in this language.
      */
     hyphenParticles: HyphenParticles? = null,
+    /**
+     * Known misspellings and their right form ("вобщем" -> "в общем"). The [lexicon] must be
+     * loaded without them ([Lexicon.load]), so they are unknown words that are never suggested.
+     */
+    private val misspellings: Misspellings = Misspellings.EMPTY,
 ) {
     data class Config(
         val alpha: Double = 3.0,
@@ -310,17 +315,31 @@ class Corrector(
         }
         if (!known) splits(lower).forEach(::offer)
 
+        // A known misspelling ("вобщем" -> "в общем", #205) is put right, unless the user kept it
+        // as typed: its right form leads the suggestions and replaces it.
+        val kept = lower in keptWords || lower in userWords
+        val misspelled = if (kept) null else misspellings.fixOf(lower)
         // The letters of a hyphenated word the dictionary prefers ("ктото" -> "кто-то", even though
         // "ктото" itself is a rare subtitle typo in it): the same word, so it leads the suggestions,
         // and replaces the input when [hyphenReplaces] says so. Its score is the usual one (it can
         // still be compared with the others); its place is set here.
-        val hyphenated = if (lower in keptWords || lower in userWords) null else hyphens.ofJoined(lower)
+        val hyphenated = if (kept || misspelled != null) null else hyphens.ofJoined(lower)
+        val lead = when {
+            misspelled != null -> Suggestion(
+                misspelled,
+                misspelled.split(' ').sumOf { logProbOf(it) ?: UNKNOWN_WORD_SCORE } + personalBonus(misspelled),
+                0.0,
+                if (' ' in misspelled) Kind.SPLIT else Kind.CORRECTION,
+            )
+            hyphenated != null -> {
+                val cost = weightedCost(hyphenated, typing)
+                val base = lexicon.rank(hyphenated)?.let(::lp) ?: logProbOf(hyphenated) ?: UNKNOWN_WORD_SCORE
+                Suggestion(hyphenated, base - config.alpha * cost + personalBonus(hyphenated), cost, Kind.CORRECTION)
+            }
+            else -> null
+        }
         val ranked = best.values.sortedByDescending { it.score }.let { byScore ->
-            if (hyphenated == null) return@let byScore
-            val cost = weightedCost(hyphenated, typing)
-            val base = lexicon.rank(hyphenated)?.let(::lp) ?: logProbOf(hyphenated) ?: UNKNOWN_WORD_SCORE
-            val lead = Suggestion(hyphenated, base - config.alpha * cost + personalBonus(hyphenated), cost, Kind.CORRECTION)
-            listOf(lead) + byScore.filter { it.text != hyphenated }
+            if (lead == null) byScore else listOf(lead) + byScore.filter { it.text != lead.text }
         }
         // An unknown word after this context is as (un)likely as any word never seen after it.
         val typedScore = outOfDictionaryScore(lower) +
@@ -332,6 +351,7 @@ class Corrector(
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val afterOtherScript = isLatinAfterOtherScript(previous, lower)
         val auto = when {
+            misspelled != null -> misspelled
             hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> hyphenated
             // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
             // like any other typed word below; its hyphenated spelling leads the suggestions.
@@ -502,8 +522,13 @@ class Corrector(
         // Reading 2: one word.
         var bestWord: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
-        fun consider(word: String, cost: Double) {
-            if (hyphens.isDominated(word)) return
+        // Halves of a known misspelling ("дес твительно") make its right word, if that is one word.
+        // Not when every half is a word: "will be live" must not become "believe" (#209 review).
+        val fixMisspelling = !lower.all(::isKnown)
+        fun consider(joined: String, cost: Double) {
+            if (hyphens.isDominated(joined)) return
+            val fix = if (fixMisspelling && joined !in userWords) misspellings.fixOf(joined) else null
+            val word = fix?.takeIf { ' ' !in it } ?: joined
             val lp = logProbInContext(start, word) ?: return
             val score = lp - config.alpha * cost
             if (score > bestScore) { bestScore = score; bestWord = word }

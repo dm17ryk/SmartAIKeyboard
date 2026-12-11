@@ -36,23 +36,35 @@ object Languages {
         else -> HyphenParticles.NONE
     }
 
+    /**
+     * The letter model of a dictionary: trained on its words and on the misspellings left out of it,
+     * which keep the shape of real words ("вобщем"). The model then stays the one of the whole word
+     * list, and no unknown word is judged differently because the table took words out (#205).
+     */
+    fun charModel(lexicon: Lexicon, misspellings: Misspellings = Misspellings.EMPTY): CharModel =
+        CharModel.train(lexicon.words() + misspellings.words)
+
     fun buildCorrector(
         lang: String,
         lexicon: Lexicon,
         letterRows: List<List<String>>,
         config: Corrector.Config = Corrector.Config(),
-        charModel: CharModel = CharModel.train(lexicon.words()),
+        /** null: [charModel] of [lexicon] and [misspellings]. */
+        charModel: CharModel? = null,
         bigrams: BigramModel? = null,
         abbreviations: Abbreviations = Abbreviations.EMPTY,
+        /** Known misspellings; [lexicon] must be loaded without them ([Lexicon.load]). */
+        misspellings: Misspellings = Misspellings.EMPTY,
     ): Corrector = Corrector(
         lexicon = lexicon,
         geometry = KeyGeometry(letterRows),
         config = config,
-        charModel = charModel,
+        charModel = charModel ?: charModel(lexicon, misspellings),
         wordPrefixes = wordPrefixes(lang),
         isPlausibleSpelling = { isPlausibleSpelling(lang, it) },
         bigrams = bigrams,
         abbreviations = abbreviations,
         hyphenParticles = hyphenParticles(lang),
+        misspellings = misspellings,
     )
 }
