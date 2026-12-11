@@ -366,11 +366,13 @@ object DrawMe {
      * keyboard's emoji hint for a word (or null), tried when the table has none.
      */
     fun parse(text: String, hint: (String) -> String? = { null }): Request? {
-        val all = tokens(text)
-        if (all.isEmpty()) return null
-        // Only the last sentence is the request: "I like to draw. rose" asks for a rose, not "draw. rose".
-        val sentence = (all.lastIndex - 1 downTo 0).firstOrNull { all[it].closed }?.plus(1) ?: 0
-        val verb = (all.lastIndex downTo sentence).firstOrNull { all[it].word in VERBS } ?: -1
+        val tokens = tokens(text)
+        if (tokens.isEmpty()) return null
+        // Only the last sentence is the request, so nothing it replaces reaches into the sentence before:
+        // "I like to draw. rose" asks for a rose, and "I bought a rose. Please" for nothing.
+        val sentence = (tokens.lastIndex - 1 downTo 0).firstOrNull { tokens[it].closed }?.plus(1) ?: 0
+        val all = tokens.subList(sentence, tokens.size)
+        val verb = all.indexOfLast { it.word in VERBS }
         return if (verb >= 0) afterVerb(all, verb, hint) else lastWords(all, hint)
     }
 

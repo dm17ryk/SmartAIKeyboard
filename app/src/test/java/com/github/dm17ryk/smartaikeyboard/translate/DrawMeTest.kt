@@ -156,6 +156,9 @@ class DrawMeTest {
         val r = DrawMe.parse(text)!!
         assertEquals("🌹", r.emoji)
         assertEquals("rose", text.substring(r.start))
+        // A last sentence of fillers only does not reach back for a word to draw.
+        val filler = "I bought a rose. Please"
+        DrawMe.parse(filler)?.let { assertTrue(filler, it.start >= filler.indexOf("Please")) }
         // A colon does not end the sentence: "draw me: a rose" is still asked with the verb.
         val colon = "draw me: a rose"
         assertEquals(0, DrawMe.parse(colon)!!.start)
