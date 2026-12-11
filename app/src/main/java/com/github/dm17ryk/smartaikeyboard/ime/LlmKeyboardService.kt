@@ -670,7 +670,9 @@ class LlmKeyboardService : InputMethodService() {
         session.learningEnabled = Incognito.learningAllowed(
             session.correctionEnabled, typingPrefs.learnFromTyping, info?.imeOptions ?: 0, typingPrefs.incognito,
         )
-        DebugLog.paused = !session.learningEnabled
+        // A field that had incognito on stays unlogged until the next field: per-word events read the
+        // words before the cursor as context, and those may have been typed privately.
+        DebugLog.paused = !session.learningEnabled || fieldHadIncognito
         learner.enabled = session.learningEnabled // off also drops the words journaled so far
         if (!session.learningEnabled) fieldText = null
         emojiPrefs.keepRecent = rememberAllowed(info)
