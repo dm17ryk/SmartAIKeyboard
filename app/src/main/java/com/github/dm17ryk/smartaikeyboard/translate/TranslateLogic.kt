@@ -384,7 +384,8 @@ object TranslateLogic {
      * now (null when it cannot be read).
      */
     fun use(source: Source, field: RewriteEdit.Field?, answer: String): Use {
-        val text = answer.trim()
+        // Not a plain trim: an ASCII-art banner's first row may start with spaces (#217).
+        val text = RewriteEdit.tidy(answer)
         if (text.isEmpty()) return Use.Empty
         return when (source) {
             is Source.Typed -> Use.Insert(text)

@@ -70,6 +70,24 @@ class RewriteEditTest {
     }
 
     @Test
+    fun `tidy trims a one-line answer and keeps the rows of a several-line one lined up`() {
+        assertEquals("Good day.", RewriteEdit.tidy("  Good day. \n"))
+        assertEquals("", RewriteEdit.tidy(" \n \t\n"))
+        // ASCII art (#217): only the blank lines before and the whitespace after go.
+        val art = "  _   _\n | |_| |\n |_| |_|"
+        assertEquals(art, RewriteEdit.tidy("\n \n$art   \n\n"))
+        assertEquals("line one\n  line two", RewriteEdit.tidy("line one\n  line two\n"))
+    }
+
+    @Test
+    fun `insert keeps an ASCII-art answer's first row indented`() {
+        val art = "  _   _\n | |_| |\n |_| |_|"
+        val edit = RewriteEdit.insert(Scope(0, 2, "hi"), "\n$art\n")
+        assertEquals(art, edit.replacement)
+        assertEquals("hi\n$art", apply("hi", RewriteEdit.add(Scope(0, 2, "hi"), art)))
+    }
+
+    @Test
     fun `add puts the answer after the text with a space, and undo removes it`() {
         val text = "Hello world"
         val scope = Scope(0, 11, text)

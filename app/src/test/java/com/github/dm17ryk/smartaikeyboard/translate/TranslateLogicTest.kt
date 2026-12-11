@@ -312,6 +312,13 @@ class TranslateLogicTest {
     }
 
     @Test
+    fun `an ASCII-art answer keeps the spaces before its first row`() {
+        val art = "  _   _\n | |_| |\n |_| |_|"
+        assertEquals(Use.Insert(art), TranslateLogic.use(Source.Typed("hi"), unchanged, "\n$art  \n\n"))
+        assertEquals(Use.Insert(art), TranslateLogic.use(Source.Typed("hi"), null, art))
+    }
+
+    @Test
     fun `no answer, nothing to use`() {
         assertEquals(Use.Empty, TranslateLogic.use(source, unchanged, "  "))
         assertEquals(Use.Empty, TranslateLogic.use(Source.Typed("Hello"), unchanged, ""))

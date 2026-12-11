@@ -592,7 +592,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     // ------------------------------------------------------------------ Copy and Use
 
     private fun copy() {
-        val text = answer.trim()
+        val text = RewriteEdit.tidy(answer)
         if (text.isEmpty() || running) return
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText("Translation", text))
