@@ -69,8 +69,11 @@ object PictureArt {
         }
     }
 
-    /** The widths offered, in columns (#217): a phone's chat bubble holds about 30. */
-    val WIDTHS = listOf(20, 30, 40, 60)
+    /**
+     * The widths offered, in columns (#217): a phone's chat bubble holds about 30, a Telegram bubble
+     * with a large font about 26 (#232), hence 24.
+     */
+    val WIDTHS = listOf(20, 24, 30, 40, 60)
     const val DEFAULT_WIDTH = 30
     val DEFAULT_MODE = Mode.BRAILLE
 

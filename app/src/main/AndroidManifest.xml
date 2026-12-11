@@ -86,6 +86,18 @@
             android:name="com.github.dm17ryk.smartaikeyboard.debug.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- Share logs (#231): hands the debug log zip to the app picked in the share sheet, with a
+             one-time read grant. Serves only cache/shared_logs (res/xml/shared_logs_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_logs_paths" />
+        </provider>
+
         <!-- The on-device language model runs in its own process: it takes gigabytes, and a GPU or NPU
              driver fault must not take the keyboard down (#131). -->
         <service
