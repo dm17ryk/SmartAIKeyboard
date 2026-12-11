@@ -20,6 +20,8 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
 
     // For programmers (#215).
     ASCII("x-ascii", "ASCII codes", "🔢", listOf("ASCII", "Char codes", "Character codes", "Code points")),
+    BINARY("x-binary", "Binary", "🤖", listOf("Bits", "Base 2", "Binary bytes")),
+    HEX("x-hex", "Hex", "🔣", listOf("Hexadecimal", "Base 16", "Hex bytes")),
     BASE64("x-base64", "Base64", "🧩", listOf("Base 64"));
 
     fun encode(text: String): String = when (this) {
@@ -29,6 +31,8 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
         LEET -> Leet.encode(text)
         UPSIDE_DOWN -> UpsideDown.encode(text)
         ASCII -> AsciiCodes.encode(text)
+        BINARY -> ByteCodes.BINARY.encode(text)
+        HEX -> ByteCodes.HEX.encode(text)
         BASE64 -> Base64Text.encode(text)
     }
 
@@ -38,6 +42,8 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
         BRAILLE -> Braille.decode(text)
         UPSIDE_DOWN -> UpsideDown.decode(text)
         ASCII -> AsciiCodes.decode(text)
+        BINARY -> ByteCodes.BINARY.decode(text)
+        HEX -> ByteCodes.HEX.decode(text)
         BASE64 -> Base64Text.decode(text)
         RUNES, LEET -> null
     }
@@ -352,15 +358,48 @@ object Base64Text {
                 bytes.write((buffer shr bits) and 0xFF)
             }
         }
-        return try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes.toByteArray()))
-                .toString()
-        } catch (e: CharacterCodingException) {
-            null
+        return Utf8.decode(bytes.toByteArray())
+    }
+}
+
+/**
+ * The text's UTF-8 bytes as numbers in [radix], [width] digits each, separated by spaces: binary
+ * (`Hi` is `01001000 01101001`) and hex in capitals (`Hi!` is `48 69 21`, `я` is `D1 8F`).
+ */
+class ByteCodes private constructor(private val radix: Int, private val width: Int) {
+    fun encode(text: String): String = text.toByteArray(Charsets.UTF_8).joinToString(" ") { byte ->
+        Integer.toString(byte.toInt() and 0xFF, radix).uppercase().padStart(width, '0')
+    }
+
+    /**
+     * Back to text; spaces and line breaks are skipped, and hex digits may be lower case. Null when the
+     * digits do not make whole bytes, or the bytes are not UTF-8 text.
+     */
+    fun decode(codes: String): String? {
+        val digits = codes.filterNot { it.isWhitespace() }
+        if (digits.length % width != 0 || digits.any { Character.digit(it, radix) < 0 }) return null
+        val bytes = ByteArray(digits.length / width) { i ->
+            digits.substring(i * width, (i + 1) * width).toInt(radix).toByte()
         }
+        return Utf8.decode(bytes)
+    }
+
+    companion object {
+        val BINARY = ByteCodes(radix = 2, width = 8)
+        val HEX = ByteCodes(radix = 16, width = 2)
+    }
+}
+
+/** Bytes as UTF-8 text, or null when they are not UTF-8 (a broken or cut-off character). */
+internal object Utf8 {
+    fun decode(bytes: ByteArray): String? = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (e: CharacterCodingException) {
+        null
     }
 }
 

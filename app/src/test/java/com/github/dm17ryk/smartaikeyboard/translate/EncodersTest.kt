@@ -154,6 +154,43 @@ class EncodersTest {
     }
 
     @Test
+    fun `binary and hex give the UTF-8 bytes, a byte apart`() {
+        assertEquals("01001000 01101001", ByteCodes.BINARY.encode("Hi"))
+        assertEquals("00100000", ByteCodes.BINARY.encode(" "))
+        assertEquals("48 69 21", ByteCodes.HEX.encode("Hi!"))
+        assertEquals("D1 8F", ByteCodes.HEX.encode("я"))
+        assertEquals("D0 BF D1 80 D0 B8 D0 B2 D0 B5 D1 82", ByteCodes.HEX.encode("привет"))
+        assertEquals("F0 9F 98 80", ByteCodes.HEX.encode("😀"))
+        assertEquals("", ByteCodes.HEX.encode(""))
+        assertEquals("", ByteCodes.BINARY.encode(""))
+    }
+
+    @Test
+    fun `binary and hex read back, with or without spaces and in any case`() {
+        for (codes in listOf(ByteCodes.BINARY, ByteCodes.HEX)) {
+            for (text in listOf("Hi!", "привет, мир", "שלום", "h😀i 👍🏽", "tab\tnew\nline")) {
+                assertEquals(text, codes.decode(codes.encode(text)))
+            }
+        }
+        assertEquals("Hi!", ByteCodes.HEX.decode("486921"))
+        assertEquals("Hi!", ByteCodes.HEX.decode("48 69\n21"))
+        assertEquals("я", ByteCodes.HEX.decode("d1 8f"))
+        assertEquals("Hi", ByteCodes.BINARY.decode("0100100001101001"))
+    }
+
+    @Test
+    fun `binary and hex refuse what is not whole bytes of text`() {
+        assertNull(ByteCodes.HEX.decode("486"))
+        assertNull(ByteCodes.HEX.decode("4G"))
+        assertNull(ByteCodes.HEX.decode("-1"))
+        assertNull(ByteCodes.BINARY.decode("0100100"))
+        assertNull(ByteCodes.BINARY.decode("01001002"))
+        // Half of я, and a lone continuation byte.
+        assertNull(ByteCodes.HEX.decode("D1"))
+        assertNull(ByteCodes.BINARY.decode("10000000"))
+    }
+
+    @Test
     fun `Base64 skips spaces and missing padding, and refuses what is not Base64 of text`() {
         assertEquals("foo", Base64Text.decode(" Zm 9v\n"))
         assertEquals("f", Base64Text.decode("Zg"))
@@ -173,6 +210,8 @@ class EncodersTest {
         assertEquals("Hi", Encoder.BRAILLE.decode(Encoder.BRAILLE.encode("Hi")))
         assertEquals("Hi", Encoder.UPSIDE_DOWN.decode(Encoder.UPSIDE_DOWN.encode("Hi")))
         assertEquals("Hi", Encoder.ASCII.decode(Encoder.ASCII.encode("Hi")))
+        assertEquals("Hi", Encoder.BINARY.decode(Encoder.BINARY.encode("Hi")))
+        assertEquals("Hi", Encoder.HEX.decode(Encoder.HEX.encode("Hi")))
         assertEquals("Hi", Encoder.BASE64.decode(Encoder.BASE64.encode("Hi")))
         assertNull(Encoder.RUNES.decode("ᚦᛟᚱ"))
         assertNull(Encoder.LEET.decode("l337"))

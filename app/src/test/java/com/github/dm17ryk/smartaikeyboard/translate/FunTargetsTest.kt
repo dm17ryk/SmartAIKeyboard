@@ -52,7 +52,7 @@ class FunTargetsTest {
             FunTargets.FAN.map { it.code },
         )
         assertEquals(
-            listOf("x-runes", "x-morse", "x-braille", "x-leet", "x-upside", "x-ascii", "x-base64"),
+            listOf("x-runes", "x-morse", "x-braille", "x-leet", "x-upside", "x-ascii", "x-binary", "x-hex", "x-base64"),
             Encoder.entries.map { it.code },
         )
     }
@@ -115,6 +115,8 @@ class FunTargetsTest {
         assertEquals(listOf("x-upside"), LanguageSearch.filter("upside", codes, ::names))
         assertEquals(listOf("x-ascii"), LanguageSearch.filter("ascii", codes, ::names))
         assertEquals(listOf("x-ascii"), LanguageSearch.filter("char codes", codes, ::names))
+        assertEquals(listOf("x-binary"), LanguageSearch.filter("binary", codes, ::names))
+        assertEquals(listOf("x-hex"), LanguageSearch.filter("hexadecimal", codes, ::names))
         assertEquals(listOf("x-base64"), LanguageSearch.filter("base64", codes, ::names))
     }
 
