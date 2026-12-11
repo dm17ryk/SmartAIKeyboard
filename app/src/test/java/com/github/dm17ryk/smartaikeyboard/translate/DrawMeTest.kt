@@ -135,6 +135,22 @@ class DrawMeTest {
     }
 
     @Test
+    fun `a lead in the sentence before is not part of the request`() {
+        for ((text, request) in listOf(
+            "Thank you. Draw me a rose" to "Draw me a rose",
+            "Thank you! draw me a rose" to "draw me a rose",
+            "thank you . draw me a rose" to "draw me a rose",
+            "Ну ты… нарисуй кота" to "нарисуй кота",
+        )) {
+            val r = DrawMe.parse(text)!!
+            assertEquals(text, request, text.substring(r.start))
+        }
+        // A comma does not end the sentence: "Please," still belongs to the request.
+        val polite = "Please, draw me a rose"
+        assertEquals(0, DrawMe.parse(polite)!!.start)
+    }
+
+    @Test
     fun `the thing named last after the verb wins`() {
         val r = DrawMe.parse("draw me a big red rose")!!
         assertEquals("🌹", r.emoji)

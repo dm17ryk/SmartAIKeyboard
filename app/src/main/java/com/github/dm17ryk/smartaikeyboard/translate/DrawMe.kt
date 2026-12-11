@@ -329,7 +329,8 @@ object DrawMe {
         .filter { w.startsWith(it) && w.length - it.length >= 2 }
         .firstNotNullOfOrNull { TABLE[w.substring(it.length)] }
 
-    private data class Token(val text: String, val start: Int) {
+    /** [closed]: punctuation follows the word ("you." in "Thank you. Draw me a rose"): a request never reaches back over it. */
+    private data class Token(val text: String, val start: Int, val closed: Boolean = false) {
         val word = normalize(text)
     }
 
@@ -339,12 +340,24 @@ object DrawMe {
         for (m in Regex("\\S+").findAll(text)) {
             val raw = m.value
             val from = raw.indexOfFirst { !isPunctuation(it) }
-            if (from < 0) continue
+            if (from < 0) {
+                // Punctuation on its own ("you . Draw"): it may end the word before it.
+                if (endsSentence(raw) && out.isNotEmpty()) out[out.lastIndex] = out.last().copy(closed = true)
+                continue
+            }
             val to = raw.indexOfLast { !isPunctuation(it) }
-            out += Token(raw.substring(from, to + 1), m.range.first + from)
+            // Punctuation before the word ("you .Draw") may end the word before it too.
+            if (endsSentence(raw.substring(0, from)) && out.isNotEmpty()) out[out.lastIndex] = out.last().copy(closed = true)
+            out += Token(raw.substring(from, to + 1), m.range.first + from, closed = endsSentence(raw.substring(to + 1)))
         }
         return out
     }
+
+    /** A sentence ends here; a comma does not end one ("Please, draw me a rose" is one request). */
+    private fun endsSentence(punctuation: String) = punctuation.any { it in ".!?…;:" }
+
+    /** Whether the words [from]..[to] run on without punctuation between them. */
+    private fun unbroken(words: List<Token>, from: Int, to: Int) = (from until to).none { words[it].closed }
 
     private fun isPunctuation(c: Char) = c in ".,!?:;\"«»„“”()[]{}…"
 
@@ -362,7 +375,8 @@ object DrawMe {
     /** "draw me a big red rose": the words after the verb; the request starts at the verb, or at the lead before it. */
     private fun afterVerb(all: List<Token>, verb: Int, hint: (String) -> String?): Request? {
         var first = verb
-        while (first > 0 && all[first - 1].word in LEADS) first--
+        // "please draw me": the lead belongs to the request; "Thank you. Draw me": "you." ends a sentence.
+        while (first > 0 && all[first - 1].word in LEADS && !all[first - 1].closed) first--
         val start = all[first].start
         val words = all.subList(verb + 1, all.size).filter { it.word !in FILLERS }
         if (words.isEmpty()) return Request("", start, null, Found.NONE)
@@ -386,6 +400,7 @@ object DrawMe {
         singleEmoji(last.text)?.let { return Request(last.text, last.start, it, Found.TYPED) }
         for (n in minOf(MAX_PHRASE, end + 1) downTo 1) {
             val from = end - n + 1
+            if (!unbroken(all, from, end)) continue // a name does not run across sentences
             lookup(phrase(all, from, end))?.let { return Request(phrase(all, from, end), all[from].start, it, Found.TABLE) }
         }
         val query = last.text.take(MAX_QUERY)
