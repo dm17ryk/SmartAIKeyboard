@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hebrew (values-iw: the folder name every Android version resolves for Hebrew). Only the first-run
+     step (#260) and the feedback links it shares with Help & feedback are translated so far; every
+     other string falls back to values/strings.xml. -->
+<resources>
+    <string name="help_us_title">עזרו לשפר את Typegrain</string>
+    <string name="help_us_row_desc">דוחות קריסה ומשוב: מה הם עושים ואיך שולחים אותם</string>
+    <string name="help_us_intro">Typegrain משתפרת בעזרתכם. שתי הדרכים שלמטה הן לבחירתכם, ושום דבר לא מופעל עד שתחליטו.</string>
+    <string name="help_us_skip">דילוג</string>
+    <string name="help_us_done">סיום</string>
+    <string name="help_us_crash_section">דוחות קריסה</string>
+    <string name="help_us_step_stops">המקלדת נעצרת</string>
+    <string name="help_us_step_stops_desc">שלב 1: טלפון עם המקלדת פתוחה וסימן אזהרה: המקלדת נעצרה.</string>
+    <string name="help_us_step_report">נשלח דוח, בלי אף מילה</string>
+    <string name="help_us_step_report_desc">שלב 2: הדוח הוא שורות קוד, אף פעם לא טקסט: בועת דיבור מחוקה.</string>
+    <string name="help_us_step_fixed">התיקון מגיע בעדכון הבא</string>
+    <string name="help_us_step_fixed_desc">שלב 3: אותו טלפון אחרי עדכון, עם סימן וי: המקלדת עובדת שוב.</string>
+    <string name="help_us_crash_why">כשדוחות הקריסה מופעלים, אנחנו יכולים לתקן קריסות בלי שתצטרכו לתאר אותן. כל תיקון מגיע לכל מי שמקליד עם Typegrain, בכל שפה.</string>
+    <string name="help_us_sent">נשלח: דגם הטלפון וגרסת Android, גרסת האפליקציה, שורות הקוד שבהן התרחשה התקלה, וכמה פרטים על מצב האפליקציה באותו רגע (זיכרון, טמפרטורה, שפת המקלדת).</string>
+    <string name="help_us_never">אף פעם לא נשלח: שום דבר שאתם מקלידים, בשום מצב.</string>
+    <string name="help_us_privacy">מדיניות הפרטיות</string>
+    <string name="help_us_privacy_desc">כל מה שהאפליקציה שומרת ושולחת, במלואו</string>
+    <string name="help_us_turn_on">הפעלה</string>
+    <string name="help_us_turn_on_note">מראה לכם את המתג בהגדרות. שום דבר לא נשלח עד שתקישו על המתג ותסכימו.</string>
+    <string name="help_us_already_on">דוחות הקריסה מופעלים. תודה!</string>
+    <string name="help_us_feedback_section">ספרו לנו מה אתם חושבים</string>
+    <string name="help_us_feedback_note">דווחו על באג, בקשו תכונה, שתפו רעיון או שאלו שאלה. אלה נפתחים ב-GitHub ודורשים חשבון GitHub.</string>
+    <string name="help_us_feedback_no_account">דוחות קריסה לא דורשים חשבון.</string>
+
+    <string name="feedback_bug">דיווח על באג</string>
+    <string name="feedback_bug_desc">משהו לא עובד כמו שצריך: טופס הבאג, עם הגרסה והטלפון כבר ממולאים</string>
+    <string name="feedback_feature">בקשת תכונה</string>
+    <string name="feedback_feature_desc">משהו שהמקלדת צריכה לדעת לעשות</string>
+    <string name="feedback_idea">שיתוף רעיון</string>
+    <string name="feedback_idea_desc">פתיחת דיון ב-Ideas</string>
+    <string name="feedback_question">שאילת שאלה</string>
+    <string name="feedback_question_desc">פתיחת דיון ב-Q&amp;A</string>
+</resources>

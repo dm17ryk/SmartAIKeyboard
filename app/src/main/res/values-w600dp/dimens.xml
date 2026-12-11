@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wide windows (a phone on its side, tablets, unfolded foldables): the help step (#260) keeps a
+     readable width, centred, and puts the pictures beside the text (values-w600dp/bools.xml). -->
+<resources>
+    <dimen name="help_step_max_width">560dp</dimen>
+</resources>

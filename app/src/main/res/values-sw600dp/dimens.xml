@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tablets, either way up (smallest width wins over values-land): larger pictures in the help step (#260). -->
+<resources>
+    <dimen name="help_step_picture">88dp</dimen>
+</resources>
