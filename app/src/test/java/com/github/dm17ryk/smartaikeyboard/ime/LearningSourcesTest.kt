@@ -1,0 +1,156 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import com.github.dm17ryk.smartaikeyboard.engine.Corrector
+import com.github.dm17ryk.smartaikeyboard.engine.LearnedWords
+import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
+import com.github.dm17ryk.smartaikeyboard.engine.RemovedReason
+import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Each way the keyboard learns a word tells where it came from, uses of learned words are counted,
+ * and the user's choices on the dictionary page hold: a removed word is not learned back, a kept
+ * one is not forgotten (#90). Wired like CorrectorRepository wires the app's store.
+ */
+class LearningSourcesTest {
+
+    private val ru: Corrector = TestData.corrector("ru").also { it.personal = PersonalModel("ru") }
+    private val learner = FinalEditLearner { ru }
+    private val store = LearnedWords()
+    private var now = 1_000L
+
+    init {
+        ru.onWordLearned = { w, source -> store.add(w, source, now++) }
+        ru.onWordUsed = { w -> store.bump(w, now++) }
+        ru.onWordForgotten = { w -> store.remove(w, RemovedReason.FIXED, now++) }
+        ru.mayLearn = { w -> !store.isRemoved(w) }
+        ru.mayForget = { w -> store.get(w)?.kept != true }
+    }
+
+    private fun commit(typed: String, committed: String = typed, corrected: Boolean = false, picked: Boolean = false) =
+        learner.onCommitted(CommittedWord(typed, committed, corrected, touches = null, picked = picked))
+
+    @Test
+    fun `a word typed often is learned as typed often`() {
+        repeat(3) {
+            commit("зюзяка")
+            learner.finish("Вот зюзяка!")
+        }
+        assertEquals(WordSource.TYPED, store.get("зюзяка")!!.source)
+        assertEquals(1, store.get("зюзяка")!!.count) // the store counts uses from here on
+    }
+
+    @Test
+    fun `a word the user edited a typo into is learned as edited`() {
+        commit("зюзякв")
+        learner.finish("зюзяка")
+        assertEquals(WordSource.EDITED, store.get("зюзяка")!!.source)
+    }
+
+    @Test
+    fun `a reverted correction is learned as an undo`() {
+        commit("привкт", "привет", corrected = true)
+        learner.finish("привкт")
+        assertEquals(WordSource.UNDO, store.get("привкт")!!.source)
+    }
+
+    @Test
+    fun `an undo in the session is learned as an undo`() {
+        // An editor with a composing region at the end, like InputConnection.
+        val editor = object : TextTarget {
+            val text = StringBuilder()
+            var composingStart = -1
+            fun clearComposing() {
+                if (composingStart >= 0) text.setLength(composingStart)
+                composingStart = -1
+            }
+            override fun setComposing(text: CharSequence) {
+                clearComposing()
+                composingStart = if (text.isEmpty()) -1 else this.text.length
+                this.text.append(text)
+            }
+            override fun commit(text: CharSequence) { clearComposing(); this.text.append(text) }
+            override fun finishComposing() { composingStart = -1 }
+            override fun deleteBefore(count: Int) { text.setLength(maxOf(0, text.length - count)) }
+            override fun textBefore(count: Int): CharSequence = text.takeLast(count)
+        }
+        val session = AutocorrectSession(editor) { ru }
+        "клавиаткрв".forEach { session.onLetter(it.toString()) }
+        session.onSpace()
+        session.onBackspace { editor.deleteBefore(1) } // undoes the correction
+        session.onSpace() // keeps what the undo restored
+        assertEquals(WordSource.UNDO, store.get("клавиаткрв")?.source)
+    }
+
+    @Test
+    fun `every later use of a learned word counts, once per use`() {
+        ru.addUserWord("зюзяка", WordSource.PICKED)
+        commit("зюзяка", picked = true) // the pick that learned it: its first use
+        learner.finish("зюзяка")
+        assertEquals(1, store.get("зюзяка")!!.count)
+        repeat(2) {
+            commit("зюзяка")
+            learner.finish("Вот зюзяка!")
+        }
+        assertEquals(3, store.get("зюзяка")!!.count)
+        commit("зюзякв", "зюзяка", corrected = true) // corrected into the learned word: a use too
+        learner.finish("зюзяка")
+        assertEquals(4, store.get("зюзяка")!!.count)
+    }
+
+    @Test
+    fun `uses of words that were not learned are not counted`() {
+        commit("привет")
+        learner.finish("привет")
+        assertNull(store.get("привет"))
+        assertEquals(0, store.size)
+    }
+
+    @Test
+    fun `a removed word is not learned back, by any of the keyboard's ways`() {
+        ru.addUserWord("зюзяка", WordSource.PICKED)
+        store.remove("зюзяка", RemovedReason.DELETED, now++)
+        ru.removeUserWord("зюзяка") // what the reload after the page's change amounts to
+        repeat(4) {
+            commit("зюзяка")
+            learner.finish("Вот зюзяка!")
+        }
+        assertFalse(ru.addUserWord("зюзяка", WordSource.UNDO))
+        assertFalse(ru.isKnown("зюзяка"))
+        assertFalse("зюзяка" in store)
+        assertTrue(store.isRemoved("зюзяка"))
+    }
+
+    @Test
+    fun `a kept word learned by an undo is not forgotten when the user fixes it`() {
+        commit("клавиаткрв", "клавиатуры", corrected = true)
+        ru.addUserWord("клавиаткрв", WordSource.UNDO)
+        store.setKept("клавиаткрв", true)
+        learner.onUndone("клавиаткрв", learned = "клавиаткрв")
+        learner.finish("Клавиатура")
+        assertTrue(ru.isKnown("клавиаткрв"))
+        assertTrue("клавиаткрв" in store)
+    }
+
+    @Test
+    fun `a word learned by an undo and then fixed goes to the removed list`() {
+        commit("клавиаткрв", "клавиатуры", corrected = true)
+        ru.addUserWord("клавиаткрв", WordSource.UNDO)
+        learner.onUndone("клавиаткрв", learned = "клавиаткрв")
+        learner.finish("Клавиатура")
+        assertFalse(ru.isKnown("клавиаткрв"))
+        assertEquals(RemovedReason.FIXED, store.removedList().single().reason)
+    }
+
+    @Test
+    fun `adding a word twice tells the store once`() {
+        assertTrue(ru.addUserWord("зюзяка", WordSource.HAND))
+        assertFalse(ru.addUserWord("зюзяка", WordSource.TYPED))
+        assertEquals(WordSource.HAND, store.get("зюзяка")!!.source)
+    }
+}

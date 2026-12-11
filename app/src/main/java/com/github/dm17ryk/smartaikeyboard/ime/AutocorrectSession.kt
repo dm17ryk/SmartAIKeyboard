@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.layout.Accents
 
 /** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
@@ -195,7 +196,7 @@ class AutocorrectSession(
     private fun keepRestored() {
         val r = restored ?: return
         restored = null
-        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it) == true }
+        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it, WordSource.UNDO) == true }
         trace("undo_kept", listOf("restored" to r.text, "learned" to learned))
         onUndone(r.text, learned)
     }

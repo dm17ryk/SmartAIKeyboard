@@ -4,6 +4,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 
 /** A word the keyboard put into the editor. */
 data class CommittedWord(
@@ -146,8 +147,10 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val w = entry.word
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
-        if (w.corrected || w.picked || typed != word) return
-        val c = dictionaryOf(entry) ?: return
+        val c = dictionaryOf(entry)
+        // A word learned as it was committed (an undo, a pick of the typed word) started at one use.
+        if (!w.undoLearned && !(w.picked && typed == word)) c?.noteUsed(word)
+        if (w.corrected || w.picked || typed != word || c == null) return
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
             val touches = w.touches
@@ -155,7 +158,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
                 word.forEachIndexed { i, ch -> touches[i]?.let { model.learnTouch(ch, it) } }
             }
         } else if (model.wordCount(word) >= AUTO_LEARN_COUNT) {
-            c.addUserWord(word)
+            c.addUserWord(word, WordSource.TYPED)
             trace("learn_word", listOf("word" to word, "count" to model.wordCount(word)))
         }
     }
@@ -170,11 +173,14 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val typed = w.typed.lowercase()
         if (!isClose(typed, final) && !isClose(token, final)) return false // rewritten, not fixed
         val c = dictionaryOf(entry)
-        if (learnPair) model.learnWord(previous, final)
+        if (learnPair) {
+            model.learnWord(previous, final)
+            c?.noteUsed(final)
+        }
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
             model.learnRejectedCorrection(typed, token)
-            c?.addUserWord(final)
+            c?.addUserWord(final, WordSource.UNDO)
             trace("learn_revert", listOf("typed" to typed, "corrected" to token))
         } else {
             model.learnFix(typed, final)
@@ -182,7 +188,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
             if (!w.corrected && !w.picked) model.learnMissedCorrection()
             // The undo that saved the typo was a mistake: the user fixed the word after all.
             val forgotten = w.undoLearned && c?.removeUserWord(typed) == true
-            if (c != null && !c.isKnown(final)) c.addUserWord(final)
+            if (c != null && !c.isKnown(final)) c.addUserWord(final, WordSource.EDITED)
             trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected, "forgotten" to forgotten))
         }
         return true
