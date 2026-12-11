@@ -21,7 +21,7 @@ DUMP_REPO = "dm17ryk/SmartAIKeyboard-debug"
 [[d1_databases]]
 binding = "DB"
 database_name = "crash-relay"
-database_id = "PASTE-THE-DATABASE-ID-HERE"
+database_id = "0c7dd540-61cb-4519-88d9-cbeb9d1d47ff"
 
 # Rate limits, counted per Cloudflare location. period is 10 or 60 seconds.
 # namespace_id: any integer unique in the Cloudflare account.
