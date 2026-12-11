@@ -124,7 +124,9 @@ More detail: the wiki page [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/
 ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests and builds the debug APK for every pull request and every push to `master`, and attaches the APK and test reports to the run. Dependabot keeps the actions and Gradle dependencies up to date.
+**Screenshot tests.** The keyboard and Settings are drawn on the JVM on phones and tablets, upright and turned, in split screen, light and dark, right to left and with a large font, and compared with golden images in `app/src/test/screenshots`. `./gradlew :app:verifyRoborazziDebug` compares, `./gradlew :app:recordRoborazziDebug` updates the images after a change to how a screen looks. How to record, review and add screens: [`docs/screenshot-tests.md`](docs/screenshot-tests.md).
+
+**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests, builds the debug APK and compares the screenshots for every pull request and every push to `master`, and attaches the APK and test reports to the run (and the image differences when a screenshot changed). Dependabot keeps the actions and Gradle dependencies up to date.
 
 **Releases.** Push a version tag to publish a signed APK on the [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) page ([`release.yml`](.github/workflows/release.yml)):
 
