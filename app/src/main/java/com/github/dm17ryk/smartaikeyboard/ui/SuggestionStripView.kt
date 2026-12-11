@@ -15,8 +15,17 @@ import android.widget.TextView
  */
 class SuggestionStripView(context: Context) : LinearLayout(context) {
 
-    /** [phrase]: [text] finishes a common phrase (#140) rather than being a spelling of the typed word. */
-    data class Item(val text: String, val label: String = text, val highlighted: Boolean = false, val phrase: Boolean = false)
+    /**
+     * [phrase]: [text] finishes a common phrase (#140) rather than being a spelling of the typed word.
+     * [emoji]: [text] is an emoji found for the code being typed (":rose", #42).
+     */
+    data class Item(
+        val text: String,
+        val label: String = text,
+        val highlighted: Boolean = false,
+        val phrase: Boolean = false,
+        val emoji: Boolean = false,
+    )
 
     var onPick: (Item) -> Unit = {}
     /** The emoji at the right end was tapped (#42). */
