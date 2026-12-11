@@ -7,8 +7,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Which features were used on this phone, for the test guide (#223): per event name of
- * DebugLog.event, how often and when last. Only the names, never fields or text, and nothing while
- * DebugLog is paused (password and private fields; DebugLog checks that before calling [record]).
+ * DebugLog.event, how often and when last. Only the names, never fields or text, and no keyboard
+ * event while DebugLog is paused (password and private fields; DebugLog checks that before calling
+ * [record]). Uses outside any field, such as a Settings page opened, count even then
+ * (DebugLog.textFreeEvent).
  * Kept even when debug mode is off; counted in memory and saved a few seconds later.
  */
 object FeatureUse {

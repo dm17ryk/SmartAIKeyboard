@@ -137,8 +137,23 @@ object DebugLog {
     fun event(type: String, vararg fields: Pair<String, Any?>) {
         if (paused) return
         FeatureUse.record(type)
+        write(type, fields.asList())
+    }
+
+    /**
+     * Records a feature used outside any text field, such as a Settings page opened: the name only,
+     * no fields. [paused] belongs to the keyboard's last field (it stays set after a password or
+     * private field closes), so it does not stop the test guide (#223) from counting this use; the log
+     * line itself is still left out while paused, like every other event.
+     */
+    fun textFreeEvent(type: String) {
+        FeatureUse.record(type)
+        if (!paused) write(type, emptyList())
+    }
+
+    private fun write(type: String, fields: List<Pair<String, Any?>>) {
         if (!enabled) return
-        val line = line(type, fields.asList())
+        val line = line(type, fields)
         writer.execute { append(line) }
     }
 
