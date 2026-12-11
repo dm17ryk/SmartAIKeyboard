@@ -155,7 +155,7 @@ enum class LegendFont(
     companion object {
         fun byName(name: String?): LegendFont = entries.firstOrNull { it.name == name } ?: SANS
 
-        /** The legend fonts and their licenses, for About (open-source notices). */
+        /** The legend fonts and their licenses, for the Open source page. */
         fun noticeText(): String {
             val byLicense = entries.groupBy { it.license }
             val lists = FontLicense.entries.mapNotNull { license ->
