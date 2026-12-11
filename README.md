@@ -20,7 +20,7 @@
 
 Typegrain is a keyboard for every language, like any other keyboard on your phone. English, Russian and Hebrew are the first languages with their own keys and dictionaries, and more are on the way.
 
-Typing, autocorrect and learning all run **on the phone**. There is no account and no cloud service of ours. What you type stays on the phone.
+Typing, autocorrect and learning all run **on the phone**. There is no account, and no cloud service of ours unless you send a crash report. What you type stays on the phone.
 The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Google Play.
 
 **[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
@@ -104,6 +104,7 @@ The wiki page [First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Firs
 - **On-device AI model.** Downloaded from Hugging Face (about 5 GB) only when you tap **Download** in Settings > On-device AI. Fix & style, Draw me and AI translations then run on the phone.
 - **Fonts.** A font marked with a cloud in **Keys & look** is downloaded through Google Play services when you tap it. After that it is kept on the phone.
 - **Help & feedback** and **Report on GitHub** open GitHub in your browser. A bug report is filled in with the build, the phone model and the Android version, never with what you typed. You post it from your own GitHub account.
+- **Crash relay.** In builds that have one, **Report** on the crash card sends the crash to the developer's crash relay, once you agree to what it holds, and **Send crash reports automatically** (off by default) sends new crashes at the next start. It sends the phone, the app version, the code frames and a small dump, never what you typed (only in Debug mode does the dump hold debug events). The relay opens a public GitHub issue without the dump; the dump goes only to the developer's private repository. The relay stores no IP address and deletes reports after 90 days.
 - **Debug mode** is for testers and is off by default. With Debug mode on and a tester's GitHub token saved, it uploads typing logs to the developer's private repository: keys, where each key was touched and for how long, corrections and field text, never from password fields. The check for test builds runs whenever a token is saved, even with Debug mode off; delete the token to stop it.
 
 More detail: the wiki page [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy) and the draft [Privacy Policy](docs/legal/privacy-policy.md).
@@ -111,7 +112,7 @@ More detail: the wiki page [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/
 ## Report a problem
 - In the app: **Settings > Help & feedback > Report a bug**. It opens a bug form on GitHub with the build and phone filled in.
 - Or open a [bug report](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) yourself. Say what you did, what you expected and what happened. The build number is in **Settings > About**.
-- If Typegrain stops unexpectedly, the Settings home page offers the crash report the next time it opens. Tap **Report on GitHub** to send it, or **Dismiss**. The report holds the build, the phone model and the lines of code where it failed, never anything you typed.
+- If Typegrain stops unexpectedly, the Settings home page offers the crash report the next time it opens. Tap **Report on GitHub** to send it, or **Dismiss**. The report holds the build, the phone model and the lines of code where it failed, never anything you typed. In builds with the crash relay, **Report** sends it to the developer without a GitHub account, and **Open on GitHub** stays as the other choice.
 - Ideas and questions are welcome in [Discussions](https://github.com/dm17ryk/SmartAIKeyboard/discussions).
 
 ## For developers
