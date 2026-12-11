@@ -1,5 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.feedback
 
+import java.util.UUID
+
 /** What a feedback message is about (#278), with the name the relay takes ([wire]). */
 enum class FeedbackKind(val wire: String) {
     BUG("bug"),
@@ -41,9 +43,10 @@ data class FeedbackMessage(
  * shows that, and [json] sends that, so what the user sees is what goes. Every field is cut to the
  * relay's caps and cleared of what the relay refuses, so a message is never refused for its form.
  *
- * Nothing else goes: no logs, no typed text from other apps, no settings. The only field the user
- * did not write is the form's random id ([FeedbackPrefs.formId]), the relay's per-install limit key,
- * which the preview shows too.
+ * Nothing else goes: no logs, no typed text from other apps, no settings. The only fields the user
+ * did not write are two random ids: the form's ([FeedbackPrefs.formId]), the relay's per-install
+ * limit key, which the preview shows too; and the message's own ([newMessageId]), made at Send so
+ * the relay can tell a retry from a new message.
  */
 object FeedbackPayload {
     const val SCHEMA = 1
@@ -67,16 +70,23 @@ object FeedbackPayload {
     /** Whether [message] can be sent: a title and a text that are not empty once cleaned. */
     fun isComplete(message: FeedbackMessage): Boolean = clean(message).let { it.title.isNotEmpty() && it.text.isNotEmpty() }
 
+    /** A new message id ([fields]): made once, when the user taps Send. */
+    fun newMessageId(): String = UUID.randomUUID().toString()
+
     /**
-     * The fields of the body, in order: schema, kind, title, text, the contact and the device only
-     * when given, and [installId]. Null when [message] is not [isComplete] or the id is not one the
-     * relay takes.
+     * The fields of the body, in order: schema, [messageId], kind, title, text, the contact and the
+     * device only when given, and [installId]. Null when [message] is not [isComplete] or an id is
+     * not one the relay takes.
+     *
+     * [messageId] is made once per message ([newMessageId]) and stays in the body kept for a retry,
+     * so the relay knows a retry of a message it already has (its 202 was lost) and files it once.
      */
-    fun fields(message: FeedbackMessage, installId: String): List<Pair<String, Any>>? {
+    fun fields(message: FeedbackMessage, installId: String, messageId: String): List<Pair<String, Any>>? {
         val sent = clean(message)
-        if (sent.title.isEmpty() || sent.text.isEmpty() || !INSTALL_ID.matches(installId)) return null
+        if (sent.title.isEmpty() || sent.text.isEmpty() || !INSTALL_ID.matches(installId) || !MESSAGE_ID.matches(messageId)) return null
         return listOf(
             "schema" to SCHEMA,
+            "messageId" to messageId,
             "kind" to sent.kind.wire,
             "title" to sent.title,
             "text" to sent.text,
@@ -87,7 +97,8 @@ object FeedbackPayload {
     }
 
     /** The JSON body for [message], or null when it cannot be sent ([fields]). */
-    fun json(message: FeedbackMessage, installId: String): String? = fields(message, installId)?.let { RelayPayload.objectOf(it) }
+    fun json(message: FeedbackMessage, installId: String, messageId: String): String? =
+        fields(message, installId, messageId)?.let { RelayPayload.objectOf(it) }
 
     /** A one-line field: control characters become spaces, reordering characters go, then trimmed and cut. */
     fun line(text: String, max: Int): String =
@@ -135,4 +146,6 @@ object FeedbackPayload {
     /** Bidi embeddings, overrides and isolates, and the BOM: the relay refuses them. Joiners and direction marks stay. */
     private val REORDERING = Regex("[\\u202a-\\u202e\\u2066-\\u2069\\ufeff]")
     val INSTALL_ID = Regex("[A-Za-z0-9_-]{8,64}")
+    /** A UUID as [UUID.toString] writes it: the relay's check of messageId. */
+    val MESSAGE_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 }

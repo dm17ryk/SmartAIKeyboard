@@ -1,5 +1,7 @@
 // Crash reports as the app would send them (#248): built like CrashReport.traceOf does on the phone.
 
+import { randomUUID } from 'node:crypto';
+
 /** A time inside the accepted range: 2026-12-10 12:00 UTC. */
 export const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 
@@ -32,10 +34,14 @@ export function javaReport(overrides = {}) {
   };
 }
 
-/** A valid feedback message from the app's form (#278); [overrides] replace or add fields. */
+/**
+ * A valid feedback message from the app's form (#278); [overrides] replace or add fields. Each call
+ * is a new message with its own messageId, as each Send in the app is; pass one to replay a message.
+ */
 export function feedbackMessage(overrides = {}) {
   return {
     schema: 1,
+    messageId: randomUUID(),
     kind: 'bug',
     title: 'The space bar stops working',
     text: 'After a long press on the space bar, no key types.\nIt comes back when the keyboard closes.',

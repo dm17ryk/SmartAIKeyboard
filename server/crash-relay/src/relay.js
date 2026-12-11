@@ -16,7 +16,7 @@ import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment
 import { githubClient } from './github-api.js';
 import { FEEDBACK_LIMITS, feedbackBody, feedbackLabels, feedbackTitle, validateFeedback } from './feedback.js';
 import {
-  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, releaseFeedbackClaim, saveFeedback,
+  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, deleteSeenFeedbackBefore, releaseFeedbackClaim, saveFeedback,
   setFeedbackIssue, unfiledFeedback,
 } from './feedback-store.js';
 
@@ -26,6 +26,11 @@ export const FEEDBACK_PATH = '/v1/feedback';
 export const REPORT_DAYS = 90;
 /** Feedback rows are kept as long as reports; the message itself goes as soon as it is filed. */
 export const FEEDBACK_DAYS = REPORT_DAYS;
+/**
+ * The message ids outlive the rows, so a message kept on a phone for months and retried late is still
+ * known and not filed twice. Only the id and the time are kept.
+ */
+export const FEEDBACK_SEEN_DAYS = 365;
 /** Messages still waiting for their issue that one cron run files, oldest first. */
 export const FEEDBACK_RETRIES_PER_RUN = 20;
 export { MAX_NEW_ISSUES_PER_DAY, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY };
@@ -190,8 +195,9 @@ async function handleFeedback(request, env, ctx, deps) {
   if (read.fail) return codedError(read.fail.status, read.fail.code, read.fail.reason, read.fail.headers);
   const checked = validateFeedback(read.input);
   if (!checked.ok) return codedError(400, 'invalid', checked.reason);
-  const { installId, ...feedback } = checked.feedback;
-  const job = { id: deps.newId(), received: deps.now(), feedback };
+  // The app's messageId is the row's id: a retry of a message the relay already has is the same row.
+  const { installId, messageId, ...feedback } = checked.feedback;
+  const job = { id: messageId, received: deps.now(), feedback };
   let saved;
   try {
     saved = await saveFeedback(env.DB, { id: job.id, installId, received: job.received, kind: feedback.kind, payload: feedback });
@@ -205,6 +211,9 @@ async function handleFeedback(request, env, ctx, deps) {
       ? codedError(429, 'install_limit', `at most ${MAX_FEEDBACK_PER_INSTALL_PER_DAY} messages a day from one install`, retryAfter)
       : codedError(429, 'daily_cap', `the inbox takes at most ${MAX_FEEDBACK_PER_DAY} messages a day`, retryAfter);
   }
+  // A retry (the phone never got the first 202): the same answer, nothing stored, filed or counted
+  // again. If its issue is not filed yet, the first request or the cron trigger files it.
+  if (saved.duplicate) return json(202, { id: job.id });
   ctx.waitUntil(fileFeedback(env, deps, job).catch((e) => deps.log.warn(`crash-relay: feedback ${job.id}: ${e?.message ?? e}`)));
   return json(202, { id: job.id });
 }
@@ -250,7 +259,8 @@ async function feedbackCron(env, deps) {
   await retryFeedback(env, deps).catch((e) => deps.log.warn(`crash-relay: feedback retry failed: ${e?.message ?? e}`));
   try {
     const count = await deleteFeedbackBefore(env.DB, deps.now() - FEEDBACK_DAYS * DAY_MS);
-    deps.log.info(`crash-relay: deleted ${count} old feedback rows`);
+    const marks = await deleteSeenFeedbackBefore(env.DB, deps.now() - FEEDBACK_SEEN_DAYS * DAY_MS);
+    deps.log.info(`crash-relay: deleted ${count} old feedback rows and ${marks} old message ids`);
   } catch (e) {
     deps.log.warn(`crash-relay: feedback cleanup failed: ${e?.message ?? e}`);
   }

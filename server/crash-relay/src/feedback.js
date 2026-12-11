@@ -11,6 +11,8 @@
  * @property {string} [contact] One line: a GitHub name or an email, only when the user gave one.
  * @property {{build: string, model: string, android: string}} [device] Only when the user added it.
  * @property {string} installId Random per install (not the debug install id): the rate-limit key only.
+ * @property {string} messageId A random UUID the app makes once per message, at Send, and sends again on
+ *   every retry: the relay stores and files a message once per messageId (lower case).
  */
 
 export const FEEDBACK_SCHEMA = 1;
@@ -27,10 +29,12 @@ export const FEEDBACK_LIMITS = Object.freeze({
 export const FEEDBACK_KINDS = Object.freeze(['bug', 'feature', 'idea', 'question']);
 
 /** The only fields a message may have; any other field refuses it (the app sends nothing else). */
-const FIELDS = new Set(['schema', 'kind', 'title', 'text', 'contact', 'device', 'installId']);
+const FIELDS = new Set(['schema', 'messageId', 'kind', 'title', 'text', 'contact', 'device', 'installId']);
 /** The device block: these three, all of them, and nothing else. */
 const DEVICE_FIELDS = Object.freeze(['build', 'model', 'android']);
 const INSTALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** A UUID in its usual text form (java.util.UUID.toString, crypto.randomUUID). */
+const MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Control characters; one-line fields may not hold any, the text keeps \n and \t. */
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/;
@@ -75,7 +79,17 @@ function checked(input) {
   if (input.contact !== undefined) feedback.contact = line('contact', input.contact, FEEDBACK_LIMITS.maxContactChars);
   if (input.device !== undefined) feedback.device = device(input.device);
   feedback.installId = installId(input.installId);
+  feedback.messageId = messageId(input.messageId);
   return feedback;
+}
+
+/**
+ * Required: a message without one could not be told from its own retry. The form is not released
+ * yet, so no client sends a message without it.
+ */
+function messageId(value) {
+  if (typeof value !== 'string' || !MESSAGE_ID.test(value)) throw new Invalid('messageId must be a UUID');
+  return value.toLowerCase();
 }
 
 /** A one-line text field, not empty. */

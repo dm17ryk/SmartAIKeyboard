@@ -145,7 +145,7 @@ class FeedbackFormTest {
         assertEquals(device, on.device)
         val off = FeedbackDraft.message(FeedbackKind.BUG, "t", "x", "", addDevice = false, device = device)
         assertNull(off.device)
-        assertFalse(FeedbackPayload.json(off, "abcdefgh")!!.contains("device"))
+        assertFalse(FeedbackPayload.json(off, "abcdefgh", FeedbackPayload.newMessageId())!!.contains("device"))
     }
 
     @Test

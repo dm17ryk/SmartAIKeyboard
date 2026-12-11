@@ -112,6 +112,7 @@ any other field is refused (`400 invalid`):
 | Field | Type | Notes |
 |---|---|---|
 | `schema` | number | `1` |
+| `messageId` | string | a UUID the app makes once per message, at Send, and sends again on every retry. Required: a body without one is refused (`400 invalid`); the form is not released yet, so no client sends one without it |
 | `kind` | string | `"bug"`, `"feature"`, `"idea"` or `"question"` |
 | `title` | string | one line, at most 120 characters |
 | `text` | string | lines joined by `\n`, at most 5000 characters |
@@ -123,7 +124,10 @@ No control characters (the text keeps `\n` and `\t`), no bidi embeddings, overri
 no BOM. Zero-width joiners and direction marks are fine (Persian, Hebrew, emoji need them). The body
 is at most 32 KB.
 
-Answers: `202 {"id": "..."}` when stored. Every error is `{"error": "...", "code": "..."}`; the
+Answers: `202 {"id": "<messageId>"}` when stored. A retry of a message the relay already has (the
+phone never got the first answer) gets the same `202` and changes nothing: no second row, no second
+issue, no place in the limits. The relay keeps each message id, alone, for 365 days (table
+`feedback_seen`), longer than the 90 days of the message's row, so a late retry is known too. Every error is `{"error": "...", "code": "..."}`; the
 app shows its own message for the code:
 
 | Status | `code` | When |
@@ -228,8 +232,9 @@ To change the Worker later, edit the code and run `npx wrangler deploy` again. A
    curl.exe -i -X POST https://crash-relay.<your-subdomain>.workers.dev/v1/feedback -H "content-type: application/json" --data-binary "@examples/test-feedback.json"
    ```
 
-   The answer is `202` with an id; a private issue "Question: Relay test" appears in
-   `SmartAIKeyboard-debug`. Close it afterwards.
+   The answer is `202` with the file's `messageId`; a private issue "Question: Relay test" appears
+   in `SmartAIKeyboard-debug`. Close it afterwards. Sending the file again answers `202` and files
+   nothing: it is the same message. To test again, change its `messageId` (any other UUID).
 
 Later migrations go in `migrations/` with the next number; each is applied once, the same way.
 

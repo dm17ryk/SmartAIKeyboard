@@ -14,7 +14,7 @@ test('a valid message of each kind passes with all its fields', () => {
   for (const kind of FEEDBACK_KINDS) {
     const checked = validateFeedback(feedbackMessage({ kind }));
     assert.equal(checked.ok, true, kind);
-    assert.deepEqual(Object.keys(checked.feedback).sort(), ['contact', 'device', 'installId', 'kind', 'schema', 'text', 'title']);
+    assert.deepEqual(Object.keys(checked.feedback).sort(), ['contact', 'device', 'installId', 'kind', 'messageId', 'schema', 'text', 'title']);
     assert.equal(checked.feedback.kind, kind);
   }
 });
@@ -25,7 +25,16 @@ test('contact and device are optional', () => {
   delete message.device;
   const checked = validateFeedback(message);
   assert.equal(checked.ok, true);
-  assert.deepEqual(Object.keys(checked.feedback).sort(), ['installId', 'kind', 'schema', 'text', 'title']);
+  assert.deepEqual(Object.keys(checked.feedback).sort(), ['installId', 'kind', 'messageId', 'schema', 'text', 'title']);
+});
+
+test('the message id is a required UUID, kept in lower case', () => {
+  assert.match(reasonOf(feedbackMessage({ messageId: undefined })), /messageId/);
+  assert.match(reasonOf(feedbackMessage({ messageId: 'not-a-uuid' })), /messageId/);
+  assert.match(reasonOf(feedbackMessage({ messageId: 42 })), /messageId/);
+  assert.match(reasonOf(feedbackMessage({ messageId: '0f8fad5b-d9cb-469f-a165-70867728950e ' })), /messageId/);
+  const checked = validateFeedback(feedbackMessage({ messageId: '0F8FAD5B-D9CB-469F-A165-70867728950E' }));
+  assert.equal(checked.feedback.messageId, '0f8fad5b-d9cb-469f-a165-70867728950e');
 });
 
 test('an unknown kind is refused', () => {

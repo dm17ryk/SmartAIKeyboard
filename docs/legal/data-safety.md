@@ -120,7 +120,7 @@ If the Play build has a relay address, add:
 - **Shared: No.** The message goes to our Worker and into the developer's own private repository; GitHub stores it as our service provider. Nothing is published. If the developer later copies a bug or idea to the public project by hand, that is the developer's own text, without the contact.
 - **Deletion request:** feedback is the one thing users can identify (by its title and day), so the answer for a build with the form is **"Yes"**: users ask through the privacy policy's contact channel. `[Lawyer: confirm; this changes the "No" in section 1 and under Crash relay. It needs the private contact channel decided in the privacy policy.]`
 - **Encrypted in transit:** still **Yes** (HTTPS only, the same address check as the crash relay).
-- **Prominent disclosure:** not needed beyond what is there: the user writes the message and sends it from a preview that shows every field, the form's id included, and says that it goes privately to the developer (`feedback_preview_private`, `feedback_preview_id`). The form also says that the keyboard does not learn from its fields and that Debug mode does not record them (`feedback_form_privacy`).
+- **Prominent disclosure:** not needed beyond what is there: the user writes the message and sends it from a preview that shows every field, the form's id included (only the message's own random id, made at Send so the relay does not file a retry twice, is not shown), and says that it goes privately to the developer (`feedback_preview_private`, `feedback_preview_id`). The form also says that the keyboard does not learn from its fields and that Debug mode does not record them (`feedback_form_privacy`).
 
 ### Security practices and other sections
 

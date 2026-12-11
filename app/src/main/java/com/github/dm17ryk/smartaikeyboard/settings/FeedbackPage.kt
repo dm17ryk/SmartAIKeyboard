@@ -233,12 +233,12 @@ fun feedbackPage(host: SettingsHost): PageContent {
 private fun preview(host: SettingsHost, message: FeedbackMessage) {
     val ctx = host.activity
     val id = FeedbackRelay.formId(ctx)
-    val json = FeedbackPayload.json(message, id) ?: return
+    if (!FeedbackPayload.isComplete(message)) return
     val sent = FeedbackPayload.clean(message)
     MaterialAlertDialogBuilder(ctx)
         .setTitle(R.string.feedback_preview_title)
         .setMessage(previewText(ctx, sent, id))
-        .setPositiveButton(R.string.feedback_preview_send) { _, _ -> send(host, sent, json) }
+        .setPositiveButton(R.string.feedback_preview_send) { _, _ -> send(host, sent, id) }
         .setNegativeButton(R.string.feedback_preview_edit, null)
         .show()
 }
@@ -257,16 +257,20 @@ private fun previewText(ctx: Context, sent: FeedbackMessage, id: String): String
 }
 
 /**
- * Sends [json] (the preview's message [sent]), at most one at a time ([FeedbackDraft.beginSend]).
- * The outcome goes into [FeedbackDraft], whose page on screen then shows it: a thank-you, kept for
- * later, or why not. It never goes through the screen the send started on, which may be gone.
+ * Sends the preview's message [sent] with the form's id [formId], at most one at a time
+ * ([FeedbackDraft.beginSend]). Its message id is made here, at Send, and goes into the body that a
+ * retry sends again, so the relay files it once. The outcome goes into [FeedbackDraft], whose page on
+ * screen then shows it: a thank-you, kept for later, or why not. It never goes through the screen
+ * the send started on, which may be gone.
  */
-private fun send(host: SettingsHost, sent: FeedbackMessage, json: String) {
+private fun send(host: SettingsHost, sent: FeedbackMessage, formId: String) {
+    val messageId = FeedbackPayload.newMessageId()
+    val json = FeedbackPayload.json(sent, formId, messageId) ?: return
     if (!FeedbackDraft.beginSend()) return
     // The app's context, not the screen's: the screen may be rebuilt before the answer comes.
     val app = host.activity.applicationContext
     host.open(SettingsPage.FEEDBACK) // shows "Sending…" with the form locked
-    FeedbackRelay.submit(app, sent.kind, sent.title, json) { outcome ->
+    FeedbackRelay.submit(app, sent.kind, sent.title, messageId, json) { outcome ->
         Handler(Looper.getMainLooper()).post {
             when (outcome) {
                 FeedbackOutbox.Outcome.Sent ->

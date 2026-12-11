@@ -71,15 +71,18 @@ object FeedbackRelay {
     fun formId(context: Context): String = FeedbackPrefs(context.applicationContext).formId()
 
     /**
-     * Sends [json] (the preview's body) for a message of [kind] titled [title] and calls [done] with
-     * the outcome on the sending thread. When the relay took it, older waiting messages go too.
+     * Sends [json] (the preview's message, with its [messageId]) for a message of [kind] titled
+     * [title] and calls [done] with the outcome on the sending thread. When the relay took it, older
+     * waiting messages go too.
      */
-    fun submit(context: Context, kind: FeedbackKind, title: String, json: String, done: (FeedbackOutbox.Outcome) -> Unit) {
+    fun submit(
+        context: Context, kind: FeedbackKind, title: String, messageId: String, json: String, done: (FeedbackOutbox.Outcome) -> Unit,
+    ) {
         val app = context.applicationContext
         work.execute {
             val outcome = try {
                 val box = outbox(app)
-                box.submit(kind, title, json).also { if (it == FeedbackOutbox.Outcome.Sent) box.flush() }
+                box.submit(kind, title, messageId, json).also { if (it == FeedbackOutbox.Outcome.Sent) box.flush() }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "feedback not sent", e)
                 FeedbackOutbox.Outcome.NotQueued(FeedbackResult.Failed(e.message ?: e.javaClass.simpleName), queueFull = false)

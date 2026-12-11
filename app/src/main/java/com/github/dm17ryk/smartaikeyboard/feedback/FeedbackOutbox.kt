@@ -5,8 +5,19 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 
-/** A feedback message kept on the phone until the relay takes it. [refused] is set when it never will. */
-data class QueuedFeedback(val id: String, val kind: FeedbackKind?, val title: String, val json: String, val refused: String?)
+/**
+ * A feedback message kept on the phone until the relay takes it. [refused] is set when it never will.
+ * [messageId] is the id in [json] (FeedbackPayload.fields): every retry sends that same body, so the
+ * relay files the message once even when it stored it but its answer never arrived.
+ */
+data class QueuedFeedback(
+    val id: String,
+    val kind: FeedbackKind?,
+    val title: String,
+    val json: String,
+    val refused: String?,
+    val messageId: String? = null,
+)
 
 /**
  * Feedback that could not be sent yet (#278): no network, the relay down, or a limit reached. Each
@@ -39,14 +50,17 @@ class FeedbackOutbox(
         data class NotQueued(val result: FeedbackResult, val queueFull: Boolean) : Outcome
     }
 
-    /** Sends [json] (a message of [kind] titled [title]) now; keeps it here when a later try may work. */
-    fun submit(kind: FeedbackKind, title: String, json: String): Outcome = synchronized(LOCK) {
+    /**
+     * Sends [json] (a message of [kind] titled [title], with [messageId] in it) now; keeps it here,
+     * id and all, when a later try may work.
+     */
+    fun submit(kind: FeedbackKind, title: String, messageId: String, json: String): Outcome = synchronized(LOCK) {
         when (val result = sender.send(json)) {
             FeedbackResult.Sent -> Outcome.Sent
             is FeedbackResult.Rejected -> Outcome.Rejected(result)
             is FeedbackResult.RateLimited, is FeedbackResult.Failed -> when {
                 waiting().size >= MAX_QUEUED -> Outcome.NotQueued(result, queueFull = true)
-                save(kind, title, json) -> Outcome.Queued(result)
+                save(kind, title, messageId, json) -> Outcome.Queued(result)
                 else -> Outcome.NotQueued(result, queueFull = false)
             }
         }
@@ -90,11 +104,11 @@ class FeedbackOutbox(
 
     private fun fileOf(id: String) = File(dir, "$id$SUFFIX")
 
-    private fun save(kind: FeedbackKind, title: String, json: String): Boolean = try {
+    private fun save(kind: FeedbackKind, title: String, messageId: String, json: String): Boolean = try {
         dir.mkdirs()
         // Zero-padded, in ASCII digits whatever the phone's language: the names sort by time.
         val id = "$PREFIX${String.format(Locale.ROOT, "%015d", clock())}-${UUID.randomUUID().toString().take(8)}"
-        write(id, serialize(kind.wire, title, null, json))
+        write(id, serialize(kind.wire, title, null, json, messageId))
     } catch (e: IOException) {
         false
     } catch (e: SecurityException) {
@@ -103,7 +117,7 @@ class FeedbackOutbox(
 
     private fun markRefused(item: QueuedFeedback, reason: String) {
         try {
-            write(item.id, serialize(item.kind?.wire.orEmpty(), item.title, reason.ifBlank { "refused" }, item.json))
+            write(item.id, serialize(item.kind?.wire.orEmpty(), item.title, reason.ifBlank { "refused" }, item.json, item.messageId))
         } catch (e: IOException) {
             // Unmarked, it is tried again next time and refused again: still not lost.
         }
@@ -139,9 +153,10 @@ class FeedbackOutbox(
         private val LOCK = Any()
         private val NEWLINES = Regex("[\\r\\n]+")
 
-        /** `key: value` lines (kind, title, refused), a `---` line, then the body. */
-        internal fun serialize(kind: String, title: String, refused: String?, json: String): String = buildString {
+        /** `key: value` lines (kind, message id, title, refused), a `---` line, then the body. */
+        internal fun serialize(kind: String, title: String, refused: String?, json: String, messageId: String? = null): String = buildString {
             append("kind: ").append(kind).append('\n')
+            if (messageId != null) append("message: ").append(messageId.replace(NEWLINES, "")).append('\n')
             append("title: ").append(title.replace(NEWLINES, " ")).append('\n')
             if (refused != null) append("refused: ").append(refused.replace(NEWLINES, " ")).append('\n')
             append(SEPARATOR).append('\n')
@@ -158,7 +173,7 @@ class FeedbackOutbox(
             }.toMap()
             val json = text.substring(split + SEPARATOR.length + 2)
             if (!json.startsWith("{")) return null
-            return QueuedFeedback(id, FeedbackKind.byWire(head["kind"]), head["title"].orEmpty(), json, head["refused"])
+            return QueuedFeedback(id, FeedbackKind.byWire(head["kind"]), head["title"].orEmpty(), json, head["refused"], head["message"])
         }
     }
 }

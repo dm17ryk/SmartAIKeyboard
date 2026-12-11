@@ -9,24 +9,32 @@ export const FEEDBACK_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
 
 /**
- * Stores one message unless a limit is reached, in one statement, so two requests at once cannot
- * both take the last place. [payload] is the validated message without its install id.
+ * Stores one message unless it is stored already or a limit is reached, in one statement, so two
+ * requests at once cannot both take the last place. [id] is the app's messageId: a retry of a message
+ * the relay already has (the phone never got the 202) is a duplicate, stored, filed and counted once.
+ * [payload] is the validated message without its install id and message id.
  * @param {D1Database} db
  * @param {{id: string, installId: string, received: number, kind: string, payload: object}} entry
- * @returns {Promise<{saved: true} | {saved: false, limit: 'install' | 'global', retryAfterMs: number}>}
+ * @returns {Promise<{saved: true, duplicate?: true} | {saved: false, limit: 'install' | 'global', retryAfterMs: number}>}
  */
 export async function saveFeedback(db, { id, installId, received, kind, payload }) {
   const since = received - DAY_MS;
   const inserted = await db
     .prepare(
-      `INSERT INTO feedback (id, install_id, received, kind, payload)
+      `INSERT OR IGNORE INTO feedback (id, install_id, received, kind, payload)
        SELECT ?, ?, ?, ?, ?
-       WHERE (SELECT count(*) FROM feedback WHERE install_id = ? AND received > ?) < ?
+       WHERE NOT EXISTS (SELECT 1 FROM feedback_seen WHERE id = ?)
+         AND (SELECT count(*) FROM feedback WHERE install_id = ? AND received > ?) < ?
          AND (SELECT count(*) FROM feedback WHERE received > ?) < ?`,
     )
-    .bind(id, installId, received, kind, JSON.stringify(payload), installId, since, MAX_FEEDBACK_PER_INSTALL_PER_DAY, since, MAX_FEEDBACK_PER_DAY)
+    .bind(id, installId, received, kind, JSON.stringify(payload), id, installId, since, MAX_FEEDBACK_PER_INSTALL_PER_DAY, since, MAX_FEEDBACK_PER_DAY)
     .run();
-  if (inserted.meta.changes === 1) return { saved: true };
+  if (inserted.meta.changes === 1) {
+    // Outlives the row, which the cleanup deletes after FEEDBACK_DAYS: a late retry is still known.
+    await db.prepare('INSERT OR IGNORE INTO feedback_seen (id, received) VALUES (?, ?)').bind(id, received).run();
+    return { saved: true };
+  }
+  if (await feedbackSeen(db, id)) return { saved: true, duplicate: true };
   const mine = await db
     .prepare('SELECT count(*) AS n, min(received) AS oldest FROM feedback WHERE install_id = ? AND received > ?')
     .bind(installId, since)
@@ -34,6 +42,15 @@ export async function saveFeedback(db, { id, installId, received, kind, payload 
   if (mine.n >= MAX_FEEDBACK_PER_INSTALL_PER_DAY) return { saved: false, limit: 'install', retryAfterMs: waitFor(mine.oldest, received) };
   const all = await db.prepare('SELECT min(received) AS oldest FROM feedback WHERE received > ?').bind(since).first();
   return { saved: false, limit: 'global', retryAfterMs: waitFor(all.oldest, received) };
+}
+
+/** Whether message [id] was stored before: its row is there, or its seen mark (the row may be gone). */
+async function feedbackSeen(db, id) {
+  const row = await db
+    .prepare('SELECT 1 AS seen FROM feedback WHERE id = ? UNION ALL SELECT 1 FROM feedback_seen WHERE id = ? LIMIT 1')
+    .bind(id, id)
+    .first();
+  return row !== null && row !== undefined;
 }
 
 /** How long until the oldest message of the last 24 hours drops out of the count, freeing a place. */
@@ -84,5 +101,11 @@ export async function unfiledFeedback(db, limit) {
 /** Deletes the messages received before [before] (ms), filed or not; returns how many. */
 export async function deleteFeedbackBefore(db, before) {
   const deleted = await db.prepare('DELETE FROM feedback WHERE received < ?').bind(before).run();
+  return deleted.meta.changes;
+}
+
+/** Deletes the seen marks of messages received before [before] (ms); returns how many. */
+export async function deleteSeenFeedbackBefore(db, before) {
+  const deleted = await db.prepare('DELETE FROM feedback_seen WHERE received < ?').bind(before).run();
   return deleted.meta.changes;
 }
