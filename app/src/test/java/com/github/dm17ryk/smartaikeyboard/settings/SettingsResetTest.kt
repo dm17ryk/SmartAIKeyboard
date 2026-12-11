@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
 import com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService
@@ -101,8 +102,8 @@ class SettingsResetTest {
 
     @Test
     fun `data files are kept whole`() {
-        val keys = setOf("last", "app:com.chat", "recent", "tones", "download_x", "verified_x", "enabled", "offer")
-        listOf(AppLanguages.FILE, EmojiPrefs.FILE, ModelStore.PREFS, DebugPrefs.FILE, CrashPrefs.FILE).forEach { file ->
+        val keys = setOf("last", "app:com.chat", "recent", "tones", "download_x", "verified_x", "enabled", "offer", "consent", "auto_send")
+        listOf(AppLanguages.FILE, EmojiPrefs.FILE, ModelStore.PREFS, DebugPrefs.FILE, CrashPrefs.FILE, RelayPrefs.FILE).forEach { file ->
             assertEquals(file, emptySet<String>(), SettingsReset.files.getValue(file).toRemove(keys))
         }
     }

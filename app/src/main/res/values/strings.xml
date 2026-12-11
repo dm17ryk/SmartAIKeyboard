@@ -60,4 +60,60 @@
     <string name="packs_waiting_wifi">Waiting for Wi-Fi…</string>
     <string name="packs_download_failed">The download failed: %1$s</string>
     <string name="packs_delete_failed">Could not delete it: %1$s</string>
+
+    <!-- Crash reports through the crash relay, for people without a GitHub account (#248) -->
+    <string name="crash_relay_consent_title">Send this crash report to the developer?</string>
+    <string name="crash_relay_auto_consent_title">Send crash reports automatically?</string>
+    <string name="crash_relay_consent_text">Report sends this crash to the developer\'s crash relay, a small service that files it as an issue on GitHub. It sends:\n• the phone: maker, model and Android version\n• the app version, when it crashed and which process stopped\n• the stack: class and method names and line numbers, never error messages\n• the crash dump: memory, temperature, how long the app ran, the keyboard language, the last tool used, and whether Debug mode and incognito were on\n• if Debug mode was on when it crashed, the dump also has the last debug events and the app\'s own log lines, with every word taken out: event names, times, numbers and the kind of key pressed (letter, digit, space…), never the key itself\n• if Debug mode is on now, its install id, so the report can be matched with your debug logs\n\nWhat you type is never sent, in any mode.\n\nThe GitHub issue is public: it holds the stack, the app version and the phone, never the dump. The dump goes only to the developer\'s private repository, where it is processed automatically and then deleted, at the latest after 30 days. The relay stores no IP address and deletes its records of reports after 90 days.\n\nYou are asked once. Open on GitHub stays as the other choice.</string>
+    <string name="crash_relay_consent_send">Send</string>
+    <string name="crash_relay_consent_turn_on">Turn on</string>
+    <string name="crash_relay_consent_cancel">Cancel</string>
+    <string name="crash_relay_report">Report</string>
+    <string name="crash_relay_open_github">Open on GitHub</string>
+    <string name="crash_relay_sending">Sending…</string>
+    <string name="crash_relay_card_note">Report sends it to the developer through the crash relay, which files it as a public GitHub issue without the dump; the dump goes only to the developer\'s private repository. Open on GitHub opens the form instead, without the dump. Copy shares it, with the dump. The report stays here until you dismiss it.</string>
+    <string name="crash_relay_anr_note">The crash relay takes crashes only, not freezes, so this one is reported through GitHub.</string>
+    <string name="crash_relay_reported_as">Reported as #%1$d</string>
+    <string name="crash_relay_reported_as_desc">Open issue %1$d on GitHub</string>
+    <string name="crash_relay_sent">Sent. The developer has it; its GitHub issue is not known yet.</string>
+    <string name="crash_relay_rejected">The crash relay could not take this report (%1$s). Open on GitHub still can.</string>
+    <string name="crash_relay_rate_limited">Too many reports right now. Try again in a minute, or use Open on GitHub.</string>
+    <string name="crash_relay_failed">Could not send the report: %1$s. Try again later, or use Open on GitHub.</string>
+    <string name="crash_relay_auto_switch">Send crash reports automatically</string>
+    <string name="crash_relay_auto_note">Sends each new crash once through the developer\'s crash relay, at the next start of the app or the keyboard, on any network. Off by default. It sends what Report sends. Freezes (\"not responding\") are not sent: they stay on the card for GitHub. It works with Offer to report crashes off too: crashes are then kept only until they are sent.</string>
+
+    <!-- "Help make Typegrain better", the first-run step (#260); values-ru and values-iw have it too -->
+    <string name="help_us_title">Help make Typegrain better</string>
+    <string name="help_us_row_desc">Crash reports and feedback: what they do and how to send them</string>
+    <string name="help_us_intro">Typegrain gets better with your help. Both ways below are optional, and nothing is turned on until you say so.</string>
+    <string name="help_us_skip">Skip</string>
+    <string name="help_us_done">Done</string>
+    <string name="help_us_crash_section">Crash reports</string>
+    <string name="help_us_step_stops">The keyboard stops</string>
+    <string name="help_us_step_stops_desc">Step 1: a phone with the keyboard open, and an alert sign: the keyboard stopped.</string>
+    <string name="help_us_step_report">A report goes out, with no words in it</string>
+    <string name="help_us_step_report_desc">Step 2: the report is lines of code, never text: a crossed-out speech bubble.</string>
+    <string name="help_us_step_fixed">The fix comes in the next update</string>
+    <string name="help_us_step_fixed_desc">Step 3: the same phone, updated, with a check mark: the keyboard works again.</string>
+    <string name="help_us_crash_why">With crash reports on, we can fix crashes you never have to describe. Each fix reaches everyone who types with Typegrain, in every language.</string>
+    <string name="help_us_sent">Sent: the phone model and Android version, the app version, the lines of code where it failed, and a few facts about the app then (memory, temperature, the keyboard language).</string>
+    <string name="help_us_never">Never sent: anything you type, in any mode.</string>
+    <string name="help_us_privacy">Privacy policy</string>
+    <string name="help_us_privacy_desc">Everything the app keeps and sends, in full</string>
+    <string name="help_us_turn_on">Turn it on</string>
+    <string name="help_us_turn_on_note">Shows you the switch in Settings. Nothing is sent until you tap the switch and agree.</string>
+    <string name="help_us_already_on">Crash reports are on. Thank you!</string>
+    <string name="help_us_feedback_section">Tell us what you think</string>
+    <string name="help_us_feedback_note">Report a bug, ask for a feature, share an idea or ask a question. These open GitHub and need a GitHub account.</string>
+    <string name="help_us_feedback_no_account">Crash reports do not need one.</string>
+
+    <!-- Help & feedback's links (#172), shared with the first-run step (#260) -->
+    <string name="feedback_bug">Report a bug</string>
+    <string name="feedback_bug_desc">Something works wrong: the bug form, with the build and phone filled in</string>
+    <string name="feedback_feature">Request a feature</string>
+    <string name="feedback_feature_desc">Something the keyboard should be able to do</string>
+    <string name="feedback_idea">Post an idea</string>
+    <string name="feedback_idea_desc">Start a discussion in Ideas</string>
+    <string name="feedback_question">Ask a question</string>
+    <string name="feedback_question_desc">Start a discussion in Q&amp;A</string>
 </resources>

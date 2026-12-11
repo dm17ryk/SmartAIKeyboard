@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #260 step 3: the same phone, updated (update arrow) and working (check badge). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path android:fillColor="@color/illus_body" android:pathData="M35,8 h26 a7,7 0 0 1 7,7 v66 a7,7 0 0 1 -7,7 h-26 a7,7 0 0 1 -7,-7 v-66 a7,7 0 0 1 7,-7 z" />
+    <path android:strokeColor="@color/illus_ink" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M35,8 h26 a7,7 0 0 1 7,7 v66 a7,7 0 0 1 -7,7 h-26 a7,7 0 0 1 -7,-7 v-66 a7,7 0 0 1 7,-7 z" />
+    <path android:fillColor="@color/illus_screen" android:pathData="M34.5,14 h27 a2.5,2.5 0 0 1 2.5,2.5 v31 a2.5,2.5 0 0 1 -2.5,2.5 h-27 a2.5,2.5 0 0 1 -2.5,-2.5 v-31 a2.5,2.5 0 0 1 2.5,-2.5 z" />
+    <path android:strokeColor="@color/illus_enter_side" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M52.5,25.21 A9,9 0 1 1 42.21,26.11" />
+    <path android:strokeColor="@color/illus_enter_side" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M37.61,26.11 L42.21,26.11 L41.42,30.64" />
+    <path android:fillColor="@color/illus_deck" android:pathData="M34.5,53 h27 a2.5,2.5 0 0 1 2.5,2.5 v25 a2.5,2.5 0 0 1 -2.5,2.5 h-27 a2.5,2.5 0 0 1 -2.5,-2.5 v-25 a2.5,2.5 0 0 1 2.5,-2.5 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M35.4,57.2 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M35.4,56 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M42.73,57.2 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M42.73,56 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M50.07,57.2 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M50.07,56 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M57.4,57.2 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M57.4,56 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M35.4,64.7 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M35.4,63.5 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M42.73,64.7 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M42.73,63.5 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M50.07,64.7 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M50.07,63.5 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_side" android:pathData="M35.4,72.2 h17.87 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-17.87 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_key_face" android:pathData="M35.4,71 h17.87 a1.4,1.4 0 0 1 1.4,1.4 v2.2 a1.4,1.4 0 0 1 -1.4,1.4 h-17.87 a1.4,1.4 0 0 1 -1.4,-1.4 v-2.2 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_enter_side" android:pathData="M57.4,64.7 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v9.7 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-9.7 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_enter_face" android:pathData="M57.4,63.5 h3.2 a1.4,1.4 0 0 1 1.4,1.4 v9.7 a1.4,1.4 0 0 1 -1.4,1.4 h-3.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-9.7 a1.4,1.4 0 0 1 1.4,-1.4 z" />
+    <path android:fillColor="@color/illus_body" android:pathData="M58.5,17 a11.5,11.5 0 1 0 23,0 a11.5,11.5 0 1 0 -23,0 z" />
+    <path android:fillColor="@color/illus_ok" android:pathData="M60,17 a10,10 0 1 0 20,0 a10,10 0 1 0 -20,0 z" />
+    <path android:strokeColor="@color/illus_badge_mark" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M65.2,17.2 l3.4,3.4 l6.4,-6.6" />
+</vector>

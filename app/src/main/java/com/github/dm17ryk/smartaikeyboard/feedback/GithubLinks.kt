@@ -51,6 +51,9 @@ object GithubLinks {
 
     fun featureRequest(): String = issueForm("feature.yml")
 
+    /** Issue [number] of the project: where the crash relay files a crash (#248). */
+    fun issue(number: Int): String = "$REPO/issues/$number"
+
     /** A new discussion in [category] ([IDEAS] or [QUESTIONS]). */
     fun newDiscussion(category: String): String = "$REPO/discussions/new" + query(listOf("category" to category))
 

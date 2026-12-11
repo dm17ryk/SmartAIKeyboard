@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #260 step 2: a crash report of code lines; no words (a crossed-out speech bubble). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path android:fillColor="@color/illus_screen" android:pathData="M22,8 h36 a4,4 0 0 1 4,4 v70 a4,4 0 0 1 -4,4 h-36 a4,4 0 0 1 -4,-4 v-70 a4,4 0 0 1 4,-4 z" />
+    <path android:strokeColor="@color/illus_ink" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M22,8 h36 a4,4 0 0 1 4,4 v70 a4,4 0 0 1 -4,4 h-36 a4,4 0 0 1 -4,-4 v-70 a4,4 0 0 1 4,-4 z" />
+    <path android:strokeColor="@color/illus_enter_side" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M25,18 h20" />
+    <path android:strokeColor="@color/illus_line" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M25,29 h28" />
+    <path android:strokeColor="@color/illus_line" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,37 h22" />
+    <path android:strokeColor="@color/illus_line" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,45 h17" />
+    <path android:strokeColor="@color/illus_line" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30,53 h24" />
+    <path android:strokeColor="@color/illus_line" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M25,61 h12" />
+    <path android:fillColor="@color/illus_body" android:pathData="M49,70 a17,17 0 1 0 34,0 a17,17 0 1 0 -34,0 z" />
+    <path android:strokeColor="@color/illus_ink" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M49,70 a17,17 0 1 0 34,0 a17,17 0 1 0 -34,0 z" />
+    <path android:strokeColor="@color/illus_ink" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M57,63 h18 a2,2 0 0 1 2,2 v8 a2,2 0 0 1 -2,2 h-11 l-5,4 v-4 h-2 a2,2 0 0 1 -2,-2 v-8 a2,2 0 0 1 2,-2 z" />
+    <path android:strokeColor="@color/illus_alert" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M53.5,82.5 L78.5,57.5" />
+</vector>

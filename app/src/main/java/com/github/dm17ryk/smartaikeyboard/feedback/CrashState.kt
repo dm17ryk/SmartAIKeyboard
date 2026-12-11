@@ -33,14 +33,15 @@ internal object DumpCollector {
     /**
      * The dump for a crash in this process, written from the crash handler: the phone's state, the
      * last debug events and, in Debug mode outside private fields and incognito, the app's own log.
+     * The events and log lines are kept without their words ([DumpScrubber]).
      */
     fun forCrash(context: Context, processName: String?): String {
         val debug = guarded(false) { DebugPrefs(context).enabled }
         val incognito = guarded(false) { TypingPrefs(context).incognito }
         val state = state(context, processName, debug, incognito)
-        val events = guarded(emptyList()) { DebugLog.recentEvents() }
+        val events = guarded(emptyList()) { DumpScrubber.events(DebugLog.recentEvents()) }
         val logAllowed = debug && !DebugLog.paused && !incognito
-        val log = if (logAllowed) guarded(emptyList()) { LogcatTail.read(Process.myPid(), LOG_TIMEOUT_MS) } else emptyList()
+        val log = if (logAllowed) guarded(emptyList()) { DumpScrubber.log(LogcatTail.read(Process.myPid(), LOG_TIMEOUT_MS)) } else emptyList()
         return CrashDump.format(state, events, log)
     }
 

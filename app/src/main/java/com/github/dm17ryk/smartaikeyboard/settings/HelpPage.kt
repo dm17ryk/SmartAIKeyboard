@@ -1,10 +1,12 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.app.Activity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
@@ -26,17 +28,10 @@ fun helpPage(host: SettingsHost): PageContent {
             "These open GitHub, where the project's issues and discussions are. You post from your own GitHub " +
                 "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
         ))
-        addView(ctx.navRow("🐞", "Report a bug", "Something works wrong: the bug form, with the build and phone filled in") {
-            reportBug(ctx)
-        }, navRowParams(ctx))
-        addView(ctx.navRow("✨", "Request a feature", "Something the keyboard should be able to do") {
-            ctx.openForm(GithubLinks.featureRequest())
-        }, navRowParams(ctx))
-        addView(ctx.navRow("💡", "Post an idea", "Start a discussion in Ideas") {
-            ctx.openForm(GithubLinks.newDiscussion(GithubLinks.IDEAS))
-        }, navRowParams(ctx))
-        addView(ctx.navRow("❓", "Ask a question", "Start a discussion in Q&A") {
-            ctx.openForm(GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
+        feedbackRows(ctx).forEach { addView(it, navRowParams(ctx)) }
+        // The first-run step again (#260): why crash reports help, and these links.
+        addView(ctx.navRow("🌱", ctx.getString(R.string.help_us_title), ctx.getString(R.string.help_us_row_desc)) {
+            host.open(SettingsPage.HELP_US)
         }, navRowParams(ctx))
 
         addView(ctx.section("Help"))
@@ -53,6 +48,23 @@ fun helpPage(host: SettingsHost): PageContent {
     }
     return PageContent(root, onStart = { card.refreshCrashCard() })
 }
+
+/**
+ * Report a bug, request a feature, post an idea, ask a question: each opens GitHub's own form or a
+ * new discussion. Shared by this page and the first-run step (#260).
+ */
+internal fun feedbackRows(ctx: Activity): List<View> = listOf(
+    ctx.navRow("🐞", ctx.getString(R.string.feedback_bug), ctx.getString(R.string.feedback_bug_desc)) { reportBug(ctx) },
+    ctx.navRow("✨", ctx.getString(R.string.feedback_feature), ctx.getString(R.string.feedback_feature_desc)) {
+        ctx.openForm(GithubLinks.featureRequest())
+    },
+    ctx.navRow("💡", ctx.getString(R.string.feedback_idea), ctx.getString(R.string.feedback_idea_desc)) {
+        ctx.openForm(GithubLinks.newDiscussion(GithubLinks.IDEAS))
+    },
+    ctx.navRow("❓", ctx.getString(R.string.feedback_question), ctx.getString(R.string.feedback_question_desc)) {
+        ctx.openForm(GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
+    },
+)
 
 /**
  * Report a bug: GitHub's bug form. In Debug mode it first offers to attach the logs (#231). A link
