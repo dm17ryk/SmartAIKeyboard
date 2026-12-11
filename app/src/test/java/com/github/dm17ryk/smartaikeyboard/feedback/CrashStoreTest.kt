@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.feedback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -115,6 +116,31 @@ class CrashStoreTest {
         store.deleteAll(keepUnsent = true)
         assertEquals(listOf(2_000L), store.pending().map { it.info.time })
         store.deleteAll()
+        assertTrue(store.pending().isEmpty())
+    }
+
+    @Test
+    fun `turning offers off keeps the crashes automatic reporting has yet to send`() {
+        // Automatic reporting on since 2_000: the crash at 1_000 is not for it, the one at 3_000 is.
+        store.save(crash(1_000))
+        val waiting = assertNotNullFile(store.save(crash(3_000)))
+        val freeze = assertNotNullFile(store.save(crash(4_000).copy(kind = CrashKind.ANR)))
+        assertTrue(store.awaitsRelay(waiting, relaySince = 2_000))
+        assertFalse(store.awaitsRelay(freeze, relaySince = 2_000)) // the relay never takes a freeze
+        store.deleteAll(relaySince = 2_000)
+        assertEquals(listOf(3_000L), store.pending().map { it.info.time })
+        // Once the relay took it, nothing keeps it any more.
+        store.markRelayed(store.idOf(waiting), RelayMark(RelayMark.Outcome.SENT, "sig", 7))
+        assertFalse(store.awaitsRelay(waiting, relaySince = 2_000))
+        store.deleteAll(relaySince = 2_000)
+        assertTrue(store.pending().isEmpty())
+    }
+
+    @Test
+    fun `with automatic reporting off nothing is kept for it`() {
+        val file = assertNotNullFile(store.save(crash(3_000)))
+        assertFalse(store.awaitsRelay(file, relaySince = null))
+        store.deleteAll(relaySince = null)
         assertTrue(store.pending().isEmpty())
     }
 

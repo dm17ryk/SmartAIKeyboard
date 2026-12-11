@@ -60,10 +60,12 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # The crash relay's address (#248) comes from tools/crash-relay-url.txt, shared with the dev builds.
         run: >
           ./gradlew --console=plain :app:assembleRelease
           -PversionName=${{ steps.version.outputs.name }}
           -PversionCode=${{ steps.version.outputs.code }}
+          -PcrashRelayUrl="$(< tools/crash-relay-url.txt)"
 
       - name: Collect files
         id: files

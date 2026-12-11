@@ -87,6 +87,10 @@ object DebugSync {
         val uploads = files.map { Triple(it, UploadPaths.log(install, day, it.name), false) } +
             crashes.map { Triple(it, UploadPaths.crash(install, it.name), true) }
         for ((file, path, isCrash) in uploads) {
+            // Asked again before each file: Debug mode turned off meanwhile stops the rest, and a
+            // crash dismissed since the listing is skipped.
+            if (!prefs.enabled) return report(prefs, "Debug mode was turned off: sent $sent of $total files")
+            if (isCrash && !file.exists()) continue
             val code = try {
                 putFile("$API/contents/$path", token, file)
             } catch (e: IOException) {
