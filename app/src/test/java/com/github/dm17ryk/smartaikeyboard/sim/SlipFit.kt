@@ -10,7 +10,8 @@ import kotlin.math.min
  * - `pick` (a suggestion tapped instead of the typed word) and `learn_fix` (typed and final word);
  * - `merge` (a word typed in two parts).
  *
- * A correction, pick or merge is only a claim until its log file ends: an `undo` or `pick_up` soon
+ * A correction, pick or merge is only a claim until its log ends (a file and the files that go on
+ * with it after a cut at the size limit, see [TypistFitter.readLogs]): an `undo` or `pick_up` soon
  * after it, a `merge` of its word, or a `learn_revert` at any time takes it back, and a `learn_fix` of
  * its word replaces what it became. Each typed word is counted once, against what it finally became.
  * Events that move away from the word being typed (another field, a paste, the cursor moved) drop
@@ -64,15 +65,16 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
     private var letters = 0; private var spaces = 0; private var words = 0; private var otherChanges = 0
     private var letterForSpace = 0; private var spaceForLetter = 0; private var missedSpace = 0
 
-    fun fit(files: List<List<Map<String, Any?>>>): Result {
-        files.forEach(::walk)
+    /** Counts the slips in [logs] ([TypistFitter.readLogs]): one walk per log. */
+    fun fit(logs: List<List<Map<String, Any?>>>): Result {
+        logs.forEach(::walk)
         return Result(
             letters, spaces, words, slips.toMap(), otherChanges, directions.toMap(), intervals.toList(), lostAt.toList(),
             gapRatios.toList(), letterForSpace, spaceForLetter, missedSpace,
         )
     }
 
-    /** The state of one log file's walk: the word being typed and a Delete run being watched. */
+    /** The state of one log's walk: the word being typed, a Delete run being watched, the claims. */
     private inner class Walk {
         val word = ArrayList<Key>()
         var lastWord: List<Key>? = null
@@ -236,7 +238,7 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }?.toList()
     }
 
-    /** Walks one log file's events as [SlipEvents] says. */
+    /** Walks one log's events as [SlipEvents] says. */
     private fun walk(events: List<Map<String, Any?>>) {
         val w = Walk()
         events.forEachIndexed { i, ev ->

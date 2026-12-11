@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.sim
 
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
 import java.io.File
 import java.util.Locale
@@ -212,6 +213,57 @@ class TypistFitterTest {
         val result = slipsOf(log)
         assertEquals(mapOf(SlipKind.NEIGHBOUR to 1), result.slips)
         assertEquals(1, result.directions.values.sum())
+    }
+
+    /**
+     * Writes [parts] as the files of one folder, in order, each opened by the app's `log_start` line
+     * naming app version [apps], and reads them back as logs. [cut]: each file but the last grew past
+     * the size limit (padded with an event the fit ignores), as the app leaves a file it cuts
+     * mid-session; otherwise each is short, as an upload or a new session leaves it.
+     */
+    private fun logsOf(parts: List<LogWriter.() -> Unit>, cut: Boolean, apps: List<String> = parts.map { "1.0" }): List<List<Map<String, Any?>>> {
+        val dir = tmp.newFolder()
+        val log = LogWriter()
+        parts.forEachIndexed { i, part ->
+            log.lines.clear()
+            log.event("""{"e":"log_start","maker":"m","model":"p","android":35,"app":"${apps[i]}"}""")
+            log.part()
+            if (cut && i < parts.lastIndex) log.event("""{"e":"stall","pad":"${"x".repeat(DebugLog.MAX_FILE_BYTES.toInt())}"}""")
+            File(dir, "f$i.jsonl").writeText(log.lines.joinToString("\n") + "\n", Charsets.UTF_8)
+        }
+        return TypistFitter.readLogs(dir)
+    }
+
+    private val corrected: LogWriter.() -> Unit = { listOf("a", "b", "c", "SPACE").forEach { key(it) }; word("abc", "abd", corrected = true) }
+    private val undone: LogWriter.() -> Unit = { event("""{"e":"undo","committed":"abd ","restored":"abc"}""") }
+    private val edited: LogWriter.() -> Unit = { event("""{"e":"learn_fix","typed":"abc","committed":"abd","final":"abv","corrected":true}""") }
+
+    @Test
+    fun `a correction undone in the file after a cut at the size limit is not a slip`() {
+        val logs = logsOf(listOf(corrected, undone), cut = true)
+        assertEquals(1, logs.size)
+        assertEquals(emptyMap<SlipKind, Int>(), SlipFit(layouts).fit(logs).slips)
+    }
+
+    @Test
+    fun `a correction edited in the file after a cut at the size limit is one slip, against the final word`() {
+        val logs = logsOf(listOf(corrected, edited), cut = true)
+        assertEquals(1, logs.size)
+        assertEquals(mapOf(SlipKind.NEIGHBOUR to 1), SlipFit(layouts).fit(logs).slips)
+    }
+
+    @Test
+    fun `files of separate sessions carry no correction over`() {
+        // Short files (an upload, a new process), and a full file followed by another app version.
+        val separate = listOf(
+            logsOf(listOf(corrected, undone), cut = false),
+            logsOf(listOf(corrected, undone), cut = true, apps = listOf("1.0", "1.1")),
+        )
+        for (logs in separate) {
+            assertEquals(2, logs.size)
+            assertEquals(1, SlipFit(layouts).fit(logs).slips.values.sum())
+        }
+        assertEquals(2, SlipFit(layouts).fit(logsOf(listOf(corrected, edited), cut = false)).slips.values.sum())
     }
 
     @Test

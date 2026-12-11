@@ -16,7 +16,8 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `pick_up` | TAKE_BACK | as `undo`; the cursor went back into a finished word, so the word being typed is dropped |
  * | `learn_revert` | TAKE_BACK | the typed word put back in the finished text, at any time later |
  * | `learn_fix` | CHANGE | the word edited in the finished text: its claim becomes the final word (or a new claim) |
- * | `field`, `text`, `log_start` | RESET | another field, the field's text read when it is hidden, finished or sent, a new log file |
+ * | `field`, `text` | RESET | another field, the field's text read when it is hidden, finished or sent |
+ * | `log_start` | IGNORED | the first line of every file; which files make one log is [TypistFitter.readLogs]'s call (a file cut at the size limit goes on in the next, even mid-word) |
  * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
  * | `emoji`, `phrase` | RESET | the word being typed replaced by an emoji or finished as a phrase: not a spelling fix |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
@@ -38,7 +39,7 @@ internal object SlipEvents {
         KEY,
         /** The text around the word changed without keys: the word being typed and a Delete run under way are dropped, not judged. */
         RESET,
-        /** A typed word and what it became: counted when its log file ends, unless taken back. */
+        /** A typed word and what it became: counted when its log ends, unless taken back. */
         CLAIM,
         /** Takes a claim back: not a slip. */
         TAKE_BACK,
@@ -52,11 +53,11 @@ internal object SlipEvents {
         listOf("undo", "pick_up", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
         put("learn_fix", Use.CHANGE)
         listOf(
-            "field", "text", "log_start", "clip_paste", "clip_history_paste", "emoji", "phrase",
+            "field", "text", "clip_paste", "clip_history_paste", "emoji", "phrase",
             "emoji_after", "keys_back", "translate", "picture_art", "draw_me",
         ).forEach { put(it, Use.RESET) }
         listOf(
-            "undo_kept", "learn_undo", "space_after_punct", "punct_glue", "dash_join", "learn_word", "suggest",
+            "log_start", "undo_kept", "learn_undo", "space_after_punct", "punct_glue", "dash_join", "learn_word", "suggest",
             "gap", "slow_key", "stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
             "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
         ).forEach { put(it, Use.IGNORED) }

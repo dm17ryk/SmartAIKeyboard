@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.sim
 
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
@@ -39,10 +40,15 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
     private var minT = Long.MAX_VALUE
     private var maxT = Long.MIN_VALUE
 
-    fun fit(files: List<List<Map<String, Any?>>>): TypistModel {
-        files.forEach(::walk)
+    /**
+     * Fits [logs] ([readLogs]). Key times follow on across the files of one log; between logs they do
+     * not, and in any case only times up to [SlipFit.MAX_INTERVAL_MS] and moves within
+     * [MOVE_WINDOW_MS] count, so a pause is never a key interval.
+     */
+    fun fit(logs: List<List<Map<String, Any?>>>): TypistModel {
+        logs.forEach(::walk)
         require(presses.size >= MIN_LEVEL) { "only ${presses.size} presses with touch points: too few to fit" }
-        val slips = SlipFit(layouts).fit(files)
+        val slips = SlipFit(layouts).fit(logs)
         val keyHeight = round(2 * presses.maxOf { abs(it.dy) } * 100) / 100
         val offsets = Offsets(keyHeight)
         val global = offsets.of(presses)
@@ -206,12 +212,42 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
             SlipKind.DOUBLING to 0.003, SlipKind.INSERTION to 0.001, SlipKind.TRANSPOSITION to 0.001,
         )
 
-        /** All `*.jsonl` files under [dir], each as its parsed events; lines that do not parse are skipped. */
+        /**
+         * The logs in the `*.jsonl` files under [dir], as their parsed events; lines that do not parse
+         * are skipped. A log is one file, or a file and the ones that go on with it: the app cuts a
+         * file that grows past [DebugLog.MAX_FILE_BYTES] and starts the next with the next event, in
+         * the same session, so a correction in one file may be undone or edited in the next.
+         *
+         * Every file starts with `log_start` (phone and app version) and nothing else marks a new
+         * session, so the next file in path order (`<install>/<day>/<name>`, names by time) goes on
+         * with a file only when that file is past the size limit, the next starts no earlier than it
+         * ended and both name the same phone and app version. Any other file is a new log. The other
+         * cut, by an upload when the keyboard hides, comes after the keyboard dropped its undo and
+         * finished the text it learns from (AutocorrectSession.reset, FinalEditLearner.finish): nothing
+         * after it can take back or change a word before it.
+         */
         fun readLogs(dir: File): List<List<Map<String, Any?>>> {
             require(dir.isDirectory) { "$dir is not a directory" }
-            return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sortedBy { it.path }
-                .map { f -> f.readLines(Charsets.UTF_8).mapNotNull(::parseLine) }.toList()
+            val logs = ArrayList<MutableList<Map<String, Any?>>>()
+            var full = false
+            for (f in dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sortedBy { it.path }) {
+                val events = f.readLines(Charsets.UTF_8).mapNotNull(::parseLine)
+                if (full && goesOn(logs.last(), events)) logs.last() += events else logs += events.toMutableList()
+                full = f.length() > DebugLog.MAX_FILE_BYTES
+            }
+            return logs
         }
+
+        /** Whether the file of [next] goes on with [log] after a cut at the size limit: see [readLogs]. */
+        private fun goesOn(log: List<Map<String, Any?>>, next: List<Map<String, Any?>>): Boolean {
+            val start = next.firstOrNull()?.takeIf { it.str("e") == LOG_START } ?: return false
+            val before = log.lastOrNull { it.str("e") == LOG_START } ?: return false
+            val ended = log.lastOrNull()?.num("t")?.toLong() ?: return false
+            val began = start.num("t")?.toLong() ?: return false
+            return began >= ended && start - "t" == before - "t"
+        }
+
+        private const val LOG_START = "log_start"
 
         @Suppress("UNCHECKED_CAST")
         fun parseLine(line: String): Map<String, Any?>? =

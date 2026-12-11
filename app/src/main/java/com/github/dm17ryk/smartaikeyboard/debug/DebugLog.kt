@@ -82,8 +82,12 @@ object DebugLog {
     private const val TAG = "DebugLog"
     /** Folder under filesDir for the logs; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
     const val DIR = "debug"
-    /** A file is closed and queued for upload once it grows past this size. */
-    private const val MAX_FILE_BYTES = 256 * 1024L
+    /**
+     * A file is closed and queued for upload once it grows past this size; the next event starts a
+     * new file in the same session. Only such a cut leaves a file this big (the typist fit, #250, reads
+     * the file after it as the same session).
+     */
+    internal const val MAX_FILE_BYTES = 256 * 1024L
     /** Events kept in memory for a crash report: the last moments before it. */
     const val RECENT_EVENTS = 200
 
