@@ -1,6 +1,7 @@
 title: Help & feedback page: report a bug, request a feature, wiki and legal
 issue: 172
 pr: 178
+merged: 2026-12-10T21:07:58Z
 events: settings_help
 ---
 A new Settings page links to the project on GitHub: report a bug, request a feature, post an idea or a question, the wiki, and the privacy policy and terms.

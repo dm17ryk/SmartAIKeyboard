@@ -1,4 +1,6 @@
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeParseException
 
 plugins {
     alias(libs.plugins.android.application)
@@ -149,9 +151,11 @@ tasks.named("preBuild") { dependsOn(fetchLlmNative) }
 
 /**
  * Collects the change notes (changes/ *.md at the repository root, #223) into the asset
- * changes/changes.json for About's changelog and test guide: each note's text, and the time of the
- * commit that last touched it (its merge: PRs are squashed), or the file's own time while it is not
- * committed. The app parses the notes (ChangeNotes); a unit test checks every one. Local git only.
+ * changes/changes.json for About's changelog and test guide: each note's text and its time. The time
+ * is the note's own `merged:` header when it has one (notes written after their change was merged),
+ * else the time of the commit that last touched it (its merge: PRs are squashed), else the file's own
+ * time while it is not committed. The app parses the notes (ChangeNotes); a unit test checks every
+ * one. Local git only.
  */
 abstract class CollectChangeNotes : DefaultTask() {
     @get:InputDirectory
@@ -172,13 +176,28 @@ abstract class CollectChangeNotes : DefaultTask() {
             .filter { it.isFile && it.name.endsWith(".md") && it.name != "README.md" }
             .sortedBy { it.name }
         val json = files.joinToString(",\n", "{\"notes\": [\n", "\n]}\n") { f ->
-            val time = committedAt(f) ?: f.lastModified()
-            "  {\"id\": ${quote(f.name.removeSuffix(".md"))}, \"time\": $time, \"text\": ${quote(f.readText())}}"
+            val text = f.readText()
+            val time = mergedHeader(f.name, text) ?: committedAt(f) ?: f.lastModified()
+            "  {\"id\": ${quote(f.name.removeSuffix(".md"))}, \"time\": $time, \"text\": ${quote(text)}}"
         }
         val out = File(output.get().asFile, "changes")
         out.deleteRecursively()
         out.mkdirs()
         File(out, "changes.json").writeText(json)
+    }
+
+    /**
+     * Milliseconds of the note's `merged:` header (a UTC time such as 2026-12-07T20:33:23Z), or null
+     * without one. The header ends at the first `---` line. A malformed time fails the build.
+     */
+    private fun mergedHeader(name: String, text: String): Long? {
+        val value = text.lineSequence().map { it.trim() }.takeWhile { it != "---" }
+            .firstOrNull { it.startsWith("merged:") }?.substringAfter(':')?.trim() ?: return null
+        return try {
+            Instant.parse(value).toEpochMilli()
+        } catch (e: DateTimeParseException) {
+            throw GradleException("changes/$name: merged: '$value' is not a UTC time (YYYY-MM-DDTHH:MM:SSZ)", e)
+        }
     }
 
     /** Milliseconds of the last commit that touched [file], or null (not committed, or no git). */

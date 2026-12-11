@@ -1,5 +1,6 @@
 title: Offline autocorrect with sentence context
 pr: 3
+merged: 2026-12-07T20:33:23Z
 events: merge, undo
 tested: 2026-12-08
 ---

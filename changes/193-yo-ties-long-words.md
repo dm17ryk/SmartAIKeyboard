@@ -1,6 +1,7 @@
 title: Autocorrect: е/ё spellings and long words no longer block a correction
 issue: 193, 194
 pr: 196
+merged: 2026-12-10T21:02:53Z
 tested: 2026-12-10
 ---
 A word with an е/ё twin (все/всё) no longer blocks a correction as a close rival.

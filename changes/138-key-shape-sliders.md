@@ -1,6 +1,7 @@
 title: Key shape sliders: corner rounding, 3D height and key width
 issue: 138
 pr: 143
+merged: 2026-12-10T09:20:13Z
 events: settings_keys
 ---
 Keys & look has sliders for corner rounding, 3D height and key width, with a reset to the shape's own look.

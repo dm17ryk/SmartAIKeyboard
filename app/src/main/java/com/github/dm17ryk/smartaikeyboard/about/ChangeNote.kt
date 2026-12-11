@@ -44,12 +44,14 @@ class ParsedNote(val note: ChangeNote?, val errors: List<String>)
  * - something that could go wrong
  * ```
  * `title` and at least one of `issue` (numbers, comma-separated) and `pr` are required, as are the
- * summary and one `Test:` step. `events`, `tested` (a day) and `Watch for:` are optional. Pure, so
- * the app and the unit test that checks every note in the repository read them the same way.
+ * summary and one `Test:` step. `events`, `tested` (a day), `merged` (a UTC time) and `Watch for:`
+ * are optional. `merged` is read by the build only (CollectChangeNotes dates the note by it instead
+ * of its commit); here it is checked. Pure, so the app and the unit test that checks every note in
+ * the repository read them the same way.
  */
 object ChangeNotes {
     /** The header keys a note may use. */
-    val KEYS = setOf("title", "issue", "pr", "events", "tested")
+    val KEYS = setOf("title", "issue", "pr", "merged", "events", "tested")
     const val SEPARATOR = "---"
     const val TEST = "Test:"
     const val WATCH = "Watch for:"
@@ -60,6 +62,8 @@ object ChangeNotes {
     private val NUMBER = Regex("[1-9][0-9]{0,5}")
     private val EVENT = Regex("[a-z][a-z0-9_]*")
     private val DAY = Regex("""(\d{4})-(\d{2})-(\d{2})""")
+    /** A UTC time as GitHub gives a PR's mergedAt, e.g. `2026-12-07T20:33:23Z`. */
+    private val UTC_TIME = Regex("""(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})Z""")
 
     /** Parses the note stored as `<id>.md`. */
     fun parse(id: String, text: String): ParsedNote {
@@ -82,6 +86,8 @@ object ChangeNotes {
         if ("events" in header && events.isEmpty()) errors += "events: empty"
         val tested = header["tested"]
         if (tested != null && !isDay(tested)) errors += "tested: '$tested' is not a day (YYYY-MM-DD)"
+        val merged = header["merged"]
+        if (merged != null && !isUtcTime(merged)) errors += "merged: '$merged' is not a UTC time (YYYY-MM-DDTHH:MM:SSZ)"
 
         val body = readBody(lines.subList(separator + 1, lines.size), errors)
         if (errors.isNotEmpty()) return ParsedNote(null, errors)
@@ -160,5 +166,11 @@ object ChangeNotes {
         val month = m.groupValues[2].toInt()
         val day = m.groupValues[3].toInt()
         return month in 1..12 && day in 1..31
+    }
+
+    private fun isUtcTime(value: String): Boolean {
+        val m = UTC_TIME.matchEntire(value) ?: return false
+        val (day, hour, minute, second) = m.destructured
+        return isDay(day) && hour.toInt() in 0..23 && minute.toInt() in 0..59 && second.toInt() in 0..59
     }
 }

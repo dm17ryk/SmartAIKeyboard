@@ -1,6 +1,7 @@
 title: Translate panel with From and To, swap, Type, Copy and Use
 issue: 149
 pr: 165
+merged: 2026-12-10T20:09:49Z
 events: translate, tool_translate
 tested: 2026-12-10
 ---

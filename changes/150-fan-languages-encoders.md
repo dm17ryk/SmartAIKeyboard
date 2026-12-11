@@ -1,6 +1,7 @@
 title: Fan languages, exact encoders, playful styles and slangs
 issue: 150
 pr: 204
+merged: 2026-12-10T22:54:48Z
 tested: 2026-12-10
 ---
 The Translate To menu ends with fan languages (Klingon, Elvish, Na'vi and more, on the AI model) and exact encoders (Runes, Morse, Braille, Leet, Upside-down).

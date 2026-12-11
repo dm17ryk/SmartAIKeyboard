@@ -1,6 +1,7 @@
 title: Key vibration at full strength reaches every key
 issue: 77
 pr: 79
+merged: 2026-12-09T02:18:16Z
 ---
 At 100% vibration every key press is now clearly felt, also on Samsung phones, using the system's keyboard haptics.
 

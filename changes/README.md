@@ -2,7 +2,7 @@
 
 One small file per user-visible change. The build collects them into the app (About > What's new
 and About > Test guide, #223), dated by the commit that last touched each file: with squashed PRs,
-the day it was merged. A note is its own file, so parallel PRs never conflict, and nothing is typed
+the day it was merged. A note written after its change was merged gives that time in `merged:`. A note is its own file, so parallel PRs never conflict, and nothing is typed
 twice.
 
 Every PR with a user-visible change adds one note. `ChangeNotesTest` checks every note here and
@@ -38,6 +38,7 @@ Header (`key: value` lines, then a line `---`):
 | `title` | required | One line, at most 90 characters. |
 | `issue` | `issue` or `pr` required | Issue numbers, digits only, comma-separated. |
 | `pr` | | The PR number. Often unknown when the note is written: add it later or leave it out. |
+| `merged` | optional | `YYYY-MM-DDTHH:MM:SSZ` (UTC): when the change was merged. Only for a note written after its PR merged (the backfilled notes of #223 carry their PR's `mergedAt`); it dates the note instead of the note's own commit. A new note needs none. |
 | `events` | optional | Event names (`DebugLog.event`) that mean "this was tried", comma-separated. |
 | `tested` | optional | `YYYY-MM-DD`: already seen tested on the phone when the note was written. |
 

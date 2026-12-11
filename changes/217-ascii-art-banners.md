@@ -1,6 +1,7 @@
 title: ASCII-art banners: typed text drawn in big FIGlet letters
 issue: 217
 pr: 218
+merged: 2026-12-11T01:11:15Z
 ---
 The Translate To menu has six ASCII art encoders (Standard, Small, Big, Slant, Block, Shadow).
 They draw the text in big letters made of characters, offline and at once.

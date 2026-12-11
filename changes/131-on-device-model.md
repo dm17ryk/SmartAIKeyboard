@@ -1,6 +1,7 @@
 title: On-device language model on the NPU, with a download and a Try it page
 issue: 131
 pr: 132
+merged: 2026-12-09T23:02:30Z
 events: settings_ai, llm_run
 tested: 2026-12-10
 ---

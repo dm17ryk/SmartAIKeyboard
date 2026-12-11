@@ -1,6 +1,7 @@
 title: Technical terms are known; Latin words inside Russian or Hebrew text are kept
 issue: 195
 pr: 203
+merged: 2026-12-10T22:12:19Z
 tested: 2026-12-11
 ---
 Terms like gpt, sql, json and apk are known words (and become GPT, SQL, JSON).

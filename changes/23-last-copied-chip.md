@@ -1,6 +1,7 @@
 title: The last copied text waits in the toolbar; one tap pastes it
 issue: 23
 pr: 93
+merged: 2026-12-09T02:44:34Z
 events: clip_paste
 tested: 2026-12-09
 ---

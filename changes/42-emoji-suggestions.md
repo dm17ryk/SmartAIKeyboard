@@ -1,6 +1,7 @@
 title: Emoji suggestions for the typed word
 issue: 42
 pr: 145
+merged: 2026-12-10T10:05:27Z
 events: emoji, emoji_after
 ---
 While a word is typed, its emoji shows at the end of the strip; right after a space, the toolbar offers it next to Hide.

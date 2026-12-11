@@ -1,6 +1,7 @@
 title: Common misspellings are corrected and never suggested
 issue: 205
 pr: 209
+merged: 2026-12-11T00:08:06Z
 ---
 Frequent misspellings that sat in the word lists (like "alot", "untill", "вообщем") are now corrected and never offered in the strip.
 Slang written on purpose and accepted variants are left alone.

@@ -1,5 +1,6 @@
 title: The keyboard learns from your words, typos and touch points on the phone
 pr: 17
+merged: 2026-12-08T12:29:55Z
 events: learn_word, learn_fix
 tested: 2026-12-08
 ---

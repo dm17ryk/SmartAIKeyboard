@@ -1,6 +1,7 @@
 title: Full long-press sets on both symbol pages and the digits
 issue: 81
 pr: 82
+merged: 2026-12-09T00:52:05Z
 ---
 Every key on the 123 and {&= pages has a long-press set: superscripts and fractions on digits, currencies on $, arrows, math and shapes.
 

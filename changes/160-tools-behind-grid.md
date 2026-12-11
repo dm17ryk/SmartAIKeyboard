@@ -1,6 +1,7 @@
 title: Tools hide behind the grid button; suggestions keep the grid
 issue: 160
 pr: 164
+merged: 2026-12-10T19:06:31Z
 ---
 The pinned tool icons now show only after the grid button is tapped.
 While typing, the suggestion strip keeps the grid button at its right edge.

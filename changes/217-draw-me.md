@@ -1,6 +1,7 @@
 title: Draw me: a word becomes an emoji drawn as ASCII art
 issue: 217
 pr: 221
+merged: 2026-12-11T06:47:12Z
 events: draw_me, tool_draw_me
 ---
 Type a word like "rose" and tap Draw me: the keyboard picks an emoji and draws it with characters.

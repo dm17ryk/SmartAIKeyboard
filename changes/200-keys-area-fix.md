@@ -1,6 +1,7 @@
 title: The keys area always shows the keys or the open panel
 issue: 200
 pr: 202
+merged: 2026-12-10T22:10:03Z
 events: tool_translate
 tested: 2026-12-10
 ---

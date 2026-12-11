@@ -1,6 +1,7 @@
 title: Editing panel: arrows, select, copy, cut, paste, undo and redo
 issue: 28
 pr: 158
+merged: 2026-12-10T19:32:52Z
 events: tool_edit
 ---
 An Edit text tool opens a panel with arrows, Home, End, Select, Select all, Copy, Cut, Paste, Undo, Redo and Backspace.

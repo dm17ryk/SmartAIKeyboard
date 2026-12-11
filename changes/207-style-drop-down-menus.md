@@ -1,6 +1,7 @@
 title: Fix & style: drop-down menus for language and style; every slang can be picked
 issue: 207, 208
 pr: 211
+merged: 2026-12-10T23:58:33Z
 events: tool_style
 ---
 The Fix & style panel has two drop-down buttons, the answer language and the style, instead of rows of chips.

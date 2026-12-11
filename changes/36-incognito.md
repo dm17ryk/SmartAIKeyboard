@@ -1,6 +1,7 @@
 title: Incognito: nothing typed is learned, logged or kept while it is on
 issue: 36
 pr: 222
+merged: 2026-12-11T07:32:32Z
 events: tool_incognito
 ---
 The Incognito tool (and a switch in Settings > Typing) stops learning, the clipboard history, recent emoji and per-app memory.

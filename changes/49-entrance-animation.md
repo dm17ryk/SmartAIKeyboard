@@ -1,6 +1,7 @@
 title: Entrance animation: keycaps snap onto bare switches
 issue: 49
 pr: 168
+merged: 2026-12-10T18:54:43Z
 events: settings_keys
 ---
 When the keyboard opens, keycaps snap onto bare switches row by row with a small bounce, in about half a second.

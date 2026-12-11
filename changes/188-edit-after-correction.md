@@ -1,6 +1,7 @@
 title: A word edited after a correction is corrected again; undo learns only a kept word
 issue: 188
 pr: 192
+merged: 2026-12-10T19:56:36Z
 events: pick_up, undo_kept
 tested: 2026-12-10
 ---

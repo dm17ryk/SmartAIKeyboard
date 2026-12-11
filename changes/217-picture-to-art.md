@@ -1,6 +1,7 @@
 title: Picture to art: a photo becomes Braille, classic or block text art
 issue: 217
 pr: 220
+merged: 2026-12-11T05:22:45Z
 events: picture_art, tool_picture_art
 tested: 2026-12-11
 ---

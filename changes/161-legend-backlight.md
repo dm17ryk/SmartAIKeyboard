@@ -1,6 +1,7 @@
 title: Legend backlight, function-key legend strength, live keyboard on top
 issue: 161
 pr: 169
+merged: 2026-12-10T17:48:34Z
 events: settings_lights
 ---
 The Lights page has a Backlight brightness slider for the letters and a slider for the symbols on function keys.

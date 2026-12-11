@@ -1,6 +1,7 @@
 title: Fix & style answers use the real slang of the text's language
 issue: 135
 pr: 136
+merged: 2026-12-10T02:35:44Z
 events: tool_style
 tested: 2026-12-10
 ---

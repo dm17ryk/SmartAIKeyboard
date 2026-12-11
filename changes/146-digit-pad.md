@@ -1,6 +1,7 @@
 title: Number, phone and date fields open a digit pad
 issue: 146
 pr: 152
+merged: 2026-12-10T10:29:46Z
 ---
 A field that asks for digits opens a digit pad: number, phone (with * # +) or date and time.
 ABC goes to the letters and 123 comes back to the pad.

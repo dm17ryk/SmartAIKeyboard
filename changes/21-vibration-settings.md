@@ -1,6 +1,7 @@
 title: Vibration settings for the space bar, cursor and delete ticks
 issue: 21
 pr: 75
+merged: 2026-12-09T00:29:00Z
 events: settings_vibration
 ---
 Settings has an own strength for the space bar, and switches for the tick while moving the cursor and while deleting.

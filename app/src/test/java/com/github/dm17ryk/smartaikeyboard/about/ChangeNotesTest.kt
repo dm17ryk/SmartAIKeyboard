@@ -107,6 +107,19 @@ class ChangeNotesTest {
     }
 
     @Test
+    fun `a merge time in UTC is allowed`() {
+        val text = good.replace("pr: 221", "pr: 221\nmerged: 2026-12-07T20:33:23Z")
+        assertEquals(emptyList<String>(), errors(text))
+    }
+
+    @Test
+    fun `a bad merge time fails`() {
+        for (bad in listOf("2026-12-07", "2026-12-07 20:33:23", "2026-12-07T20:33:23+02:00", "2026-12-07T24:00:00Z", "2026-13-07T20:33:23Z", "")) {
+            assertError("is not a UTC time", good.replace("pr: 221", "pr: 221\nmerged: $bad"))
+        }
+    }
+
+    @Test
     fun `no separator fails`() = assertError("no '---'", good.replace("---\n", ""))
 
     @Test

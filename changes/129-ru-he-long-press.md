@@ -1,6 +1,7 @@
 title: Rich long-press sets for Russian and Hebrew letters
 issue: 129
 pr: 130
+merged: 2026-12-09T17:03:27Z
 ---
 Russian vowels offer the stress mark first, then letters of other Cyrillic languages.
 Hebrew letters offer final forms, geresh, dagesh, shin dots and Yiddish letters; symbol keys get «», ₪ and more.

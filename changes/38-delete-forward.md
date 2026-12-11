@@ -1,6 +1,7 @@
 title: Shift + Delete deletes forward; the Delete slide highlights the words it will delete
 issue: 38
 pr: 224
+merged: 2026-12-11T07:11:56Z
 ---
 With Shift turned on by you (not the automatic capital), Delete removes the character after the cursor.
 Holding Delete and sliding left now selects the words it will delete, one more per step.

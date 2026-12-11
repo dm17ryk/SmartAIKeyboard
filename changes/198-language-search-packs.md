@@ -1,6 +1,7 @@
 title: Search the Translate language lists; download any language pack in Settings
 issue: 198, 199
 pr: 201
+merged: 2026-12-10T22:06:49Z
 events: translate_download
 ---
 The Translate From and To menus have a search field that finds languages by their own or English name.

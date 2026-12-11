@@ -1,6 +1,7 @@
 title: Reflections between keys and a color for the pressed key
 issue: 48
 pr: 170
+merged: 2026-12-10T20:24:40Z
 events: settings_lights
 ---
 Lit keys (Enter, a lit Shift, RGB effects) cast a soft color onto the keys next to them.

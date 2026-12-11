@@ -1,5 +1,6 @@
 title: Bolder autocorrect, saved user dictionary, debug mode with logs and updates
 pr: 16
+merged: 2026-12-08T10:38:32Z
 events: settings_debug
 tested: 2026-12-08
 ---

@@ -1,6 +1,7 @@
 title: Light, dark, system and AMOLED mode for the keyboard
 issue: 46
 pr: 230
+merged: 2026-12-11T07:23:14Z
 events: settings_themes
 ---
 Settings > Themes has a Mode: System follows the phone's dark mode, Light and Dark pick a side, AMOLED uses pure black.

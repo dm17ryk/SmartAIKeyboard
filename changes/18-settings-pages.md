@@ -1,5 +1,6 @@
 title: Settings split into category pages with a pinned live keyboard
 pr: 18
+merged: 2026-12-08T13:32:58Z
 ---
 Settings opens on a list of categories; each page has a back arrow and the look pages keep a live keyboard on screen.
 

@@ -1,6 +1,7 @@
 title: A word before an apostrophe waits for the rest before it is corrected
 issue: 107
 pr: 111
+merged: 2026-12-09T15:04:27Z
 events: contraction
 ---
 "o'clock" typed correctly no longer becomes "i'clock": the word before an apostrophe is corrected only after the rest is typed.

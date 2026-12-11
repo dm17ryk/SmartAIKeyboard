@@ -1,6 +1,7 @@
 title: Learned words page: see, edit, keep, delete and restore learned words
 issue: 90
 pr: 219
+merged: 2026-12-11T06:20:17Z
 events: settings_learned_words
 ---
 Settings > Dictionary & learning has a Learned words page with search, sorting and Add word.

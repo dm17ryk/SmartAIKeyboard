@@ -1,6 +1,7 @@
 title: Clipboard history panel with pin, delete and Clear
 issue: 22
 pr: 156
+merged: 2026-12-10T17:47:07Z
 events: clip_history_paste, tool_clipboard
 ---
 A Clipboard tool shows recent copies as cards: tap to paste, pin to keep, delete, or Clear the rest.

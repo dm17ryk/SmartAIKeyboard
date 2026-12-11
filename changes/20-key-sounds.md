@@ -1,6 +1,7 @@
 title: Key sounds: mechanical switches, typewriter and more
 issue: 20
 pr: 167
+merged: 2026-12-10T16:54:22Z
 events: settings_vibration
 ---
 Nine key sounds made in code, from clicky switches to a typewriter with a bell on Enter.

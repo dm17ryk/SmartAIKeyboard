@@ -1,6 +1,7 @@
 title: Fix & style main button (Translate, Fix, Rewrite), Fix errors and Punctuation
 issue: 137
 pr: 141
+merged: 2026-12-10T08:42:19Z
 events: tool_style
 tested: 2026-12-10
 ---

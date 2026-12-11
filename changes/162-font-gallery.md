@@ -1,6 +1,7 @@
 title: Font gallery: 25 legend fonts for every language and a weight choice
 issue: 162
 pr: 166
+merged: 2026-12-10T18:40:34Z
 events: settings_keys
 ---
 Keys & look > Legends has a gallery of 25 fonts, each shown on keycaps with A, Ж and א.

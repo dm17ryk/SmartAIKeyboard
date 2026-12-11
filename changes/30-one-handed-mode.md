@@ -1,6 +1,7 @@
 title: One-handed mode: keys docked left or right
 issue: 30
 pr: 159
+merged: 2026-12-10T18:25:41Z
 events: tool_one_handed
 ---
 The keyboard can narrow to 80% and dock to the left or right edge, with buttons to swap sides or go back to full width.

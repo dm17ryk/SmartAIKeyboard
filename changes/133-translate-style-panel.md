@@ -1,6 +1,7 @@
 title: Translate & style panel in the keyboard, on the on-device model
 issue: 133
 pr: 134
+merged: 2026-12-10T02:25:04Z
 events: tool_style
 tested: 2026-12-10
 ---
