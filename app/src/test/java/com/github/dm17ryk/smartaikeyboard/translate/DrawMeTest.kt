@@ -151,6 +151,17 @@ class DrawMeTest {
     }
 
     @Test
+    fun `a verb in the sentence before is not this request's verb`() {
+        val text = "I like to draw. rose"
+        val r = DrawMe.parse(text)!!
+        assertEquals("🌹", r.emoji)
+        assertEquals("rose", text.substring(r.start))
+        // A colon does not end the sentence: "draw me: a rose" is still asked with the verb.
+        val colon = "draw me: a rose"
+        assertEquals(0, DrawMe.parse(colon)!!.start)
+    }
+
+    @Test
     fun `the thing named last after the verb wins`() {
         val r = DrawMe.parse("draw me a big red rose")!!
         assertEquals("🌹", r.emoji)

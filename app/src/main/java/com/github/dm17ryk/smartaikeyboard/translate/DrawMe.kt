@@ -354,7 +354,7 @@ object DrawMe {
     }
 
     /** A sentence ends here; a comma does not end one ("Please, draw me a rose" is one request). */
-    private fun endsSentence(punctuation: String) = punctuation.any { it in ".!?…;:" }
+    private fun endsSentence(punctuation: String) = punctuation.any { it in ".!?…" }
 
     /** Whether the words [from]..[to] run on without punctuation between them. */
     private fun unbroken(words: List<Token>, from: Int, to: Int) = (from until to).none { words[it].closed }
@@ -368,7 +368,9 @@ object DrawMe {
     fun parse(text: String, hint: (String) -> String? = { null }): Request? {
         val all = tokens(text)
         if (all.isEmpty()) return null
-        val verb = all.indexOfLast { it.word in VERBS }
+        // Only the last sentence is the request: "I like to draw. rose" asks for a rose, not "draw. rose".
+        val sentence = (all.lastIndex - 1 downTo 0).firstOrNull { all[it].closed }?.plus(1) ?: 0
+        val verb = (all.lastIndex downTo sentence).firstOrNull { all[it].word in VERBS } ?: -1
         return if (verb >= 0) afterVerb(all, verb, hint) else lastWords(all, hint)
     }
 
