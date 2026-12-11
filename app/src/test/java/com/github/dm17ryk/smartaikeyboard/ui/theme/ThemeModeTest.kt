@@ -11,10 +11,38 @@ class ThemeModeTest {
     private val black = 0xFF000000.toInt()
 
     @Test
-    fun `the default mode is System, also for settings saved before modes and for unknown names`() {
+    fun `a fresh install defaults to System, and an unknown stored mode falls back to System`() {
         assertEquals(ThemeMode.SYSTEM, KeyboardStyle().themeMode)
         assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(emptyMap()).themeMode)
         assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME_MODE to "SEPIA")).themeMode)
+        val graphiteSepia = mapOf(KeyboardStyle.THEME to "graphite", KeyboardStyle.THEME_MODE to "SEPIA")
+        assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(graphiteSepia).themeMode)
+    }
+
+    @Test
+    fun `a saved Graphite without a mode still draws Graphite on a light phone`() {
+        val old = KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "graphite"))
+        assertEquals(ThemeMode.DARK, old.themeMode)
+        assertEquals(Themes.GRAPHITE, old.shown(systemNight = false).theme)
+        assertEquals(Themes.GRAPHITE, old.shown(systemNight = true).theme)
+    }
+
+    @Test
+    fun `every theme saved before modes is drawn as it was, on light and dark phones`() {
+        for (t in Themes.ALL) {
+            val old = KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to t.id))
+            for (night in listOf(false, true)) assertEquals("${t.id} night=$night", t, old.shown(night).theme)
+        }
+        assertEquals(ThemeMode.LIGHT, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "paper")).themeMode)
+        assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "sage")).themeMode)
+        // Material You followed the phone already: it keeps doing so.
+        assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to DynamicTheme.ID)).themeMode)
+    }
+
+    @Test
+    fun `a stored mode wins over the inferred one`() {
+        val m = mapOf(KeyboardStyle.THEME to "graphite", KeyboardStyle.THEME_MODE to ThemeMode.SYSTEM.name)
+        assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(m).themeMode)
     }
 
     @Test

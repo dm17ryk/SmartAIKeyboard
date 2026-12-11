@@ -322,7 +322,8 @@ data class KeyboardStyle(
                 widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
                 entrance = bool(ENTRANCE, d.entrance),
                 lighting = LightingStyle.fromMap(m),
-                themeMode = ThemeMode.byName(m[THEME_MODE]),
+                // Saved before modes existed: the mode that draws the saved theme as it was (#46).
+                themeMode = m[THEME_MODE]?.let(ThemeMode::byName) ?: ThemeModes.keepingLook(m[THEME]),
             )
         }
 

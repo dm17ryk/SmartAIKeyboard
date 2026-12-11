@@ -44,6 +44,18 @@ object ThemeModes {
 
     private const val BLACK = 0xFF000000.toInt()
 
+    /**
+     * The mode for a style saved before modes existed, with theme id [themeId], that draws that theme
+     * exactly as before: the dark side of a pair is kept by [ThemeMode.DARK], the light side by
+     * [ThemeMode.LIGHT]. Material You already followed the phone and other themes do not change, so
+     * they get [ThemeMode.SYSTEM], as does a new install (no saved theme, [themeId] null).
+     */
+    fun keepingLook(themeId: String?): ThemeMode = when {
+        PAIRS.any { it.second == themeId } -> ThemeMode.DARK
+        PAIRS.any { it.first == themeId } -> ThemeMode.LIGHT
+        else -> ThemeMode.SYSTEM
+    }
+
     /** The theme shown for the chosen [theme] in [mode] while the phone's dark mode is [systemNight]. */
     fun resolve(theme: KeyboardTheme, mode: ThemeMode, systemNight: Boolean): KeyboardTheme {
         val shown = variant(theme, mode.night(systemNight))
