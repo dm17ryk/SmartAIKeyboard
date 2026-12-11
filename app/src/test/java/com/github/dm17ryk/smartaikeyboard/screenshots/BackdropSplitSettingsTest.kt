@@ -92,8 +92,8 @@ class BackdropSplitSettingsTest {
             val pageNav = 0
             assertEquals(keys.height, KeyboardSize.backdropHeightPx(style, density, display, pageNav))
             assertEquals(keys.width / keys.height.toFloat(), KeyboardSize.backdropAspect(style, display, density, pageNav), 0.0001f)
-            // With the page's own inset, as before, the frame would be the bar's height too low.
-            assertEquals(keys.height - nav, KeyboardSize.backdropHeightPx(style, density, display.heightPx, pageNav))
+            // With the page's own inset, as before (the display's bar unknown), the frame would be the bar's height too low.
+            assertEquals(keys.height - nav, KeyboardSize.backdropHeightPx(style, density, display.copy(navBottomPx = null), pageNav))
         }
     }
 

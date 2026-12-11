@@ -44,8 +44,8 @@ class KeyboardSizeTest {
             assertTrue("$side: $narrow of $full", narrow < full)
         }
         val s = KeyboardStyle()
-        assertTrue(KeyboardSize.backdropAspect(s, 1080, 2340, density, 0, OneHandedMode.LEFT) <
-            KeyboardSize.backdropAspect(s, 1080, 2340, density, 0))
+        assertTrue(KeyboardSize.backdropAspect(s, KeyboardWindow.Area(1080, 2340, 0), density, 0, OneHandedMode.LEFT) <
+            KeyboardSize.backdropAspect(s, KeyboardWindow.Area(1080, 2340, 0), density, 0))
     }
 
     @Test
@@ -184,10 +184,38 @@ class KeyboardSizeTest {
     @Test
     fun `taller keys, wider gaps and a navigation bar make the frame less wide for its height`() {
         val s = KeyboardStyle(heightPct = 100, gapDp = 4)
-        val base = KeyboardSize.backdropAspect(s, 1080, 2340, 2.625f, 0)
-        assertTrue(KeyboardSize.backdropAspect(s.copy(heightPct = 130), 1080, 2340, 2.625f, 0) < base)
-        assertTrue(KeyboardSize.backdropAspect(s.copy(gapDp = 10), 1080, 2340, 2.625f, 0) < base)
-        assertTrue(KeyboardSize.backdropAspect(s, 1080, 2340, 2.625f, 126) < base)
+        val base = KeyboardSize.backdropAspect(s, phoneWindow, 2.625f, 0)
+        assertTrue(KeyboardSize.backdropAspect(s.copy(heightPct = 130), phoneWindow, 2.625f, 0) < base)
+        assertTrue(KeyboardSize.backdropAspect(s.copy(gapDp = 10), phoneWindow, 2.625f, 0) < base)
+        assertTrue(KeyboardSize.backdropAspect(s, phoneWindow.copy(navBottomPx = 126), 2.625f, 0) < base)
+    }
+
+    /** A 1080 x 2340 px phone held upright with no navigation bar under the keyboard. */
+    private val phoneWindow = KeyboardWindow.Area(1080, 2340, navBottomPx = 0)
+
+    @Test
+    fun `the frame keeps the display's navigation bar room, not the page's own`() {
+        val s = KeyboardStyle(heightPct = 100, gapDp = 4)
+        val withBar = phoneWindow.copy(navBottomPx = 126)
+        // A page in the top half of a split screen has no bar under it (its own inset 0): the display's counts.
+        assertEquals(KeyboardSize.backdropHeightPx(s, 2.625f, 2340, 126), KeyboardSize.backdropHeightPx(s, 2.625f, withBar, ownNavBottomPx = 0))
+        // Only where the display's bar is not known does the page's own stand in.
+        assertEquals(KeyboardSize.backdropHeightPx(s, 2.625f, 2340, 63), KeyboardSize.backdropHeightPx(s, 2.625f, withBar.copy(navBottomPx = null), 63))
+        // The old frame took the page's own inset: the bar's height too low in the split's top half.
+        assertEquals(
+            KeyboardSize.backdropHeightPx(s, 2.625f, withBar, 0) - 126,
+            KeyboardSize.backdropHeightPx(s, 2.625f, withBar.copy(navBottomPx = null), 0),
+        )
+    }
+
+    @Test
+    fun `before Android 11 the navigation bar is what the display's real size has beyond the apps' area`() {
+        // 2340 px real; the apps get 2340 less a 126 px bar and an 80 px cutout at the top.
+        assertEquals(126, KeyboardWindow.navBottomFrom(realHeightPx = 2340, appHeightPx = 2340 - 126 - 80, cutoutPx = 80))
+        // The status bar is part of the apps' area: it does not count.
+        assertEquals(126, KeyboardWindow.navBottomFrom(2340, 2340 - 126, 0))
+        // A turned phone's bar is at the side: none under the keys.
+        assertEquals(0, KeyboardWindow.navBottomFrom(1080, 1080, 0))
     }
 
     // ------------------------------------------------------------ the photo frame in the settings
@@ -247,7 +275,7 @@ class KeyboardSizeTest {
         // Upright, nothing changes.
         assertEquals(266, KeyboardSize.backdropHeightPx(s, 1f, windowPx = 891, bottomInsetPx = 0))
         // The frame is wider for its height on the turned phone than the old, unfitted one.
-        val turned = KeyboardSize.backdropAspect(s, 891 * 3, 411 * 3, 3f, 0)
+        val turned = KeyboardSize.backdropAspect(s, KeyboardWindow.Area(891 * 3, 411 * 3, 0), 3f, 0)
         val unfitted = KeyboardSize.backdropWidthPx(891 * 3, 3f) / (266f * 3)
         assertTrue("$turned vs $unfitted", turned > unfitted)
     }

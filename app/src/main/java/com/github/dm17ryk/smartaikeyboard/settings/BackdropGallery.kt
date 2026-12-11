@@ -229,8 +229,8 @@ internal class BackdropGallery(private val host: SettingsHost) {
         val dm = ctx.resources.displayMetrics
         val window = KeyboardWindow.area(ctx)
         // The keyboard keeps room for the navigation bar under its keys, and its background covers it.
-        // The display's bar, under the keyboard ([KeyboardWindow]); this page's own only where that is
-        // not known (before Android 11): in the top half of a split screen the page has none under it.
+        // The display's bar, under the keyboard ([KeyboardWindow]); this page's own only where the display
+        // is not known: in the top half of a split screen the page has none under it.
         val ownNav = ViewCompat.getRootWindowInsets(ctx.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         // One-handed mode (#30) narrows the keys, and the background behind them, to one side.

@@ -166,15 +166,4 @@ object KeyboardSize {
      */
     fun tallerAreaPx(normalPx: Int, screenPx: Int, aroundPx: Int): Int =
         maxOf(normalPx, (screenPx * TALLER_SCREEN_SHARE).toInt() - aroundPx)
-
-    /** Width over height of the area behind the keys on a screen [screenWidthPx] by [screenHeightPx]. */
-    fun backdropAspect(
-        style: KeyboardStyle,
-        screenWidthPx: Int,
-        screenHeightPx: Int,
-        density: Float,
-        bottomInsetPx: Int,
-        oneHanded: OneHandedMode = OneHandedMode.OFF,
-    ): Float = backdropWidthPx(screenWidthPx, density, oneHanded) /
-        backdropHeightPx(style, density, screenHeightPx, bottomInsetPx).toFloat()
 }
