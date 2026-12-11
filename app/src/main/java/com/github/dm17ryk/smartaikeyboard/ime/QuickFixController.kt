@@ -31,6 +31,8 @@ class QuickFixController(
         /** The selection as the editor last reported it (absolute; -1 when unknown). */
         val selStart: Int
         val selEnd: Int
+        /** Whether the field takes line breaks ([RewriteEdit.isMultiLine]); a fix goes on one line otherwise. */
+        val multiLine: Boolean
         /** Ends the word being typed, so the field holds plain text. */
         fun finishWord()
         /** Opens Settings → On-device AI (the model is not downloaded yet). */
@@ -129,7 +131,8 @@ class QuickFixController(
 
     /** The answer came: it replaces the text it was made from, if the field still holds that text. */
     private fun apply(req: QuickFix.Request) {
-        val outcome = when (val result = QuickFix.result(req.scope, runner.model.format.clean(answer))) {
+        val clean = runner.model.format.clean(answer)
+        val outcome = when (val result = QuickFix.result(req.scope, clean, host.multiLine)) {
             QuickFix.Result.NoAnswer -> Outcome.NO_ANSWER
             QuickFix.Result.NoChange -> Outcome.NO_CHANGE
             is QuickFix.Result.Changed -> {

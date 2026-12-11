@@ -1792,6 +1792,8 @@ class LlmKeyboardService : InputMethodService() {
         override val inputConnection get() = connection // marks the tracked cursor stale (#188)
         override val selStart get() = this@LlmKeyboardService.selStart
         override val selEnd get() = this@LlmKeyboardService.selEnd
+        /** The panel's rule (#282): a search or address field never gets a line break. */
+        override val multiLine get() = shared.multiLine
         override fun finishWord() = shared.finishWord()
         override fun openAiSettings() = shared.openAiSettings()
         override fun showNotice(text: String?, description: String?) {

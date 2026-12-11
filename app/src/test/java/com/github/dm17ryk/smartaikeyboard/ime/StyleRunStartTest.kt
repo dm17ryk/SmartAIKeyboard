@@ -131,6 +131,7 @@ class StyleRunStartTest {
         override val inputConnection: InputConnection = Field(context, text)
         override val selStart = text.length
         override val selEnd = text.length
+        override val multiLine = false
         val runningLog = mutableListOf<Tool?>()
         var notice: String? = null
         var description: String? = null

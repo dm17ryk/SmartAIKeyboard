@@ -55,9 +55,13 @@ object QuickFix {
         data object NoAnswer : Result
     }
 
-    /** The [answer] (cleaned of the chat format's marks) for [scope]: it replaces the text in place. */
-    fun result(scope: Scope, answer: String): Result {
-        val edit = RewriteEdit.insert(scope, answer)
+    /**
+     * The [answer] (cleaned of the chat format's marks) for [scope]: it replaces the text in place. In a
+     * field of one line ([multiLine] false: a search, a chat title, an address bar) its lines are
+     * joined, as the Fix & style panel does (#282): a line break there could send the field.
+     */
+    fun result(scope: Scope, answer: String, multiLine: Boolean): Result {
+        val edit = RewriteEdit.insert(scope, RewriteEdit.forField(answer, multiLine))
         return when {
             edit.replacement.isEmpty() -> Result.NoAnswer
             RewriteEdit.changesNothing(scope, edit) -> Result.NoChange

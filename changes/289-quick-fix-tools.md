@@ -11,7 +11,9 @@ Test:
 - Select one sentence and tap Punctuation: only that sentence changes.
 - Tap Fix errors and tap it again while it runs: it stops.
 - In an empty field, tap Fix errors: it says to type or select some text.
+- In a search field, tap Fix errors: the fix stays on one line and the search is not sent.
 
 Watch for:
 - The text changing language or meaning.
+- A line break in a search or address field.
 - A notice that stays, or a tool row that does not close after the fix.
