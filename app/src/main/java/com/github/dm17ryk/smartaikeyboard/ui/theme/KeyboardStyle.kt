@@ -80,6 +80,8 @@ data class KeyboardStyle(
     val entrance: Boolean = true,
     /** Legend backlight, reflections and the pressed-key color (#48, #161). */
     val lighting: LightingStyle = LightingStyle(),
+    /** Light, dark, AMOLED, or the phone's own dark mode (#46); what it does to [theme] is in [ThemeModes]. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 ) {
     /** Whether the corner and depth settings apply: typewriter keys (rimmed) keep their own round look. */
     val shapeAdjustable: Boolean get() = !shape.rimmed
@@ -104,6 +106,13 @@ data class KeyboardStyle(
 
     /** The legend weight drawn: the chosen one, or the nearest the [font] has. */
     val legendWeightShown: LegendWeight get() = font.nearest(legendWeight)
+
+    /**
+     * This style as the keyboard shows it while the phone's dark mode is [systemNight]: [theme] after
+     * the [themeMode] (see [ThemeModes.resolve]). The chosen [theme] is what is stored and marked in the
+     * gallery; only the shown one changes with the mode.
+     */
+    fun shown(systemNight: Boolean): KeyboardStyle = copy(theme = ThemeModes.resolve(theme, themeMode, systemNight))
 
     /** This style with another key [shape], drawn as that shape is designed: the corner and depth settings reset. */
     fun withShape(shape: KeyShape) = copy(shape = shape, cornerPct = OWN, depthPct = OWN)
@@ -185,6 +194,7 @@ data class KeyboardStyle(
         DEPTH to depthPct.toString(),
         WIDTH to widthPct.toString(),
         ENTRANCE to entrance.toString(),
+        THEME_MODE to themeMode.name,
     ) + lighting.toMap()
 
     /** Vibration strength for a key press: the space bar may have its own. */
@@ -237,6 +247,7 @@ data class KeyboardStyle(
         const val DEPTH = "depth_pct"
         const val WIDTH = "width_pct"
         const val ENTRANCE = "entrance_animation"
+        const val THEME_MODE = "theme_mode"
 
         /** [cornerPct] and [depthPct]: follow the key shape. */
         const val OWN = -1
@@ -311,6 +322,7 @@ data class KeyboardStyle(
                 widthPct = int(WIDTH, WIDTH_RANGE, d.widthPct),
                 entrance = bool(ENTRANCE, d.entrance),
                 lighting = LightingStyle.fromMap(m),
+                themeMode = ThemeMode.byName(m[THEME_MODE]),
             )
         }
 
