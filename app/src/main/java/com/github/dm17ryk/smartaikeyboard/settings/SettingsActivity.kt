@@ -48,7 +48,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
     private val appIconColors by lazy { AppIconColors(this) }
 
-    /** The open category; null is the home list. Pages are one level deep, so this is the back stack. */
+    /** The open category; null is the home list. With [SettingsPage.parent], this is the back stack. */
     private var page: SettingsPage? = null
     private var content: PageContent? = null
     private var homeScrollY = 0
@@ -56,8 +56,13 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private var started = false
 
     private val backToHome = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = show(null)
+        override fun handleOnBackPressed() = goBack()
     }
+
+    /** Back from a page to the page it was opened from, or to the home list. */
+    private fun goBack() = show(page?.parent)
+
+    override fun open(page: SettingsPage) = show(page)
 
     /** The system photo picker (#163): no gallery permission, the user hands over one picture. */
     private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -139,7 +144,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             contentDescription = "Back"
             val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
             setBackgroundResource(ripple.resourceId)
-            setOnClickListener { show(null) }
+            setOnClickListener { goBack() }
         }
         heading = TextView(this).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         val header = LinearLayout(this).apply {

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.layout.Accents
 
 /** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
@@ -195,7 +196,7 @@ class AutocorrectSession(
     private fun keepRestored() {
         val r = restored ?: return
         restored = null
-        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it) == true }
+        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it, WordSource.UNDO, inUse = true) == true }
         trace("undo_kept", listOf("restored" to r.text, "learned" to learned))
         onUndone(r.text, learned)
     }
@@ -294,8 +295,11 @@ class AutocorrectSession(
         return true
     }
 
-    /** The user tapped a suggestion: it replaces the word being typed. */
-    fun pick(suggestion: String) {
+    /**
+     * The user tapped a suggestion: it replaces the word being typed. [learned]: this pick added the
+     * typed word to the user's words, which counts as its first use.
+     */
+    fun pick(suggestion: String, learned: Boolean = false) {
         keepRestored()
         val typed = currentWord
         val touched = touches.toList()
@@ -307,7 +311,7 @@ class AutocorrectSession(
         head = null
         onWordChanged("")
         if (correctionEnabled && typed.isNotEmpty()) {
-            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true, replaces = takeReplaces()))
+            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true, replaces = takeReplaces(), pickLearned = learned))
         }
     }
 

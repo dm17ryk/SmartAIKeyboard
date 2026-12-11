@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
@@ -177,6 +178,7 @@ class LlmKeyboardService : InputMethodService() {
         learner = FinalEditLearner { currentCorrector() }
         learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         learner.onModelChanged = { correctors.savePersonal(it) }
+        learner.usedElsewhere = { lang, word -> correctors.noteUsed(lang, word) }
         session.onCommitted = { learner.onCommitted(it) }
         session.onUndone = { restored, learned -> learner.onUndone(restored, learned) }
         requestCorrector()
@@ -191,7 +193,10 @@ class LlmKeyboardService : InputMethodService() {
         }
         // Copies that expired while the keyboard was not running; the file is read off the main thread.
         ClipStore.preload(this) { if (!destroyed) pruneClipStore() }
-        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(clipPrefsListener)
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).apply {
+            registerOnSharedPreferenceChangeListener(clipPrefsListener)
+            registerOnSharedPreferenceChangeListener(dictionaryPrefsListener)
+        }
     }
 
     private var destroyed = false
@@ -208,7 +213,10 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         destroyed = true
-        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(clipPrefsListener)
+        getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).apply {
+            unregisterOnSharedPreferenceChangeListener(clipPrefsListener)
+            unregisterOnSharedPreferenceChangeListener(dictionaryPrefsListener)
+        }
         MainThreadWatch.update(false)
         watchClipboard(false)
         mainHandler.removeCallbacks(snapshotRunnable)
@@ -884,10 +892,23 @@ class LlmKeyboardService : InputMethodService() {
         session.autoCorrectEnabled = strength != AutocorrectStrength.OFF
         emojiSuggestionsOn = typingPrefs.emojiSuggestions
         correctors.configure(strength.boldness, typingPrefs.personalSuggestions)
+        reloadDictionaryIfChanged()
+    }
+
+    /** The settings changed the saved words: drop what the keyboard holds and read them again. */
+    private fun reloadDictionaryIfChanged() {
         if (correctors.reloadIfChanged(typingPrefs.dictionaryChangedAt)) {
             learner.finish(null) // the words journaled so far belong to what was just removed
             requestCorrector()
         }
+    }
+
+    /**
+     * The dictionary page (same process) changed the saved words: reload now, so a deleted word is
+     * not suggested even in a field that stays open (the page's own search field).
+     */
+    private val dictionaryPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == TypingPrefs.KEY_DICTIONARY_CHANGED_AT && !destroyed) reloadDictionaryIfChanged()
     }
 
     private fun requestCorrector() {
@@ -1112,9 +1133,10 @@ class LlmKeyboardService : InputMethodService() {
             return
         }
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
-        if (item.text == typed && session.learningEnabled) currentCorrector()?.addUserWord(typed)
+        val learned = item.text == typed && session.learningEnabled &&
+            currentCorrector()?.addUserWord(typed, WordSource.PICKED, inUse = true) == true
         DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
-        session.pick(item.text)
+        session.pick(item.text, learned)
     }
 
     // ------------------------------------------------------------------ emoji panel

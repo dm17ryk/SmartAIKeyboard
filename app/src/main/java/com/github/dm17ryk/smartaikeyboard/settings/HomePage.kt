@@ -20,7 +20,7 @@ fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
         ))
         addView(EditText(ctx).apply { hint = "Try typing here" }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.section("Settings"))
-        SettingsPage.entries.forEach { page ->
+        SettingsPage.home.forEach { page ->
             addView(ctx.navRow(page.glyph, page.title, page.description) { open(page) }, navRowParams(ctx))
         }
     }
