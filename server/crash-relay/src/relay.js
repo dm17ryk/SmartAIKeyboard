@@ -134,7 +134,7 @@ async function issueWork(env, deps, job) {
     throw e;
   }
   // The issue exists now: if this fails, the claim lapses after CLAIM_TIMEOUT_MS instead of at once.
-  await setIssue(env.DB, signature, number, deps.now());
+  await setIssue(env.DB, signature, number, deps.now(), saved.versions);
 }
 
 /**

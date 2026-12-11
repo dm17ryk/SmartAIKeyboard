@@ -101,14 +101,26 @@ test('pending versions are taken by one of two concurrent requests only', async 
   assert.deepEqual([...a, ...b], ['1.5']);
 });
 
-test('opening the issue clears pending versions: its body lists them', async () => {
+test('opening the issue clears the pending versions its body names', async () => {
   const db = fakeD1();
   await save(db);
   const saved = await save(db, { report: javaReport({ appVersion: '1.5' }) });
   assert.deepEqual(saved.versions, ['1.4.0 (build 10400)', '1.5']);
   await claimIssue(db, SIG, NOW);
-  await setIssue(db, SIG, 7, NOW);
+  await setIssue(db, SIG, 7, NOW, saved.versions);
   assert.deepEqual(await takePendingVersions(db, SIG), []);
+});
+
+test('versions that arrive while the issue is being created stay pending', async () => {
+  const db = fakeD1();
+  await save(db);
+  await save(db, { report: javaReport({ appVersion: '1.5' }) });
+  const snapshot = (await save(db, { report: javaReport({ appVersion: '1.6' }) })).versions;
+  await claimIssue(db, SIG, NOW);
+  await save(db, { report: javaReport({ appVersion: '1.7' }) });
+  await save(db, { report: javaReport({ appVersion: '1.8' }) });
+  await setIssue(db, SIG, 7, NOW, snapshot);
+  assert.deepEqual(await takePendingVersions(db, SIG), ['1.7', '1.8']);
 });
 
 test('each report is stored with its payload, without the client address', async () => {

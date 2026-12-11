@@ -93,6 +93,23 @@ test('a failed version comment is posted by a later report of the signature', as
   assert.deepEqual(JSON.parse(env.DB.query('SELECT pending_versions FROM signatures')[0].pending_versions), []);
 });
 
+test('a version that arrives while the issue is being created is commented on later', async () => {
+  const github = fakeGithub();
+  const { send } = setup({ github });
+  github.hold('issue');
+  const first = send(javaReport());
+  await new Promise((resolve) => setTimeout(resolve, 50)); // its issue is now being created
+  await send(javaReport({ appVersion: '2.0' }));
+  github.release();
+  await first;
+  const [issue] = github.of('issue');
+  assert.doesNotMatch(issue.body.body, /`2\.0`/);
+  await send(javaReport({ appVersion: '2.0' }));
+  const comments = github.of('comment');
+  assert.equal(comments.length, 1);
+  assert.match(comments[0].body.body, /a new app version: `2\.0`/);
+});
+
 test('versions seen before the issue opened are in its body, not in comments', async () => {
   const github = fakeGithub({ failing: ['issue'] });
   const { send } = setup({ github });

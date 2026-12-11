@@ -130,12 +130,25 @@ export async function claimIssue(db, signature, now) {
 
 /**
  * Keeps the created issue's [number] and when it was opened ([now], for the daily cap), and ends
- * the claim. Versions waiting for a comment are cleared: the new issue's body lists them.
+ * the claim. Of the versions waiting for a comment, only those the issue's body names
+ * ([namedVersions], the snapshot it was built from) are cleared; versions that arrived while it
+ * was being created stay pending, so a later report comments on them. One statement, so a version
+ * added at the same moment is not lost.
  */
-export async function setIssue(db, signature, number, now) {
+export async function setIssue(db, signature, number, now, namedVersions = []) {
   await db
-    .prepare(`UPDATE signatures SET issue_number = ?, issue_opened = ?, issue_claim = NULL, pending_versions = '[]' WHERE signature = ?`)
-    .bind(number, now, signature)
+    .prepare(
+      `UPDATE signatures SET issue_number = ?, issue_opened = ?, issue_claim = NULL,
+         pending_versions = (
+           SELECT json_group_array(value) FROM (
+             SELECT value FROM json_each(signatures.pending_versions)
+             WHERE value NOT IN (SELECT value FROM json_each(?))
+             ORDER BY key
+           )
+         )
+       WHERE signature = ?`,
+    )
+    .bind(number, now, JSON.stringify(namedVersions), signature)
     .run();
 }
 
