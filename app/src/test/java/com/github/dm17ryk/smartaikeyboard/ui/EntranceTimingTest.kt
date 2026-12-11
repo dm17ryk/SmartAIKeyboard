@@ -16,6 +16,16 @@ class EntranceTimingTest {
     }
 
     @Test
+    fun `a stalled entrance is ended a second after it should have ended (#286)`() {
+        val total = EntranceTiming.totalMs(5)
+        assertEquals(total + 1000, EntranceAnimator.limitMs(total, 1f))
+        // Slower animations in the developer options take longer, and are given that time.
+        assertEquals(5 * total + 1000, EntranceAnimator.limitMs(total, 5f))
+        // A faster scale still waits the entrance's own length.
+        assertEquals(total + 1000, EntranceAnimator.limitMs(total, 0.5f))
+    }
+
+    @Test
     fun `every keycap has landed when the entrance ends`() {
         val total = EntranceTiming.totalMs(5)
         for (row in 0 until 5) for (x in listOf(0f, 0.3f, 0.5f, 1f)) {
