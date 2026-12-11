@@ -11,7 +11,7 @@
       "en": 148,
       "ru": 4033
     },
-    "spaces": 841,
+    "spaces": 860,
     "words": 811,
     "slowKeys": 333,
     "multiEditChanges": 50
@@ -457,62 +457,62 @@
     }
   },
   "lostPresses": {
-    "gapRatio": 1.1366,
+    "gapRatio": 1.1087,
     "bins": [
       {
         "fromMs": 0,
         "toMs": 80,
         "presses": 0,
         "lost": 0,
-        "p": 0.0028
+        "p": 0.0027
       },
       {
         "fromMs": 80,
         "toMs": 120,
         "presses": 0,
         "lost": 1,
-        "p": 0.0104
+        "p": 0.0112
       },
       {
         "fromMs": 120,
         "toMs": 180,
         "presses": 81,
         "lost": 0,
-        "p": 0.002
+        "p": 0.0019
       },
       {
         "fromMs": 180,
         "toMs": 300,
-        "presses": 1153,
+        "presses": 1149,
         "lost": 4,
-        "p": 0.0049
+        "p": 0.0055
       },
       {
         "fromMs": 300,
         "toMs": null,
         "presses": 2009,
-        "lost": 1,
-        "p": 0.0009
+        "lost": 0,
+        "p": 0.0002
       }
     ]
   },
   "slips": {
     "neighbourSubstitution": {
-      "count": 153,
+      "count": 152,
       "of": 4181,
-      "rate": 0.0366,
+      "rate": 0.0364,
       "source": "data"
     },
     "otherSubstitution": {
-      "count": 14,
+      "count": 8,
       "of": 4181,
-      "rate": 0.0033,
+      "rate": 0.0019,
       "source": "data"
     },
     "omission": {
-      "count": 10,
+      "count": 9,
       "of": 4181,
-      "rate": 0.0024,
+      "rate": 0.0022,
       "source": "data"
     },
     "doubling": {
@@ -535,29 +535,29 @@
     }
   },
   "substitutionDirections": {
-    "E": 132,
-    "NE": 2,
-    "S": 3,
-    "SE": 4,
-    "SW": 2,
+    "E": 129,
+    "NE": 1,
+    "S": 2,
+    "SE": 3,
+    "SW": 1,
     "W": 24
   },
   "space": {
     "letterForSpace": {
       "count": 1,
-      "of": 841,
+      "of": 860,
       "rate": 0.002,
       "source": "prior"
     },
     "spaceForLetter": {
       "count": 2,
-      "of": 841,
+      "of": 860,
       "rate": 0.002,
       "source": "prior"
     },
     "missedSpace": {
       "count": 1,
-      "of": 841,
+      "of": 860,
       "rate": 0.002,
       "source": "prior"
     }

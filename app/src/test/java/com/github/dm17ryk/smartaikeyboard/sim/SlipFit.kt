@@ -6,13 +6,15 @@ import kotlin.math.min
 /**
  * Counts typing slips in Debug-mode logs by comparing what was typed with what was kept:
  * - a run of Delete presses and the letters typed after it (the typist fixed a slip by hand);
- * - `word` events that the keyboard corrected and the typist kept;
+ * - `word` and `contraction` events that the keyboard corrected and the typist kept;
  * - `pick` (a suggestion tapped instead of the typed word) and `learn_fix` (typed and final word);
  * - `merge` (a word typed in two parts).
  *
- * A correction or pick is only a claim until its log file ends: an `undo` or `pick_up` soon after it,
- * a `merge` of its word, or a `learn_revert` at any time takes it back, and a `learn_fix` of its word
- * replaces what it became. Each typed word is counted once, against what it finally became.
+ * A correction, pick or merge is only a claim until its log file ends: an `undo` or `pick_up` soon
+ * after it, a `merge` of its word, or a `learn_revert` at any time takes it back, and a `learn_fix` of
+ * its word replaces what it became. Each typed word is counted once, against what it finally became.
+ * Events that move away from the word being typed (another field, a paste, the cursor moved) drop
+ * it and its Delete run unjudged. [SlipEvents] says what every event of the app does here.
  *
  * Only counts and times leave this class; the words themselves are compared and dropped.
  */
@@ -45,9 +47,12 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
     /**
      * A typed word and what it became ([kept]), at event [at]. [byKeyboard]: an autocorrection, which
-     * an undo or pick-up can take back. [gone]: taken back, not a slip.
+     * an undo or pick-up of the text it [shown] can take back. [gone]: taken back, not a slip.
      */
-    private class Claim(val typed: String, var kept: String, val keys: List<Key>?, val at: Int, val byKeyboard: Boolean) {
+    private class Claim(
+        val typed: String, var kept: String, val keys: List<Key>?, val at: Int, val byKeyboard: Boolean,
+        val shown: String = kept,
+    ) {
         var gone = false
     }
 
@@ -77,13 +82,21 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         val claims = ArrayList<Claim>()
 
         fun key(k: String, mode: String?, t: Long) {
-            val c = k.singleOrNull()?.lowercaseChar()
-            when {
-                mode != "ALPHA" -> boundary()
-                c != null && c.isLetter() -> letter(c, t)
-                k == "DELETE" -> delete()
-                else -> { if (k == "SPACE") spaces++; boundary() }
+            when (SlipEvents.keyUse(k, mode)) {
+                SlipEvents.KeyUse.LETTER -> letter(k.single().lowercaseChar(), t)
+                SlipEvents.KeyUse.DELETE -> delete()
+                SlipEvents.KeyUse.END -> { if (k == "SPACE") spaces++; boundary() }
+                SlipEvents.KeyUse.RESET -> reset()
+                SlipEvents.KeyUse.NONE -> Unit
             }
+        }
+
+        /** The text moved away from the word being typed: it and its Delete run are dropped unjudged. */
+        fun reset() {
+            beforeDelete = null
+            deleting = false
+            word.clear()
+            lastWord = null
         }
 
         private fun letter(c: Char, t: Long) {
@@ -142,6 +155,23 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) claims += Claim(typed, committed, keys, at, byKeyboard = true)
         }
 
+        /**
+         * The keyboard corrected the word before an apostrophe once the ending after it came ("o'm" to
+         * "i'm"): the `word` event of that word logged it as typed, so the correction is claimed here.
+         * The claim is the word before the apostrophe ("o" to "i"), as the finished-text events name
+         * it; an undo names the whole text shown.
+         */
+        fun contraction(typed: String?, committed: String?, at: Int) {
+            if (typed == null || committed == null || typed.lowercase() == committed.lowercase()) return
+            // The apostrophe and what follows it, the same in what was typed and what was committed.
+            val ending = typed.indexOfFirst { !it.isLetter() }.takeIf { it > 0 }?.let(typed::substring)?.takeIf { committed.endsWith(it) }
+            claims += if (ending == null) {
+                Claim(typed, committed, null, at, byKeyboard = true)
+            } else {
+                Claim(typed.dropLast(ending.length), committed.dropLast(ending.length), null, at, byKeyboard = true, shown = committed)
+            }
+        }
+
         /** A suggestion picked for the word being typed. */
         fun pick(typed: String?, picked: String?, at: Int) {
             if (typed == null || picked == null) return
@@ -174,19 +204,21 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          */
         fun takeBack(committed: String?, now: Int) {
             val word = committed?.let(::wordPart) ?: return
-            claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && wordPart(it.kept) == word }?.gone = true
+            claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && wordPart(it.shown) == word }?.gone = true
         }
 
         /**
-         * Words typed in parts and merged into one: the space inside was the slip ([merge]), and the
-         * keyboard's corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
+         * Words typed in parts and merged into one: a claim of the parts, joined by their spaces,
+         * becoming the merged word (an undo takes it back, as any correction). The keyboard's
+         * corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
          */
         fun merged(ev: Map<String, Any?>, now: Int) {
             val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
+            val merged = ev.str("merged") ?: return
             for (part in parts.dropLast(1)) {
                 claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && it.typed.lowercase() == part.lowercase() }?.gone = true
             }
-            merge(parts, ev.str("merged"))
+            claims += Claim(parts.joinToString(" "), merged, null, now, byKeyboard = true)
         }
 
         /** Counts what every claim not taken back finally became. */
@@ -204,33 +236,41 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }?.toList()
     }
 
+    /** Walks one log file's events as [SlipEvents] says. */
     private fun walk(events: List<Map<String, Any?>>) {
         val w = Walk()
         events.forEachIndexed { i, ev ->
-            when (ev.str("e")) {
+            val name = ev.str("e") ?: return@forEachIndexed
+            when (name) {
                 "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
                 "word" -> w.wordEvent(ev, i)
+                "contraction" -> w.contraction(ev.str("typed"), ev.str("committed"), i)
                 // A picked suggestion is committed with its own space: no Space key closes the word.
                 "pick" -> { w.pick(ev.str("typed"), ev.str("picked"), i); w.boundary() }
                 "learn_fix" -> w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
                 "learn_revert" -> w.learnRevert(ev.str("typed"), ev.str("corrected"))
                 "undo" -> w.takeBack(ev.str("committed"), i)
-                "pick_up" -> w.takeBack(ev.str("word"), i)
+                "pick_up" -> { w.takeBack(ev.str("word"), i); w.reset() }
                 "merge" -> w.merged(ev, i)
+                else -> when (val use = SlipEvents.use(name)) {
+                    SlipEvents.Use.RESET -> w.reset()
+                    SlipEvents.Use.IGNORED, null -> Unit
+                    else -> error("event '$name' is $use in SlipEvents but SlipFit does not handle it")
+                }
             }
         }
         w.finish()
     }
 
-    /** Two parts typed for one word: a space inside it, instead of a letter or as an extra. */
-    private fun merge(parts: List<String>, merged: String?) {
-        if (merged == null) return
-        if (parts.size == 2 && merged.length in parts.sumOf { it.length }..parts.sumOf { it.length } + 1) spaceForLetter++
-    }
-
     private fun compare(typedRaw: String, keptRaw: String, keys: List<Key>?) {
         val typed = typedRaw.lowercase()
         val kept = keptRaw.lowercase()
+        if (' ' in typed && ' ' !in kept) {
+            // Two parts typed for one word (a merge): a space inside it, instead of a letter or as an extra.
+            val parts = typed.split(' ')
+            if (parts.size == 2 && kept.length in parts.sumOf { it.length }..parts.sumOf { it.length } + 1) spaceForLetter++
+            return
+        }
         if (' ' in kept && ' ' !in typed) {
             when {
                 kept.length == typed.length && kept.indices.count { kept[it] != typed[it] } == 1 -> letterForSpace++

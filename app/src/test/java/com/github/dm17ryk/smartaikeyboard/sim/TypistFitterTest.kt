@@ -118,14 +118,25 @@ class TypistFitterTest {
     }
 
     /**
-     * A typed key sequence ('<' Delete, '_' Space), then a suggestion [pick] if any: the [slips] it
-     * shows and how many lost presses keep their key times ([timed]).
+     * A log made of [steps]: typed keys ('<' Delete, '_' Space), a special key by name ("[SHIFT]"),
+     * or an event ("{...}"). It shows [slips], [timed] lost presses with their key times, and
+     * [spaceInWord] spaces typed inside a word.
      */
-    private class Repair(val keys: String, val slips: Map<SlipKind, Int>, val timed: Int = 0, val pick: String? = null)
+    private class Repair(val steps: List<String>, val slips: Map<SlipKind, Int>, val timed: Int = 0, val spaceInWord: Int = 0) {
+        constructor(keys: String, slips: Map<SlipKind, Int>, timed: Int = 0) : this(listOf(keys), slips, timed)
+    }
+
+    private fun wordEvent(typed: String, committed: String = typed, corrected: Boolean = false) =
+        """{"e":"word","typed":"$typed","committed":"$committed","corrected":$corrected}"""
+
+    private fun event(name: String, vararg fields: Pair<String, String>) =
+        "{\"e\":\"$name\"" + fields.joinToString("") { (k, v) -> ",\"$k\":${if (v.startsWith("[")) v else "\"$v\""}" } + "}"
 
     @Test
-    fun `hand repairs and picks give the slips they show`() {
+    fun `hand repairs, picks and the events around them give the slips they show`() {
         val none = emptyMap<SlipKind, Int>()
+        val contraction = listOf("o'", wordEvent("o"), "m_", event("contraction", "typed" to "o'm", "committed" to "i'm"))
+        val merge = listOf("пр_", wordEvent("пр"), "ивет_", event("merge", "parts" to """["пр","ивет"]""", "merged" to "привет"))
         val rows = listOf(
             // A doubled letter deleted, nothing typed again.
             Repair("catt<_", mapOf(SlipKind.DOUBLING to 1)),
@@ -135,7 +146,7 @@ class TypistFitterTest {
             // A lost letter typed back in: the whole repaired word, not its first letters.
             Repair("ct<at_", mapOf(SlipKind.OMISSION to 1), timed = 1),
             // A lost letter fixed by a suggestion: its key times are kept for the lost-press table.
-            Repair("hllo", mapOf(SlipKind.OMISSION to 1), timed = 1, pick = "hello"),
+            Repair(listOf("hllo", event("pick", "typed" to "hllo", "picked" to "hello")), mapOf(SlipKind.OMISSION to 1), timed = 1),
             Repair("cst<<at_", mapOf(SlipKind.NEIGHBOUR to 1)),
             // An extra letter in the middle, fixed by deleting back to it.
             Repair("caxt<<t_", mapOf(SlipKind.INSERTION to 1)),
@@ -144,15 +155,32 @@ class TypistFitterTest {
             Repair("cs<ats_", mapOf(SlipKind.NEIGHBOUR to 1)),
             // The whole word deleted and another typed: not one slip.
             Repair("cat<<<dog_", none),
+            // A Delete run cut off by another field or a cursor move is not judged against what follows.
+            Repair(listOf("cat<", event("field", "app" to "x"), "x_"), none),
+            Repair(listOf("cat<", "[CURSOR_LEFT]", "x_"), none),
+            // Shift in the middle of a repair changes nothing.
+            Repair(listOf("cst<<", "[SHIFT]", "at_"), mapOf(SlipKind.NEIGHBOUR to 1)),
+            // A correction made when the ending after an apostrophe came: one slip of the word before it,
+            // unless Delete undoes it right away or the typed word is put back in the finished text.
+            Repair(contraction, mapOf(SlipKind.NEIGHBOUR to 1)),
+            Repair(contraction + "<" + event("undo", "committed" to "i'm ", "restored" to "o'm"), none),
+            Repair(contraction + event("learn_revert", "typed" to "o", "corrected" to "i"), none),
+            // A word typed in two parts is a space in the word, unless Delete undoes the merge.
+            Repair(merge, none, spaceInWord = 1),
+            Repair(merge + "<" + event("undo", "committed" to "привет ", "restored" to "пр ивет"), none),
         )
         for (r in rows) {
             val log = LogWriter()
-            for (k in r.keys) log.key(when (k) { '<' -> "DELETE"; '_' -> "SPACE"; else -> k.toString() })
-            r.pick?.let { log.event("""{"e":"pick","typed":"${r.keys}","picked":"$it","lang":"en"}""") }
+            for (step in r.steps) when {
+                step.startsWith("{") -> log.event(step)
+                step.startsWith("[") -> log.key(step.trim('[', ']'))
+                else -> for (k in step) log.key(when (k) { '<' -> "DELETE"; '_' -> "SPACE"; else -> k.toString() })
+            }
             val result = slipsOf(log)
-            val name = r.keys + (r.pick?.let { " + pick $it" } ?: "")
+            val name = r.steps.joinToString(" ")
             assertEquals(name, r.slips, result.slips)
             assertEquals(name, r.timed, result.lostAt.size)
+            assertEquals(name, r.spaceInWord, result.spaceForLetter)
         }
     }
 

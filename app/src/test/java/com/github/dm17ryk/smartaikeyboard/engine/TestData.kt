@@ -6,7 +6,7 @@ import org.w3c.dom.Element
 
 /** Loads the real app dictionaries and layouts from src/main for JVM tests (cached per language). */
 object TestData {
-    private val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main/assets/dict").isDirectory }
+    val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main/assets/dict").isDirectory }
 
     val resourceDir: File = File(moduleDir, "src/test/resources")
 
