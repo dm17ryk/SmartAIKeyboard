@@ -52,7 +52,10 @@ class FunTargetsTest {
             FunTargets.FAN.map { it.code },
         )
         assertEquals(
-            listOf("x-runes", "x-morse", "x-braille", "x-leet", "x-upside", "x-ascii", "x-binary", "x-hex", "x-base64"),
+            listOf(
+                "x-runes", "x-morse", "x-braille", "x-leet", "x-upside", "x-ascii", "x-binary", "x-hex", "x-base64",
+                "x-figlet-standard", "x-figlet-small", "x-figlet-big", "x-figlet-slant", "x-figlet-block", "x-figlet-shadow",
+            ),
             Encoder.entries.map { it.code },
         )
     }
@@ -113,8 +116,14 @@ class FunTargetsTest {
         assertEquals(listOf("x-runes"), LanguageSearch.filter("futhark", codes, ::names))
         assertEquals(listOf("x-leet"), LanguageSearch.filter("1337", codes, ::names))
         assertEquals(listOf("x-upside"), LanguageSearch.filter("upside", codes, ::names))
-        assertEquals(listOf("x-ascii"), LanguageSearch.filter("ascii", codes, ::names))
+        assertEquals("x-ascii", LanguageSearch.filter("ascii", codes, ::names).first())
         assertEquals(listOf("x-ascii"), LanguageSearch.filter("char codes", codes, ::names))
+        val banners = Encoder.entries.filter { it.font != null }.map { it.code }
+        assertEquals(6, banners.size)
+        assertEquals(banners, LanguageSearch.filter("ascii art", codes, ::names))
+        assertEquals(banners, LanguageSearch.filter("banner", codes, ::names))
+        assertEquals(banners, LanguageSearch.filter("figlet", codes, ::names))
+        assertEquals(listOf("x-figlet-slant"), LanguageSearch.filter("slant", codes, ::names))
         assertEquals(listOf("x-binary"), LanguageSearch.filter("binary", codes, ::names))
         assertEquals(listOf("x-hex"), LanguageSearch.filter("hexadecimal", codes, ::names))
         assertEquals(listOf("x-base64"), LanguageSearch.filter("base64", codes, ::names))
@@ -149,6 +158,7 @@ class FunTargetsTest {
 
     @Test
     fun `encoders never call the AI model or ML Kit`() {
+        TestFigletFonts.install() // the ASCII-art banners draw with the shipped fonts
         val ai = CountingTranslator()
         val mlkit = CountingTranslator()
         val encoders = EncoderTranslator("exact")

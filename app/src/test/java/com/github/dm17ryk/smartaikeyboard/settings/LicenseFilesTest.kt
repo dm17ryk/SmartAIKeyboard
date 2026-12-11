@@ -24,7 +24,7 @@ class LicenseFilesTest {
     fun `the root notice names every license of the shipped data`() {
         val notice = find("../NOTICE", "NOTICE").readText()
         val assets = find("src/main/assets", "app/src/main/assets")
-        val licenses = Regex("""CC BY(-SA)? [0-9.]+( FR)?|Unicode License v3""")
+        val licenses = Regex("""CC BY(-SA)? [0-9.]+( FR)?|Unicode License v3|BSD-3-Clause""")
         val needed = assets.walk().filter { it.isFile && it.name.startsWith("NOTICE") }
             .flatMap { licenses.findAll(it.readText()).map { m -> m.value } }
             .toSet()
