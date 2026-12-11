@@ -1,0 +1,97 @@
+# Screenshot tests
+
+The keyboard and Settings are drawn on the JVM, without a phone or an emulator, on phones and
+tablets held upright and turned, in split screen, light and dark, in Hebrew (right to left) and with
+a large font (#261). Each image is compared with a golden image kept in the repository: a screen that
+looks different fails CI until the golden image is updated on purpose.
+
+- **Tools:** [Robolectric](https://robolectric.org) builds and draws the real views
+  (`@GraphicsMode(NATIVE)`), [Roborazzi](https://github.com/takahirom/roborazzi) saves and compares
+  the images. Versions are in `gradle/libs.versions.toml`.
+- **Tests:** `app/src/test/java/.../screenshots/`. `KeyboardScreenshotTest` starts the real keyboard
+  service and shows its input view at the bottom of an empty window as wide as the screen;
+  `SettingsScreenshotTest` opens `SettingsActivity` on a page.
+- **Golden images:** `app/src/test/screenshots/keyboard/<screen>/<device>_<look>.png` and
+  `app/src/test/screenshots/settings/<page>/<device>_<look>.png`, at half size.
+
+## Record and verify
+
+```sh
+./gradlew :app:verifyRoborazziDebug    # compare with the golden images (what CI runs)
+./gradlew :app:recordRoborazziDebug    # draw the images again and keep them as the new golden ones
+./gradlew :app:compareRoborazziDebug   # draw them and show what changed, without failing
+```
+
+The screenshot tests run only with these tasks (or with `-Pscreenshots`); `testDebugUnitTest` alone
+leaves them out, so the other unit tests stay fast. One image or a few:
+
+```sh
+./gradlew :app:testDebugUnitTest -Pscreenshots -Proborazzi.test.record=true --tests "*KeyboardScreenshotTest*letters_en/phone_*"
+```
+
+(`-Proborazzi.test.verify=true` checks them instead. In PowerShell, quote it:
+`"-Proborazzi.test.record=true"`, or PowerShell splits it at the dot.)
+
+After a change to how a screen looks:
+
+1. Run `recordRoborazziDebug`.
+2. Look at every changed image (`git status`, `git diff --stat`), not just the one you meant to
+   change: a change to a shared view shows up in many images.
+3. Commit the images with the change, and say in the pull request which screens changed and why.
+
+**Which machine records.** CI compares on Linux. Text and edges are drawn a little differently on
+Windows and macOS, so the comparison allows a tiny difference (`screenshotOptions` in `Capture.kt`):
+anti-aliasing passes, a moved or resized view does not. If CI still fails on an image you recorded on
+another system, take CI's image instead: the `screenshot-diffs` artifact of the failed run has
+`*_actual.png` for each changed image, next to `*_compare.png` (golden, new, and the difference).
+
+## When CI fails
+
+The step **Screenshot tests** fails when an image changed or a layout check failed. Download the
+`screenshot-diffs` artifact of the run:
+
+- `outputs/screenshots_comparison/.../*_compare.png`: the golden image, the new one and the difference;
+- `reports/roborazzi/index.html`: every image of the run, changed ones first;
+- `reports/screenshots/index.html`: the test report. A layout check failure names the screen, the
+  view and the problem there.
+
+## What is drawn
+
+| Screen | Devices | Looks |
+|---|---|---|
+| Keyboard letters (English) | all 7 | light, dark, large font |
+| Keyboard letters (Hebrew) | all 7 | right to left |
+| Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, editing panel | phone, phone turned, large tablet turned | light, dark |
+| Settings home | all 7 | light, dark, right to left, large font |
+| Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
+| Settings: first-run step "Help make Typegrain better" | phone, phone turned, small tablet, large tablet turned | light, dark, right to left |
+| Settings: "Send crash reports automatically" pointed out (its Turn it on) | phone | light, dark |
+
+The screenshots show the app as released, with a crash relay: each test sets an address that never
+resolves in place of the build's (`RelayShown`, through `CrashRelay.urlForTests`) and clears it after,
+so nothing is sent and the build itself is the same whichever tasks run. The first-run step is marked
+as shown before each Settings image, so it never opens by itself over the page being drawn.
+
+Devices (`Device` in `ScreenConfig.kt`): phone 411x891dp, small tablet 600x960dp (sw600dp), large
+tablet 800x1280dp, each upright and turned, and split screen (411x400dp). Looks (`Look`): light,
+dark, Hebrew right to left, font size 130%.
+
+Text that changes with every build (the build time and commit on About, the number of change notes)
+is replaced by a fixed placeholder before the image is taken (`Capture.kt`).
+
+## Layout checks
+
+Besides the images, every test checks the layout (`LayoutChecks.kt`) and fails on:
+
+- a view that sticks out of its parent (lists and scrolling views excepted), or text wider or taller
+  than its view;
+- a key whose touch area is less than 40dp tall, a letter key less than 30dp wide, or a bottom-row
+  key less than 16dp wide (the keyboard's own floor);
+- a keyboard taller than its window;
+- a Settings page with less than 120dp of the window, or whose end cannot be scrolled to.
+
+## Add a screen
+
+Add an entry to `KeyboardScreen` or `SettingsScreen` and the step that opens it, run
+`recordRoborazziDebug`, look at the new images and commit them. Keep the full matrix for the main
+screens only, so the set stays small enough to review.

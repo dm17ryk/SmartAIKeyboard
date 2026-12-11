@@ -1,0 +1,121 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * What one simulated typist did in one language. For every intended word:
+ * - typo: it came out wrong without correction;
+ * - fixed: typo, and correction made it right;
+ * - broken: typed right, and correction made it wrong;
+ * - missed: typo, and still wrong with correction.
+ *
+ * Words lost entirely (a lost press on a one-letter word) count as missed.
+ */
+internal class SimTally(val lang: String, val typist: String) {
+    var sentences = 0
+    var words = 0; var typos = 0; var fixed = 0; var broken = 0; var missed = 0
+    /** Words with a lost press, and how many of them ended right with correction. */
+    var lostWords = 0; var lostRecovered = 0
+    val nanos = ArrayList<Long>()
+    /** Intended key -> what registered ("a>s", "a>␣"), over all presses. */
+    val confused = HashMap<String, Int>()
+    /** Slips by kind, over all presses. */
+    val slips = HashMap<TypingSimulator.Slip.Kind, Int>()
+    val brokenWords = HashMap<String, Int>()
+    val brokenExamples = ArrayList<String>()
+    val missedExamples = ArrayList<String>()
+    /** Presses the typist aimed, spaces between words included ([TypingSimulator.Typed.presses]). */
+    var presses = 0
+
+    fun pct(n: Int, of: Int) = if (of == 0) 0.0 else 100.0 * n / of
+    val typoPct get() = pct(typos, words)
+    val fixedPct get() = pct(fixed, typos)
+    val brokenPct get() = pct(broken, words - typos)
+    val wrongBefore get() = typoPct
+    val wrongAfter get() = pct(missed + broken, words)
+    val lostRecoveredPct get() = pct(lostRecovered, lostWords)
+
+    fun top(map: Map<String, Int>, n: Int) = map.entries.sortedWith(compareBy({ -it.value }, { it.key })).take(n)
+}
+
+/** Types a language's sentences with one typist through the real typing path and counts the outcome. */
+internal object SimRun {
+
+    fun run(lang: SimLanguage, seed: Int, sentences: Int, typist: TypistFactory): SimTally {
+        val keyboard = lang.keyboard()
+        val simTypist = typist(keyboard, Random(seed))
+        val t = SimTally(lang.code, simTypist.name)
+        for (sentence in lang.sentences.take(sentences)) {
+            t.sentences++
+            val typed = TypingSimulator.type(sentence, keyboard, simTypist)
+            val raw = TypingSimulator.replay(typed.strokes, lang.corrector, correct = false)
+            val fixed = TypingSimulator.replay(typed.strokes, lang.corrector, correct = true)
+            t.nanos += fixed.finishNanos
+            count(t, sentence, typed, raw.text, fixed.text)
+        }
+        return t
+    }
+
+    private fun count(t: SimTally, sentence: String, typed: TypingSimulator.Typed, raw: String, fixed: String) {
+        t.presses += typed.presses
+        for (s in typed.slips) {
+            t.slips.merge(s.kind, 1, Int::plus)
+            if (s.kind == TypingSimulator.Slip.Kind.SUBSTITUTED || s.kind == TypingSimulator.Slip.Kind.SPACE_FOR_LETTER ||
+                s.kind == TypingSimulator.Slip.Kind.LETTER_FOR_SPACE
+            ) {
+                t.confused.merge("${show(s.intended.lowercaseChar())}>${s.got.map(::show).joinToString("")}", 1, Int::plus)
+            }
+        }
+        val lostIn = typed.slips.filter { it.kind == TypingSimulator.Slip.Kind.LOST }.map { it.word }.toSet()
+        val intended = TypingSimulator.words(sentence)
+        val before = TypingSimulator.align(intended, TypingSimulator.words(raw))
+        val after = TypingSimulator.align(intended, TypingSimulator.words(fixed))
+        intended.forEachIndexed { i, word ->
+            val typedRight = before[i] == word
+            val endedRight = after[i] == word
+            t.words++
+            if (!typedRight) t.typos++
+            if (i in lostIn && !typedRight) { t.lostWords++; if (endedRight) t.lostRecovered++ }
+            when {
+                !typedRight && endedRight -> t.fixed++
+                typedRight && !endedRight -> {
+                    t.broken++
+                    t.brokenExamples += "$word -> ${after[i]}"
+                    t.brokenWords.merge(word, 1, Int::plus)
+                }
+                !typedRight -> { t.missed++; t.missedExamples += "$word: ${before[i]} -> ${after[i]}" }
+            }
+        }
+    }
+
+    private fun show(c: Char) = if (c == ' ') "␣" else c.toString()
+}
+
+/** Makes a typist for a keyboard, reproducibly from a random source. */
+internal typealias TypistFactory = (SimKeyboard, Random) -> SimTypist
+
+/** The simulated typists by name: the fitted one and the guessed profiles of #98. */
+internal object SimTypists {
+    /** The committed fit (src/test/resources/sim/typist_fitted.json). */
+    val model: TypistModel by lazy { TypistModel.read(File(TestData.resourceDir, TypistModel.RESOURCE)) }
+
+    fun fitted(lang: SimLanguage): TypistFactory = { kb, rnd -> FittedTypist(kb, model, rnd, lang.layoutId) }
+
+    fun guessed(profile: TypistProfile): TypistFactory = { kb, rnd -> Typist(kb, profile, rnd) }
+
+    /**
+     * Typists for [spec]: "fitted"; "guessed" (the normal profile); a guessed profile by name
+     * ("careful", "normal", "fast", "thumbs"); "compare" (guessed normal and fitted); "all".
+     */
+    fun parse(spec: String, lang: SimLanguage): List<TypistFactory> = spec.split(',').map { it.trim().lowercase() }.flatMap { name ->
+        when (name) {
+            FittedTypist.NAME -> listOf(fitted(lang))
+            "guessed" -> listOf(guessed(TypistProfile.NORMAL))
+            "compare" -> listOf(guessed(TypistProfile.NORMAL), fitted(lang))
+            "all" -> TypistProfile.ALL.map(::guessed) + fitted(lang)
+            else -> listOf(guessed(TypistProfile.ALL.firstOrNull { it.name == name } ?: error("no typist '$name'")))
+        }
+    }
+}
