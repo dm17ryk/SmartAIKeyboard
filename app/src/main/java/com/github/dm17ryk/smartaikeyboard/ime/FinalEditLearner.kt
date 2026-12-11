@@ -104,6 +104,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         /** The context the keyboard asks the corrector with when this word is typed. */
         fun previousOf(fi: Int): String? = finalWithContext[fi].second
 
+        countCompounds(finalText, typedTokens)
         val matches = align(typedTokens.map { it.first }, finalTokens)
         for ((ti, fi) in matches) {
             val entry = typedTokens[ti].second
@@ -149,6 +150,20 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
      * languages before the message was finished): (language, word). Set by the keyboard.
      */
     var usedElsewhere: (lang: String, word: String) -> Unit = { _, _ -> }
+
+    /**
+     * Hyphenated words ("кто-то"): the tokens are only their parts, so a learned compound in the final
+     * text is counted on its own, once per time it appears, when all its parts were typed in this message.
+     */
+    private fun countCompounds(finalText: String, typed: List<Pair<String, Entry>>) {
+        val byToken = typed.groupBy({ it.first }, { it.second })
+        COMPOUND.findAll(finalText).toList().takeLast(MAX_FINAL_TOKENS).forEach { m ->
+            val compound = m.value.lowercase()
+            val parts = tokens(compound)
+            if (!parts.all { it in byToken }) return@forEach
+            noteUsed(byToken.getValue(parts.first()).first(), compound)
+        }
+    }
 
     /** A use of [word], typed as [entry]: counted in the learned words of the entry's own language. */
     private fun noteUsed(entry: Entry, word: String) {
@@ -222,6 +237,10 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
          * words, as it does while typing ("it's" = "it" + "s").
          */
         private val WORD = Regex("[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+")
+        /** A word of several parts joined by hyphens. */
+        private val COMPOUND = Regex(
+            "[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+(?:-[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+)+",
+        )
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
 

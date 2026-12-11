@@ -150,6 +150,19 @@ class LearningSourcesTest {
     }
 
     @Test
+    fun `a learned hyphenated word counts its uses as a whole`() {
+        ru.addUserWord("кто-то", WordSource.HAND)
+        commit("кто")
+        commit("то")
+        learner.finish("Пришёл кто-то")
+        assertEquals(2, store.get("кто-то")!!.count)
+        // A compound whose parts were not typed in this message (pasted) is not counted.
+        commit("пришёл")
+        learner.finish("Пришёл кто-то")
+        assertEquals(2, store.get("кто-то")!!.count)
+    }
+
+    @Test
     fun `uses of words that were not learned are not counted`() {
         commit("привет")
         learner.finish("привет")
