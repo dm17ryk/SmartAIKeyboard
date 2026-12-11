@@ -1,0 +1,151 @@
+<div dir="rtl">
+
+<p align="center">
+  <img src="docs/brand/social/typegrain-social-preview.png" width="100%" alt="Typegrain: autocorrect that learns on your phone">
+</p>
+
+[English](README.md) · [Русский](README.ru.md) · **עברית**
+
+# Typegrain
+> מקלדת לאנדרואיד שמתקנת ולומדת על הטלפון עצמו.
+
+[![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
+![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
+<p align="center">
+  <img src="docs/images/keyboard-2.png" width="30%" alt="English with suggestions, light Paper theme">
+  <img src="docs/images/keyboard-3.png" width="30%" alt="Russian, a typo fixed to Привет, RGB theme">
+  <img src="docs/images/keyboard-1.png" width="30%" alt="Hebrew, dark Graphite theme">
+</p>
+
+Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת בטלפון. אנגלית, רוסית ועברית הן השפות הראשונות שיש להן מקשים ומילונים משלהן, ועוד שפות בדרך.
+
+ההקלדה, התיקון האוטומטי והלמידה פועלים כולם **על הטלפון**. אין חשבון, ואין לנו שירות ענן. מה שאתם מקלידים נשאר בטלפון.
+האפליקציה חינמית ובקוד פתוח ([Apache 2.0](LICENSE)), והיא בדרך ל-Google Play.
+
+**[ויקי](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Home-he)** · **[צעדים ראשונים](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-he)** · **[דיווח על בעיה](#דיווח-על-בעיה)** · **[מפת דרכים](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
+
+## מה יש בה
+
+**הקלדה**
+- תיקון אוטומטי בארבע רמות: Off, Gentle, Normal ו-Strong (כבוי, עדין, רגיל וחזק). התיקון מתחשב במילים שמסביב לשגיאה, מחזיר מקפים ("ктото" הופך ל-"кто-то") וכותב קיצורים מוכרים בצורה המקובלת שלהם (usa הופך ל-USA).
+- לחיצה על **Delete** (מקש המחיקה) מיד אחרי תיקון מחזירה את מה שהקלדתם. מאותו רגע המקלדת שומרת את המילה שלכם.
+- הצעות מעל המקשים, כולל ביטויים שלמים ואימוג'י שמתאים למילה שאתם מקלידים.
+- **החליקו על מקש הרווח** שמאלה או ימינה כדי להחליף שפה. **החזיקו את מקש הרווח וגררו** כדי להזיז את הסמן.
+- **החליקו שמאלה על Delete** כדי לבחור מילים שלמות. הן נמחקות כשמרימים את האצבע. **Shift + Delete** מוחק קדימה.
+- בכל אפליקציה המקלדת נפתחת בשפה שבה השתמשתם בה בפעם האחרונה.
+- בשדות של מספר, טלפון ותאריך נפתח לוח ספרות.
+- שדות של סיסמה, אימייל וכתובת אתר אף פעם לא מתוקנים.
+
+**למידה על הטלפון**
+- המקלדת לומדת את המילים שלכם, את שגיאות ההקלדה שלכם ואת המקום שבו האצבע נוחתת על כל מקש.
+- בדף **Learned words** (מילים שנלמדו) רואים כל מילה שנלמדה ומאיפה היא הגיעה. אפשר לערוך, לשמור, למחוק או לשחזר מילה, או להוסיף מילה משלכם.
+- בשדות סיסמה ובשדות פרטיים לא נלמד כלום.
+- מתג **Incognito** (גלישה בסתר), בלוח הכלים או ב-Settings > Typing: כשהוא פועל, שום דבר שמקלידים לא נלמד ולא נשמר באף שדה, והעתקות חדשות לא נכנסות להיסטוריית לוח ההעתקה.
+
+**כלים מעל המקשים**
+- סרגל כלים עם הכלים שהצמדתם, וכפתור רשת שמציג את כולם: Fix & style, Translate, Clipboard, Edit text, Next language, Emoji, Settings, One-handed, Incognito, Picture to art ו-Draw me.
+- **Translate** (תרגום): בוחרים From ו-To (מ- ול-), או נותנים ל-Detect לזהות את השפה. התרגום רץ על הטלפון עם חבילות השפה של Google ML Kit, או עם מודל ה-AI המקומי (אופציונלי) בשפות אחרות. בשביל הכיף, ברשימת To יש גם קוד מורס, ברייל, רונות, טקסט הפוך, באנרים של ASCII art ועוד.
+- **Fix & style** (תיקון וסגנון): מתקן איות ופיסוק, או כותב את הטקסט מחדש בטון אחר (Formal, Casual, Literary, Gen Z ועוד) או בסלנג משעשע. הכלי רץ על מודל ה-AI המקומי האופציונלי.
+- **Picture to art** (מתמונה לאמנות טקסט): הופך תמונה לאמנות טקסט בברייל, בסגנון קלאסי או בבלוקים.
+- **Draw me** (צייר לי): מקלידים "draw me a cat" ומקבלים ציור שעשוי מטקסט.
+- **היסטוריית לוח ההעתקה:** הטקסטים שהעתקתם מופיעים ככרטיסים. הקשה מדביקה, ואת מה שרוצים לשמור מצמידים. הטקסט האחרון שהעתקתם מחכה גם על סרגל הכלים, להדבקה בהקשה אחת.
+- **לוח אימוג'י** עם קטגוריות, אימוג'י אחרונים וגווני עור.
+- לוח **Edit text** (עריכת טקסט): חצים, Home, End, Select, Select all, Copy, Cut, Paste, Undo ו-Redo.
+- **מצב יד אחת:** מקשים צרים יותר בצד שמאל או בצד ימין.
+
+**מראה ותחושה**
+- יותר מ-80 ערכות נושא ב-14 אוספים, ועוד Material You, שמתאימה את עצמה לצבעי הטפט.
+- רקע מאחורי המקשים: עץ, מתכת, עור, אווירות, או תמונה משלכם.
+- כיסויי מקשים מכניים ב-17 צורות, מארזים למקלדת, 25 גופנים לאותיות, ומחוונים לגובה המקשים, לרוחב, לעיגול הפינות ולמרווחים.
+- תאורה אחורית, 14 אפקטי תאורה, השתקפויות בין המקשים וצבע למקש הלחוץ.
+- צלילי מקשים (Clicky, Thock, Typewriter ועוד) ורטט שאפשר לכוונן. למקש הרווח יכולה להיות עוצמת רטט משלו.
+
+<p align="center">
+  <img src="docs/images/long-press.png" width="23%" alt="The long-press grid with accented letters">
+  <img src="docs/images/themes.png" width="23%" alt="The themes page with the live keyboard">
+  <img src="docs/images/keys-look.png" width="23%" alt="Key shapes on the Keys and look page">
+  <img src="docs/images/settings.png" width="23%" alt="The settings home page">
+</p>
+
+## התקנה
+1. **הורידו את קובץ ה-APK.** מדף ה-[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases), או מהקישור שקיבלתם. פתחו את הקובץ בטלפון. אם אנדרואיד שואל, אפשרו לדפדפן או לאפליקציית הקבצים לבצע "התקנת אפליקציות לא מוכרות". ההפצה ב-Google Play [מתוכננת](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
+2. **הפעילו אותה.** פתחו את **Typegrain** מרשימת האפליקציות והקישו על **Enable keyboard** (הפעלת המקלדת). ברשימה שנפתחת, הפעילו את **Typegrain**. אנדרואיד יזהיר שמקלדת יכולה לאסוף את מה שאתם מקלידים: הוא מציג את האזהרה הזו לכל מקלדת. ראו [פרטיות](#פרטיות).
+3. **בחרו בה.** חזרו ל-Typegrain, הקישו על **Switch keyboard** (החלפת מקלדת) ובחרו **Typegrain**. באפליקציות אחרות מחליפים מקלדת עם סמל המקלדת שבסרגל הניווט.
+
+שמות התפריטים קצת שונים מטלפון לטלפון. עוד עזרה: [התקנה והפעלה](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable-he).
+
+## צעדים ראשונים
+- הקלידו בשדה **Try typing here** (נסו להקליד כאן) בדף הבית של Typegrain.
+- עשו שגיאת הקלדה ולחצו רווח: היא מתוקנת. לחצו מיד על **Delete** כדי לקבל בחזרה את המילה שלכם.
+- **החליקו על מקש הרווח** כדי להחליף שפה.
+- **החזיקו אות** כדי לקבל אותיות עם סימנים (אקצנטים) וסמלים. גררו לזה שאתם רוצים ושחררו.
+- הקישו על **כפתור הרשת** שמעל המקשים כדי לראות את כל הכלים. נגיעה ממושכת בכלי מצמידה אותו לסרגל או מסירה אותו ממנו.
+- בחרו ערכת נושא ב-**Settings > Themes**. המקלדת החיה בתחתית הדף מראה כל שינוי.
+
+בדף הוויקי [צעדים ראשונים](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-he) יש עוד.
+
+## פרטיות
+**במילים פשוטות:**
+- הקלדה, תיקון אוטומטי ולמידה עובדים בלי אינטרנט. מה שאתם מקלידים לא נשלח לשום מקום.
+- אין חשבון, אין פרסומות ואין לנו כלי ניתוח (אנליטיקס) משלנו.
+- מה שהמקלדת לומדת נשאר באחסון הפרטי של האפליקציה. **Settings > Dictionary & learning > Forget everything learned** מוחק אותו.
+- בשדות סיסמה ובשדות פרטיים לא נלמד כלום.
+- היסטוריית לוח ההעתקה נשארת בטלפון. העתקות שמסומנות כרגישות, כמו סיסמאות ממנהל סיסמאות, אף פעם לא נשמרות. כיבוי ההיסטוריה מוחק אותה.
+- המילים שנלמדו, היסטוריית לוח ההעתקה, תמונת הרקע, דוחות הקריסה ונתוני ניפוי הבאגים לא נכללים בגיבוי של אנדרואיד ובהעברה מטלפון לטלפון. ההגדרות והאימוג'י האחרונים כן מגובים. (גיבוי שנעשה בגרסה ישנה יותר עדיין עשוי לכלול מילים שנלמדו, עד שהגיבוי הבא יחליף אותו.)
+- האפליקציה משתמשת באינטרנט רק בשביל דברים שאתם מפעילים בעצמכם. הם מפורטים כאן למטה.
+
+**מתי האפליקציה משתמשת באינטרנט:**
+- **לוח התרגום (Google ML Kit).** התרגום רץ על הטלפון. כל שפה צריכה חבילה של כ-30 MB מ-Google, שיורדת רק כשמקישים **Download** (הורדה), וכברירת מחדל רק ב-Wi-Fi. **ML Kit לא מופעל יחד עם האפליקציה: הוא מתחיל לפעול רק כשפותחים את לוח התרגום בפעם הראשונה, או כשמקישים Download ב-Settings > On-device AI.** עד אז הוא לא שולח כלום ולא מוריד כלום. (מאותו רגע הוא מתחיל לפעול גם כשהדף Settings > On-device AI מציג את רשימת חבילות השפה.) בדף [התנאים והפרטיות](https://developers.google.com/ml-kit/terms) של ML Kit, Google כותבת שטקסט הקלט מעובד במכשיר, וש-"ML Kit לא שולח את הנתונים האלה ואת התוצאות שמתקבלות מהם לשרתים של Google" (תרגום חופשי של המקור באנגלית).
+  - Detect משתמש בזיהוי השפה של ML Kit, והמודל שלו מובנה באפליקציה: לא מורידים בשבילו כלום.
+  - לפי אותו דף של Google, מהרגע ש-ML Kit פועל הוא "עשוי ליצור קשר עם שרתי Google מדי פעם, כדי לקבל דברים כמו תיקוני באגים, מודלים מעודכנים ומידע על תאימות של מאיצי חומרה", ושולח ל-Google "מדדים על הביצועים והשימוש בממשקי ה-API" (גם זה תרגום חופשי).
+  - [דף גילוי הנתונים](https://developers.google.com/ml-kit/android-data-disclosure) של Google מפרט מה זה כולל עבור Translate ו-Language ID: שפות המקור והיעד שהוגדרו והשפות שזוהו; מידע על המכשיר (יצרן, דגם, גרסת מערכת ההפעלה וה-build שלה, מאיצי חומרה ל-ML); וסוגי אירועים, כמו הורדות של מודלים. Translate משתמש גם ב-Firebase remote config וב-Firebase installations לאבחון של הגדרות מרחוק. לדברי Google, הנתונים מוצפנים בזמן ההעברה ולא מועברים לצדדים שלישיים.
+  - הדפים של Google לא אומרים אם אפשר לכבות את המדדים האלה אחרי ש-ML Kit התחיל לפעול. כדי שהתרגום לא יפעיל את ML Kit בכלל, אל תפתחו את הלוח.
+- **מודל ה-AI המקומי.** יורד מ-Hugging Face (כ-5 GB) רק כשמקישים **Download** ב-Settings > On-device AI. מאותו רגע Fix & style, Draw me ותרגומי AI רצים על הטלפון.
+- **גופנים.** גופן שמסומן בענן ב-**Keys & look** יורד דרך Google Play services כשמקישים עליו. אחרי זה הוא נשמר בטלפון.
+- **Help & feedback** ו-**Report on GitHub** פותחים את GitHub בדפדפן. דיווח באג ממולא מראש עם מספר הגרסה (build), דגם הטלפון וגרסת האנדרואיד, ואף פעם לא עם מה שהקלדתם. אתם מפרסמים אותו מחשבון ה-GitHub שלכם.
+- **Debug mode** (מצב ניפוי באגים) מיועד לבודקים וכבוי כברירת מחדל. כשהוא פועל ויש בו טוקן GitHub שמור של בודק, הוא מעלה יומני הקלדה למאגר הפרטי של המפתח: מקשים, איפה כל מקש נלחץ ולכמה זמן, תיקונים וטקסט מהשדות, ואף פעם לא משדות סיסמה. הבדיקה אם יש גרסאות בדיקה רצה בכל פעם שיש טוקן שמור, גם כש-Debug mode כבוי. כדי לעצור אותה, מחקו את הטוקן.
+
+עוד פרטים: דף הוויקי [פרטיות](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy-he) וטיוטת [מדיניות הפרטיות](docs/legal/privacy-policy.md).
+
+## דיווח על בעיה
+- באפליקציה: **Settings > Help & feedback > Report a bug**. נפתח טופס באג ב-GitHub, עם הגרסה והטלפון כבר ממולאים.
+- או פתחו [דיווח באג](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) בעצמכם. כתבו מה עשיתם, מה ציפיתם שיקרה ומה קרה בפועל. מספר הגרסה (build) נמצא ב-**Settings > About**.
+- אם Typegrain נסגרת פתאום, דף הבית של ההגדרות מציע את דוח הקריסה בפעם הבאה שהוא נפתח. הקישו על **Report on GitHub** כדי לשלוח אותו, או על **Dismiss** כדי לסגור אותו. הדוח כולל את הגרסה, דגם הטלפון ושורות הקוד שבהן קרתה התקלה, ואף פעם לא משהו שהקלדתם.
+- רעיונות ושאלות יתקבלו בשמחה ב-[Discussions](https://github.com/dm17ryk/SmartAIKeyboard/discussions).
+
+## למפתחים
+
+**בנייה.** צריך JDK 17 ואת Android SDK (ב-`local.properties` או ב-`ANDROID_HOME`):
+
+```sh
+./gradlew :app:testDebugUnitTest   # unit tests, including the autocorrection quality gates
+./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) מריץ את בדיקות היחידה ובונה APK מסוג debug לכל pull request ולכל push ל-`master`, ומצרף להרצה את ה-APK ואת דוחות הבדיקות. Dependabot דואג שה-actions והתלויות של Gradle יישארו מעודכנים.
+
+**גרסאות (Releases).** דחיפה של תג גרסה מפרסמת APK חתום בדף ה-[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
+```
+
+התג קובע את `versionName` (`0.2.0`) ואת `versionCode` (`major*10000 + minor*100 + patch`). הערות הגרסה נבנות מה-pull requests שמוזגו. החתימה משתמשת בסודות של המאגר: `ANDROID_KEYSTORE_BASE64` (קובץ ה-`.jks` בקידוד base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` ו-`ANDROID_KEY_PASSWORD`. שמרו גיבוי של ה-keystore מחוץ ל-GitHub: אנדרואיד מתקין עדכון רק אם הוא חתום באותו מפתח.
+
+**תרומה לפרויקט.** כל שינוי מתחיל ב-[issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) עם תוויות (labels) ואבן דרך (milestone). בתיאור של pull request כותבים `Closes #N`; הוא צריך לעבור CI וסקירת קוד, ואז הוא ממוזג ב-squash. פרטים: [בנייה ותרומה לפרויקט](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-he). רעיונות ממקלדות אחרות יתקבלו בשמחה, אבל לא הקוד, הנכסים (assets) והטקסטים שלהן: כל מה שיש כאן נכתב מאפס. [`docs/feature-inventory.md`](docs/feature-inventory.md) הוא סקר הפיצ'רים שעליו מבוססת מפת הדרכים.
+
+**מסמכים משפטיים.** טיוטות להפצה ב-Google Play, שעורך דין יבדוק לפני ההפצה: [מדיניות פרטיות](docs/legal/privacy-policy.md), [תנאי שימוש](docs/legal/terms-of-use.md), וה[תשובות לטופס Data safety של Google Play](docs/legal/data-safety.md), שנבנו מתוך [מלאי הנתונים](docs/legal/data-inventory.md): כל קריאת רשת וכל פריט מידע שנשמר.
+
+## רישיון
+הקוד מופץ תחת [Apache License 2.0](LICENSE).
+
+- **הנתונים שבאפליקציה** נשארים תחת הרישיונות שלהם, שמפורטים ב-[`NOTICE`](NOTICE) ומוצגים ב-**Settings > About**:
+  - רשימות מילים: CC BY-SA 4.0;
+  - צמדי מילים מ-Tatoeba: CC BY 2.0 FR;
+  - נתוני אימוג'י: Unicode License.
+- **השם Typegrain והלוגו** לא נכללים ברישיון הקוד. פורק (fork) חייב להשתמש בשם ובסמל משלו.
+
+</div>
