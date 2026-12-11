@@ -18,7 +18,7 @@ enum class SettingsPage(
     val previewOnTop: Boolean = false,
     val parent: SettingsPage? = null,
 ) {
-    THEMES("🎨", "Themes", "Color themes, in collections", true),
+    THEMES("🎨", "Themes", "Light, dark or AMOLED mode, and color themes in collections", true),
     BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true, previewOnTop = true),
     LIGHTS("💡", "Lights", "Backlight, lighting effects, reflections and the pressed key", true, previewOnTop = true),
