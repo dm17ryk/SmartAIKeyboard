@@ -49,10 +49,15 @@ fun helpPage(host: SettingsHost): PageContent {
     return PageContent(root, onStart = { card.refreshCrashCard() })
 }
 
-/** The privacy policy and terms of use, opened in a Custom Tab (Google Play wants the policy reachable in the app). */
+/**
+ * The open-source credits (#115), and the privacy policy and terms of use, opened in a Custom Tab
+ * (Google Play wants the policy reachable in the app).
+ */
 internal fun legalLinks(host: SettingsHost) = host.activity.let { ctx ->
     ctx.column {
         addView(ctx.section("Legal"))
+        val openSource = SettingsPage.OPEN_SOURCE
+        addView(ctx.navRow(openSource.glyph, openSource.title, openSource.description) { host.open(openSource) }, navRowParams(ctx))
         addView(ctx.navRow("🔒", "Privacy policy", "What the app keeps, what it sends, and when") {
             ctx.openInTab(GithubLinks.PRIVACY_POLICY)
         }, navRowParams(ctx))

@@ -37,6 +37,9 @@ object GithubLinks {
     const val PRIVACY_POLICY = "$LEGAL_DOCS/privacy-policy.md"
     const val TERMS_OF_USE = "$LEGAL_DOCS/terms-of-use.md"
 
+    /** The NOTICE file: every third-party credit and license of the app (#115). */
+    const val NOTICE = "$REPO/blob/master/NOTICE"
+
     /** The wiki's list of every page. */
     const val ALL_WIKI_PAGES = "$REPO/wiki/_pages"
 
