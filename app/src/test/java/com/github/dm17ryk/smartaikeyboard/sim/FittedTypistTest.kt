@@ -59,6 +59,19 @@ class FittedTypistTest {
     }
 
     @Test
+    fun `a swap of two letters is one transposition`() {
+        val exact = FittedTypist(en, model(0.0, 0.0, 0.001), Random(1), "en")
+        for ((word, swapped) in listOf("all" to "lal", "hello" to "hlelo")) {
+            val typist = object : SimTypist by exact {
+                override fun order(run: String) = if (run == word) swapped else run
+            }
+            val slips = TypingSimulator.type(word, en, typist).slips
+            assertEquals(word, listOf(TypingSimulator.Slip.Kind.TRANSPOSED), slips.map { it.kind })
+        }
+        assertEquals(listOf(0, 3), TypingSimulator.swapStarts("abcdef", "bacedf"))
+    }
+
+    @Test
     fun `a typist landing a key to the right types the next key`() {
         assertEquals("wert", typed(model(1.0, 0.0, 0.001), "qwer"))
     }

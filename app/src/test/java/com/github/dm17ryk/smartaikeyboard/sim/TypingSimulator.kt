@@ -41,13 +41,14 @@ internal object TypingSimulator {
     fun type(sentence: String, keyboard: SimKeyboard, typist: SimTypist): Typed {
         val strokes = ArrayList<Stroke>()
         val slips = ArrayList<Slip>()
-        val text = reorder(sentence, keyboard, typist)
+        val swaps = HashSet<Int>()
+        val text = reorder(sentence, keyboard, typist, swaps)
         var word = 0
         var presses = 0
         text.forEachIndexed { i, c ->
             if (i > 0 && c == ' ' && text[i - 1] != ' ') word++
-            // A swap shows at two places; it is one slip, noted at the first.
-            if (c != sentence[i] && text.getOrNull(i + 1) == sentence[i]) slips += Slip(word, Slip.Kind.TRANSPOSED, sentence[i], c.toString())
+            // A swap changes two places; it is one slip, noted at the first.
+            if (i in swaps) slips += Slip(word, Slip.Kind.TRANSPOSED, sentence[i], c.toString())
             when {
                 c == ' ' -> { presses++; press(typist.pressSpace(), ' ', word, keyboard, strokes, slips) }
                 keyboard.center(c) != null -> { presses++; press(typist.pressKey(c), c, word, keyboard, strokes, slips) }
@@ -60,8 +61,11 @@ internal object TypingSimulator {
         return Typed(strokes, slips, presses)
     }
 
-    /** [sentence] in the order the typist presses its letters: [SimTypist.order] on each run of layout letters. */
-    private fun reorder(sentence: String, keyboard: SimKeyboard, typist: SimTypist): String {
+    /**
+     * [sentence] in the order the typist presses its letters: [SimTypist.order] on each run of layout
+     * letters. The first position of every swap of two neighbouring letters goes to [swaps].
+     */
+    private fun reorder(sentence: String, keyboard: SimKeyboard, typist: SimTypist, swaps: MutableSet<Int>): String {
         val out = StringBuilder(sentence.length)
         var i = 0
         while (i < sentence.length) {
@@ -69,9 +73,24 @@ internal object TypingSimulator {
             val start = i
             while (i < sentence.length && keyboard.center(sentence[i]) != null) i++
             val run = sentence.substring(start, i)
-            out.append(typist.order(run).takeIf { it.length == run.length } ?: run)
+            val ordered = typist.order(run).takeIf { it.length == run.length } ?: run
+            swapStarts(run, ordered).forEach { swaps += start + it }
+            out.append(ordered)
         }
         return out.toString()
+    }
+
+    /**
+     * Where [ordered] swaps two neighbouring letters of [run], each swap once at its first position
+     * ("all" -> "lal": 0; "hello" -> "hlelo": 1). Swaps do not overlap ([SimTypist.order]).
+     */
+    fun swapStarts(run: String, ordered: String): List<Int> {
+        val starts = ArrayList<Int>()
+        var j = 0
+        while (j < run.lastIndex) {
+            if (ordered[j] != run[j] && ordered[j] == run[j + 1] && ordered[j + 1] == run[j]) { starts += j; j += 2 } else j++
+        }
+        return starts
     }
 
     private fun press(

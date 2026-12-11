@@ -6,9 +6,13 @@ import kotlin.math.min
 /**
  * Counts typing slips in Debug-mode logs by comparing what was typed with what was kept:
  * - a run of Delete presses and the letters typed after it (the typist fixed a slip by hand);
- * - `word` events that the keyboard corrected and the typist kept (no `undo` or `pick_up` after);
+ * - `word` events that the keyboard corrected and the typist kept;
  * - `pick` (a suggestion tapped instead of the typed word) and `learn_fix` (typed and final word);
  * - `merge` (a word typed in two parts).
+ *
+ * A correction or pick is only a claim until its log file ends: an `undo` or `pick_up` soon after it,
+ * a `merge` of its word, or a `learn_revert` at any time takes it back, and a `learn_fix` of its word
+ * replaces what it became. Each typed word is counted once, against what it finally became.
  *
  * Only counts and times leave this class; the words themselves are compared and dropped.
  */
@@ -39,7 +43,13 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
     private class Key(val ch: Char, val t: Long)
 
-    private class Pending(val typed: String, val kept: String, val keys: List<Key>?, val at: Int)
+    /**
+     * A typed word and what it became ([kept]), at event [at]. [byKeyboard]: an autocorrection, which
+     * an undo or pick-up can take back. [gone]: taken back, not a slip.
+     */
+    private class Claim(val typed: String, var kept: String, val keys: List<Key>?, val at: Int, val byKeyboard: Boolean) {
+        var gone = false
+    }
 
     private val slips = HashMap<SlipKind, Int>()
     private val directions = HashMap<String, Int>()
@@ -64,7 +74,7 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         var beforeDelete: List<Key>? = null
         var shortest = 0
         var deleting = false
-        val pending = ArrayList<Pending>()
+        val claims = ArrayList<Claim>()
 
         fun key(k: String, mode: String?, t: Long) {
             val c = k.singleOrNull()?.lowercaseChar()
@@ -124,29 +134,68 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             words++
             val keys = lastWord?.takeIf { it.text() == typed.lowercase() }
             lastWord = null
-            if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) pending += Pending(typed, committed, keys, at)
+            if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) claims += Claim(typed, committed, keys, at, byKeyboard = true)
         }
 
-        fun pair(typed: String?, kept: String?) {
-            if (typed == null || kept == null) return
-            val keys = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }
-            compare(typed, kept, keys)
+        /** A suggestion picked for the word being typed. */
+        fun pick(typed: String?, picked: String?, at: Int) {
+            if (typed == null || picked == null) return
+            claims += Claim(typed, picked, keysOf(typed), at, byKeyboard = false)
         }
 
         /**
-         * A correction that was taken back is not a slip the typist made. An undo logs the committed
-         * text with what followed it ("car ", "car, "), so only its word part is matched.
+         * The typist edited [committed] (what [typed] was committed as) into [final] in the finished
+         * text: a correction or pick of that word becomes [final]; otherwise [typed] became [final].
          */
-        fun dropPending(committed: String?) {
-            val word = committed?.let(::wordPart) ?: return
-            pending.removeAll { wordPart(it.kept) == word }
+        fun learnFix(typed: String?, committed: String?, final: String?, at: Int) {
+            if (typed == null || final == null) return
+            val claim = committed?.let { latest(typed, it) }?.takeIf { !it.gone }
+            if (claim != null) claim.kept = final else claims += Claim(typed, final, keysOf(typed), at, byKeyboard = false)
         }
 
-        fun settle(now: Int) {
-            val due = pending.filter { now - it.at > SETTLE_EVENTS }
-            pending.removeAll(due)
-            due.forEach { compare(it.typed, it.kept, it.keys) }
+        /**
+         * The typist put the typed word back in place of the keyboard's correction, at any time later.
+         * When the latest such correction was already taken back (an undo), nothing more is.
+         */
+        fun learnRevert(typed: String?, corrected: String?) {
+            if (typed == null || corrected == null) return
+            latest(typed, corrected)?.gone = true
         }
+
+        /**
+         * An undo or pick-up soon after the keyboard's correction takes it back. An undo logs the
+         * committed text with what followed it ("car ", "car, "), so only its word part is matched;
+         * only the latest such correction is taken back.
+         */
+        fun takeBack(committed: String?, now: Int) {
+            val word = committed?.let(::wordPart) ?: return
+            claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && wordPart(it.kept) == word }?.gone = true
+        }
+
+        /**
+         * Words typed in parts and merged into one: the space inside was the slip ([merge]), and the
+         * keyboard's corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
+         */
+        fun merged(ev: Map<String, Any?>, now: Int) {
+            val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
+            for (part in parts.dropLast(1)) {
+                claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && it.typed.lowercase() == part.lowercase() }?.gone = true
+            }
+            merge(parts, ev.str("merged"))
+        }
+
+        /** Counts what every claim not taken back finally became. */
+        fun finish() {
+            boundary()
+            claims.filter { !it.gone }.forEach { compare(it.typed, it.kept, it.keys) }
+            claims.clear()
+        }
+
+        /** The latest claim that [typed] became [kept], taken back or not. */
+        private fun latest(typed: String, kept: String) =
+            claims.lastOrNull { it.typed.lowercase() == typed.lowercase() && it.kept.lowercase() == kept.lowercase() }
+
+        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }
     }
 
     private fun walk(events: List<Map<String, Any?>>) {
@@ -156,22 +205,20 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
                 "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
                 "word" -> w.wordEvent(ev, i)
                 // A picked suggestion is committed with its own space: no Space key closes the word.
-                "pick" -> { w.pair(ev.str("typed"), ev.str("picked")); w.boundary() }
-                "learn_fix" -> w.pair(ev.str("typed"), ev.str("final"))
-                "undo" -> w.dropPending(ev.str("committed"))
-                "pick_up" -> w.dropPending(ev.str("word"))
-                "merge" -> merge(ev)
+                "pick" -> { w.pick(ev.str("typed"), ev.str("picked"), i); w.boundary() }
+                "learn_fix" -> w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
+                "learn_revert" -> w.learnRevert(ev.str("typed"), ev.str("corrected"))
+                "undo" -> w.takeBack(ev.str("committed"), i)
+                "pick_up" -> w.takeBack(ev.str("word"), i)
+                "merge" -> w.merged(ev, i)
             }
-            w.settle(i)
         }
-        w.boundary()
-        w.settle(Int.MAX_VALUE)
+        w.finish()
     }
 
     /** Two parts typed for one word: a space inside it, instead of a letter or as an extra. */
-    private fun merge(ev: Map<String, Any?>) {
-        val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
-        val merged = ev.str("merged") ?: return
+    private fun merge(parts: List<String>, merged: String?) {
+        if (merged == null) return
         if (parts.size == 2 && merged.length in parts.sumOf { it.length }..parts.sumOf { it.length } + 1) spaceForLetter++
     }
 

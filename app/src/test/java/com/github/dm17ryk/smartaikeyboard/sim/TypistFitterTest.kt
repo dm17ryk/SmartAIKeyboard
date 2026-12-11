@@ -130,6 +130,48 @@ class TypistFitterTest {
         assertEquals(1, bins.single { it.fromMs == 180 }.lost)
     }
 
+    private fun slipsOf(log: LogWriter) = SlipFit(layouts).fit(listOf(log.lines.mapNotNull(TypistFitter::parseLine)))
+
+    /** A correction of "abc" to "abd", then enough other words that an undo could no longer take it back. */
+    private fun settledCorrection(): LogWriter {
+        val log = LogWriter()
+        listOf("a", "b", "c", "SPACE").forEach { log.key(it) }
+        log.word("abc", "abd", corrected = true)
+        repeat(SlipFit.SETTLE_EVENTS) { log.key("q"); log.key("SPACE"); log.word("q") }
+        return log
+    }
+
+    @Test
+    fun `a correction put back in the finished text long after is not a slip`() {
+        assertEquals(1, slipsOf(settledCorrection()).slips.values.sum())
+        val log = settledCorrection()
+        log.event("""{"e":"learn_revert","typed":"abc","corrected":"abd"}""")
+        val result = slipsOf(log)
+        assertEquals(emptyMap<SlipKind, Int>(), result.slips)
+        assertEquals(0, result.otherChanges)
+    }
+
+    @Test
+    fun `a correction edited again in the finished text is one slip, against the final word`() {
+        val log = settledCorrection()
+        log.event("""{"e":"learn_fix","typed":"abc","committed":"abd","final":"abv","corrected":true}""")
+        val result = slipsOf(log)
+        assertEquals(mapOf(SlipKind.NEIGHBOUR to 1), result.slips)
+        assertEquals(1, result.directions.values.sum())
+    }
+
+    @Test
+    fun `a word typed in two parts is one space slip, not also a correction of its first part`() {
+        val log = LogWriter()
+        listOf("h", "e", "l", "SPACE").forEach { log.key(it) }
+        log.word("hel", "her", corrected = true)
+        listOf("l", "o").forEach { log.key(it) }
+        log.event("""{"e":"merge","parts":["hel","lo"],"merged":"hello"}""")
+        val result = slipsOf(log)
+        assertEquals(emptyMap<SlipKind, Int>(), result.slips)
+        assertEquals(1, result.spaceForLetter)
+    }
+
     @Test
     fun `a key of a shipped layout that is not a letter gets its own offsets and passes the privacy guard`() {
         // The Hebrew layout has keys for ־ ׳ ״; enough presses on ׳ reach the per-key level.

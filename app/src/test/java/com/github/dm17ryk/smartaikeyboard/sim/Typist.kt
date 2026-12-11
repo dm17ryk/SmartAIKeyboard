@@ -47,7 +47,10 @@ internal interface SimTypist {
     /** Touch points for a press of the space bar. */
     fun pressSpace(): List<Pair<Double, Double>>
 
-    /** The letters of [run] (letters next to each other on the layout) in the order the fingers press them. */
+    /**
+     * The letters of [run] (letters next to each other on the layout) in the order the fingers press
+     * them: [run] with some neighbouring letters swapped, no letter in two swaps.
+     */
     fun order(run: String): String = run
 }
 
