@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,6 +106,25 @@ class CorrectorTest {
         val fsr = en.correct("fsr", "a")
         assertEquals(fsr.suggestions.toString(), listOf("far", "farm"), fsr.suggestions.take(2).map { it.text })
         assertEquals(fsr.suggestions.toString(), "far", fsr.autoCorrection)
+    }
+
+    @Test
+    fun `a word that needs a slip more does not block a one-slip fix`() {
+        // "Каома" at the start of a message (#247), "о" hit near "р" as on the phone (Карма -17.38,
+        // Карманы -15.26, Кармане -17.57, typed -21.95) and "м" a little towards "т". "Карта"
+        // needs that slip and one more, but is far more common: it scored within autoMargin of
+        // "Карма", and the typo stayed. Completions longer by two letters never take part.
+        val touches = listOf(null, null, Touch(-0.71f, 0f), Touch(0.2f, 0f), null)
+        val r = TestData.corrector("ru", Corrector.Config(maxResults = 8)).correct("Каома", BigramModel.START, touches)
+        fun score(w: String) = r.suggestions.first { it.text == w }.score
+        assertEquals(-17.38, score("Карма"), 0.02)
+        assertEquals(-15.26, score("Карманы"), 0.02)
+        assertEquals(-21.95, r.typedScore, 0.02)
+        assertTrue(r.suggestions.toString(), abs(score("Карта") - score("Карма")) < Corrector.Config().autoMargin)
+        assertEquals(r.suggestions.toString(), "Карма", r.autoCorrection)
+        assertNull(r.kept)
+        // Without touches "Карма" leads "Карта" by more than autoMargin.
+        assertEquals("Карма", ru.correct("Каома", BigramModel.START).autoCorrection)
     }
 
     @Test
