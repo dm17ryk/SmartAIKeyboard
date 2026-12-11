@@ -58,6 +58,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         fun startTyping()
         /** Puts the panel back in place of the keys, as it was. */
         fun stopTyping()
+        /** False in incognito (#36): the language pairs used are not added to the recent ones. */
+        val remembers: Boolean
     }
 
     /** What the row under the answer does: download packs, or open the AI settings. */
@@ -274,6 +276,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         DebugLog.event("translate", "engine" to engineName, "from" to (from ?: "unknown"), "to" to pair.to, "chars" to src.text.length)
         // A fan language is the AI model's guess (#150): the status line says so next to the answer.
         val forFun = FunTargets.isFan(pair.to)
+        // Incognito when the request began counts too: switching it off mid-run keeps the request private.
+        val mayRemember = host.remembers
         running = true
         active = translator
         view.showAnswer("", hint = false)
@@ -297,8 +301,10 @@ class TranslatePanelController(private val context: Context, private val host: H
                 this@TranslatePanelController.answer = answer
                 view.showAnswer(answer)
                 view.showStatus(if (forFun) "${context.getString(R.string.fun_note)} · $note" else note)
-                recent = TranslateLogic.remember(recent, pair)
-                prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
+                if (mayRemember && host.remembers) {
+                    recent = TranslateLogic.remember(recent, pair)
+                    prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
+                }
                 refresh()
             }
 
@@ -697,17 +703,18 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     private fun englishName(code: String) = TranslateLogic.englishName(code)
 
-    private companion object {
+    companion object {
         /** No run has asked for packs yet (runs count up from 0). */
-        const val NO_RUN = -1
+        private const val NO_RUN = -1
         /** The most languages the search line offers; Done shows them all. */
-        const val MAX_MATCHES = 12
+        private const val MAX_MATCHES = 12
+        /** The panel's choices; Restore defaults keeps the language pair and the recent languages (see SettingsReset). */
         const val PREFS = TranslatePrefs.NAME
         const val KEY_PAIR = "pair"
         const val KEY_RECENT = "recent"
         const val KEY_ENGINE = "engine"
         const val KEY_WIFI_ONLY = TranslatePrefs.KEY_WIFI_ONLY
         /** A magnifying glass: Detect. */
-        const val DETECT_ICON = "🔍"
+        private const val DETECT_ICON = "🔍"
     }
 }

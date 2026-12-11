@@ -1,7 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
 import android.content.Context
-import android.content.res.Configuration
 import android.os.Build
 import androidx.annotation.RequiresApi
 
@@ -11,13 +10,16 @@ object DynamicTheme {
 
     val isAvailable get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    /** The theme for the current system colors, or null before Android 12. */
-    fun build(context: Context): KeyboardTheme? = if (isAvailable) create(context) else null
+    /**
+     * The theme for the current system colors, or null before Android 12: dark if [night], which is
+     * the phone's dark mode unless the keyboard's [ThemeMode] says otherwise (#46).
+     */
+    fun build(context: Context, night: Boolean = StylePrefs.systemNight(context)): KeyboardTheme? =
+        if (isAvailable) create(context, night) else null
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun create(context: Context): KeyboardTheme {
+    private fun create(context: Context, night: Boolean): KeyboardTheme {
         fun c(id: Int) = context.getColor(id)
-        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val deck: Int; val letter: KeyPalette; val function: KeyPalette; val accent: KeyPalette
         if (night) {
             deck = c(android.R.color.system_neutral1_900)

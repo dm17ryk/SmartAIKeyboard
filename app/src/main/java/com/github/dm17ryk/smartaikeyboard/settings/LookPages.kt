@@ -17,6 +17,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeMode
+import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeModes
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
 // Pages about how the keyboard looks: themes and keys (the Lights page is in LightsPage.kt).
@@ -26,6 +28,12 @@ fun themesPage(host: SettingsHost): PageContent {
     val swatches = mutableListOf<Pair<ThemeSwatchView, KeyboardTheme>>()
     val collections = DynamicTheme.build(ctx)?.let { listOf("Material You" to listOf(it)) + Themes.COLLECTIONS } ?: Themes.COLLECTIONS
     val root = ctx.column {
+        // Light, dark or the phone's own (#46): the rule is in ThemeModes.
+        addView(ctx.subheading("Mode"))
+        addView(ctx.choiceRow(ThemeMode.entries.map { it.title }, host.style.themeMode.ordinal) {
+            host.update(host.style.copy(themeMode = ThemeMode.entries[it]))
+        })
+        addView(ctx.note(MODE_NOTE))
         collections.forEach { (collection, themes) ->
             addView(ctx.subheading(collection))
             addView(ctx.gallery(themes, host, swatches))
@@ -33,6 +41,14 @@ fun themesPage(host: SettingsHost): PageContent {
     }
     return PageContent(root) { style -> swatches.forEach { (v, t) -> v.chosen = t.id == style.theme.id } }
 }
+
+/** What the Mode choice does, under it on the Themes page; the paired themes are named from [ThemeModes.PAIRS]. */
+private val MODE_NOTE: String
+    get() {
+        val pairs = ThemeModes.PAIRS.joinToString(", ") { (light, dark) -> "${Themes.byId(light).name} and ${Themes.byId(dark).name}" }
+        return "System follows the phone's dark mode. Material You, $pairs switch between their light and dark sides; " +
+            "other themes keep their own colors. AMOLED makes a dark theme's background pure black and its keys darker."
+    }
 
 /** A row of theme previews; tapping one applies it. */
 private fun Context.gallery(themes: List<KeyboardTheme>, host: SettingsHost, swatches: MutableList<Pair<ThemeSwatchView, KeyboardTheme>>) =

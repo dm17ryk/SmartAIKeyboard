@@ -7,8 +7,13 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-/** The home page: a kept crash to report, turn the keyboard on, try it, and the list of settings categories. */
+/**
+ * The home page: a kept crash to report, turn the keyboard on, try it, the list of settings categories,
+ * and Restore defaults (#61) at the bottom.
+ */
 fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
     val ctx = host.activity
     val card = crashCard(host)
@@ -23,6 +28,33 @@ fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
         SettingsPage.home.forEach { page ->
             addView(ctx.navRow(page.glyph, page.title, page.description) { open(page) }, navRowParams(ctx))
         }
+        addView(ctx.section("Start over"))
+        addView(ctx.button("Restore default settings") { confirmRestore(host) })
+        addView(ctx.note("Every setting goes back to how it came. Your languages and your words stay."))
     }
     return PageContent(root, onStart = { card.refreshCrashCard() })
 }
+
+/** Asks first, saying plainly what goes back to its default and what stays (see [SettingsReset]). */
+private fun confirmRestore(host: SettingsHost) {
+    val ctx = host.activity
+    MaterialAlertDialogBuilder(ctx)
+        .setTitle("Restore default settings?")
+        .setMessage(RESTORE_MESSAGE)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Restore") { _, _ ->
+            SettingsReset.restore(ctx)
+            host.reload()
+            Toast.makeText(ctx, "Default settings restored.", Toast.LENGTH_SHORT).show()
+        }
+        .show()
+}
+
+private const val RESTORE_MESSAGE =
+    "Goes back to its default: the theme, background, keys, lights, sound and vibration, typing and " +
+        "autocorrect settings, one-handed mode, the toolbar's tools, the AI style, the picture art look, " +
+        "and the translate engine and Wi-Fi setting.\n\n" +
+        "Stays as it is: your languages (the language the keyboard opens in, in each app and in Translate), " +
+        "your saved and learned words, the clipboard history, recent emoji, your background photo, " +
+        "downloaded models and language packs, and your privacy choices (learning from your typing, incognito, the " +
+        "clipboard history switch and keep time, crash reports, debug mode)."
