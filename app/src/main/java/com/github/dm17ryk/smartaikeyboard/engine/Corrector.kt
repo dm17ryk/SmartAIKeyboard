@@ -115,6 +115,24 @@ class Corrector(
 
     data class Suggestion(val text: String, val score: Double, val cost: Double, val kind: Kind)
 
+    /** Why the typed word is kept ([Result.autoCorrection] is null); [tag] names it in the debug log. */
+    enum class Kept(val tag: String) {
+        /** No candidate could replace it. */
+        NO_CANDIDATE("none"),
+        /** The best correction is too far from what was typed. */
+        COST("cost"),
+        /** A Latin word after another script, and the correction's lead is not clear ([Config.otherScriptLead]). */
+        OTHER_SCRIPT("otherScript"),
+        /** Keeping the typed word (an unknown word, or the dictionary word itself) scores higher. */
+        TYPED("typed"),
+        /** A word of one or two letters, and the correction is more than a near key. */
+        SHORT("short"),
+        /** Another, different word scores within [Config.autoMargin] of the best one. */
+        MARGIN("margin"),
+        /** A dictionary word with no context to judge it, or one the user kept. */
+        KNOWN("known"),
+    }
+
     data class Result(
         val typed: String,
         /** Best first; the typed word itself is not included. */
@@ -124,7 +142,12 @@ class Corrector(
         val typedIsKnown: Boolean,
         /** Score of reading the input as a real word missing from the dictionary (debug info). */
         val typedScore: Double,
+        /** Why [autoCorrection] is null (debug info); null when there is a correction. */
+        val kept: Kept? = null,
     )
+
+    /** What [pickAutoCorrection] chose: a correction, or why there is none. */
+    private data class Pick(val text: String?, val kept: Kept? = null)
 
     // Written on the main thread, read by the suggestion worker.
     private val userWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -331,8 +354,8 @@ class Corrector(
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val afterOtherScript = isLatinAfterOtherScript(previous, lower)
-        val auto = when {
-            hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> hyphenated
+        val pick = when {
+            hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> Pick(hyphenated)
             // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
             // like any other typed word below; its hyphenated spelling leads the suggestions.
             !known || disowned ->
@@ -345,12 +368,13 @@ class Corrector(
                     val typedReal = lp(id) + personalBonus(lower)
                     pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
                         afterOtherScript = afterOtherScript)
-                }
-            else -> null
+                } ?: Pick(null, Kept.KNOWN)
+            else -> Pick(null, Kept.KNOWN)
         }
+        val auto = pick.text
         val shown = ranked.take(config.maxResults).map { it.copy(text = matchCase(typed, it.text)) }
         val abbreviation = abbreviationOf(typed, lower)
-            ?: return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore)
+            ?: return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore, pick.kept)
         // An abbreviation is written one way whatever the case typed. It replaces the word and leads
         // the suggestions, unless it is also an ordinary word ("us") or the user turned it back
         // before: then it is only offered, second. The strip shows the first two suggestions next to
@@ -362,7 +386,7 @@ class Corrector(
             if (sure) (listOf(offered) + others).take(config.maxResults)
             else (others.take(OFFERED_AT) + offered + others.drop(OFFERED_AT)).take(config.maxResults)
         val replaced = if (sure) abbreviation.form else auto?.let { matchCase(typed, it) }
-        return Result(typed, suggestions, replaced, known, typedScore)
+        return Result(typed, suggestions, replaced, known, typedScore, pick.kept.takeIf { replaced == null })
     }
 
     /**
@@ -411,26 +435,42 @@ class Corrector(
         typedScore: Double,
         truncated: Boolean = false,
         afterOtherScript: Boolean = false,
-    ): String? {
+    ): Pick {
         val pool = ranked.filter {
             it.kind == Kind.CORRECTION || it.kind == Kind.SPLIT ||
                 (truncated && typed.length >= MIN_TRUNCATED && it.kind == Kind.COMPLETION && it.text.length == typed.length + 1)
         }
-        val top = pool.firstOrNull() ?: return null
+        val best = pool.firstOrNull() ?: return Pick(null, Kept.NO_CANDIDATE)
+        // A word read with its last letter lost ("норме" for "нлрм") explains the same keys as the
+        // same word without that letter ("норм"), plus a press that never registered. Within
+        // autoMargin of each other, the word that needs no lost press is the reading (#206).
+        val top = withoutLostLetter(best, pool)?.takeIf { best.score - it.score < config.autoMargin } ?: best
         // A fix the user has made by hand more than once is trusted however far it is from the input.
         val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
-        // Another spelling of the top word ("всё" for "все") fixes the typo as well: the runner-up
-        // that makes a close call is the next word that is really different.
         val topKey = spellingKey(top.text)
-        val runnerUp = pool.drop(1).firstOrNull { spellingKey(it.text) != topKey }
-        val lead = top.score - maxOf(runnerUp?.score ?: Double.NEGATIVE_INFINITY, typedScore)
-        if (!habit && (top.cost > maxCost || top.cost > autoMaxCostFor(typed.length, lead))) return null
-        if (!habit && afterOtherScript && lead < config.otherScriptLead) return null
-        if (top.score < typedScore + config.oovMargin) return null
-        if (!habit && typed.length <= 2 && top.cost > 1.2) return null
-        if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return null
-        return top.text
+        // The lead counts every other reading, a lost-letter one included.
+        val next = pool.firstOrNull { it !== top && spellingKey(it.text) != topKey }
+        val lead = top.score - maxOf(next?.score ?: Double.NEGATIVE_INFINITY, typedScore)
+        if (!habit && (top.cost > maxCost || top.cost > autoMaxCostFor(typed.length, lead))) return Pick(null, Kept.COST)
+        if (!habit && afterOtherScript && lead < config.otherScriptLead) return Pick(null, Kept.OTHER_SCRIPT)
+        if (top.score < typedScore + config.oovMargin) return Pick(null, Kept.TYPED)
+        if (!habit && typed.length <= 2 && top.cost > 1.2) return Pick(null, Kept.SHORT)
+        // Another spelling of the top word ("всё" for "все") or the top word with a lost last letter
+        // fixes the typo as well: the runner-up that makes a close call is the next word that is
+        // really different.
+        val runnerUp = pool.firstOrNull { it !== top && spellingKey(it.text) != topKey && withoutLostLetter(it, pool) !== top }
+        if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return Pick(null, Kept.MARGIN)
+        return Pick(top.text)
     }
+
+    /**
+     * For [s], a word one letter longer than the typed word read with its last letter lost (the
+     * only [Kind.COMPLETION] in a [pickAutoCorrection] pool), the candidate of [pool] that is the
+     * same word without that letter: it explains the same keys at the same cost. Null otherwise.
+     */
+    private fun withoutLostLetter(s: Suggestion, pool: List<Suggestion>): Suggestion? =
+        if (s.kind != Kind.COMPLETION) null
+        else pool.firstOrNull { it.kind != Kind.COMPLETION && it.text == s.text.dropLast(1) }
 
     /**
      * The furthest a correction leading every other reading by [lead] may be from a typed word of

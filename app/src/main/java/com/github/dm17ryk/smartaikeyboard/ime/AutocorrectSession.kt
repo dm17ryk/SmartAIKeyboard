@@ -395,6 +395,8 @@ class AutocorrectSession(
             "context" to context,
             "committed" to out,
             "corrected" to (auto != null),
+            // The rule that kept the typed word ("margin", "cost", ...): a name, never text (#206).
+            "why" to result?.kept?.tag,
             "checked" to (c != null),
             "known" to result?.typedIsKnown,
             "typedScore" to result?.typedScore,
