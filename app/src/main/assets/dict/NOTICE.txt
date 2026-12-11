@@ -12,6 +12,12 @@ Added to en.txt: a few technical terms the subtitles lack (gpt, llm, ios, sql, c
 json, apk), with counts like those of similar terms already in the list (api, cpu, usb).
 Format: one "word<TAB>count" line per word.
 
+Common misspellings (#205): the lists still hold common misspellings with high counts
+(ru "вобщем", "сдесь", "извени"; en "alot", "definately"). A reviewed table of them per
+language, ../misspell/<lang>.txt ("wrong<TAB>right"), takes them out of the dictionary when
+it is loaded: they are not known words, are never suggested, and typing one puts in its
+right form. The files here are unchanged. Hebrew has no table yet.
+
 Word pair counts (en.bigrams.txt, ru.bigrams.txt, he.bigrams.txt)
 
 Source: Tatoeba sentence collection - https://tatoeba.org/ (sentence exports per language)

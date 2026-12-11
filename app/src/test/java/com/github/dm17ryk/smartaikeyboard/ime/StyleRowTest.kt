@@ -1,25 +1,54 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import com.github.dm17ryk.smartaikeyboard.ime.StyleMenu.Row
 import com.github.dm17ryk.smartaikeyboard.llm.Style
+import com.github.dm17ryk.smartaikeyboard.llm.StyleGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The style row's playful styles and slangs (#150). */
+/** The style menu (#207): its groups, the playful styles and slangs (#150), and how a slang sets the language. */
 class StyleRowTest {
     private val russianSlangs = listOf(Style.FENYA, Style.ODESSA, Style.PADONKI)
     private val englishSlangs = listOf(Style.COCKNEY, Style.SCOTS, Style.AUSSIE, Style.JAZZ)
     private val hebrewSlangs = listOf(Style.ARMY, Style.YIDDISH)
     private val playful = listOf(Style.YODA, Style.PIRATE, Style.SHAKESPEARE)
 
+    private fun items(rows: List<Row>) = rows.filterIsInstance<Row.Item>().map { it.style }
+
     @Test
-    fun `the playful styles and the slangs come after Plain language, all for fun`() {
-        val after = Style.entries.drop(Style.PLAIN.ordinal + 1)
-        assertEquals(playful + russianSlangs + englishSlangs + hebrewSlangs, after)
-        assertTrue(after.all { it.forFun })
-        assertTrue(Style.entries.take(Style.PLAIN.ordinal + 1).none { it.forFun || it.base != null })
+    fun `the menu has every style once, under Basic, Tone, For fun and Slangs`() {
+        val rows = StyleMenu.rows()
+        assertEquals(Style.entries.toSet(), items(rows).toSet())
+        assertEquals(Style.entries.size, items(rows).size)
+        val headings = rows.filterIsInstance<Row.Heading>().map { it.group }
+        assertEquals(listOf(StyleGroup.BASIC, StyleGroup.TONE, StyleGroup.FUN, StyleGroup.SLANG), headings)
+        assertEquals(Row.Heading(StyleGroup.BASIC), rows.first())
+        assertEquals(Row.Item(Style.FIX), rows[1])
+    }
+
+    @Test
+    fun `Basic holds the fixes and plain language, Tone the registers`() {
+        assertEquals(listOf(Style.FIX, Style.PUNCTUATION, Style.PLAIN), Style.entries.filter { it.group == StyleGroup.BASIC })
+        val tone = Style.entries.filter { it.group == StyleGroup.TONE }
+        assertTrue(tone.containsAll(listOf(Style.FORMAL, Style.CASUAL, Style.MODERN, Style.CLASSIC, Style.LITERARY, Style.SLANG, Style.GEN_Z)))
+        assertTrue((tone + Style.entries.filter { it.group == StyleGroup.BASIC }).none { it.forFun || it.base != null })
+    }
+
+    @Test
+    fun `For fun holds the playful styles, Slangs the slangs under their languages`() {
+        assertEquals(playful, Style.entries.filter { it.group == StyleGroup.FUN })
+        val rows = StyleMenu.rows()
+        val slangs = rows.drop(rows.indexOf(Row.Heading(StyleGroup.SLANG)) + 1)
+        assertEquals(
+            listOf(Row.Language("ru")) + russianSlangs.map { Row.Item(it) } +
+                Row.Language("en") + englishSlangs.map { Row.Item(it) } +
+                Row.Language("he") + hebrewSlangs.map { Row.Item(it) },
+            slangs,
+        )
+        assertTrue((playful + russianSlangs + englishSlangs + hebrewSlangs).all { it.forFun })
     }
 
     @Test
@@ -31,35 +60,52 @@ class StyleRowTest {
     }
 
     @Test
-    fun `fun chips carry the mark, the others do not`() {
+    fun `fun styles carry the mark on the button, the others do not`() {
         assertEquals("Yoda ${StylePanelLogic.FUN_MARK}", StylePanelLogic.chipLabel(Style.YODA))
         assertEquals("Феня ${StylePanelLogic.FUN_MARK}", StylePanelLogic.chipLabel(Style.FENYA))
         assertEquals("Formal", StylePanelLogic.chipLabel(Style.FORMAL))
     }
 
+    // ------------------------------------------------------------------ a slang sets the language
+
     @Test
-    fun `a slang shows only for text in its base language`() {
-        val ru = StylePanelLogic.styles("ru", null)
-        assertTrue(ru.containsAll(russianSlangs + playful))
-        assertTrue(ru.none { it in englishSlangs || it in hebrewSlangs })
-        val en = StylePanelLogic.styles("en", null)
-        assertTrue(en.containsAll(englishSlangs) && en.none { it in russianSlangs || it in hebrewSlangs })
-        val he = StylePanelLogic.styles("he", null)
-        assertTrue(he.containsAll(hebrewSlangs) && he.none { it in russianSlangs || it in englishSlangs })
+    fun `picking a slang sets the answer language to its own, from any text and any language`() {
+        assertEquals("en", StyleMenu.targetAfterStyle(Style.COCKNEY, null))
+        assertEquals("en", StyleMenu.targetAfterStyle(Style.COCKNEY, "ru"))
+        assertEquals("ru", StyleMenu.targetAfterStyle(Style.FENYA, "en"))
+        assertEquals("he", StyleMenu.targetAfterStyle(Style.ARMY, null))
     }
 
     @Test
-    fun `with the language unknown, or another one, only the styles for every language show`() {
-        val everyLanguage = Style.entries.filter { it.base == null }
-        assertEquals(everyLanguage, StylePanelLogic.styles(null, null))
-        assertEquals(everyLanguage, StylePanelLogic.styles("fr", null))
+    fun `picking any other style keeps the answer language`() {
+        assertNull(StyleMenu.targetAfterStyle(Style.FORMAL, null))
+        assertEquals("de", StyleMenu.targetAfterStyle(Style.YODA, "de"))
+        assertEquals("ru", StyleMenu.targetAfterStyle(Style.FIX, "ru"))
     }
 
     @Test
-    fun `a slang hides when the answer goes into another language`() {
-        assertTrue(StylePanelLogic.styles("ru", "en").none { it.base != null })
-        assertTrue(StylePanelLogic.styles("ru", "ru").containsAll(russianSlangs))
-        assertTrue(StylePanelLogic.styles("ru", "en").containsAll(playful))
+    fun `another answer language afterwards falls back to Fix errors`() {
+        assertEquals(Style.DEFAULT, StyleMenu.styleAfterTarget(Style.COCKNEY, "ru"))
+        assertEquals(Style.DEFAULT, StyleMenu.styleAfterTarget(Style.FENYA, null))
+        assertEquals(Style.COCKNEY, StyleMenu.styleAfterTarget(Style.COCKNEY, "en"))
+        assertEquals(Style.YODA, StyleMenu.styleAfterTarget(Style.YODA, "fr"))
+        assertEquals(Style.FORMAL, StyleMenu.styleAfterTarget(Style.FORMAL, null))
+    }
+
+    @Test
+    fun `a slang rewrites text already in its language and translates any other`() {
+        val targets = StylePanelLogic.targets(listOf("ru", "en"))
+        val russian = targets.first { it.code == "ru" }
+        val english = targets.first { it.code == "en" }
+        // Феня on Russian text: a rewrite, so the task keeps the text's language.
+        assertNull(StylePanelLogic.promptTarget(Style.FENYA, russian, "ru"))
+        // Cockney on Russian text: a translation into English.
+        assertEquals("English", StylePanelLogic.promptTarget(Style.COCKNEY, english, "ru"))
+        // Text in a language the letters do not tell: a translation, which works either way.
+        assertEquals("Russian", StylePanelLogic.promptTarget(Style.ODESSA, russian, null))
+        // Not a slang: the answer language as chosen, also when it is the text's own.
+        assertEquals("Russian", StylePanelLogic.promptTarget(Style.FORMAL, russian, "ru"))
+        assertNull(StylePanelLogic.promptTarget(Style.FORMAL, StylePanelLogic.SAME_LANGUAGE, "ru"))
     }
 
     @Test
@@ -96,10 +142,11 @@ class StyleRowTest {
     // ------------------------------------------------------------------ prompts
 
     @Test
-    fun `a slang is a rewrite in the text's own language`() {
+    fun `a slang is a rewrite in the text's own language, or a translation into its own`() {
         val task = Style.COCKNEY.task(null)
         assertTrue(task.startsWith("Rewrite this text in Cockney rhyming slang"))
         assertTrue(task.endsWith("Keep the meaning and the language of the text."))
+        assertTrue(Style.COCKNEY.task("English").startsWith("Translate this text into English, writing it in Cockney"))
         assertTrue(Style.YODA.task("Russian").startsWith("Translate this text into Russian, writing it the way Yoda speaks"))
         assertFalse(Style.FENYA.fixes)
         assertEquals("Rewrite", Style.PIRATE.action(translating = false))

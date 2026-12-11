@@ -45,6 +45,13 @@ class CorrectorTest {
     }
 
     @Test
+    fun `common misspellings in the dictionary are corrected (#205)`() {
+        assertEquals("в общем", ru.correct("вобщем").autoCorrection)
+        assertEquals("здесь", ru.correct("сдесь").autoCorrection)
+        assertEquals("a lot", en.correct("alot").autoCorrection)
+    }
+
+    @Test
     fun `capitalisation of the typed word is kept`() {
         assertEquals("Hello", en.correct("Hrllo").autoCorrection)
         assertEquals("ПРИВЕТ", ru.correct("ПРИВКТ").autoCorrection)

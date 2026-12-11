@@ -40,8 +40,8 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. A search field finds a language by its own name, its English name or its code. It keeps the last pair.
 - It translates the selection or the field's text. **Type** lets you type a new text on the keys without touching the field. **Copy** copies the answer; **Use** puts it in place of exactly the text it came from, and says so if that text has changed.
 - Google ML Kit translates on the phone once its language pack (about 30 MB per language) is downloaded. Nothing is downloaded until you tap Download, and Wi-Fi only is on by default. Settings > On-device AI lists every language, to download or delete its pack.
-- Languages ML Kit does not cover, or any pair when you pick **AI**, use the optional on-device AI model.
-- For fun, To also offers fan and constructed languages on the AI model, marked "for fun, may be inexact", and exact encoders that need no model and work offline: runes, Morse code, Braille, leet and upside-down text. The **Fix & style** row adds playful styles and slangs, each slang only for text in its own language.
+- Languages ML Kit does not cover (Yiddish, Armenian, Latin and more), or any pair when you pick **AI**, use the optional on-device AI model.
+- For fun, To also offers fan and constructed languages on the AI model, marked "for fun, may be inexact", and exact encoders that need no model and work offline: runes, Morse code, Braille, leet and upside-down text. The **Fix & style** panel picks the answer language and the style from two drop-down menus; its style menu adds playful styles and slangs (Феня, Одесский говор, Cockney, Israeli army slang and more), and picking a slang makes the answer come in that slang's language.
 
 **Keys**
 - Long-press grids with accents and symbols, the same layout in every language.

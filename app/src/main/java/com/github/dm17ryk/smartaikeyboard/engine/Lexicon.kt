@@ -63,14 +63,15 @@ class Lexicon private constructor(
         const val ROOT = 0
         const val TOP_PER_NODE = 3
 
-        fun load(reader: BufferedReader): Lexicon {
+        /** [exclude]: words left out (lower case), such as known misspellings ([Misspellings]). */
+        fun load(reader: BufferedReader, exclude: Set<String> = emptySet()): Lexicon {
             val counts = LinkedHashMap<String, Long>()
             reader.forEachLine { line ->
                 val tab = line.indexOf('\t')
                 if (tab <= 0) return@forEachLine
                 val word = line.substring(0, tab).trim().lowercase()
                 val count = line.substring(tab + 1).trim().toLongOrNull() ?: return@forEachLine
-                if (word.isNotEmpty() && count > 0) counts[word] = (counts[word] ?: 0L) + count
+                if (word.isNotEmpty() && count > 0 && word !in exclude) counts[word] = (counts[word] ?: 0L) + count
             }
             return build(counts)
         }
