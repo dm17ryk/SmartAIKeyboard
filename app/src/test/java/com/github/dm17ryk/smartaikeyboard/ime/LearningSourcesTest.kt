@@ -168,6 +168,18 @@ class LearningSourcesTest {
     }
 
     @Test
+    fun `a learned contraction counts its uses as a whole`() {
+        ru.addUserWord("don't", WordSource.HAND)
+        commit("don't")
+        learner.finish("I don't know")
+        assertEquals(2, store.get("don't")!!.count)
+        // Its parts alone are not uses of it.
+        commit("don")
+        learner.finish("don")
+        assertEquals(2, store.get("don't")!!.count)
+    }
+
+    @Test
     fun `a hyphenated word learned by a pick counts that use once`() {
         assertTrue(ru.addUserWord("кто-то", WordSource.PICKED, inUse = true))
         assertEquals(1, store.get("кто-то")!!.count)

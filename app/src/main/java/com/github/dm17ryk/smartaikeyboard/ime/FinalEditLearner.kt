@@ -152,7 +152,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
     var usedElsewhere: (lang: String, word: String) -> Unit = { _, _ -> }
 
     /**
-     * Hyphenated words ("кто-то"): the tokens are only their parts, so a learned compound in the final
+     * Hyphenated words and contractions ("кто-то", "don't"): the tokens are only their parts, so a learned compound in the final
      * text is counted on its own. Only an occurrence whose every part lines up ([matches]) with a word
      * typed in this message counts, so text that was already in the field or pasted adds nothing. An
      * occurrence learned as it was put in (a strip pick, an undo) had that use counted then.
@@ -247,9 +247,9 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
          * words, as it does while typing ("it's" = "it" + "s").
          */
         private val WORD = Regex("[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+")
-        /** A word of several parts joined by hyphens. */
+        /** A word of several parts joined by hyphens or apostrophes ("кто-то", "don't"). */
         private val COMPOUND = Regex(
-            "[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+(?:-[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+)+",
+            "[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+(?:[-'’][\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+)+",
         )
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
