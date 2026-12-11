@@ -1,16 +1,26 @@
 package com.github.dm17ryk.smartaikeyboard.translate
 
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+
 /**
  * The exact encoders of the Translate panel's To menu (#150): plain tables, no AI model, so they are
- * instant, always the same, and work offline. Morse, Braille and upside-down text can be read back
- * ([decode]); runes and leet lose letters (c, k and q are one rune; "1" may be i or l), so they cannot.
+ * instant, always the same, and work offline. Morse, Braille, upside-down text, ASCII codes and Base64
+ * can be read back ([decode]); runes and leet lose letters (c, k and q are one rune; "1" may be i or l),
+ * so they cannot.
  */
 enum class Encoder(val code: String, val label: String, val icon: String, val aliases: List<String>) {
     RUNES("x-runes", "Runes (Elder Futhark)", "ᚱ", listOf("Futhark", "Runic")),
     MORSE("x-morse", "Morse code", "📡", listOf("Morse")),
     BRAILLE("x-braille", "Braille", "⠃", listOf("Braille cells")),
     LEET("x-leet", "Leet (1337)", "💻", listOf("Leetspeak", "1337")),
-    UPSIDE_DOWN("x-upside", "Upside-down text", "🙃", listOf("Flip text", "Upside down"));
+    UPSIDE_DOWN("x-upside", "Upside-down text", "🙃", listOf("Flip text", "Upside down")),
+
+    // For programmers (#215).
+    ASCII("x-ascii", "ASCII codes", "🔢", listOf("ASCII", "Char codes", "Character codes", "Code points")),
+    BASE64("x-base64", "Base64", "🧩", listOf("Base 64"));
 
     fun encode(text: String): String = when (this) {
         RUNES -> Runes.encode(text)
@@ -18,13 +28,17 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
         BRAILLE -> Braille.encode(text)
         LEET -> Leet.encode(text)
         UPSIDE_DOWN -> UpsideDown.encode(text)
+        ASCII -> AsciiCodes.encode(text)
+        BASE64 -> Base64Text.encode(text)
     }
 
-    /** The text back, for the encoders that can be read back; null for the others. */
+    /** The text back, for the encoders that can be read back; null for the others and for broken Base64. */
     fun decode(text: String): String? = when (this) {
         MORSE -> Morse.decode(text)
         BRAILLE -> Braille.decode(text)
         UPSIDE_DOWN -> UpsideDown.decode(text)
+        ASCII -> AsciiCodes.decode(text)
+        BASE64 -> Base64Text.decode(text)
         RUNES, LEET -> null
     }
 
@@ -264,6 +278,90 @@ object UpsideDown {
 
     /** Whether no two characters flip into the same one (the table can be read back). Used by the tests. */
     internal fun isOneToOne() = FLIP.values.toSet().size == FLIP.size && FLIP.all { (from, to) -> BACK[to] == from }
+}
+
+/**
+ * Each character as its decimal code, separated by spaces (`Hi!` is `72 105 33`): the ASCII code for an
+ * ASCII character and the Unicode code point for any other (`я` is `1103`), so every text has an answer.
+ * A space is `32` like any character, so the text reads back exactly.
+ */
+object AsciiCodes {
+    fun encode(text: String): String {
+        val out = StringBuilder()
+        text.codePoints().forEach { point ->
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(point)
+        }
+        return out.toString()
+    }
+
+    /** Codes back to text; a token that is no code point stays as it is. */
+    fun decode(codes: String): String {
+        val out = StringBuilder()
+        for (token in codes.trim().split(SPACES)) {
+            if (token.isEmpty()) continue
+            val point = token.toIntOrNull()
+            if (point != null && Character.isValidCodePoint(point)) out.appendCodePoint(point) else out.append(token)
+        }
+        return out.toString()
+    }
+
+    private val SPACES = Regex("\\s+")
+}
+
+/**
+ * The text's UTF-8 bytes in standard Base64 (RFC 4648): the `+` and `/` alphabet, `=` padding, no line
+ * breaks. Written out here because minSdk 24 has no `java.util.Base64`, and `android.util.Base64` does
+ * not run in the unit tests.
+ */
+object Base64Text {
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    private const val PAD = '='
+
+    fun encode(text: String): String {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val out = StringBuilder((bytes.size + 2) / 3 * 4)
+        for (start in bytes.indices step 3) {
+            val count = minOf(3, bytes.size - start)
+            var group = 0
+            for (i in 0 until 3) group = (group shl 8) or (if (i < count) bytes[start + i].toInt() and 0xFF else 0)
+            // 1, 2 or 3 bytes make 2, 3 or 4 characters; the rest of the 4 is padding.
+            for (i in 0 until 4) out.append(if (i <= count) ALPHABET[(group shr (18 - 6 * i)) and 0x3F] else PAD)
+        }
+        return out.toString()
+    }
+
+    /**
+     * Base64 back to text; spaces and line breaks are skipped and the padding may be left out. Null when
+     * it is not Base64, or its bytes are not UTF-8 text.
+     */
+    fun decode(base64: String): String? {
+        val body = base64.filterNot { it.isWhitespace() }
+        val clean = body.trimEnd(PAD)
+        if (body.length - clean.length > 2 || clean.length % 4 == 1) return null
+        val bytes = ByteArrayOutputStream(clean.length * 3 / 4)
+        var buffer = 0
+        var bits = 0
+        for (c in clean) {
+            val value = ALPHABET.indexOf(c)
+            if (value < 0) return null
+            buffer = ((buffer shl 6) or value) and 0x3FFF
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                bytes.write((buffer shr bits) and 0xFF)
+            }
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes.toByteArray()))
+                .toString()
+        } catch (e: CharacterCodingException) {
+            null
+        }
+    }
 }
 
 /**

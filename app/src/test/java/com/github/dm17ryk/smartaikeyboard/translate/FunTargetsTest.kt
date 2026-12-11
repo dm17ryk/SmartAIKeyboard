@@ -51,7 +51,10 @@ class FunTargetsTest {
             listOf("x-klingon", "x-quenya", "x-sindarin", "x-dothraki", "x-valyrian", "x-navi", "x-tokipona"),
             FunTargets.FAN.map { it.code },
         )
-        assertEquals(listOf("x-runes", "x-morse", "x-braille", "x-leet", "x-upside"), Encoder.entries.map { it.code })
+        assertEquals(
+            listOf("x-runes", "x-morse", "x-braille", "x-leet", "x-upside", "x-ascii", "x-base64"),
+            Encoder.entries.map { it.code },
+        )
     }
 
     @Test
@@ -110,6 +113,9 @@ class FunTargetsTest {
         assertEquals(listOf("x-runes"), LanguageSearch.filter("futhark", codes, ::names))
         assertEquals(listOf("x-leet"), LanguageSearch.filter("1337", codes, ::names))
         assertEquals(listOf("x-upside"), LanguageSearch.filter("upside", codes, ::names))
+        assertEquals(listOf("x-ascii"), LanguageSearch.filter("ascii", codes, ::names))
+        assertEquals(listOf("x-ascii"), LanguageSearch.filter("char codes", codes, ::names))
+        assertEquals(listOf("x-base64"), LanguageSearch.filter("base64", codes, ::names))
     }
 
     @Test

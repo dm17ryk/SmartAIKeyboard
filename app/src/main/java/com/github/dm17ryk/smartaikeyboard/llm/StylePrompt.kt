@@ -58,6 +58,9 @@ enum class Style(
     ODESSA("Одесский говор", "in Odessa Jewish speech (одесский говор) of the old Odessa streets: lively, ironic and warm, full of turns of phrase", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.ODESSA),
     PADONKI("Олбанский", "in the 2000s Russian internet slang олбанский (язык падонков), with deliberate misspellings like «превед», «аффтар жжот», «зачот», «йа креведко»", StyleGroup.SLANG, forFun = true, base = "ru"),
     COCKNEY("Cockney", "in Cockney rhyming slang, replacing words with rhyming phrases like apples and pears (stairs), dog and bone (phone), plates of meat (feet)", StyleGroup.SLANG, forFun = true, base = "en"),
+    // English parallels of Феня (#214).
+    THIEVES_CANT("Thieves' cant", "in old English thieves' cant, the secret speech of 17th- and 18th-century rogues, beggars and thieves", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.THIEVES_CANT),
+    POLARI("Polari", "in Polari, the old British secret slang of actors, circus and fairground people and the mid-20th-century gay scene", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.POLARI),
     SCOTS("Scots", "in Scots, with words like aye, wee, ken, bairn, dinnae, cannae, braw, lassie", StyleGroup.SLANG, forFun = true, base = "en"),
     AUSSIE("Aussie slang", "in Australian slang, with words like arvo, brekkie, mate, reckon, heaps, no worries, fair dinkum", StyleGroup.SLANG, forFun = true, base = "en"),
     JAZZ("1920s jazz", "in 1920s American jazz-age slang, with words like the bee's knees, swell, the cat's pajamas, ritzy, giggle water", StyleGroup.SLANG, forFun = true, base = "en"),

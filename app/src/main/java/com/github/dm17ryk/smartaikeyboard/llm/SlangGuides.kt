@@ -61,4 +61,46 @@ object SlangGuides {
             "Answer: Пахан прознал, что я опоздал, и такой кипиш поднял.\n" +
             "Text: Деньги кончились, пойду домой пить крепкий чай.\n" +
             "Answer: Бабки кончились, двину на хату чифир гонять."
+
+    /** The rules every English slang guide ends with, as [RUSSIAN_RULES] for Russian. */
+    const val ENGLISH_RULES =
+        "Rules: Keep the same meaning: add no facts or events. Keep the length close to the original. " +
+            "Write in English only. No rude or obscene words unless the text has them. Never mock anyone."
+
+    /**
+     * Old English thieves' cant (#214), the nearest English match for Феня. The words are from the
+     * public-domain canting dictionaries (B. E.'s of 1699, Grose's of 1785), with their plain meaning.
+     */
+    const val THIEVES_CANT =
+        "Thieves' cant words to use where they fit: cove (man), mort (woman), cull (fellow, dupe), " +
+            "ken (house), boozing ken (alehouse), prig (steal), nab (seize, arrest), peach (inform on), " +
+            "beak (magistrate, judge), lour (money), rum (fine, good), bene (good), darkmans (night), " +
+            "lightmans (day), pannam (bread), bub (drink), cly (pocket, purse), glim (light), bilk (cheat), " +
+            "flash (knowing the trade).\n" +
+            "Use several such words in every answer, with normal English grammar, so it still reads naturally.\n" +
+            ENGLISH_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: My friend stole a purse and went to the pub.\n" +
+            "Answer: My cull prigged a cly and made for the boozing ken.\n" +
+            "Text: The judge had him arrested at night.\n" +
+            "Answer: The beak had him nabbed in the darkmans.\n" +
+            "Text: I have no money for bread or drink.\n" +
+            "Answer: I've no lour for pannam nor bub."
+
+    /** Polari (#214): the British secret slang of the stage and the fair, with its plain meanings. */
+    const val POLARI =
+        "Polari words to use where they fit: bona (good, lovely), vada (look, see), omi (man), " +
+            "palone (woman), riah (hair), eek (face), ogles (eyes), lallies (legs), lills (hands), " +
+            "lattie (house, home), dinarly (money), bevvy (drink), mangarie (food), troll (walk about), " +
+            "scarper (run off), naff (dull, bad), cod (bad, fake), nanti (no, none), bijou (small), " +
+            "fantabulosa (wonderful), zhoosh (smarten up).\n" +
+            "Use several such words in every answer, with normal English grammar, so it still reads naturally.\n" +
+            ENGLISH_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Look at that man's lovely hair.\n" +
+            "Answer: Vada the bona riah on that omi.\n" +
+            "Text: I have no money, so let's go home for a drink.\n" +
+            "Answer: Nanti dinarly, so let's troll back to the lattie for a bevvy.\n" +
+            "Text: The food here is bad, let's leave.\n" +
+            "Answer: The mangarie here is cod, let's scarper."
 }
