@@ -64,8 +64,32 @@ object CrashCatcher {
 
     fun store(context: Context) = CrashStore(File(context.filesDir, CrashStore.DIR))
 
-    /** Crashes are kept when the user wants them offered, or for testers in debug mode (sent with the log). */
-    fun shouldRecord(context: Context) = CrashPrefs(context).offer || DebugPrefs(context).enabled
+    /**
+     * Crashes are kept when the user wants them offered, when automatic reporting (#248) is on, or
+     * for testers in debug mode (sent with the log): [CrashRecording.records].
+     */
+    fun shouldRecord(context: Context) = CrashRecording.records(
+        offer = CrashPrefs(context).offer,
+        debug = DebugPrefs(context).enabled,
+        autoReport = CrashRelay.autoSendSince(context) != null,
+    )
+
+    /**
+     * With crash offers off, deletes the kept crashes up to [upTo] that nothing else still needs:
+     * those not yet uploaded in Debug mode, and those automatic reporting has yet to send, stay.
+     * Off the main thread.
+     */
+    fun forgetUnoffered(context: Context, upTo: Long = Long.MAX_VALUE) {
+        if (CrashPrefs(context).offer) return
+        forgetUnneeded(context, upTo)
+    }
+
+    /** Deletes the kept crashes up to [upTo] except those Debug mode's upload or automatic reporting still needs. */
+    fun forgetUnneeded(context: Context, upTo: Long) = store(context).deleteAll(
+        keepUnsent = DebugPrefs(context).enabled,
+        upTo = upTo,
+        relaySince = CrashRelay.autoSendSince(context),
+    )
 
     /** Chains a handler to the existing one that writes the crash down first. Once per process. */
     fun install(context: Context) {
@@ -152,11 +176,13 @@ object CrashCatcher {
         // The choice first, then the cutoff: the switch saves the cutoff first, so a look that sees
         // offers turned on also sees the time they were turned on.
         val offer = prefs.offer
-        val keeping = ExitKeeping(offer, DebugPrefs(context).enabled, prefs.offeredAfter)
+        val keeping = ExitKeeping(offer, DebugPrefs(context).enabled, prefs.offeredAfter, CrashRelay.autoSendSince(context))
         val store by lazy { store(context) }
         var added = false
         mark.advance(exits, { it.timestamp }, { it.pid }, onMark = { prefs.exitsMark = it }) { exit ->
-            val info = if (keeping.keeps(exit.timestamp)) toInfo(context, exit, updatedAt) else null
+            val info = CrashReport.exitKind(exit.reason)
+                ?.takeIf { keeping.keeps(exit.timestamp, relayable = RelayPayload.relayKind(it) != null) }
+                ?.let { toInfo(context, exit, it, updatedAt) }
             when {
                 info == null -> true // nothing to keep for this exit
                 store.save(info) == null -> false
@@ -179,8 +205,7 @@ object CrashCatcher {
      * ([CrashReport.versionAt]).
      */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun toInfo(context: Context, exit: ApplicationExitInfo, updatedAt: Long): CrashInfo? {
-        val kind = CrashReport.exitKind(exit.reason) ?: return null
+    private fun toInfo(context: Context, exit: ApplicationExitInfo, kind: CrashKind, updatedAt: Long): CrashInfo {
         val process = CrashReport.processLabel(exit.processName)
         val (title, trace) = when (kind) {
             CrashKind.NATIVE -> {
@@ -230,6 +255,9 @@ object CrashCatcher {
     /** "samsung SM-S938B, Android 16 (API 36)". */
     fun device(): String = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
 
+    /** True in the keyboard and settings process; false in the model's `:llm` or when it cannot be told. */
+    fun isMainProcess(context: Context): Boolean = processName() == context.packageName
+
     private fun processName(): String? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             Application.getProcessName()
@@ -241,10 +269,14 @@ object CrashCatcher {
             }
         }
 
-    /** After the debug sync sent [file]: kept for the Settings card if crashes are offered, deleted otherwise. */
+    /**
+     * After the debug sync sent [file]: kept if crashes are offered (for the Settings card) or
+     * automatic reporting has yet to send it (#248), deleted otherwise.
+     */
     fun afterUpload(context: Context, file: File) {
         val store = store(context)
-        if (CrashPrefs(context).offer) store.markSent(file) else store.delete(file)
+        val keep = CrashPrefs(context).offer || store.awaitsRelay(file, CrashRelay.autoSendSince(context))
+        if (keep) store.markSent(file) else store.delete(file)
     }
 
     /** Debug builds only: stops the app with an error, to try the report. */

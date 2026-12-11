@@ -73,9 +73,21 @@ data class ExitMark(val time: Long, val pids: Set<Int> = emptySet()) {
  * Otherwise only those after [offeredAfter] while crash offers are on: [offeredAfter] is the last
  * time the offer switch moved, so an exit from while offers were off is never offered later.
  * Kept apart from [ExitMark], which only says how far the records were read: moving the switch
- * never skips an exit that has not been read yet. Pure logic, so it is tested on the JVM.
+ * never skips an exit that has not been read yet. With automatic reporting on since [autoSendSince]
+ * (#248; null when off), an exit from then on that the relay takes ([relayable]) is kept for it
+ * too, whatever the offer switch says. Pure logic, so it is tested on the JVM.
  */
-data class ExitKeeping(val offer: Boolean, val debug: Boolean, val offeredAfter: Long) {
-    /** Whether the exit at [time] is kept. */
-    fun keeps(time: Long): Boolean = debug || (offer && time > offeredAfter)
+data class ExitKeeping(val offer: Boolean, val debug: Boolean, val offeredAfter: Long, val autoSendSince: Long? = null) {
+    /** Whether the exit at [time] is kept; [relayable] when the crash relay takes its kind. */
+    fun keeps(time: Long, relayable: Boolean = false): Boolean =
+        debug || (offer && time > offeredAfter) || (relayable && autoSendSince != null && time >= autoSendSince)
+}
+
+/**
+ * Whether a crash is written down at all: when crash offers are on, when automatic reporting
+ * (#248) is on, or for testers in Debug mode. Any one is enough, so no switch quietly undoes
+ * another. Pure logic, so it is tested on the JVM.
+ */
+object CrashRecording {
+    fun records(offer: Boolean, debug: Boolean, autoReport: Boolean): Boolean = offer || debug || autoReport
 }

@@ -1,0 +1,1 @@
+https://crash-relay.typegrain.workers.dev/v1/crash

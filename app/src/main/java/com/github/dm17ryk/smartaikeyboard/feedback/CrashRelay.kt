@@ -1,0 +1,121 @@
+package com.github.dm17ryk.smartaikeyboard.feedback
+
+import android.content.Context
+import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.BuildConfig
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.InstallId
+import java.util.concurrent.Executors
+
+/**
+ * The crash relay's choices (#248). Kept out of Android backup and device transfer: a restored or
+ * new phone asks for the consent again and starts with automatic sending off.
+ */
+class RelayPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** The user agreed, once, to what a report sent through the crash relay holds. */
+    var consent: Boolean
+        get() = prefs.getBoolean(KEY_CONSENT, false)
+        set(v) = prefs.edit().putBoolean(KEY_CONSENT, v).apply()
+
+    /** Send new crashes through the relay at the next start, without asking. Off by default. */
+    var autoSend: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SEND, false)
+        set(v) = prefs.edit().putBoolean(KEY_AUTO_SEND, v).apply()
+
+    /** When [autoSend] was last turned on: only crashes from then on are sent by themselves. */
+    var autoSendSince: Long
+        get() = prefs.getLong(KEY_AUTO_SEND_SINCE, Long.MAX_VALUE)
+        set(v) = prefs.edit().putLong(KEY_AUTO_SEND_SINCE, v).apply()
+
+    companion object {
+        /** Shared-preferences file; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
+        const val FILE = "crash_relay"
+        private const val KEY_CONSENT = "consent"
+        private const val KEY_AUTO_SEND = "auto_send"
+        private const val KEY_AUTO_SEND_SINCE = "auto_send_since"
+    }
+}
+
+/**
+ * Crash reports without a GitHub account (#248): the crash card's Report, and the automatic send
+ * at a start, go to the developer's crash relay (server/crash-relay). Its address comes from the
+ * build (-PcrashRelayUrl); without one, [available] is false and nothing here runs: the card offers
+ * GitHub's form only, as before.
+ *
+ * Sending happens only in the keyboard and settings process, off the main thread, one report at a
+ * time, and never from a process that is crashing: the crash handler only writes the crash down.
+ */
+object CrashRelay {
+    private const val TAG = "CrashRelay"
+
+    /** The relay's address from the build; empty when this build has none. */
+    val url: String get() = BuildConfig.CRASH_RELAY_URL
+
+    /** Whether this build can send through the relay at all. */
+    val available: Boolean get() = url.isNotEmpty()
+
+    /** One report at a time, in the order asked. */
+    private val work = Executors.newSingleThreadExecutor { r -> Thread(r, "crash-relay").apply { isDaemon = true } }
+
+    fun queue(context: Context) = RelayQueue(CrashCatcher.store(context), RelayCrashSender(url))
+
+    /**
+     * Since when automatic reporting is on, or null when it is not: a build without a relay, the
+     * switch off, or no consent. Crash recording and keeping count it like the offer switch.
+     */
+    fun autoSendSince(context: Context): Long? {
+        if (!available) return null
+        val prefs = RelayPrefs(context)
+        return if (prefs.autoSend && prefs.consent) prefs.autoSendSince else null
+    }
+
+    /**
+     * The install id (#231), only while Debug mode is on: it exists only after the user agreed to
+     * Debug mode's consent, which names it. It is never made here; without it, reports go without one.
+     */
+    fun installId(context: Context): String? =
+        if (DebugPrefs(context).enabled) InstallId.of(context).current() else null
+
+    /**
+     * Sends [crash] now (the card's Report, after the consent) and calls [done] with the result on
+     * the sending thread.
+     */
+    fun send(context: Context, crash: SavedCrash, done: (SendResult) -> Unit) {
+        val app = context.applicationContext
+        work.execute {
+            val result = try {
+                queue(app).send(crash, installId(app))
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "crash report not sent", e)
+                SendResult.Failed(e.message ?: e.javaClass.simpleName)
+            }
+            done(result)
+        }
+    }
+
+    /**
+     * At a start of the app or the keyboard: with "Send crash reports automatically" on, sends the
+     * crashes kept since it was turned on, once each. Engine crashes are read from the system's
+     * records first. A rate limit or a failure leaves the rest for the next start.
+     */
+    fun sendAtStart(context: Context) {
+        if (!available) return
+        val app = context.applicationContext
+        work.execute {
+            try {
+                if (!CrashCatcher.isMainProcess(app)) return@execute
+                if (autoSendSince(app) == null) return@execute
+                CrashCatcher.collectExits(app)
+                // Both asked again before each request: the switch or Debug mode may change meanwhile.
+                val sent = queue(app).sendNew({ autoSendSince(app) }, { installId(app) })
+                if (sent > 0) Log.i(TAG, "sent $sent crash reports")
+                // With offers off, a crash kept only to be sent here is not shown anywhere: it goes once sent.
+                CrashCatcher.forgetUnoffered(app)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "crash reports not sent at start", e)
+            }
+        }
+    }
+}

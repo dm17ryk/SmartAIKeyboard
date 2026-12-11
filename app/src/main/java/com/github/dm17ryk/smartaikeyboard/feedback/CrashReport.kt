@@ -278,7 +278,8 @@ object CrashReport {
             process = fields["process"].orEmpty(),
             title = fields["title"].orEmpty(),
             trace = if (dumpAt < 0) body else body.substring(0, dumpAt),
-            dump = if (dumpAt < 0) "" else body.substring(dumpAt + DUMP_START.length),
+            // Scrubbed again on reading: a file kept before #248 can still hold words.
+            dump = if (dumpAt < 0) "" else DumpScrubber.dump(body.substring(dumpAt + DUMP_START.length)),
         )
     }
 
