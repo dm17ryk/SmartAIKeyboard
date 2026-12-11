@@ -13,9 +13,14 @@ enabled = false
 #   GITHUB_TOKEN  fine-grained token: Issues read/write on dm17ryk/SmartAIKeyboard (required)
 #   DUMP_TOKEN    fine-grained token: Contents read/write on dm17ryk/SmartAIKeyboard-debug
 #                 (optional; without it dumps use GITHUB_TOKEN, which then needs that access too)
+#   FEEDBACK_TOKEN fine-grained token: Issues read/write on dm17ryk/SmartAIKeyboard-debug, for the
+#                 feedback form's private issues (#278) (optional; without it feedback uses DUMP_TOKEN,
+#                 then GITHUB_TOKEN, which then need that access too)
+# Feedback goes only to FEEDBACK_REPO (a private repo); the Worker refuses to file it in ISSUE_REPO.
 [vars]
 ISSUE_REPO = "dm17ryk/SmartAIKeyboard"
 DUMP_REPO = "dm17ryk/SmartAIKeyboard-debug"
+FEEDBACK_REPO = "dm17ryk/SmartAIKeyboard-debug"
 
 # The D1 database (schema.sql). Paste the database_id that `npx wrangler d1 create crash-relay` prints.
 [[d1_databases]]
@@ -44,6 +49,7 @@ namespace_id = "2482"
   limit = 10
   period = 60
 
-# Daily at 03:17 UTC: deletes reports older than 90 days (signatures stay).
+# Daily at 03:17 UTC: deletes reports and feedback rows older than 90 days (signatures stay), and
+# files the feedback messages GitHub did not take yet.
 [triggers]
 crons = ["17 3 * * *"]

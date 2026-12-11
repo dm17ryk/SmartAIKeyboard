@@ -1,0 +1,246 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createRelay, FEEDBACK_DAYS, FEEDBACK_RETRIES_PER_RUN, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY,
+} from '../src/relay.js';
+import { FEEDBACK_KINDS, FEEDBACK_LIMITS } from '../src/feedback.js';
+import { fakeD1, brokenD1, fakeLimiter, fakeContext, fakeGithub } from './fakes.js';
+import { NOW, feedbackMessage, javaReport } from './samples.js';
+
+const URL_FEEDBACK = 'https://crash-relay.example.workers.dev/v1/feedback';
+const DAY_MS = 24 * 3600_000;
+
+let ids = 0;
+
+/** A relay with fresh fakes, as in relay.test.js; [env] replaces bindings, [now] the clock. */
+function setup({ github = fakeGithub(), env = {}, now = NOW } = {}) {
+  const logs = [];
+  const log = { warn: (...args) => logs.push(args.join(' ')), info: (...args) => logs.push(args.join(' ')) };
+  const clock = { now };
+  const relay = createRelay({ fetch: github.fetch, now: () => clock.now, newId: () => `f-${++ids}`, log });
+  const fullEnv = {
+    DB: fakeD1(),
+    INSTALL_LIMITER: fakeLimiter(),
+    GLOBAL_LIMITER: fakeLimiter(),
+    GITHUB_TOKEN: 'public-token',
+    DUMP_TOKEN: 'private-token',
+    ISSUE_REPO: 'dm17ryk/SmartAIKeyboard',
+    DUMP_REPO: 'dm17ryk/SmartAIKeyboard-debug',
+    ...env,
+  };
+  async function send(body, { method = 'POST', url = URL_FEEDBACK, headers = {} } = {}) {
+    const ctx = fakeContext();
+    const init = { method, headers: { 'content-type': 'application/json', ...headers } };
+    if (body !== undefined) init.body = typeof body === 'string' ? body : JSON.stringify(body);
+    const response = await relay.fetch(new Request(url, init), fullEnv, ctx);
+    await ctx.settle();
+    const text = await response.text();
+    return { status: response.status, json: text ? JSON.parse(text) : null, headers: response.headers };
+  }
+  async function cron() {
+    const ctx = fakeContext();
+    await relay.scheduled({ scheduledTime: clock.now }, fullEnv, ctx);
+    await ctx.settle();
+  }
+  const rows = () => fullEnv.DB.query('SELECT * FROM feedback ORDER BY received, id');
+  return { relay, env: fullEnv, github, logs, send, cron, rows, clock };
+}
+
+test('a valid message of each kind is stored and filed in the private repo with its labels', async () => {
+  for (const kind of FEEDBACK_KINDS) {
+    const { send, github, rows } = setup();
+    const { status, json } = await send(feedbackMessage({ kind }));
+    assert.equal(status, 202, kind);
+    assert.match(json.id, /^f-\d+$/);
+    assert.deepEqual(Object.keys(json), ['id']);
+    const [call] = github.of('issue');
+    assert.equal(call.path, '/repos/dm17ryk/SmartAIKeyboard-debug/issues');
+    assert.deepEqual(call.body.labels, ['feedback', `feedback: ${kind}`]);
+    assert.match(call.body.title, /The space bar stops working$/);
+    assert.match(call.body.body, /After a long press on the space bar/);
+    const [row] = rows();
+    assert.equal(row.kind, kind);
+    assert.equal(row.issue_number, 300);
+  }
+});
+
+test('the private issue uses the private token, never the public one', async () => {
+  const { send, github } = setup();
+  await send(feedbackMessage());
+  assert.equal(github.of('issue')[0].headers.get('authorization'), 'Bearer private-token');
+  const own = setup({ env: { FEEDBACK_TOKEN: 'feedback-token', FEEDBACK_REPO: 'dm17ryk/inbox' } });
+  await own.send(feedbackMessage());
+  const [call] = own.github.of('issue');
+  assert.equal(call.headers.get('authorization'), 'Bearer feedback-token');
+  assert.equal(call.path, '/repos/dm17ryk/inbox/issues');
+});
+
+test('feedback is never filed in the public repo, even when configured so', async () => {
+  const { send, github, rows, logs } = setup({ env: { FEEDBACK_REPO: 'dm17ryk/SmartAIKeyboard' } });
+  assert.equal((await send(feedbackMessage())).status, 202);
+  assert.equal(github.of('issue').length, 0);
+  assert.notEqual(rows()[0].payload, null);
+  assert.match(logs.join('\n'), /public issue repo/);
+});
+
+test('once filed, the message is dropped from D1; the row stays for the limits', async () => {
+  const { send, rows } = setup();
+  await send(feedbackMessage());
+  const [row] = rows();
+  assert.equal(row.payload, null);
+  assert.equal(row.install_id, 'f1e2d3c4-b5a6-4789-8abc-def012345678');
+});
+
+test('the install id and the client address are never posted', async () => {
+  const { send, github, rows, logs } = setup({ github: fakeGithub() });
+  const ip = '203.0.113.77';
+  await send(feedbackMessage(), { headers: { 'cf-connecting-ip': ip, 'x-forwarded-for': ip } });
+  const posted = JSON.stringify(github.calls.map((c) => c.body));
+  assert.doesNotMatch(posted, /f1e2d3c4/);
+  assert.doesNotMatch(posted + JSON.stringify(rows()) + logs.join('\n'), /203\.0\.113\.77/);
+});
+
+test('extra fields answer 400 with the code invalid, and nothing is stored', async () => {
+  const { send, rows, github } = setup();
+  const { status, json } = await send(feedbackMessage({ logs: 'x' }));
+  assert.equal(status, 400);
+  assert.equal(json.code, 'invalid');
+  assert.match(json.error, /unknown field "logs"/);
+  assert.equal(rows().length, 0);
+  assert.equal(github.calls.length, 0);
+});
+
+test('a wrong kind and a missing install id answer 400 invalid', async () => {
+  const { send } = setup();
+  assert.equal((await send(feedbackMessage({ kind: 'crash' }))).json.code, 'invalid');
+  assert.equal((await send(feedbackMessage({ installId: undefined }))).json.code, 'invalid');
+});
+
+test('the size caps answer 400 for a field and 413 for the body', async () => {
+  const { send } = setup();
+  const long = await send(feedbackMessage({ text: 'x'.repeat(FEEDBACK_LIMITS.maxTextChars + 1) }));
+  assert.equal(long.status, 400);
+  assert.match(long.json.error, /text is longer/);
+  const huge = await send(feedbackMessage({ text: 'x'.repeat(FEEDBACK_LIMITS.maxBodyBytes) }));
+  assert.equal(huge.status, 413);
+  assert.equal(huge.json.code, 'too_large');
+  const declared = await send(feedbackMessage(), { headers: { 'content-length': String(FEEDBACK_LIMITS.maxBodyBytes + 1) } });
+  assert.equal(declared.status, 413);
+});
+
+test('broken requests answer with the code bad_request', async () => {
+  const { send } = setup();
+  const notJson = await send('{"schema": 1,');
+  assert.equal(notJson.status, 400);
+  assert.equal(notJson.json.code, 'bad_request');
+  const wrongType = await send(JSON.stringify(feedbackMessage()), { headers: { 'content-type': 'text/plain' } });
+  assert.equal(wrongType.status, 415);
+  assert.equal(wrongType.json.code, 'bad_request');
+  const get = await send(undefined, { method: 'GET' });
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('allow'), 'POST');
+});
+
+test('one install may send a few messages a day; the next answers 429 install_limit', async () => {
+  const { send, clock, rows } = setup();
+  for (let i = 0; i < MAX_FEEDBACK_PER_INSTALL_PER_DAY; i++) {
+    clock.now = NOW + i * 60_000;
+    assert.equal((await send(feedbackMessage())).status, 202);
+  }
+  clock.now = NOW + 3600_000;
+  const refused = await send(feedbackMessage());
+  assert.equal(refused.status, 429);
+  assert.equal(refused.json.code, 'install_limit');
+  // A place frees when the first message is a day old: 23 hours from now.
+  assert.equal(refused.headers.get('retry-after'), String(23 * 3600));
+  assert.equal(rows().length, MAX_FEEDBACK_PER_INSTALL_PER_DAY);
+  // Another install still gets through, and the first one again a day later.
+  assert.equal((await send(feedbackMessage({ installId: 'another-install-0001' }))).status, 202);
+  clock.now = NOW + DAY_MS + 1;
+  assert.equal((await send(feedbackMessage())).status, 202);
+});
+
+test('the daily cap for everyone answers 429 daily_cap', async () => {
+  const { send, rows } = setup({ github: fakeGithub({ failing: ['issue'] }) });
+  for (let i = 0; i < MAX_FEEDBACK_PER_DAY; i++) {
+    assert.equal((await send(feedbackMessage({ installId: `install-${String(i).padStart(4, '0')}` }))).status, 202);
+  }
+  const refused = await send(feedbackMessage({ installId: 'one-more-install' }));
+  assert.equal(refused.status, 429);
+  assert.equal(refused.json.code, 'daily_cap');
+  assert.ok(Number(refused.headers.get('retry-after')) > 0);
+  assert.equal(rows().length, MAX_FEEDBACK_PER_DAY);
+});
+
+test('refused messages do not count against the limits', async () => {
+  const { send } = setup();
+  for (let i = 0; i < MAX_FEEDBACK_PER_INSTALL_PER_DAY * 2; i++) await send(feedbackMessage({ kind: 'nope' }));
+  assert.equal((await send(feedbackMessage())).status, 202);
+});
+
+test('feedback limits are apart from the crash limits', async () => {
+  const { send } = setup({ env: { INSTALL_LIMITER: fakeLimiter(0), GLOBAL_LIMITER: fakeLimiter(0) } });
+  assert.equal((await send(feedbackMessage())).status, 202);
+  assert.equal((await send(javaReport(), { url: 'https://crash-relay.example.workers.dev/v1/crash' })).status, 429);
+});
+
+test('a GitHub failure keeps the message; the cron trigger files it later, once', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send, cron, rows } = setup({ github });
+  assert.equal((await send(feedbackMessage())).status, 202);
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(rows()[0].issue_number, null);
+  assert.notEqual(rows()[0].payload, null);
+  assert.equal(rows()[0].issue_claim, null);
+  github.heal('issue');
+  await cron();
+  assert.equal(github.of('issue').length, 2);
+  assert.equal(rows()[0].issue_number, 300);
+  assert.equal(rows()[0].payload, null);
+  await cron();
+  assert.equal(github.of('issue').length, 2);
+});
+
+test('without any token the message waits in D1', async () => {
+  const { send, github, rows } = setup({ env: { GITHUB_TOKEN: undefined, DUMP_TOKEN: undefined } });
+  assert.equal((await send(feedbackMessage())).status, 202);
+  assert.equal(github.calls.length, 0);
+  assert.notEqual(rows()[0].payload, null);
+});
+
+test('the cron trigger files the oldest waiting messages first, a limited number per run', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send, cron, rows, clock } = setup({ github });
+  const count = FEEDBACK_RETRIES_PER_RUN + 2;
+  for (let i = 0; i < count; i++) {
+    clock.now = NOW + i * 1000;
+    await send(feedbackMessage({ installId: `install-${String(i).padStart(4, '0')}`, title: `Message ${i}` }));
+  }
+  github.heal('issue');
+  const before = github.of('issue').length;
+  await cron();
+  const filed = github.of('issue').slice(before);
+  assert.equal(filed.length, FEEDBACK_RETRIES_PER_RUN);
+  assert.match(filed[0].body.title, /Message 0$/);
+  assert.equal(rows().filter((r) => r.issue_number === null).length, 2);
+});
+
+test('the cron trigger deletes feedback older than the kept days, filed or not', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send, cron, rows, clock } = setup({ github });
+  await send(feedbackMessage());
+  clock.now = NOW + FEEDBACK_DAYS * DAY_MS + 1;
+  await send(feedbackMessage({ installId: 'later-install-01' }));
+  await cron();
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].install_id, 'later-install-01');
+});
+
+test('a storage outage answers 503 unavailable so the phone keeps the message', async () => {
+  const { send, github } = setup({ env: { DB: brokenD1() } });
+  const { status, json, headers } = await send(feedbackMessage());
+  assert.equal(status, 503);
+  assert.equal(json.code, 'unavailable');
+  assert.equal(headers.get('retry-after'), '60');
+  assert.equal(github.calls.length, 0);
+});

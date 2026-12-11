@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "kind": "question",
+  "title": "Relay test",
+  "text": "A test message from the README of server/crash-relay.\nClose this issue.",
+  "installId": "relay-readme-test"
+}

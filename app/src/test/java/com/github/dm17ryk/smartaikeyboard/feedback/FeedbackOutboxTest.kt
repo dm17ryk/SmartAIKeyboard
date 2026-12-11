@@ -1,0 +1,157 @@
+package com.github.dm17ryk.smartaikeyboard.feedback
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Feedback that could not go yet waits on the phone and goes later; nothing is lost silently (#278). */
+class FeedbackOutboxTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val dir by lazy { File(tmp.root, FeedbackOutbox.DIR) }
+    private var now = 1_765_454_400_000L
+
+    /** Answers each send with the next of [answers] (the last one repeats) and keeps the bodies sent. */
+    private class FakeSender(vararg answers: FeedbackResult) : FeedbackSender {
+        private val queue = answers.toMutableList()
+        val sent = mutableListOf<String>()
+        override fun send(json: String): FeedbackResult {
+            sent += json
+            return if (queue.size > 1) queue.removeAt(0) else queue.first()
+        }
+    }
+
+    private val offline = FeedbackResult.Failed("no network")
+    private val limited = FeedbackResult.RateLimited(FeedbackResult.INSTALL_LIMIT, 3600)
+    private val refused = FeedbackResult.Rejected(400, "invalid", "title is too long")
+
+    private fun outbox(sender: FeedbackSender) = FeedbackOutbox(dir, sender) { now++ }
+    private fun body(n: Int) = "{\"n\":$n}"
+
+    @Test
+    fun `a message the relay took is not kept`() {
+        val box = outbox(FakeSender(FeedbackResult.Sent))
+        assertEquals(FeedbackOutbox.Outcome.Sent, box.submit(FeedbackKind.IDEA, "t", body(1)))
+        assertTrue(box.pending().isEmpty())
+    }
+
+    @Test
+    fun `offline, the message is kept exactly as previewed and goes at the next try`() {
+        val sender = FakeSender(offline)
+        val box = outbox(sender)
+        assertEquals(FeedbackOutbox.Outcome.Queued(offline), box.submit(FeedbackKind.BUG, "Crash", body(1)))
+        val kept = box.pending().single()
+        assertEquals(FeedbackKind.BUG, kept.kind)
+        assertEquals("Crash", kept.title)
+        assertEquals(body(1), kept.json)
+        assertNull(kept.refused)
+        assertTrue(box.hasWaiting())
+
+        val later = FakeSender(FeedbackResult.Sent)
+        assertEquals(1, outbox(later).flush())
+        assertEquals(listOf(body(1)), later.sent)
+        assertTrue(outbox(later).pending().isEmpty())
+    }
+
+    @Test
+    fun `a rate limit keeps the message too, with the limit for the form to show`() {
+        assertEquals(FeedbackOutbox.Outcome.Queued(limited), outbox(FakeSender(limited)).submit(FeedbackKind.QUESTION, "q", body(1)))
+        assertEquals(1, outbox(FakeSender(limited)).pending().size)
+    }
+
+    @Test
+    fun `a message refused for good is not kept, the form keeps it and says why`() {
+        val box = outbox(FakeSender(refused))
+        assertEquals(FeedbackOutbox.Outcome.Rejected(refused), box.submit(FeedbackKind.BUG, "t", body(1)))
+        assertTrue(box.pending().isEmpty())
+    }
+
+    @Test
+    fun `waiting messages go oldest first`() {
+        val box = outbox(FakeSender(offline))
+        (1..3).forEach { box.submit(FeedbackKind.IDEA, "m$it", body(it)) }
+        assertEquals(listOf("m1", "m2", "m3"), box.pending().map { it.title })
+        val later = FakeSender(FeedbackResult.Sent)
+        assertEquals(3, outbox(later).flush())
+        assertEquals(listOf(body(1), body(2), body(3)), later.sent)
+    }
+
+    @Test
+    fun `a limit or failure stops the flush, the rest wait for the next try`() {
+        val box = outbox(FakeSender(offline))
+        (1..3).forEach { box.submit(FeedbackKind.IDEA, "m$it", body(it)) }
+        val sender = FakeSender(FeedbackResult.Sent, limited)
+        assertEquals(1, outbox(sender).flush())
+        assertEquals(listOf(body(1), body(2)), sender.sent)
+        assertEquals(listOf("m2", "m3"), box.pending().map { it.title })
+    }
+
+    @Test
+    fun `a waiting message refused later is marked and stays for the user to see`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.FEATURE, "first", body(1))
+        box.submit(FeedbackKind.FEATURE, "second", body(2))
+        val sender = FakeSender(refused, FeedbackResult.Sent)
+        assertEquals(1, outbox(sender).flush())
+        val left = box.pending().single()
+        assertEquals("first", left.title)
+        assertEquals("title is too long", left.refused)
+        assertEquals(FeedbackKind.FEATURE, left.kind)
+        assertFalse(box.hasWaiting())
+
+        // Never tried again: the user deletes it.
+        val again = FakeSender(FeedbackResult.Sent)
+        assertEquals(0, outbox(again).flush())
+        assertTrue(again.sent.isEmpty())
+        assertTrue(box.delete(left.id))
+        assertTrue(box.pending().isEmpty())
+    }
+
+    @Test
+    fun `a full queue keeps nothing more and says so`() {
+        val box = outbox(FakeSender(offline))
+        repeat(FeedbackOutbox.MAX_QUEUED) { box.submit(FeedbackKind.IDEA, "m$it", body(it)) }
+        assertEquals(FeedbackOutbox.Outcome.NotQueued(offline, queueFull = true), box.submit(FeedbackKind.IDEA, "one more", body(99)))
+        assertEquals(FeedbackOutbox.MAX_QUEUED, box.pending().size)
+    }
+
+    @Test
+    fun `a queue that cannot be written says so instead of losing the message`() {
+        // A file where the folder should be: nothing can be written there.
+        tmp.root.resolve(FeedbackOutbox.DIR).writeText("not a folder")
+        val box = outbox(FakeSender(offline))
+        assertEquals(FeedbackOutbox.Outcome.NotQueued(offline, queueFull = false), box.submit(FeedbackKind.BUG, "t", body(1)))
+    }
+
+    @Test
+    fun `delete removes only that message`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.IDEA, "a", body(1))
+        box.submit(FeedbackKind.IDEA, "b", body(2))
+        assertTrue(box.delete(box.pending().first().id))
+        assertEquals(listOf("b"), box.pending().map { it.title })
+        assertFalse(box.delete("fb-nothing"))
+    }
+
+    @Test
+    fun `the kept file reads back what was written, a title on one line`() {
+        val text = FeedbackOutbox.serialize("bug", "two\nlines", "no\r\nway", "{\"text\":\"a\\n---\\nb\"}")
+        val item = FeedbackOutbox.parse("fb-1", text)!!
+        assertEquals(QueuedFeedback("fb-1", FeedbackKind.BUG, "two lines", "{\"text\":\"a\\n---\\nb\"}", "no way"), item)
+        assertNull(FeedbackOutbox.parse("fb-2", "garbage"))
+        assertNull(FeedbackOutbox.parse("fb-3", "kind: bug\n---\nnot json"))
+    }
+
+    @Test
+    fun `files that are not kept messages are left alone`() {
+        dir.mkdirs()
+        File(dir, "notes.txt").writeText("hello")
+        File(dir, "fb-0.txt").writeText("damaged")
+        assertTrue(outbox(FakeSender(FeedbackResult.Sent)).pending().isEmpty())
+    }
+}

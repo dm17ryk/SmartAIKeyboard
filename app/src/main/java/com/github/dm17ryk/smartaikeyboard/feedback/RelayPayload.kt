@@ -137,14 +137,23 @@ object RelayPayload {
         return text.substring(0, end.coerceAtLeast(0))
     }
 
-    /** A JSON object of [fields]: strings, ints and longs. */
-    fun objectOf(fields: List<Pair<String, Any>>): String = buildString {
+    /**
+     * A JSON object of [fields]: strings, ints and longs, and objects given as a list of pairs
+     * (the feedback form's device block, #278).
+     */
+    fun objectOf(fields: List<Pair<String, Any>>): String = buildString { obj(fields) }
+
+    private fun StringBuilder.obj(fields: List<Pair<*, *>>) {
         append('{')
         fields.forEachIndexed { i, (key, value) ->
             if (i > 0) append(',')
-            string(key)
+            string(key.toString())
             append(':')
-            if (value is String) string(value) else append(value.toString())
+            when (value) {
+                is String -> string(value)
+                is List<*> -> obj(value.map { it as Pair<*, *> })
+                else -> append(value.toString())
+            }
         }
         append('}')
     }

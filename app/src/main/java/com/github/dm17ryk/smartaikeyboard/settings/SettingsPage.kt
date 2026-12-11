@@ -42,6 +42,14 @@ enum class SettingsPage(
     HELP_US(
         "🌱", "Help make Typegrain better", "Crash reports and feedback", false, parent = HELP,
         titleRes = R.string.help_us_title,
+    ),
+    /**
+     * The feedback form (#278): opened for its kind from the feedback rows of Help & feedback and of
+     * the first-run step; Back returns to the page it was opened from.
+     */
+    FEEDBACK(
+        "✉️", "Send feedback", "A bug, a feature, an idea or a question, sent privately", false, parent = HELP,
+        titleRes = R.string.feedback_form_title,
     );
 
     companion object {
@@ -50,6 +58,17 @@ enum class SettingsPage(
         /** The categories of the home list. */
         val home: List<SettingsPage> get() = entries.filter { it.parent == null }
     }
+}
+
+/**
+ * Where Back goes from [page]: from the first-run step opened by itself ([stepFromHome]), the home
+ * list; from the feedback form opened on the first-run step ([feedbackFrom]), back to the step
+ * (#278); else the page's parent (the home list for a page without one).
+ */
+internal fun backFrom(page: SettingsPage?, stepFromHome: Boolean, feedbackFrom: SettingsPage?): SettingsPage? = when {
+    page == SettingsPage.HELP_US && stepFromHome -> null
+    page == SettingsPage.FEEDBACK && feedbackFrom == SettingsPage.HELP_US -> SettingsPage.HELP_US
+    else -> page?.parent
 }
 
 /** What a page needs from the settings screen. */
@@ -93,4 +112,5 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
     SettingsPage.HELP_US -> helpUsPage(host)
+    SettingsPage.FEEDBACK -> feedbackPage(host)
 }

@@ -32,6 +32,20 @@ export function javaReport(overrides = {}) {
   };
 }
 
+/** A valid feedback message from the app's form (#278); [overrides] replace or add fields. */
+export function feedbackMessage(overrides = {}) {
+  return {
+    schema: 1,
+    kind: 'bug',
+    title: 'The space bar stops working',
+    text: 'After a long press on the space bar, no key types.\nIt comes back when the keyboard closes.',
+    contact: 'someone@example.com',
+    device: { build: '1.4.0 (build 10400)', model: 'samsung SM-S938B', android: '16 (API 36)' },
+    installId: 'f1e2d3c4-b5a6-4789-8abc-def012345678',
+    ...overrides,
+  };
+}
+
 /** A valid native crash report; [overrides] replace or add fields. */
 export function nativeReport(overrides = {}) {
   return javaReport({ kind: 'native', process: 'llm', stack: NATIVE_STACK, signal: 11, ...overrides });

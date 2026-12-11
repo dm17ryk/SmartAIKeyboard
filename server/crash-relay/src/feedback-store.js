@@ -1,0 +1,88 @@
+// The D1 queries of feedback (#278). The table is in migrations/0001_feedback.sql. No client address.
+
+/** Messages one install may send in any 24 hours. */
+export const MAX_FEEDBACK_PER_INSTALL_PER_DAY = 5;
+/** Messages from everyone together in any 24 hours: a flood of fresh install ids stops here. */
+export const MAX_FEEDBACK_PER_DAY = 100;
+/** A claim on filing a message lapses after this long (the Worker may have stopped mid-call). */
+export const FEEDBACK_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Stores one message unless a limit is reached, in one statement, so two requests at once cannot
+ * both take the last place. [payload] is the validated message without its install id.
+ * @param {D1Database} db
+ * @param {{id: string, installId: string, received: number, kind: string, payload: object}} entry
+ * @returns {Promise<{saved: true} | {saved: false, limit: 'install' | 'global', retryAfterMs: number}>}
+ */
+export async function saveFeedback(db, { id, installId, received, kind, payload }) {
+  const since = received - DAY_MS;
+  const inserted = await db
+    .prepare(
+      `INSERT INTO feedback (id, install_id, received, kind, payload)
+       SELECT ?, ?, ?, ?, ?
+       WHERE (SELECT count(*) FROM feedback WHERE install_id = ? AND received > ?) < ?
+         AND (SELECT count(*) FROM feedback WHERE received > ?) < ?`,
+    )
+    .bind(id, installId, received, kind, JSON.stringify(payload), installId, since, MAX_FEEDBACK_PER_INSTALL_PER_DAY, since, MAX_FEEDBACK_PER_DAY)
+    .run();
+  if (inserted.meta.changes === 1) return { saved: true };
+  const mine = await db
+    .prepare('SELECT count(*) AS n, min(received) AS oldest FROM feedback WHERE install_id = ? AND received > ?')
+    .bind(installId, since)
+    .first();
+  if (mine.n >= MAX_FEEDBACK_PER_INSTALL_PER_DAY) return { saved: false, limit: 'install', retryAfterMs: waitFor(mine.oldest, received) };
+  const all = await db.prepare('SELECT min(received) AS oldest FROM feedback WHERE received > ?').bind(since).first();
+  return { saved: false, limit: 'global', retryAfterMs: waitFor(all.oldest, received) };
+}
+
+/** How long until the oldest message of the last 24 hours drops out of the count, freeing a place. */
+function waitFor(oldest, now) {
+  return Math.max(1000, (oldest ?? now) + DAY_MS - now);
+}
+
+/**
+ * Takes the right to file message [id] at [now]: false when it is filed already or another request
+ * holds a claim younger than FEEDBACK_CLAIM_TIMEOUT_MS, so a message never becomes two issues.
+ */
+export async function claimFeedback(db, id, now) {
+  const claimed = await db
+    .prepare(
+      `UPDATE feedback SET issue_claim = ?
+       WHERE id = ? AND issue_number IS NULL AND payload IS NOT NULL AND (issue_claim IS NULL OR issue_claim < ?)`,
+    )
+    .bind(now, id, now - FEEDBACK_CLAIM_TIMEOUT_MS)
+    .run();
+  return claimed.meta.changes === 1;
+}
+
+/**
+ * Keeps the filed issue's [number] and drops the message from D1: it is in the private repo now.
+ * The row stays (kind, time, install id) for the limits until the daily cleanup.
+ */
+export async function setFeedbackIssue(db, id, number) {
+  await db.prepare('UPDATE feedback SET issue_number = ?, issue_claim = NULL, payload = NULL WHERE id = ?').bind(number, id).run();
+}
+
+/** Ends a claim whose issue could not be created; the cron trigger tries again. */
+export async function releaseFeedbackClaim(db, id) {
+  await db.prepare('UPDATE feedback SET issue_claim = NULL WHERE id = ? AND issue_number IS NULL').bind(id).run();
+}
+
+/**
+ * Up to [limit] messages still waiting for their issue (GitHub failed or had no token), oldest first.
+ * @returns {Promise<{id: string, received: number, feedback: import('./feedback.js').Feedback}[]>}
+ */
+export async function unfiledFeedback(db, limit) {
+  const { results } = await db
+    .prepare('SELECT id, received, payload FROM feedback WHERE issue_number IS NULL AND payload IS NOT NULL ORDER BY received LIMIT ?')
+    .bind(limit)
+    .all();
+  return results.map((row) => ({ id: row.id, received: row.received, feedback: JSON.parse(row.payload) }));
+}
+
+/** Deletes the messages received before [before] (ms), filed or not; returns how many. */
+export async function deleteFeedbackBefore(db, before) {
+  const deleted = await db.prepare('DELETE FROM feedback WHERE received < ?').bind(before).run();
+  return deleted.meta.changes;
+}

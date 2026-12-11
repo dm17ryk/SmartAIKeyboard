@@ -31,6 +31,27 @@ D1 database, no R2 (#103).
 - **Cleanup:** once a dump is in the private repo, it is dropped from D1. A daily cron trigger
   deletes reports older than 90 days. Signatures (counts, versions, issue numbers) stay.
 
+## Feedback (#278)
+
+- **`POST /v1/feedback`** takes one message from the app's feedback form (schema 1, below): a bug,
+  a feature request, an idea or a question, from someone without a GitHub account.
+- **Private only.** Each message becomes an issue in the **private** repo (`FEEDBACK_REPO`,
+  `dm17ryk/SmartAIKeyboard-debug`), labelled `feedback` and `feedback: <kind>`. Nothing goes to
+  the public repo by itself; the Worker refuses to file feedback when `FEEDBACK_REPO` names the
+  public `ISSUE_REPO`. Good items are moved to the public repo by hand, without the contact.
+- **Order:** checks, then the limits and the store in one D1 statement, then the answer `202`,
+  then the issue in the background. If GitHub fails (or no token is set), the message waits in D1
+  and the daily cron trigger files it (the oldest 20 a run). Once the issue exists, the message is
+  dropped from D1; its row (kind, time, the form's id) stays for the limits.
+- **Limits** (in D1, counted over the last 24 hours, valid messages only):
+  - 5 messages per install (the form's own random id, not Debug mode's install id);
+  - 100 messages from everyone together.
+- **Cleanup:** the daily cron trigger deletes feedback rows older than 90 days, filed or not. The
+  private issues stay until they are deleted by hand.
+- **Body text:** the issue shows the text as written: every Markdown character is escaped, so no
+  `@` ping, link or heading comes from a message. The contact and the phone details appear only
+  when the user added them. The form's id is never posted.
+
 ## Privacy
 
 - **No IP address.** The Worker never reads `CF-Connecting-IP` or any other address header, stores
@@ -82,6 +103,38 @@ Answers:
 | `429` | too many reports: 5 a minute per install id, 10 a minute in all (counted only for valid reports); `Retry-After: 60` |
 | `500` | an unexpected error; try again later |
 | `503` | D1 is unavailable; try again later |
+
+## The feedback request
+
+`POST /v1/feedback` with `Content-Type: application/json`. Unlike a crash report, a message with
+any other field is refused (`400 invalid`):
+
+| Field | Type | Notes |
+|---|---|---|
+| `schema` | number | `1` |
+| `kind` | string | `"bug"`, `"feature"`, `"idea"` or `"question"` |
+| `title` | string | one line, at most 120 characters |
+| `text` | string | lines joined by `\n`, at most 5000 characters |
+| `contact` | string | optional: a GitHub name or an email, one line, at most 100 characters |
+| `device` | object | optional: exactly `build`, `model` and `android`, one line each, at most 100 characters |
+| `installId` | string | the form's random id, 8 to 64 of `A-Z a-z 0-9 _ -`: the per-install limit's key only |
+
+No control characters (the text keeps `\n` and `\t`), no bidi embeddings, overrides or isolates,
+no BOM. Zero-width joiners and direction marks are fine (Persian, Hebrew, emoji need them). The body
+is at most 32 KB.
+
+Answers: `202 {"id": "..."}` when stored. Every error is `{"error": "...", "code": "..."}`; the
+app shows its own message for the code:
+
+| Status | `code` | When |
+|---|---|---|
+| `400` | `invalid` | a field is missing, wrong, too long, or unknown (the reason says which) |
+| `400`, `405`, `415` | `bad_request` | not JSON, not UTF-8, another method than POST, or not `application/json` |
+| `413` | `too_large` | the body is larger than 32 KB |
+| `429` | `install_limit` | 5 messages from this install in the last 24 hours; `Retry-After` says when a place frees |
+| `429` | `daily_cap` | 100 messages from everyone in the last 24 hours; `Retry-After` as above |
+| `500` | `internal` | an unexpected error; try again later |
+| `503` | `unavailable` | D1 is unavailable; try again later |
 
 ## Setup (Dmitry, once)
 
@@ -150,10 +203,40 @@ first use; nothing is installed in the repo. Run the commands in this folder
 To change the Worker later, edit the code and run `npx wrangler deploy` again. A change to
 `schema.sql` must keep `CREATE TABLE IF NOT EXISTS` and is applied with step 4.
 
+### Adding the feedback form (#278), once
+
+1. **The feedback table:**
+
+   ```
+   npx wrangler d1 execute crash-relay --remote --file migrations/0001_feedback.sql
+   ```
+
+2. **A token for the private issues.** Either give the dump token (step 5) **Issues: Read and
+   write** on `SmartAIKeyboard-debug` as well, or make a third fine-grained token with only that
+   permission on only that repo and store it:
+
+   ```
+   npx wrangler secret put FEEDBACK_TOKEN
+   ```
+
+   The Worker uses `FEEDBACK_TOKEN`, else `DUMP_TOKEN`, else `GITHUB_TOKEN`.
+3. **Labels (optional).** GitHub creates `feedback` and `feedback: bug` (`feature`, `idea`,
+   `question`) in `SmartAIKeyboard-debug` with the first issue; create them first to pick colors.
+4. **Deploy** (`npx wrangler deploy`) and send `examples/test-feedback.json`:
+
+   ```
+   curl.exe -i -X POST https://crash-relay.<your-subdomain>.workers.dev/v1/feedback -H "content-type: application/json" --data-binary "@examples/test-feedback.json"
+   ```
+
+   The answer is `202` with an id; a private issue "Question: Relay test" appears in
+   `SmartAIKeyboard-debug`. Close it afterwards.
+
+Later migrations go in `migrations/` with the next number; each is applied once, the same way.
+
 ## Tests
 
 No install needed: Node's own test runner, with fakes for D1 (Node's built-in SQLite running
-`schema.sql`), the rate limiters and GitHub. From the repo root:
+`schema.sql` and the migrations), the rate limiters and GitHub. From the repo root:
 
 ```
 node --test server/crash-relay
@@ -163,8 +246,9 @@ CI runs them on every pull request.
 
 ## Files
 
-- `src/index.js`: the Worker's entry; `src/relay.js`: the request flow and the cron cleanup.
+- `src/index.js`: the Worker's entry; `src/relay.js`: the request flows and the cron trigger.
 - `src/validate.js`: schema 1 and its caps; `src/signature.js`: signatures.
-- `src/store.js`: the D1 queries; `schema.sql`: the tables.
+- `src/store.js`: the D1 queries; `schema.sql`: the tables; `migrations/`: later tables.
+- `src/feedback.js`: the feedback check and its issue texts; `src/feedback-store.js`: its D1 queries.
 - `src/github.js`: issue, comment and dump texts; `src/github-api.js`: the GitHub calls.
 - `src/http.js`: answers and the capped body read.

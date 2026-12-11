@@ -2,20 +2,28 @@
 // GitHub's API. No dependencies: the D1 fake runs the real schema.sql on Node's built-in SQLite.
 
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const SCHEMA = new URL('../schema.sql', import.meta.url);
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+
+/** schema.sql, then each migration in name order (0001_..., 0002_...), as they are applied for real. */
+function allSql() {
+  const migrations = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+  return [readFileSync(SCHEMA, 'utf8'), ...migrations.map((name) => readFileSync(new URL(name, MIGRATIONS), 'utf8'))];
+}
 
 /** Runs a bound statement synchronously, for batch. */
 const RUN = Symbol('run');
 
 /**
- * An in-memory D1 database with schema.sql applied. Implements the part of the D1 API the Worker
- * uses: prepare, bind, first, all, run and batch (one transaction), with D1's result shapes.
+ * An in-memory D1 database with schema.sql and the migrations applied. Implements the part of the
+ * D1 API the Worker uses: prepare, bind, first, all, run and batch (one transaction), with D1's
+ * result shapes.
  */
 export function fakeD1() {
   const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync(SCHEMA, 'utf8'));
+  for (const sql of allSql()) sqlite.exec(sql);
   const runResult = (sql, params) => {
     const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...params);
     return { success: true, results: [], meta: { changes: Number(changes), last_row_id: Number(lastInsertRowid) } };

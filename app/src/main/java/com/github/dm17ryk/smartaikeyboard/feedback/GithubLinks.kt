@@ -51,6 +51,18 @@ object GithubLinks {
 
     fun featureRequest(): String = issueForm("feature.yml")
 
+    /**
+     * Where feedback of [kind] goes on GitHub: the bug form with [build] and [device] filled in, the
+     * feature form, or a new discussion in Ideas or Q&A. The rows of Help & feedback open it in a
+     * build without the crash relay, and the feedback form's "Open on GitHub" in every build (#278).
+     */
+    fun forKind(kind: FeedbackKind, build: String, device: String): String = when (kind) {
+        FeedbackKind.BUG -> bugReport(build, device)
+        FeedbackKind.FEATURE -> featureRequest()
+        FeedbackKind.IDEA -> newDiscussion(IDEAS)
+        FeedbackKind.QUESTION -> newDiscussion(QUESTIONS)
+    }
+
     /** Issue [number] of the project: where the crash relay files a crash (#248). */
     fun issue(number: Int): String = "$REPO/issues/$number"
 
