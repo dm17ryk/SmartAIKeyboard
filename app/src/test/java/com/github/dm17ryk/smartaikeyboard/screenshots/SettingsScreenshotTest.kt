@@ -29,9 +29,16 @@ import java.time.Duration
 
 /**
  * A page of Settings in an image; [crash] keeps a crash first, so home shows its card. [highlight]
- * opens Settings the way the first-run step's Turn it on does: at a setting, pointed out.
+ * opens Settings the way the first-run step's Turn it on does: at a setting, pointed out. [atEnd] shows
+ * the page scrolled to its end.
  */
-enum class SettingsScreen(val id: String, val page: SettingsPage?, val crash: Boolean = false, val highlight: Highlight? = null) {
+enum class SettingsScreen(
+    val id: String,
+    val page: SettingsPage?,
+    val crash: Boolean = false,
+    val highlight: Highlight? = null,
+    val atEnd: Boolean = false,
+) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
     HELP("help", SettingsPage.HELP),
@@ -40,6 +47,10 @@ enum class SettingsScreen(val id: String, val page: SettingsPage?, val crash: Bo
     HELP_US("help_us", SettingsPage.HELP_US),
     /** Help & feedback with "Send crash reports automatically" pointed out. */
     SPOTLIGHT("spotlight_crash_auto_send", null, highlight = Highlight.CRASH_AUTO_SEND),
+    /** The emoticon table, both ways (#288). */
+    EMOTICONS("emoticons", SettingsPage.EMOTICONS),
+    /** Its end: emoji to text, with the kaomoji. */
+    EMOTICONS_END("emoticons_end", SettingsPage.EMOTICONS, atEnd = true),
     /** The feedback form (#278), new and empty, a bug chosen. */
     FEEDBACK("feedback", SettingsPage.FEEDBACK),
 }
@@ -94,11 +105,16 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val ringed = descendants(activity.window.decorView).any { it is CompoundButton && it.text == label && it.foreground != null }
             assertTrue("${case.image}: \"$label\" is not pointed out", ringed)
         }
+        val scroll = descendants(activity.window.decorView).filterIsInstance<ScrollView>().first()
+        if (case.screen.atEnd) {
+            // Not Int.MAX_VALUE: ScrollView's clamp adds it to its height and overflows.
+            scroll.scrollTo(0, (scroll.getChildAt(0).height - scroll.height).coerceAtLeast(0))
+            idle()
+        }
         capture(activity, case.image)
 
         // After the image: the check scrolls the page.
         val density = activity.resources.displayMetrics.density
-        val scroll = descendants(activity.window.decorView).filterIsInstance<ScrollView>().first()
         val problems = LayoutChecks.page(scroll, density)
         assertEquals("layout problems in ${case.image}", emptyList<String>(), problems)
     }
@@ -132,11 +148,16 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val home = Device.ALL.flatMap { d -> Look.ALL.map { SettingsCase(SettingsScreen.HOME, d, it) } }
             val helpUs = HELP_US_DEVICES.flatMap { d -> HELP_US_LOOKS.map { SettingsCase(SettingsScreen.HELP_US, d, it) } }
             val spotlight = Look.LIGHT_DARK.map { SettingsCase(SettingsScreen.SPOTLIGHT, Device.PHONE, it) }
+            val emoticons = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS, Device.PHONE, it) } +
+                listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS_END, Device.PHONE, it) }
             val feedback = FEEDBACK_LOOKS.map { SettingsCase(SettingsScreen.FEEDBACK, Device.PHONE, it) }
-            val own = setOf(SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT, SettingsScreen.FEEDBACK)
+            val own = setOf(
+                SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
+                SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
+            )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
-            return home + rest + helpUs + spotlight + feedback
+            return home + rest + helpUs + spotlight + emoticons + feedback
         }
     }
 }

@@ -63,10 +63,13 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Keyboard letters (Hebrew) | all 7 | right to left |
 | Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, editing panel | phone, phone turned, large tablet turned | light, dark |
 | Keyboard: tools panel (#267) | split screen; phone | light; right to left, large font |
+| Keyboard (Hebrew): the strip offering the text forms of 🙂 | phone | right to left |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
 | Settings: first-run step "Help make Typegrain better" | phone, phone turned, small tablet, large tablet turned | light, dark, right to left |
 | Settings: "Send crash reports automatically" pointed out (its Turn it on) | phone | light, dark |
+| Settings: Emoticons ↔ emoji, top of the page | phone | light, dark, right to left |
+| Settings: Emoticons ↔ emoji, end of the page (emoji to text, kaomoji) | phone | light, right to left |
 | Settings: the feedback form, new and empty | phone | light, dark, right to left |
 
 The screenshots show the app as released, with a crash relay: each test sets an address that never

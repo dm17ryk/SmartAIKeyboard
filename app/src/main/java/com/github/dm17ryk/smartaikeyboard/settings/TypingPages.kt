@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ime.ClipKeep
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
 import com.github.dm17ryk.smartaikeyboard.ime.KeyboardLanguage
@@ -157,6 +158,9 @@ fun autocorrectPage(host: SettingsHost): PageContent {
         addView(ctx.note("Use what was learned from your typing: the words and phrases you use most and the typos you usually make. Off: only the dictionary and your saved words count."))
         addView(ctx.switch("Emoji suggestions", prefs.emojiSuggestions) { prefs.emojiSuggestions = it })
         addView(ctx.note("Shows an emoji for the word you type, at the right of the suggestions. Tap it before the space to put it in place of the word, or after the space to add it after the word."))
+        // One switch for both ways (#288): the two offers come from one table.
+        addView(ctx.switch(ctx.getString(R.string.emoticons_switch), prefs.emoticons) { prefs.emoticons = it })
+        addView(ctx.note(ctx.getString(R.string.emoticons_switch_note)))
     }
     return PageContent(root)
 }

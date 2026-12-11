@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -216,6 +217,154 @@ class AutocorrectSessionTest {
         editor.commit(" 10:")
         type("ab")
         assertEquals(null, session.emojiCode)
+    }
+
+    /** Keys as the keyboard sends them: letters and '-' build words, anything else is a separator. */
+    private fun keys(s: String) {
+        for (ch in s) when {
+            ch == ' ' -> session.onSpace()
+            ch.isLetter() || ch == '-' -> session.onLetter(ch.toString())
+            else -> session.onSeparator(ch.toString())
+        }
+    }
+
+    /** The session's `emoticon` events, by their fields. */
+    private fun emoticonEvents(): MutableList<Map<String, Any?>> {
+        val events = ArrayList<Map<String, Any?>>()
+        session.trace = { event, fields -> if (event == "emoticon") events += fields.toMap() }
+        return events
+    }
+
+    @Test
+    fun `a smiley after a finished word keeps its space (#288)`() {
+        listOf("итак :)", "итак ;)", "итак :-)", "итак :'(", "итак :3", "итак :/", "итак ;-)", "итак ;P", "итак :D").forEach { typed ->
+            editor.text.setLength(0)
+            session.reset()
+            keys(typed)
+            assertEquals(typed, editor.toString())
+        }
+    }
+
+    @Test
+    fun `a colon or semicolon followed by anything else still takes the space (#288)`() {
+        keys("итак :1")
+        assertEquals("итак:1", editor.toString())
+        editor.text.setLength(0)
+        session.reset()
+        keys("итак ;да")
+        assertEquals("итак; да", editor.toString())
+    }
+
+    @Test
+    fun `an emoticon typed as a word is neither corrected nor learned (#288)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        val why = ArrayList<Any?>()
+        session.trace = { event, fields -> if (event == "word") why += fields.toMap()["why"] }
+        keys("да xD ")
+        assertEquals("да xD ", editor.toString())
+        assertEquals(listOf("да"), got.map { it.typed })
+        assertEquals("emoticon", why.last())
+    }
+
+    @Test
+    fun `a tapped emoji replaces only the emoticon, and Delete brings it back (#288)`() {
+        val events = emoticonEvents()
+        keys("итак :)")
+        assertTrue(session.swap(":)", "🙂 ", "", listOf("emoticon" to ":)", "direction" to "to_emoji")))
+        assertEquals("итак 🙂 ", editor.toString())
+        assertEquals(listOf(mapOf("emoticon" to ":)", "direction" to "to_emoji", "taken" to true)), events)
+        backspace()
+        assertEquals("итак :)", editor.toString())
+        assertEquals(true, events.last()["undone"])
+    }
+
+    @Test
+    fun `an emoticon ending in letters is swapped with the word being typed (#288)`() {
+        keys("итак :D")
+        assertEquals("D", session.currentWord)
+        assertTrue(session.swap(":D", "😀 ", "", listOf("emoticon" to ":D")))
+        assertEquals("итак 😀 ", editor.toString())
+        assertEquals("", session.currentWord)
+        editor.text.setLength(0)
+        keys("xD")
+        assertTrue(session.swap("xD", "😆 ", "", listOf("emoticon" to "xD")))
+        assertEquals("😆 ", editor.toString())
+    }
+
+    @Test
+    fun `typing on after a swap keeps it (#288)`() {
+        keys("итак :)")
+        session.swap(":)", "🙂 ", "", emptyList())
+        keys("да")
+        backspace()
+        assertEquals("итак 🙂 д", editor.toString())
+    }
+
+    @Test
+    fun `an emoji swaps for its text form, whole, and Delete brings it back (#288)`() {
+        editor.commit("ну 🤷🏽‍♂️")
+        assertTrue(session.swap("🤷🏽‍♂️", "¯\\_(ツ)_/¯", "", listOf("emoticon" to "¯\\_(ツ)_/¯", "direction" to "to_text")))
+        assertEquals("ну ¯\\_(ツ)_/¯", editor.toString())
+        backspace()
+        assertEquals("ну 🤷🏽‍♂️", editor.toString())
+        // With the space the strip put after the emoji: the space stays after the text form.
+        editor.text.setLength(0)
+        editor.commit("я ❤️ ")
+        assertTrue(session.swap("❤️", "<3", " ", emptyList()))
+        assertEquals("я <3 ", editor.toString())
+        backspace()
+        assertEquals("the space that was there stays", "я ❤️ ", editor.toString())
+    }
+
+    @Test
+    fun `every emoticon of the table is typed as it is, with the English corrector (#288)`() {
+        val en = TestData.corrector("en")
+        val editor = FakeEditor()
+        val session = AutocorrectSession(editor) { en }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        fun keys(s: String) {
+            for (ch in s) when {
+                ch == ' ' -> session.onSpace()
+                ch.isLetter() || ch == '-' -> session.onLetter(ch.toString())
+                else -> session.onSeparator(ch.toString())
+            }
+        }
+        // "ok O:)" must not become "ok I:)", nor "ok o_O" "ok i_I": the letters are kept while the
+        // emoticon is still being typed, as well as once it is whole.
+        Emoticons.TABLE.flatMap { it.texts }.forEach { text ->
+            editor.text.setLength(0)
+            session.reset()
+            got.clear()
+            keys("ok $text ")
+            assertEquals(text, "ok $text ", editor.toString())
+            assertEquals(text, listOf("ok"), got.map { it.typed })
+        }
+        // A word before punctuation is still corrected.
+        editor.text.setLength(0)
+        session.reset()
+        keys("ok teh:")
+        assertEquals("ok the:", editor.toString())
+    }
+
+    @Test
+    fun `an emoticon left by moving the cursor is not learned (#288)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        keys("да xD")
+        session.reset() // the keyboard is hidden or the language switched
+        assertEquals(listOf("да"), got.map { it.typed })
+        keys(" да")
+        session.reset()
+        assertEquals(listOf("да", "да"), got.map { it.typed })
+    }
+
+    @Test
+    fun `nothing is swapped once the text before the cursor changed (#288)`() {
+        keys("итак :(")
+        assertFalse(session.swap(":)", "🙂 ", "", emptyList()))
+        assertEquals("итак :(", editor.toString())
     }
 
     @Test

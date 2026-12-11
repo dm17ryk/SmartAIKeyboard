@@ -49,6 +49,11 @@ fun helpPage(host: SettingsHost): PageContent {
             addView(ctx.navRow("📖", page.title, page.about) { ctx.openInTab(GithubLinks.wikiPage(page.page)) }, navRowParams(ctx))
         }
         addView(ctx.navRow("📚", "All pages", "Every page of the wiki") { ctx.openInTab(GithubLinks.ALL_WIKI_PAGES) }, navRowParams(ctx))
+        // The emoticon table (#288), from the same table the keyboard uses.
+        val emoticons = SettingsPage.EMOTICONS
+        addView(ctx.navRow(emoticons.glyph, ctx.getString(emoticons.titleRes), ctx.getString(R.string.emoticons_row_desc)) {
+            host.open(emoticons)
+        }, navRowParams(ctx))
 
         addView(crashSettings(host) { card.refreshCrashCard() })
         addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
