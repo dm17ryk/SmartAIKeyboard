@@ -45,6 +45,15 @@ class IncognitoTest {
     }
 
     @Test
+    fun `a copy made in incognito is never kept, even when first seen after it is off`() {
+        assertFalse(Incognito.keepCopy(copiedAt = 5_000, incognito = true, incognitoEndedAt = 0))
+        // Made while on (or before), seen only after it was switched off at 6 000.
+        assertFalse(Incognito.keepCopy(copiedAt = 5_000, incognito = false, incognitoEndedAt = 6_000))
+        assertTrue(Incognito.keepCopy(copiedAt = 7_000, incognito = false, incognitoEndedAt = 6_000))
+        assertTrue(Incognito.keepCopy(copiedAt = 7_000, incognito = false, incognitoEndedAt = 0))
+    }
+
+    @Test
     fun `the note says whether incognito is on or off`() {
         assertTrue(Incognito.note(true).startsWith("Incognito is on"))
         assertTrue(Incognito.note(false).startsWith("Incognito is off"))

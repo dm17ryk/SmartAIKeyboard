@@ -580,6 +580,7 @@ class LlmKeyboardService : InputMethodService() {
         selectionFresh = selStart >= 0
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
         applyTypingPrefs()
+        if (!restarting) fieldHadIncognito = false
         applyLearning(attribute)
         fieldText = null
         DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
@@ -591,6 +592,7 @@ class LlmKeyboardService : InputMethodService() {
      * applies to the open field at once.
      */
     private fun applyLearning(info: EditorInfo?) {
+        if (typingPrefs.incognito) fieldHadIncognito = true
         session.learningEnabled = Incognito.learningAllowed(
             session.correctionEnabled, typingPrefs.learnFromTyping, info?.imeOptions ?: 0, typingPrefs.incognito,
         )
@@ -638,9 +640,15 @@ class LlmKeyboardService : InputMethodService() {
         super.onFinishInputView(finishingInput)
     }
 
+    /**
+     * Incognito was on at some time while this field was open (#36): its text may hold what was typed
+     * privately, so it is never read whole, logged or learned from, even after incognito is off.
+     */
+    private var fieldHadIncognito = false
+
     /** Debug mode: the whole text of the field, to see how everything came out in the end. */
     private fun logFieldText(why: String) {
-        if (!DebugLog.enabled || DebugLog.paused) return
+        if (!DebugLog.enabled || DebugLog.paused || fieldHadIncognito) return
         DebugLog.event("text", "why" to why, "app" to currentInputEditorInfo?.packageName, "text" to fieldText)
     }
 
@@ -651,7 +659,7 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun takeFieldSnapshot() {
         mainHandler.removeCallbacks(snapshotRunnable)
-        if (!session.learningEnabled) return
+        if (!session.learningEnabled || fieldHadIncognito) return
         val ic = connection ?: return
         val before = ic.getTextBeforeCursor(FIELD_TEXT_CHARS, 0) ?: return
         val after = ic.getTextAfterCursor(FIELD_TEXT_CHARS / 4, 0) ?: ""
@@ -1450,7 +1458,8 @@ class LlmKeyboardService : InputMethodService() {
     private fun recordClip(text: CharSequence, copiedAt: Long, eventKey: String?, copied: Boolean, sensitive: Boolean) {
         if (!typingPrefs.clipboardHistory) return
         // A copy seen in incognito (#36) is only marked as seen, so it does not join the history later either.
-        val keepable = !sensitive && !typingPrefs.incognito && text.length <= ClipHistory.MAX_CHARS
+        val keepable = !sensitive && text.length <= ClipHistory.MAX_CHARS &&
+            Incognito.keepCopy(copiedAt, typingPrefs.incognito, typingPrefs.incognitoEndedAt)
         when (ClipHistory.action(timed = eventKey != null, copied = copied, keepable = keepable)) {
             ClipAction.NONE -> return
             ClipAction.MARK_SEEN -> {

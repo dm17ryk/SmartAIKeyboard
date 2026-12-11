@@ -26,6 +26,14 @@ object Incognito {
      */
     fun rememberAllowed(privateField: Boolean, incognito: Boolean): Boolean = !privateField && !incognito
 
+    /**
+     * Whether a copy made at [copiedAt] may join the clipboard history: never while [incognito] is on,
+     * and never when it was made before incognito was last switched off ([incognitoEndedAt]): the
+     * keyboard may first see a copy long after it was made (it does not watch the clipboard while hidden).
+     */
+    fun keepCopy(copiedAt: Long, incognito: Boolean, incognitoEndedAt: Long): Boolean =
+        !incognito && copiedAt > incognitoEndedAt
+
     /** The short line shown when incognito is switched [on] or off. */
     fun note(on: Boolean): String =
         if (on) "Incognito is on: nothing you type is learned and new copies are not kept."
