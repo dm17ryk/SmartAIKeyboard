@@ -20,6 +20,8 @@ enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
     SETTINGS("Settings", R.drawable.ic_tb_settings),
     /** Narrower keys at one side of the screen (#30); a second tap goes back to full width. */
     ONE_HANDED("One-handed", R.drawable.ic_tb_one_hand),
+    /** A picture from the photo picker drawn with characters (#217); the picture never leaves the phone. */
+    PICTURE_ART("Picture to art", R.drawable.ic_tb_picture),
 }
 
 /** Which tools are pinned to the toolbar, as saved in the preferences (pure, so it can be tested). */
