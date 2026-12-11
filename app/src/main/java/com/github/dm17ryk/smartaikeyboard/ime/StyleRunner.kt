@@ -97,10 +97,18 @@ class StyleRunner(private val context: Context) : StyleEngine {
                     if (isCurrent(run)) listener.onPiece(text)
                 }
 
-                /** [slowed] is what the service applied, not this check before the model loaded. */
-                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
-                    logEnd(if (isCurrent(run)) "done" else "stopped", stats, tool)
-                    if (isCurrent(run)) listener.onDone(stats, slowed)
+                /**
+                 * [slowed] is what the service applied, not this check before the model loaded; [cutOff]
+                 * when the answer stopped at its length limit (it is incomplete).
+                 */
+                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) {
+                    val end = when {
+                        !isCurrent(run) -> "stopped"
+                        cutOff -> "cut_off"
+                        else -> "done"
+                    }
+                    logEnd(end, stats, tool)
+                    if (isCurrent(run)) listener.onDone(stats, slowed, cutOff)
                 }
 
                 override fun onError(message: String) {

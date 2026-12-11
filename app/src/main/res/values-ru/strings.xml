@@ -56,6 +56,7 @@
     <string name="quick_fix_unreadable">Текст этого поля нельзя прочитать</string>
     <string name="quick_fix_changed">Текст изменился за это время: оставлен как был</string>
     <string name="quick_fix_no_answer">Ответа нет. Попробуйте ещё раз</string>
+    <string name="quick_fix_cut_off">Слишком длинно, чтобы исправить сразу: выделите часть</string>
     <string name="quick_fix_stopped">Остановлено</string>
     <string name="quick_fix_undone">Отменено</string>
     <string name="quick_fix_cannot_undo">Текст изменился: отменять нечего</string>

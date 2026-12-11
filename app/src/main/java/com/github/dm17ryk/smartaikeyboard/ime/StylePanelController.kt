@@ -240,17 +240,21 @@ class StylePanelController(
                 view.showAnswer(model.format.clean(answer))
             }
 
-            /** [slowed] is what the service applied, not this panel's reading before the model loaded. */
-            override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
+            /**
+             * [slowed] is what the service applied, not this panel's reading before the model loaded. An
+             * answer [cutOff] at its length limit stays on screen to check before Insert, with a note.
+             */
+            override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) {
                 running = false
                 refresh()
                 runner.status { s ->
                     if (!runner.isCurrent(run)) return@status
                     val seconds = stats?.let { " · %.1f s".format((it.promptMs + it.outputMs) / 1000.0) }.orEmpty()
                     val warm = if (slowed) " · slower: the phone is warm" else ""
+                    val cut = if (cutOff) " · cut short: the answer reached its length limit" else ""
                     // A playful style or slang (#150): a small model knows it poorly, so say so.
                     val funNote = if (chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
-                    view.showStatus(funNote + onPhone(s.loadedDevice) + seconds + warm)
+                    view.showStatus(funNote + onPhone(s.loadedDevice) + seconds + warm + cut)
                 }
             }
 

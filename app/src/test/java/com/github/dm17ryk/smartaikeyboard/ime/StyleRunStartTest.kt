@@ -95,8 +95,44 @@ class StyleRunStartTest {
         assertFalse(host.description.orEmpty().contains("%"))
     }
 
-    /** A model run that fails inside [start] ([fail]), or that a hot phone refuses ([hot]). */
-    private class FakeEngine(private val fail: String? = null, private val hot: Boolean = false) : StyleEngine {
+    /**
+     * #290 review: an answer cut off at its length limit (a warm phone's 256 tokens) leaves the text as
+     * it was, and the notice says it was too long to fix in one go.
+     */
+    @Test
+    fun toolLeavesTheTextWhenTheAnswerIsCutOff() {
+        val host = ToolHost(TEXT)
+        val tools = QuickFixController(context, host, FakeEngine(answer = "This is", cutOff = true))
+
+        tools.tap(Tool.FIX_ERRORS, "en")
+
+        assertNull("the tool still runs", tools.running)
+        assertEquals("the text was replaced", emptyList<String>(), host.field.written)
+        assertEquals(context.getString(R.string.quick_fix_cut_off), host.notice)
+    }
+
+    /** The same answer, whole: it replaces the text, and the notice offers Undo. */
+    @Test
+    fun toolReplacesTheTextWithAWholeAnswer() {
+        val host = ToolHost(TEXT)
+        val tools = QuickFixController(context, host, FakeEngine(answer = "This is a test", cutOff = false))
+
+        tools.tap(Tool.FIX_ERRORS, "en")
+
+        assertEquals(listOf("This is a test"), host.field.written)
+        assertEquals(context.getString(R.string.quick_fix_done), host.notice)
+    }
+
+    /**
+     * A model run that fails inside [start] ([fail]), that a hot phone refuses ([hot]), or that writes
+     * [answer] and ends at once, [cutOff] at its length limit or not.
+     */
+    private class FakeEngine(
+        private val fail: String? = null,
+        private val hot: Boolean = false,
+        private val answer: String? = null,
+        private val cutOff: Boolean = false,
+    ) : StyleEngine {
         override val model = LlmModel.GEMMA4_E4B
         override val modelReady = true
         private var generation = 0
@@ -108,6 +144,10 @@ class StyleRunStartTest {
             if (hot) return null
             // As LlmClient does when the model process died before the request reached it.
             fail?.let { listener.onError(it) }
+            answer?.let {
+                listener.onPiece(it)
+                listener.onDone(null, false, cutOff)
+            }
             return run
         }
 
@@ -120,15 +160,21 @@ class StyleRunStartTest {
         override fun destroy() = Unit
     }
 
-    /** A field holding [text], with the cursor at its end. */
+    /** A field holding [text], with the cursor at its end; [written] is what was committed into it. */
     private class Field(context: Context, private val text: String) : BaseInputConnection(View(context), false) {
+        val written = mutableListOf<String>()
         override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = text.takeLast(n)
         override fun getSelectedText(flags: Int): CharSequence? = null
         override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
+        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+            written += text.toString()
+            return true
+        }
     }
 
     private inner class ToolHost(text: String) : QuickFixController.Host {
-        override val inputConnection: InputConnection = Field(context, text)
+        val field = Field(context, text)
+        override val inputConnection: InputConnection = field
         override val selStart = text.length
         override val selEnd = text.length
         override val multiLine = false

@@ -120,7 +120,7 @@ class QuickFixController(
                 answer += text
             }
 
-            override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) = apply(req)
+            override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) = apply(req, cutOff)
 
             override fun onError(message: String) = end(req.tool, req.language, Outcome.ERROR, message)
 
@@ -129,10 +129,14 @@ class QuickFixController(
         // Too hot to start: nothing runs, and the listener hears nothing.
         if (started == null) end(req.tool, req.language, Outcome.HOT, ThermalPolicy.HOT_MESSAGE)    }
 
-    /** The answer came: it replaces the text it was made from, if the field still holds that text. */
-    private fun apply(req: QuickFix.Request) {
+    /**
+     * The answer came: it replaces the text it was made from, if the field still holds that text and
+     * the answer is whole (not [cutOff] at its length limit).
+     */
+    private fun apply(req: QuickFix.Request, cutOff: Boolean) {
         val clean = runner.model.format.clean(answer)
-        val outcome = when (val result = QuickFix.result(req.scope, clean, host.multiLine)) {
+        val outcome = when (val result = QuickFix.result(req.scope, clean, host.multiLine, cutOff)) {
+            QuickFix.Result.CutOff -> Outcome.CUT_OFF
             QuickFix.Result.NoAnswer -> Outcome.NO_ANSWER
             QuickFix.Result.NoChange -> Outcome.NO_CHANGE
             is QuickFix.Result.Changed -> {

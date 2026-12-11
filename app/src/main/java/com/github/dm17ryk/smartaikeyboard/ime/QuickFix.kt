@@ -53,14 +53,19 @@ object QuickFix {
         data object NoChange : Result
         /** An empty answer: the text is left as it is. */
         data object NoAnswer : Result
+        /** The answer stopped at its length limit: it is incomplete, so the text is left as it is. */
+        data object CutOff : Result
     }
 
     /**
      * The [answer] (cleaned of the chat format's marks) for [scope]: it replaces the text in place. In a
      * field of one line ([multiLine] false: a search, a chat title, an address bar) its lines are
-     * joined, as the Fix & style panel does (#282): a line break there could send the field.
+     * joined, as the Fix & style panel does (#282): a line break there could send the field. An answer
+     * [cutOff] at its length limit never replaces anything: with no panel to check it first, it would
+     * silently drop the end of the text.
      */
-    fun result(scope: Scope, answer: String, multiLine: Boolean): Result {
+    fun result(scope: Scope, answer: String, multiLine: Boolean, cutOff: Boolean): Result {
+        if (cutOff) return Result.CutOff
         val edit = RewriteEdit.insert(scope, RewriteEdit.forField(answer, multiLine))
         return when {
             edit.replacement.isEmpty() -> Result.NoAnswer
@@ -72,7 +77,7 @@ object QuickFix {
     /** How a tap ended (or that it runs), for the notice and the `quick_fix` event. */
     enum class Outcome {
         RUNNING, FIXED, NO_CHANGE, EMPTY, TOO_LONG, NO_MODEL, UNREADABLE, CHANGED_MEANWHILE, NO_ANSWER,
-        STOPPED, HOT, ERROR, UNDONE, CANNOT_UNDO;
+        CUT_OFF, STOPPED, HOT, ERROR, UNDONE, CANNOT_UNDO;
 
         /** The name in the debug log. */
         val logName: String get() = name.lowercase()
@@ -118,6 +123,7 @@ object QuickFix {
                 Outcome.UNREADABLE -> R.string.quick_fix_unreadable
                 Outcome.CHANGED_MEANWHILE -> R.string.quick_fix_changed
                 Outcome.NO_ANSWER -> R.string.quick_fix_no_answer
+                Outcome.CUT_OFF -> R.string.quick_fix_cut_off
                 Outcome.STOPPED -> R.string.quick_fix_stopped
                 Outcome.UNDONE -> R.string.quick_fix_undone
                 Outcome.CANNOT_UNDO -> R.string.quick_fix_cannot_undo

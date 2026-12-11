@@ -101,6 +101,22 @@ class LlmPromptTest {
         assertNull(NativeLlm.Stats.parse("garbage"))
     }
 
+    /**
+     * The engine stops at min(maxTokens, context - prompt) and does not count the end-of-text token
+     * (tg_engine.cpp): reaching that limit is a cut-off answer, stopping before it is a whole one (#290).
+     */
+    @Test
+    fun `an answer that reached its token budget or the context is cut off`() {
+        // A warm phone's budget of 256: reached, cut off; one short, whole.
+        assertTrue(NativeLlm.Stats.parse("400 256 100 9000")!!.cutOff(maxTokens = 256, contextTokens = 2048))
+        assertFalse(NativeLlm.Stats.parse("400 255 100 9000")!!.cutOff(maxTokens = 256, contextTokens = 2048))
+        // The prompt left less room than the budget: the room is the limit.
+        assertTrue(NativeLlm.Stats.parse("1900 148 100 9000")!!.cutOff(maxTokens = 600, contextTokens = 2048))
+        assertFalse(NativeLlm.Stats.parse("1900 147 100 9000")!!.cutOff(maxTokens = 600, contextTokens = 2048))
+        // Nothing written (stopped before it began): not a cut-off answer.
+        assertFalse(NativeLlm.Stats.parse("0 0 0 0")!!.cutOff(maxTokens = 256, contextTokens = 2048))
+    }
+
     @Test
     fun `devices are described as NPU, GPU and CPU`() {
         assertEquals(

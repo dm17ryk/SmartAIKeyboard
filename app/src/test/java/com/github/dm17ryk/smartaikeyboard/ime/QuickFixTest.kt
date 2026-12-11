@@ -85,7 +85,7 @@ class QuickFixTest {
     fun `the answer replaces the text in place, and undo restores the original`() {
         val text = "Hi. helo wrld. Bye."
         val request = run(QuickFix.plan(Tool.FIX_ERRORS, selecting(text, "helo wrld."), "en", modelReady = true))
-        val result = QuickFix.result(request.scope, "\nHello world.\n", multiLine = true) as Result.Changed
+        val result = QuickFix.result(request.scope, "\nHello world.\n", multiLine = true, cutOff = false) as Result.Changed
         val fixed = text.after(result.edit)
         assertEquals("Hi. Hello world. Bye.", fixed)
 
@@ -98,10 +98,10 @@ class QuickFixTest {
     @Test
     fun `an answer that is the text as it was changes nothing`() {
         val scope = Scope(0, 12, "Hello world.")
-        assertEquals(Result.NoChange, QuickFix.result(scope, "  Hello world.\n", multiLine = true))
-        assertEquals(Result.NoAnswer, QuickFix.result(scope, " \n ", multiLine = true))
-        assertEquals(Result.NoChange, QuickFix.result(scope, "\nHello world.\n\n", multiLine = false))
-        assertEquals(Result.NoAnswer, QuickFix.result(scope, " \n ", multiLine = false))
+        assertEquals(Result.NoChange, QuickFix.result(scope, "  Hello world.\n", multiLine = true, cutOff = false))
+        assertEquals(Result.NoAnswer, QuickFix.result(scope, " \n ", multiLine = true, cutOff = false))
+        assertEquals(Result.NoChange, QuickFix.result(scope, "\nHello world.\n\n", multiLine = false, cutOff = false))
+        assertEquals(Result.NoAnswer, QuickFix.result(scope, " \n ", multiLine = false, cutOff = false))
     }
 
     /** A search, a chat title or an address bar: a line break there could send the field (#282's rule). */
@@ -109,16 +109,29 @@ class QuickFixTest {
     fun `in a field of one line, an answer of several lines goes on one line`() {
         val text = "helo wrld how r u"
         val scope = Scope(0, text.length, text)
-        val result = QuickFix.result(scope, "Hello world.\nHow are you?\n", multiLine = false) as Result.Changed
+        val result = QuickFix.result(scope, "Hello world.\nHow are you?\n", multiLine = false, cutOff = false) as Result.Changed
         assertEquals("Hello world.${RewriteEdit.LINE_JOIN}How are you?", result.edit.replacement)
         assertFalse('\n' in result.edit.replacement)
+    }
+
+    /** #290 review: a warm phone gives 256 tokens, fewer than a long text needs; the rest is never dropped. */
+    @Test
+    fun `an answer cut off at its length limit never replaces the text`() {
+        val text = "Ths is a long text with erors that goes on and on"
+        val scope = Scope(0, text.length, text)
+        assertEquals(Result.CutOff, QuickFix.result(scope, "This is a long text with errors", multiLine = true, cutOff = true))
+        assertEquals(Result.CutOff, QuickFix.result(scope, "", multiLine = false, cutOff = true))
+        val notice = QuickFix.notice(Tool.FIX_ERRORS, Outcome.CUT_OFF)
+        assertEquals(R.string.quick_fix_cut_off, notice.text)
+        assertEquals(R.string.quick_fix_cut_off, notice.description)
+        assertEquals(Action.DISMISS, notice.action)
     }
 
     @Test
     fun `in a field of several lines, the answer keeps its line breaks`() {
         val text = "Dear Ann,\nhow r u"
         val scope = Scope(0, text.length, text)
-        val result = QuickFix.result(scope, "Dear Ann,\nHow are you?\n", multiLine = true) as Result.Changed
+        val result = QuickFix.result(scope, "Dear Ann,\nHow are you?\n", multiLine = true, cutOff = false) as Result.Changed
         assertEquals("Dear Ann,\nHow are you?", result.edit.replacement)
     }
 

@@ -12,6 +12,7 @@ Test:
 - Tap Fix errors and tap it again while it runs: it stops.
 - In an empty field, tap Fix errors: it says to type or select some text.
 - In a search field, tap Fix errors: the fix stays on one line and the search is not sent.
+- On a warm phone, fix a long text: if the answer does not fit, it says "Too long to fix in one go" and the text stays.
 
 Watch for:
 - The text changing language or meaning.
