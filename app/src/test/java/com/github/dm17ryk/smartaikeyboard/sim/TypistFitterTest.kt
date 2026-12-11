@@ -143,6 +143,7 @@ class TypistFitterTest {
         val undo = listOf("<", event("undo", "committed" to "hello ", "restored" to "hllo"))
         val reverted = event("learn_revert", "typed" to "hllo", "corrected" to "hello")
         val fixed = event("learn_fix", "typed" to "hllo", "committed" to "hello", "final" to "hlo")
+        val pickUp = """{"e":"pick_up","word":"hello","undone":false}"""
         val corrected = listOf("пр_", wordEvent("пр", "по", corrected = true))
         val rows = listOf(
             // A doubled letter deleted, nothing typed again.
@@ -190,8 +191,12 @@ class TypistFitterTest {
             // An undo kept, or its text picked up and retyped, leaves the journal: the check names the next one.
             Repair(hllo + undo + event("learn_undo", "restored" to "hllo") + hllo + reverted, none),
             Repair(hllo + undo + """{"e":"pick_up","word":"hllo","undone":true}""" + "_" + hllo + reverted, none),
-            // A check of an earlier message closed its journal; a merge replaced its parts.
+            // The first kept, the second picked up and put back by hand: the check names the second.
+            Repair(hllo + hllo + pickUp + "<<<<<hllo_" + wordEvent("hllo") + reverted, mapOf(SlipKind.OMISSION to 1), timed = 1),
+            // A check of an earlier message closed its journal, even one that wrote nothing (the word
+            // picked up and deleted, the field sent empty); a merge replaced its parts.
             Repair(hllo + undo + event("learn_word", "word" to "x") + hllo + reverted, none),
+            Repair(hllo + pickUp + "<<<<<" + event("text", "why" to "sent", "text" to "") + hllo + event("text", "why" to "sent", "text" to "hllo") + reverted, none),
             Repair(corrected + merge.drop(2) + corrected + event("learn_revert", "typed" to "пр", "corrected" to "по"), none, spaceInWord = 1),
         )
         for (r in rows) {

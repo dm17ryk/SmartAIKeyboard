@@ -17,7 +17,8 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `learn_undo` | TAKE_BACK | the learner dropped the word the last undo took back: no finished-text event names that claim |
  * | `learn_revert` | TAKE_BACK | the typed word put back in the finished text, at any time later; each one names a different claim (see [SlipFit]) |
  * | `learn_fix` | CHANGE | the word edited in the finished text: its claim becomes the final word (or a new claim); each one names a different claim |
- * | `field`, `text` | RESET | another field, the field's text read when it is hidden, finished or sent |
+ * | `field` | RESET | another field |
+ * | `text` | RESET | the field's text read when it is hidden, finished or sent; the learner checks and empties its journal right after, so it also closes the claims before it (see [SlipFit]) |
  * | `log_start` | IGNORED | the first line of every file; which files make one log is [TypistFitter.readLogs]'s call (a file cut at the size limit goes on in the next, even mid-word) |
  * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
  * | `emoji`, `phrase` | RESET | the word being typed replaced by an emoji or finished as a phrase: not a spelling fix |

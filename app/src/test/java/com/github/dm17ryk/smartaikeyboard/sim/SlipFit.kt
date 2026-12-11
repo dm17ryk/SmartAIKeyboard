@@ -17,11 +17,16 @@ import kotlin.math.min
  *
  * `learn_fix` and `learn_revert` come from the learner's check of the finished text
  * (FinalEditLearner.finish): one event per word occurrence in its journal, all together, after
- * which the journal is empty. So each such event settles a different claim (the earliest one of
- * that word still open), never one of a message checked before, nor one the journal no longer has
- * (an undo kept, `learn_undo`; a merge or a re-edit of undone text replaced it). A claim an undo
- * took back can still be settled, so a later `learn_revert` of the same word does not take back a
- * second one.
+ * which the journal is empty. The events carry no occurrence id, only the words. So each such
+ * event settles a different claim of that word, never one of a message checked before, nor one the
+ * journal no longer has (an undo kept, `learn_undo`; a merge or a re-edit of undone text replaced
+ * it). The learner checks the text right after every `text` event (the field hidden, finished or
+ * sent), even when it writes nothing, so a `text` event closes the claims before it to every check
+ * but the next one.
+ *
+ * Of the claims a finished-text event may name, one an undo or pick-up took back comes first: the
+ * typist went back to that word, so it is the one put back or edited in the end. That also keeps an
+ * undo and a `learn_revert` of the same word from taking back two claims. Among equals, the earliest.
  *
  * Events that move away from the word being typed (another field, a paste, the cursor moved) drop
  * it and its Delete run unjudged. [SlipEvents] says what every event of the app does here.
@@ -105,14 +110,26 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         var lastChecked = -1
         var checking = false
 
+        /** The last `text` event: the learner checks the journal right after it. */
+        var lastText = 0
+
         /**
          * A finished-text event (`learn_fix`, `learn_revert`, `learn_word`) at [at]. The first of a check
          * closes the journal of the check before it: claims up to that check's last event.
          */
         fun checked(at: Int) {
-            if (!checking) checkedBefore = lastChecked + 1
+            if (!checking) checkedBefore = max(checkedBefore, lastChecked + 1)
             checking = true
             lastChecked = at
+        }
+
+        /**
+         * A `text` event at [at]: the learner checks and empties its journal right after it, written or
+         * silent. Claims before the `text` event before it were checked then.
+         */
+        fun textRead(at: Int) {
+            checkedBefore = max(checkedBefore, lastText)
+            lastText = at
         }
 
         fun key(k: String, mode: String?, t: Long) {
@@ -283,12 +300,16 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         }
 
         /**
-         * The claim a finished-text event of [typed] committed as [committed] names: the earliest one, taken
-         * back or not, that no such event named yet, still in the learner's journal and not checked before.
+         * The claim a finished-text event of [typed] committed as [committed] names, of those no such event
+         * named yet, still in the learner's journal and not checked before: one taken back first, then
+         * the earliest (see [SlipFit]).
          */
-        private fun open(typed: String, committed: String) = claims.firstOrNull {
-            !it.settled && !it.dropped && it.at >= checkedBefore &&
-                it.typed.lowercase() == typed.lowercase() && it.committed.lowercase() == committed.lowercase()
+        private fun open(typed: String, committed: String): Claim? {
+            val open = claims.filter {
+                !it.settled && !it.dropped && it.at >= checkedBefore &&
+                    it.typed.lowercase() == typed.lowercase() && it.committed.lowercase() == committed.lowercase()
+            }
+            return open.firstOrNull { it.gone } ?: open.firstOrNull()
         }
 
         /** The keys of [typed], copied: the word being typed is cleared when it ends. */
@@ -314,6 +335,7 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
                 // Undone text picked up: the word committed next replaces the undone one in the journal.
                 "pick_up" -> { w.takeBack(ev.str("word"), i); if (ev["undone"] == true) w.dropUndone(); w.reset() }
                 "learn_undo" -> w.dropUndone()
+                "text" -> { w.reset(); w.textRead(i) }
                 "merge" -> w.merged(ev, i)
                 else -> when (val use = SlipEvents.use(name)) {
                     SlipEvents.Use.RESET -> w.reset()
