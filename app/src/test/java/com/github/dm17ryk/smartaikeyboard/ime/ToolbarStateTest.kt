@@ -124,8 +124,16 @@ class ToolbarStateTest {
             listOf(BarItem.Grid) + pinItems + listOf(BarItem.Notice, BarItem.Emoji, BarItem.Hide),
             ToolbarState(grouped = false, notice = true).items(),
         )
-        // The suggestions keep the row while a word is typed.
-        assertEquals(listOf(BarItem.Suggestions, BarItem.Grid), ToolbarState(typing = true, notice = true).items())
+        // While a word is typed, the notice shares the row with the suggestions: its Undo stays.
+        assertEquals(
+            listOf(BarItem.Notice, BarItem.Suggestions, BarItem.Grid),
+            ToolbarState(typing = true, notice = true).items(),
+        )
+        assertEquals(
+            listOf(BarItem.Notice, BarItem.Suggestions),
+            ToolbarState(grouped = false, typing = true, notice = true).items(),
+        )
+        assertEquals(listOf(BarItem.Suggestions, BarItem.Grid), ToolbarState(typing = true).items())
         // The notice stays when the row closes, and goes when it is taken away.
         val shown = ToolbarState().tapGrid().withNotice(true)
         assertTrue(BarItem.Notice in shown.collapse().items())

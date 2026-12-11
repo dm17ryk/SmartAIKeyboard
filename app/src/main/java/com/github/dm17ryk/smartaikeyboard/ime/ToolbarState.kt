@@ -16,7 +16,8 @@ sealed interface BarItem {
     data object Emoji : BarItem
     /**
      * A short notice of a one-tap tool (#289): "Fixing errors…", "Fixed · Undo", "No errors found".
-     * It takes the place of the clipboard chip, or of the free space on the tool row.
+     * It takes the place of the clipboard chip, or of the free space on the tool row; while a word is
+     * typed it shares the row with the suggestions.
      */
     data object Notice : BarItem
     /** The suggestion strip, filling the free width. */
@@ -64,16 +65,18 @@ data class ToolbarState(
     /**
      * The bar's items from left to right. [pinned] are the tools pinned to the bar, in their order;
      * the AI tools ([Tool.ai]: styles, Translate) are left out when not [aiVisible] (password and private fields).
-     * A [notice] takes the clipboard chip's place, or the tool row's free space; the suggestions keep the row.
+     * A [notice] takes the clipboard chip's place, or the tool row's free space. While a word is typed it
+     * shares the row with the suggestions, so its Undo is never hidden by them.
      */
     fun items(pinned: List<Tool>, aiVisible: Boolean): List<BarItem> {
         val pins = pinned.filter { !it.ai || aiVisible }.map { BarItem.Pin(it) }
         val clip = if (notice) BarItem.Notice else BarItem.Clip
+        val suggestions = if (notice) listOf(BarItem.Notice, BarItem.Suggestions) else listOf(BarItem.Suggestions)
         return when {
-            !grouped && typing -> listOf(BarItem.Suggestions)
+            !grouped && typing -> suggestions
             !grouped -> listOf(BarItem.Grid) + pins + listOf(clip, BarItem.Emoji, BarItem.Hide)
             expanded -> listOf(BarItem.Close) + pins + listOf(BarItem.More, if (notice) BarItem.Notice else BarItem.Fill, BarItem.Hide)
-            typing -> listOf(BarItem.Suggestions, BarItem.Grid)
+            typing -> suggestions + BarItem.Grid
             else -> listOf(clip, BarItem.Emoji, BarItem.Grid, BarItem.Hide)
         }
     }

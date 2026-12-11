@@ -1794,6 +1794,8 @@ class LlmKeyboardService : InputMethodService() {
         override val selEnd get() = this@LlmKeyboardService.selEnd
         /** The panel's rule (#282): a search or address field never gets a line break. */
         override val multiLine get() = shared.multiLine
+        // Ends the word; the session's reset refreshes the bar (onWordChanged → showSuggestions), so the
+        // old word's suggestions go.
         override fun finishWord() = shared.finishWord()
         override fun openAiSettings() = shared.openAiSettings()
         override fun showNotice(text: String?, description: String?) {

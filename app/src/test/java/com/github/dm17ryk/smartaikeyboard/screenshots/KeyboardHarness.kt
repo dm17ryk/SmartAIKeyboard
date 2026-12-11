@@ -38,6 +38,8 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
     private var serviceController: ServiceController<LlmKeyboardService>? = null
     private var windowController: ActivityController<Activity>? = null
     private var inputStarted = false
+    /** The text field [start] opened the keyboard in. */
+    private var editorInfo: EditorInfo? = null
 
     lateinit var service: LlmKeyboardService
         private set
@@ -74,6 +76,7 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
             imeOptions = EditorInfo.IME_ACTION_SEND
             packageName = "com.example.notes"
         }
+        editorInfo = field
         inputStarted = true
         service.onStartInput(field, false)
         service.onStartInputView(field, false)
@@ -184,6 +187,31 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
     /** A tool, as its tile or toolbar button does it. */
     fun useTool(tool: Tool) {
         call("useTool", tool)
+        idle()
+    }
+
+    /** The bar above the keys. */
+    val toolbar: ToolbarView get() = field("toolbar") as ToolbarView
+
+    /** The suggestion strip; on the bar only while it shows suggestions. */
+    val strip: View get() = field("strip") as View
+
+    /** A word is being typed: the bar shows the suggestions, as the service sets it for a composing word. */
+    fun showTyping() {
+        toolbar.setTyping(true)
+        idle()
+    }
+
+    /**
+     * A tap on a one-tap tool (#289), as its button on the tool row does it. The tool needs the field's
+     * EditorInfo, which the system sets before onStartInput: the harness calls onStartInput itself, so
+     * it is set here, for this call only.
+     */
+    fun quickFix(tool: Tool) {
+        val info = android.inputmethodservice.InputMethodService::class.java
+            .getDeclaredField("mInputEditorInfo").apply { isAccessible = true }
+        if (info.get(service) == null) info.set(service, editorInfo)
+        call("quickFix", tool)
         idle()
     }
 
