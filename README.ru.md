@@ -124,7 +124,9 @@ Typegrain — клавиатура для любого языка, как и л�
 ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) запускает модульные тесты и собирает отладочный APK для каждого pull request и каждого push в `master`, а затем прикладывает APK и отчёты о тестах к запуску. Dependabot следит, чтобы actions и зависимости Gradle были свежими.
+**Скриншот-тесты.** Клавиатура и настройки рисуются на JVM на телефонах и планшетах, вертикально и горизонтально, в разделённом экране, в светлой и тёмной теме, справа налево и с крупным шрифтом, и сравниваются с эталонными изображениями в `app/src/test/screenshots`. `./gradlew :app:verifyRoborazziDebug` сравнивает, `./gradlew :app:recordRoborazziDebug` обновляет изображения после изменения внешнего вида экрана. Как записывать, проверять и добавлять экраны: [`docs/screenshot-tests.md`](docs/screenshot-tests.md).
+
+**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) запускает модульные тесты, собирает отладочный APK и сравнивает скриншоты для каждого pull request и каждого push в `master`, а затем прикладывает APK и отчёты о тестах к запуску (и различия изображений, если скриншот изменился). Dependabot следит, чтобы actions и зависимости Gradle были свежими.
 
 **Релизы.** Отправьте тег версии, чтобы опубликовать подписанный APK на странице [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
 

@@ -6,9 +6,12 @@ import org.w3c.dom.Element
 
 /** Loads the real app dictionaries and layouts from src/main for JVM tests (cached per language). */
 object TestData {
-    private val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main/assets/dict").isDirectory }
+    val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main/assets/dict").isDirectory }
 
     val resourceDir: File = File(moduleDir, "src/test/resources")
+
+    /** The languages the app ships, with their layouts. */
+    val shippedLanguages: Set<String> get() = layoutFiles.keys
 
     private val layoutFiles = mapOf(
         "en" to "layout_en_qwerty.xml",
@@ -37,8 +40,10 @@ object TestData {
         File(moduleDir, "src/main/assets/dict/$lang.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
 
     /** Letter rows of the layout (the first row of every layout holds the digits and is skipped). */
-    fun letterRows(lang: String): List<List<String>> {
-        val file = File(moduleDir, "src/main/res/xml/${layoutFiles.getValue(lang)}")
+    fun letterRows(lang: String): List<List<String>> = letterRows(File(moduleDir, "src/main/res/xml/${layoutFiles.getValue(lang)}"))
+
+    /** Letter rows of a layout file in the app's format (its first row, the digits, is skipped). */
+    fun letterRows(file: File): List<List<String>> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
         val rows = doc.getElementsByTagName("row")
         return (0 until rows.length).map { r ->

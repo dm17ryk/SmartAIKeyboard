@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
 
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
 import kotlin.math.floor
+import kotlin.math.hypot
 
 /**
  * Key rectangles of one letter layout, in key widths, laid out like
@@ -36,10 +37,36 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
         }
     }
 
+    /** Where a letter key sits: its row and column, out of how many rows and how many keys in its row. */
+    data class Slot(val row: Int, val col: Int, val cols: Int, val rows: Int)
+
+    private val slots: Map<Char, Slot> = buildMap {
+        rows.forEachIndexed { r, row -> row.forEachIndexed { i, ch -> put(ch, Slot(r, i, row.size, rows.size)) } }
+    }
+
+    /** The letters of the layout, row by row (lower case). */
+    val letters: List<Char> get() = rows.flatten()
+
     /** Centre of the space bar. */
     val space: Pair<Double, Double> = width / 2 to rows.size * ROW_HEIGHT + SPACE_ROW_EXTRA
 
+    /** Centres of Shift and Delete, either side of the last letter row. */
+    val shift: Pair<Double, Double> = EDGE_KEYS_WIDTH / 2 to rows.lastIndex * ROW_HEIGHT
+    val delete: Pair<Double, Double> = width - EDGE_KEYS_WIDTH / 2 to rows.lastIndex * ROW_HEIGHT
+
     fun center(ch: Char): Pair<Double, Double>? = centers[ch.lowercaseChar()]
+
+    fun slot(ch: Char): Slot? = slots[ch.lowercaseChar()]
+
+    /** Width of the key of [ch] (keys of the last row are narrower), in key widths of a full row. */
+    fun keyWidth(ch: Char): Double? = slot(ch)?.let { keyWidth(it.row) }
+
+    /** The letters whose centres are within [NEIGHBOUR_DISTANCE] of the centre of [ch]. */
+    fun neighbours(ch: Char): List<Char> {
+        val (x, y) = center(ch) ?: return emptyList()
+        return centers.filter { (c, p) -> c != ch.lowercaseChar() && hypot(p.first - x, p.second - y) <= NEIGHBOUR_DISTANCE }
+            .keys.toList()
+    }
 
     fun hit(x: Double, y: Double): Hit {
         val r = floor(y / ROW_HEIGHT + 0.5).toInt()
@@ -68,5 +95,7 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
         const val SPACE_START = 0.27
         const val SPACE_END = 0.73
         const val SPACE_ROW_EXTRA = 0.1
+        /** Keys side by side or diagonally next to each other in the next row. */
+        const val NEIGHBOUR_DISTANCE = 1.6
     }
 }
