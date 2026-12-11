@@ -1479,6 +1479,8 @@ class LlmKeyboardService : InputMethodService() {
     /** A picture picked for this app is waiting: the art panel opens with it in place of the keys. */
     private fun openPictureIfWaiting(info: EditorInfo?) {
         if (info == null || inputRoot == null) return
+        // Already showing it: the window was shown again right after the field started (#237).
+        if (artOpen && artTool == Tool.PICTURE_ART) return
         val picture = PictureInbox.take(info.packageName, SystemClock.elapsedRealtime()) ?: return
         // Nothing is remembered for private fields, nor in incognito.
         showArtPanel(Tool.PICTURE_ART).open(picture, info.packageName.takeIf { rememberAllowed(info) })
