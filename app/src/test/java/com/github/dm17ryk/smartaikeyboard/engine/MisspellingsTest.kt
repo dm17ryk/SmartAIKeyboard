@@ -149,6 +149,16 @@ class MisspellingsTest {
         assertEquals("Здесь", ru.tryMerge("Сд", "есь"))
     }
 
+    /** Two words whose letters spell a table word ("be live": "belive") stay two words (#209 review). */
+    @Test
+    fun `two words never join into the right form of a misspelling`() {
+        assertNull(en.tryMerge("be", "live", "will"))
+        assertNull(en.tryMerge("be", "live"))
+        assertNull(en.tryMerge(listOf("be", "live"), BigramModel.START))
+        // One half no word: the halves still make the right word.
+        assertEquals("действительно", ru.tryMerge("дес", "твительно", BigramModel.START))
+    }
+
     @Test
     fun `two right words typed apart stay as typed`() {
         assertNull(ru.tryMerge("в", "общем"))

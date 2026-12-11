@@ -522,10 +522,13 @@ class Corrector(
         // Reading 2: one word.
         var bestWord: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
+        // Halves of a known misspelling ("дес твительно") make its right word, if that is one word.
+        // Not when every half is a word: "will be live" must not become "believe" (#209 review).
+        val fixMisspelling = !lower.all(::isKnown)
         fun consider(joined: String, cost: Double) {
             if (hyphens.isDominated(joined)) return
-            // Halves of a known misspelling ("дес твительно") make its right word, if that is one word.
-            val word = misspellings.fixOf(joined)?.takeIf { ' ' !in it && joined !in userWords } ?: joined
+            val fix = if (fixMisspelling && joined !in userWords) misspellings.fixOf(joined) else null
+            val word = fix?.takeIf { ' ' !in it } ?: joined
             val lp = logProbInContext(start, word) ?: return
             val score = lp - config.alpha * cost
             if (score > bestScore) { bestScore = score; bestWord = word }

@@ -79,6 +79,16 @@ class MisspellingSessionTest {
         assertEquals("в общем всё ", editor.toString())
     }
 
+    /** "be live" are two words: they never join into "belive" put right as "believe" (#209 review). */
+    @Test
+    fun `two words that spell a misspelling together stay apart`() {
+        val enEditor = FakeEditor()
+        val en = TestData.corrector("en")
+        val enSession = AutocorrectSession(enEditor) { en }
+        for (ch in "the show will be live tonight ") if (ch == ' ') enSession.onSpace() else enSession.onLetter(ch.toString())
+        assertEquals("the show will be live tonight ", enEditor.toString())
+    }
+
     @Test
     fun `Delete restores the misspelling, and keeping it teaches it`() {
         type("вобщем ")

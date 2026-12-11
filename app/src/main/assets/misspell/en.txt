@@ -12,6 +12,9 @@
 #   dictionary prefer "thank-you" to "thank you";
 # - real words that are also a common mistake for another word: wether, therefor, calender,
 #   lightening, defiantly, sargent, incase (a variant of the verb "encase", next to "in case");
+# - spellings a major dictionary lists as a variant: surprize (Merriam-Webster), publically
+#   (Collins);
+# - wellcome: a proper name ("Wellcome Trust");
 # - spellings whose right form depends on the writer: realise, judgement, jewelery, allright;
 # - contractions typed without the apostrophe (dont, youre, im): the dictionary has no
 #   apostrophe forms to put in.
@@ -71,7 +74,6 @@ persistant	persistent
 posession	possession
 potatos	potatoes
 prefered	preferred
-publically	publicly
 realy	really
 recieve	receive
 recieved	received
@@ -88,7 +90,6 @@ speach	speech
 stil	still
 succesful	successful
 suprise	surprise
-surprize	surprise
 tatoo	tattoo
 tommorow	tomorrow
 tommorrow	tomorrow
@@ -97,7 +98,6 @@ tounge	tongue
 truely	truly
 unfortunatly	unfortunately
 untill	until
-wellcome	welcome
 wich	which
 wierd	weird
 writting	writing
