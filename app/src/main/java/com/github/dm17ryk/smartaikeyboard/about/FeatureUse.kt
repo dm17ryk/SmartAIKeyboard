@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  */
 object FeatureUse {
     /** Shared-preferences file: event name -> "count,last" (TestGuide.encodeUse). */
-    private const val FILE = "feature_use"
+    const val FILE = "feature_use"
     private const val SAVE_DELAY_SECONDS = 5L
 
     private val uses = HashMap<String, Use>() // guarded by this

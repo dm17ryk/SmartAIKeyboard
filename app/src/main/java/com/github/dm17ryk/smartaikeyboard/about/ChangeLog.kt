@@ -15,7 +15,7 @@ object ChangeLog {
     private const val TAG = "ChangeLog"
     const val ASSET = "changes/changes.json"
     /** Shared-preferences file: seen.<id> (ms), base.<id> (TestGuide.encodeCounts), done.<id>. */
-    private const val FILE = "change_notes"
+    const val FILE = "change_notes"
     private const val SEEN = "seen."
     private const val BASE = "base."
     private const val DONE = "done."

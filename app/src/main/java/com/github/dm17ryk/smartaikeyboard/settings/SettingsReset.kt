@@ -1,6 +1,8 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.about.ChangeLog
+import com.github.dm17ryk.smartaikeyboard.about.FeatureUse
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
@@ -85,6 +87,8 @@ object SettingsReset {
         EmojiPrefs.FILE to Keep("recent emoji and the skin tone chosen for each"),
         ModelStore.PREFS to Keep("which models are downloaded and checked"),
         DebugPrefs.FILE to Keep("debug mode and its token, a tester's tools set on the Debug page"),
+        ChangeLog.FILE to Keep("when each change note arrived and which were marked Done in the test guide"),
+        FeatureUse.FILE to Keep("how often each feature was used, for the test guide"),
         CrashPrefs.FILE to Keep("whether crashes are offered (a privacy choice) and which were already handled"),
     )
 
