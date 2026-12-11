@@ -4,6 +4,7 @@ import java.time.format.DateTimeParseException
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.roborazzi)
 }
 
 // Release signing comes from the environment (CI secrets); without it the release APK is unsigned.
@@ -96,6 +97,10 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+    }
+    testOptions {
+        // Robolectric reads the app's resources and manifest (screenshot tests, #261).
+        unitTests.isIncludeAndroidResources = true
     }
     packaging {
         // The NPU loads its half of the model engine (libggml-htp-v*.so) by file path, so the
@@ -234,9 +239,39 @@ val collectChangeNotes by tasks.registering(CollectChangeNotes::class) {
     commit.set(gitSha + if (gitDirty) "-dirty" else "")
 }
 
+// Screenshot tests (#261, docs/screenshot-tests.md): the golden images live in src/test/screenshots,
+// the differences of a failed verify go to build/outputs/screenshots_comparison.
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
+    compare {
+        outputDir.set(layout.buildDirectory.dir("outputs/screenshots_comparison"))
+    }
+}
+
+// The screenshot tests take minutes, so they run only with a Roborazzi task (record, verify, compare)
+// or -Pscreenshots; those runs take nothing else. Plain unit test runs leave them out.
+val screenshotRun = providers.gradleProperty("screenshots").isPresent ||
+    gradle.startParameter.taskNames.any { it.contains("Roborazzi") }
+val screenshotTests = "com.github.dm17ryk.smartaikeyboard.screenshots.*"
+
 // ChangeNotesTest checks every note: a changed note must run the unit tests again.
 tasks.withType<Test>().configureEach {
     inputs.dir(rootProject.layout.projectDirectory.dir("changes")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("screenshotRun", screenshotRun)
+    if (screenshotRun) {
+        filter.includeTestsMatching(screenshotTests)
+        maxHeapSize = "3g"
+    } else {
+        filter.excludeTestsMatching(screenshotTests)
+    }
+}
+// A screenshot run keeps its own reports, so one after the unit tests (CI) leaves theirs in place.
+// After evaluation: the Android plugin sets the test tasks' report folders when it makes them.
+afterEvaluate {
+    if (screenshotRun) tasks.withType<Test>().configureEach {
+        reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/screenshots"))
+        reports.html.outputLocation.set(layout.buildDirectory.dir("reports/screenshots"))
+    }
 }
 
 androidComponents {
@@ -255,6 +290,10 @@ dependencies {
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language.id)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit.jvm)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
