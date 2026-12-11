@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -75,7 +76,11 @@ object KeyboardWindow {
         }
         val apps = DisplayMetrics().also { display.getMetrics(it) }
         val real = DisplayMetrics().also { display.getRealMetrics(it) }
-        return Area(apps.widthPixels, apps.heightPixels, navBottomFrom(real.heightPixels, apps.heightPixels, cutoutPx(context, display)))
+        val nav = when (val cutout = cutoutPx(context, display)) {
+            null -> navBottomUnknownCutout(real.heightPixels, apps.heightPixels, systemNavBarPx())
+            else -> navBottomFrom(real.heightPixels, apps.heightPixels, cutout)
+        }
+        return Area(apps.widthPixels, apps.heightPixels, nav)
     }
 
     /**
@@ -87,14 +92,34 @@ object KeyboardWindow {
     internal fun navBottomFrom(realHeightPx: Int, appHeightPx: Int, cutoutPx: Int): Int =
         (realHeightPx - appHeightPx - cutoutPx).coerceAtLeast(0)
 
-    /** The height the display's cutout takes from the apps' area, at its top and bottom. */
-    private fun cutoutPx(context: Context, display: Display): Int {
+    /**
+     * The navigation bar on Android 9 when the cutout is not known (a page not yet attached, or in the
+     * lower half of a split screen, whose insets do not reach the cutout): the apps' area may leave out
+     * a notch too, so what lies beyond it is at most the system's bar height [systemBarPx]. Null when
+     * that is not known either: the caller then takes its own window's.
+     */
+    internal fun navBottomUnknownCutout(realHeightPx: Int, appHeightPx: Int, systemBarPx: Int): Int? =
+        if (systemBarPx > 0) navBottomFrom(realHeightPx, appHeightPx, 0).coerceAtMost(systemBarPx) else null
+
+    /**
+     * The height the display's cutout takes from the apps' area, at its top and bottom: 0 without one,
+     * null where it is not known (Android 9, from a page's insets that do not have it).
+     */
+    private fun cutoutPx(context: Context, display: Display): Int? {
         val cutout = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> display.cutout
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> display.cutout ?: return 0
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
-                (context as? Activity)?.window?.decorView?.rootWindowInsets?.displayCutout
-            else -> null
-        } ?: return 0
+                (context as? Activity)?.window?.decorView?.rootWindowInsets?.displayCutout ?: return null
+            else -> return 0
+        }
         return cutout.safeInsetTop + cutout.safeInsetBottom
+    }
+
+    /** The system's navigation bar height (the framework's own size for it), or 0 where it has none. */
+    @android.annotation.SuppressLint("DiscouragedApi", "InternalInsetResource")
+    private fun systemNavBarPx(): Int {
+        val res = Resources.getSystem()
+        val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) res.getDimensionPixelSize(id) else 0
     }
 }

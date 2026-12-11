@@ -5,6 +5,7 @@ import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -216,6 +217,19 @@ class KeyboardSizeTest {
         assertEquals(126, KeyboardWindow.navBottomFrom(2340, 2340 - 126, 0))
         // A turned phone's bar is at the side: none under the keys.
         assertEquals(0, KeyboardWindow.navBottomFrom(1080, 1080, 0))
+    }
+
+    @Test
+    fun `on Android 9 with the cutout unknown the navigation bar is at most the system's bar height`() {
+        // A notched phone: the apps' area leaves out the 126 px bar and an 80 px notch. Without the
+        // cutout the difference is 206 px; the system's bar height keeps it to the bar's.
+        assertEquals(126, KeyboardWindow.navBottomUnknownCutout(realHeightPx = 2340, appHeightPx = 2340 - 126 - 80, systemBarPx = 126))
+        // No notch: the difference is the bar, under the system's height.
+        assertEquals(126, KeyboardWindow.navBottomUnknownCutout(2340, 2340 - 126, 126))
+        // A turned phone, bar at the side: none under the keys.
+        assertEquals(0, KeyboardWindow.navBottomUnknownCutout(1080, 1080, 126))
+        // No system bar height either: not known, so the caller takes the page's own inset.
+        assertNull(KeyboardWindow.navBottomUnknownCutout(2340, 2340 - 126 - 80, systemBarPx = 0))
     }
 
     // ------------------------------------------------------------ the photo frame in the settings

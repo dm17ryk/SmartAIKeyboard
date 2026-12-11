@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.dm17ryk.smartaikeyboard.ui.KeyboardWindow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -51,5 +52,22 @@ class KeyboardWindowOldAndroidTest {
         shadowOf(display).setHeight(height)
         val page = Robolectric.buildActivity(Activity::class.java).setup().get()
         assertEquals(0, KeyboardWindow.area(page).navBottomPx)
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun onAndroid9ANotchTheKeyboardCannotSeeIsNotCountedAsBar() {
+        // The system's own navigation bar height, as the framework sizes it.
+        val res = android.content.res.Resources.getSystem()
+        val systemBar = res.getDimensionPixelSize(res.getIdentifier("navigation_bar_height", "dimen", "android"))
+        assertTrue(systemBar > 0)
+        // A notched phone: the apps' area leaves out the bar and an 80 px notch.
+        val real = 891 * 3
+        shadowOf(display).setRealHeight(real)
+        shadowOf(display).setHeight(real - systemBar - 80)
+
+        // The keyboard's side has no activity, so no insets with the cutout: the bar is the system's
+        // height, not the bar and the notch together.
+        assertEquals(systemBar, KeyboardWindow.area(app).navBottomPx)
     }
 }
