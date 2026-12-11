@@ -22,16 +22,16 @@ fun helpPage(host: SettingsHost): PageContent {
                 "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
         ))
         addView(ctx.navRow("🐞", "Report a bug", "Something works wrong: the bug form, with the build and phone filled in") {
-            ctx.openLink(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device()))
+            ctx.openForm(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device()))
         }, navRowParams(ctx))
         addView(ctx.navRow("✨", "Request a feature", "Something the keyboard should be able to do") {
-            ctx.openLink(GithubLinks.featureRequest())
+            ctx.openForm(GithubLinks.featureRequest())
         }, navRowParams(ctx))
         addView(ctx.navRow("💡", "Post an idea", "Start a discussion in Ideas") {
-            ctx.openLink(GithubLinks.newDiscussion(GithubLinks.IDEAS))
+            ctx.openForm(GithubLinks.newDiscussion(GithubLinks.IDEAS))
         }, navRowParams(ctx))
         addView(ctx.navRow("❓", "Ask a question", "Start a discussion in Q&A") {
-            ctx.openLink(GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
+            ctx.openForm(GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
         }, navRowParams(ctx))
 
         addView(ctx.section("Help"))

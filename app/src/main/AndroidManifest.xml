@@ -16,6 +16,22 @@
     <!-- Legend fonts download on demand from the Google Fonts provider in Play services (#162). -->
     <queries>
         <provider android:authorities="com.google.android.gms.fonts" />
+        <!-- GitHub forms open in a browser by its package, not in an app that catches github.com
+             links and drops the form (#241): Android 11+ shows the browsers only when asked for here. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+        <!-- The Custom Tab fallback for those forms. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <!-- TypegrainApp keeps crashes for a report (#171), in every process. -->
