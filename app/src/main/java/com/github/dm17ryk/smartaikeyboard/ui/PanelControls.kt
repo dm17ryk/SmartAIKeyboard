@@ -96,7 +96,7 @@ class PanelSwitch(context: Context, label: String, description: String) : Linear
         private set
 
     private var colors = PanelColors.DEFAULT
-    private val text = TextView(context).apply {
+    private val labelText = TextView(context).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, PanelControl.TEXT_SP)
         maxLines = 1
@@ -114,7 +114,7 @@ class PanelSwitch(context: Context, label: String, description: String) : Linear
         setPaddingRelative(dp(PanelControl.SIDE_PAD_DP), 0, dp(PanelControl.SIDE_PAD_DP), 0)
         contentDescription = description
         isFocusable = false
-        addView(text, LayoutParams(WRAP, WRAP))
+        addView(labelText, LayoutParams(WRAP, WRAP))
         addView(track, LayoutParams(dp(PanelControl.TRACK_WIDTH_DP), dp(PanelControl.TRACK_HEIGHT_DP)).apply {
             marginStart = dp(PanelControl.GAP_DP)
         })
@@ -145,14 +145,15 @@ class PanelSwitch(context: Context, label: String, description: String) : Linear
     }
 
     private fun paint() {
-        text.setTextColor(colors.text)
+        val palette = colors
+        labelText.setTextColor(palette.text)
         track.background = GradientDrawable().apply {
             cornerRadius = dp(PanelControl.TRACK_HEIGHT_DP).toFloat()
-            if (isOn) setColor(colors.accent) else setStroke(dp(PanelControl.STROKE_DP), colors.hint)
+            if (isOn) setColor(palette.accent) else setStroke(dp(PanelControl.STROKE_DP), palette.hint)
         }
         thumb.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (isOn) colors.accentText else colors.hint)
+            setColor(if (isOn) palette.accentText else palette.hint)
         }
         (thumb.layoutParams as FrameLayout.LayoutParams).apply {
             gravity = Gravity.CENTER_VERTICAL or if (isOn) Gravity.END else Gravity.START
