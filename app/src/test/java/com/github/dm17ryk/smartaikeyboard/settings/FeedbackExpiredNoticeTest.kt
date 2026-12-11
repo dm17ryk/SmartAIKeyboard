@@ -8,6 +8,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackKind
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackOutbox
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackPayload
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackResult
 import com.github.dm17ryk.smartaikeyboard.screenshots.descendants
 import com.github.dm17ryk.smartaikeyboard.screenshots.idleUntil
@@ -20,6 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A message that expired unsent while the form was closed (#278): the next opening of the form says
@@ -40,26 +43,58 @@ class FeedbackExpiredNoticeTest {
         FeedbackDraft.startWith(FeedbackKind.BUG)
     }
 
+    private val app: Context get() = ApplicationProvider.getApplicationContext()
+    private val outboxDir get() = File(app.filesDir, FeedbackOutbox.DIR)
+    private val notice get() = app.resources.getQuantityString(com.github.dm17ryk.smartaikeyboard.R.plurals.feedback_expired_notice, 1, 1)
+
+    /** A message first sent 31 days ago, with no connection then: it has waited too long. */
+    private fun plantExpired() {
+        FirstRunHelp.step(app).markShown()
+        val longAgo = System.currentTimeMillis() - (FeedbackOutbox.EXPIRY_DAYS + 1) * FeedbackOutbox.DAY_MS
+        FeedbackOutbox(outboxDir, { FeedbackResult.Failed("offline") }) { longAgo }
+            .submit(FeedbackKind.BUG, "Secret title", FeedbackPayload.newMessageId(), "{\"text\":\"secret text\"}")
+        FeedbackDraft.startWith(FeedbackKind.BUG)
+    }
+
+    private fun formIntent() = Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.FEEDBACK.name)
+
+    private fun shown(activity: SettingsActivity) =
+        descendants(activity.window.decorView).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+
+    /** Said once: the message and its count are gone from the phone (the acknowledgement runs on the sending thread). */
+    private fun assertCountForgotten() {
+        idleUntil("the count forgotten") { outboxDir.listFiles().orEmpty().none { it.isFile } }
+        assertEquals(1, FeedbackDraft.expired)
+    }
+
     @Test
     fun `the next opening of the form says a message expired, without its text`() {
-        val app = ApplicationProvider.getApplicationContext<Context>()
-        FirstRunHelp.step(app).markShown()
-        // Sent first 31 days ago, with no connection then: it has waited too long.
-        val longAgo = System.currentTimeMillis() - (FeedbackOutbox.EXPIRY_DAYS + 1) * FeedbackOutbox.DAY_MS
-        FeedbackOutbox(File(app.filesDir, FeedbackOutbox.DIR), { FeedbackResult.Failed("offline") }) { longAgo }
-            .submit(FeedbackKind.BUG, "Secret title", FeedbackPayload.newMessageId(), "{\"text\":\"secret text\"}")
-
-        FeedbackDraft.startWith(FeedbackKind.BUG)
-        val intent = Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.FEEDBACK.name)
-        Robolectric.buildActivity(SettingsActivity::class.java, intent).use { controller ->
+        plantExpired()
+        Robolectric.buildActivity(SettingsActivity::class.java, formIntent()).use { controller ->
             val activity = controller.setup().get()
-            val notice = app.resources.getQuantityString(com.github.dm17ryk.smartaikeyboard.R.plurals.feedback_expired_notice, 1, 1)
-            fun shown() = descendants(activity.window.decorView).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-            idleUntil("the expired notice") { notice in shown() }
-            assertTrue(shown().none { it.contains("Secret") || it.contains("secret") })
+            idleUntil("the expired notice") { notice in shown(activity) }
+            assertTrue(shown(activity).none { it.contains("Secret") || it.contains("secret") })
+            assertCountForgotten()
         }
-        assertEquals(1, FeedbackDraft.expired)
-        // Said once: the message and its count are gone from the phone.
-        assertTrue(File(app.filesDir, FeedbackOutbox.DIR).listFiles().orEmpty().none { it.isFile })
+    }
+
+    @Test
+    fun `the phone turning before the count arrives does not use up the notice`() {
+        plantExpired()
+        // Hold the sending thread so the first page's count arrives only after the phone has turned.
+        val gate = CountDownLatch(1)
+        FeedbackRelay.pending(app) { gate.await(30, TimeUnit.SECONDS) }
+        try {
+            Robolectric.buildActivity(SettingsActivity::class.java, formIntent()).use { controller ->
+                controller.setup()
+                controller.recreate() // the phone turns: a new page replaces the first one
+                gate.countDown()
+                val activity = controller.get()
+                idleUntil("the expired notice on the turned page") { notice in shown(activity) }
+                assertCountForgotten()
+            }
+        } finally {
+            gate.countDown()
+        }
     }
 }

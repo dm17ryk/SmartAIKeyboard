@@ -67,6 +67,16 @@ internal object FeedbackDraft {
     /** The form page on screen now, told when a send ends; the page built last replaces the one before. */
     private var observer: (() -> Unit)? = null
 
+    /** Which page [observer] belongs to: the one built last. */
+    private var page: Any? = null
+
+    /**
+     * The last send whose outcome is not known: the relay may have the message even though the answer
+     * never came and the phone could not keep it. Sending that same message again reuses its id, so
+     * the relay files it once; any edit makes it a new message with a new id.
+     */
+    private var lastTry: Triple<FeedbackMessage, String, String>? = null
+
     /** The form for [kind], opened from a feedback row: what was typed stays, an old result goes. */
     fun startWith(kind: FeedbackKind) {
         if (sending) return // the form shows the send under way; its kind stays as sent
@@ -82,11 +92,25 @@ internal object FeedbackDraft {
     }
 
     /**
-     * The page now on screen ([onChange] rebuilds it) follows the send's outcome. A page rebuilt
-     * after the phone turned replaces the old one, so the outcome reaches the screen the user sees.
+     * [page] is now on screen, and it ([onChange] rebuilds it) follows the send's outcome. A page
+     * rebuilt after the phone turned replaces the old one, so the outcome reaches the screen the user
+     * sees.
      */
-    fun observe(onChange: () -> Unit) {
+    fun observe(page: Any, onChange: () -> Unit) {
+        this.page = page
         observer = onChange
+    }
+
+    /** Whether [page] is the one built last: an answer for an older page is left to the newer one. */
+    fun isCurrent(page: Any): Boolean = this.page === page
+
+    /**
+     * The message id for sending [message] with the form's id [formId]: the id of the last try when it
+     * was this same message and its outcome is unknown, else [newId] made for it.
+     */
+    fun messageIdFor(message: FeedbackMessage, formId: String, newId: () -> String): String {
+        lastTry?.let { (lastMessage, lastForm, id) -> if (lastMessage == message && lastForm == formId) return id }
+        return newId().also { lastTry = Triple(message, formId, it) }
     }
 
     /** Starts a send; false when one is already under way, and then nothing is sent. */
@@ -100,10 +124,13 @@ internal object FeedbackDraft {
     /**
      * The send started by [beginSend] ended. With a [result] (the message went, or was kept to go
      * later) the form is emptied and the result shows in its place; without one the message stays in
-     * the form and [status] says why it did not go. The page on screen is then rebuilt.
+     * the form and [status] says why it did not go. [uncertain]: the relay may have the message (no
+     * answer came, and it was not kept), so sending it again unchanged reuses its id
+     * ([messageIdFor]); otherwise the next send is a new message. The page on screen is then rebuilt.
      */
-    fun finishSend(result: Pair<String, String>?, status: String?) {
+    fun finishSend(result: Pair<String, String>?, status: String?, uncertain: Boolean = false) {
         sending = false
+        if (!uncertain) lastTry = null
         if (result != null) {
             clearMessage()
             this.result = result
@@ -120,6 +147,7 @@ internal object FeedbackDraft {
         text = ""
         contact = ""
         addDevice = true
+        lastTry = null
     }
 
     /** The message as the form holds it, with [device] only for a bug with the switch on. */
@@ -253,14 +281,18 @@ fun feedbackPage(host: SettingsHost): PageContent {
     }
     // This page, not the one a send started on, shows the outcome: after the phone turns, the new page
     // is the one on screen. A page no longer shown (the user went elsewhere) leaves it for next time.
-    draft.observe { if (!ctx.isDestroyed && root.isAttachedToWindow) host.open(SettingsPage.FEEDBACK) }
+    draft.observe(root) { if (!ctx.isDestroyed && root.isAttachedToWindow) host.open(SettingsPage.FEEDBACK) }
     // Opening the form tries the messages still waiting, then lists what is left.
     FeedbackRelay.flush(ctx, showWaiting)
-    FeedbackRelay.takeExpired(ctx) { n ->
+    // The count of expired messages is forgotten only once a page has shown it: a page replaced before
+    // the count came (the phone turned) leaves it to the newer page, which asks for it too.
+    FeedbackRelay.expiredCount(ctx) { n ->
         if (n > 0) {
             Handler(Looper.getMainLooper()).post {
+                if (ctx.isDestroyed || !draft.isCurrent(root)) return@post
                 draft.addExpired(n)
-                if (!ctx.isDestroyed) showExpired()
+                showExpired()
+                FeedbackRelay.ackExpired(ctx, n)
             }
         }
     }
@@ -303,13 +335,15 @@ private fun isolated(value: String): String = BidiFormatter.getInstance().unicod
 
 /**
  * Sends the preview's message [sent] with the form's id [formId], at most one at a time
- * ([FeedbackDraft.beginSend]). Its message id is made here, at Send, and goes into the body that a
- * retry sends again, so the relay files it once. The outcome goes into [FeedbackDraft], whose page on
- * screen then shows it: a thank-you, kept for later, or why not. It never goes through the screen
- * the send started on, which may be gone.
+ * ([FeedbackDraft.beginSend]). Its message id is made at Send and goes into the body that a retry
+ * sends again, so the relay files it once; Send again after an unknown outcome reuses it while the
+ * message is unchanged ([FeedbackDraft.messageIdFor]). The outcome goes into [FeedbackDraft], whose
+ * page on screen then shows it: a thank-you, kept for later, or why not. It never goes through the
+ * screen the send started on, which may be gone.
  */
 private fun send(host: SettingsHost, sent: FeedbackMessage, formId: String) {
-    val messageId = FeedbackPayload.newMessageId()
+    if (FeedbackDraft.sending) return
+    val messageId = FeedbackDraft.messageIdFor(sent, formId, FeedbackPayload::newMessageId)
     val json = FeedbackPayload.json(sent, formId, messageId) ?: return
     if (!FeedbackDraft.beginSend()) return
     // The app's context, not the screen's: the screen may be rebuilt before the answer comes.
@@ -324,6 +358,7 @@ private fun send(host: SettingsHost, sent: FeedbackMessage, formId: String) {
                     FeedbackDraft.finishSend(app.getString(R.string.feedback_kept_title) to queuedText(app, outcome.result), null)
                 is FeedbackOutbox.Outcome.Rejected ->
                     FeedbackDraft.finishSend(null, app.getString(R.string.feedback_rejected, outcome.result.reason))
+                // The relay may have it (its answer lost): Send again keeps the id while the message is unchanged.
                 is FeedbackOutbox.Outcome.NotQueued -> FeedbackDraft.finishSend(
                     null,
                     if (outcome.queueFull) {
@@ -331,6 +366,7 @@ private fun send(host: SettingsHost, sent: FeedbackMessage, formId: String) {
                     } else {
                         app.getString(R.string.feedback_not_queued, reasonOf(outcome.result))
                     },
+                    uncertain = true,
                 )
             }
         }

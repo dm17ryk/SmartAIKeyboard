@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS feedback (
   kind         TEXT NOT NULL,                -- bug, feature, idea or question
   payload      TEXT,                         -- the validated message as JSON, without the install id; NULL once filed
   issue_number INTEGER,                      -- the issue in the private repo; NULL until it is created
-  issue_claim  INTEGER                       -- when a request started filing it; stops duplicates
+  issue_claim  INTEGER,                      -- when a request started filing it; stops duplicates
+  issue_tried  INTEGER                       -- when it was first sent to GitHub: an issue may exist, look before filing again
 );
 
 -- The limits count the last 24 hours, in all and per install; the cleanup reads by time too.

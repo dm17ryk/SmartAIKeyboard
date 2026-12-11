@@ -14,10 +14,10 @@ import {
 } from './store.js';
 import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment } from './github.js';
 import { githubClient } from './github-api.js';
-import { FEEDBACK_LIMITS, feedbackBody, feedbackLabels, feedbackTitle, validateFeedback } from './feedback.js';
+import { FEEDBACK_LIMITS, feedbackBody, feedbackLabels, feedbackMarker, feedbackTitle, validateFeedback } from './feedback.js';
 import {
-  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, releaseFeedbackClaim, saveFeedback,
-  setFeedbackIssue, unfiledFeedback,
+  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, feedbackTried, markFeedbackTried,
+  releaseFeedbackClaim, saveFeedback, setFeedbackIssue, unfiledFeedback,
 } from './feedback-store.js';
 
 export const CRASH_PATH = '/v1/crash';
@@ -33,6 +33,11 @@ export const REPORT_DAYS = 90;
 export const FEEDBACK_DAYS = REPORT_DAYS;
 /** Messages still waiting for their issue that one cron run files, oldest first. */
 export const FEEDBACK_RETRIES_PER_RUN = 20;
+/** Tries at storing a filed issue's number before the claim is left to lapse. */
+export const FEEDBACK_RECORD_ATTEMPTS = 3;
+/** Looking for an issue filed before: pages of issues read, and issues per page (GitHub's maximum). */
+export const FEEDBACK_LOOKUP_PAGES = 10;
+export const FEEDBACK_LOOKUP_PER_PAGE = 100;
 export { MAX_NEW_ISSUES_PER_DAY, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY };
 const DAY_MS = 24 * 3600 * 1000;
 /** Rate-limit key for reports without an install id. */
@@ -243,15 +248,52 @@ async function fileFeedback(env, deps, job) {
   let number;
   try {
     const github = githubClient({ fetch: deps.fetch, token });
-    number = await github.createIssue(repo, {
-      title: feedbackTitle(job.feedback), body: feedbackBody(job.feedback, job.received), labels: feedbackLabels(job.feedback),
-    });
+    // Sent to GitHub before (its answer lost, or the number not stored): the issue may exist; find it.
+    if (await feedbackTried(env.DB, job.id)) number = await filedFeedbackIssue(github, repo, job);
+    if (number === null || number === undefined) {
+      await markFeedbackTried(env.DB, job.id, deps.now());
+      number = await github.createIssue(repo, {
+        title: feedbackTitle(job.feedback), body: feedbackBody(job.feedback, job.received, job.id), labels: feedbackLabels(job.feedback),
+      });
+    }
   } catch (e) {
     await releaseFeedbackClaim(env.DB, job.id).catch(() => {});
     throw e;
   }
-  // The issue exists now: if this fails, the claim lapses after a while and the cron files it again.
-  await setFeedbackIssue(env.DB, job.id, number);
+  // The issue exists now. Storing its number is tried again on its own; if that still fails, the
+  // claim lapses and the cron trigger finds this issue by its marker instead of filing another.
+  await recordFeedbackIssue(env.DB, job.id, number);
+}
+
+/** Stores issue [number] of message [id], tried up to FEEDBACK_RECORD_ATTEMPTS times. */
+async function recordFeedbackIssue(db, id, number) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await setFeedbackIssue(db, id, number);
+      return;
+    } catch (e) {
+      if (attempt >= FEEDBACK_RECORD_ATTEMPTS) throw new Error(`issue #${number} filed but not stored: ${e?.message ?? e}`);
+    }
+  }
+}
+
+/**
+ * The issue already filed for message [job], found by its hidden marker (feedbackMarker) among the
+ * private repo's issues updated since the message arrived; null when there is none. Throws when
+ * GitHub cannot be asked, or when there are too many issues to look through: filing blind could make
+ * a second issue, so the message rather waits.
+ */
+async function filedFeedbackIssue(github, repo, job) {
+  const marker = feedbackMarker(job.id);
+  // A minute earlier than the arrival: the clocks of the Worker and GitHub may differ a little.
+  const since = new Date(job.received - 60_000).toISOString();
+  for (let page = 1; page <= FEEDBACK_LOOKUP_PAGES; page++) {
+    const issues = await github.listIssues(repo, { since, page, perPage: FEEDBACK_LOOKUP_PER_PAGE });
+    const found = issues.find((issue) => issue.body.includes(marker));
+    if (found) return found.number;
+    if (issues.length < FEEDBACK_LOOKUP_PER_PAGE) return null;
+  }
+  throw new Error(`more than ${FEEDBACK_LOOKUP_PAGES * FEEDBACK_LOOKUP_PER_PAGE} issues since the message arrived; not filed again blind`);
 }
 
 /** The cron trigger's feedback work: the retry first, then the cleanup, each on its own. */

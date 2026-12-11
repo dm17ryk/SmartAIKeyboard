@@ -43,6 +43,11 @@ D1 database, no R2 (#103).
   then the issue in the background. If GitHub fails (or no token is set), the message waits in D1
   and the daily cron trigger files it (the oldest 20 a run). Once the issue exists, the message is
   dropped from D1; its row (kind, time, the form's id) stays for the limits.
+- **One issue per message, even when GitHub's answer is lost.** Each issue ends with a hidden line
+  `<!-- feedback-id: <message id> -->`. A message sent to GitHub before (`issue_tried`) whose issue
+  number is not stored is looked up by that line among the private repo's issues since it arrived
+  before it is filed again; if GitHub cannot be asked, it waits. An issue made whose number could
+  not be stored is tried 3 times, then found by its line once the claim (10 minutes) lapses.
 - **Limits** (in D1, counted over the last 24 hours, valid messages only):
   - 5 messages per install (the form's own random id, not Debug mode's install id);
   - 100 messages from everyone together.
@@ -50,7 +55,7 @@ D1 database, no R2 (#103).
   private issues stay until they are deleted by hand.
 - **Body text:** the issue shows the text as written: every Markdown character is escaped, so no
   `@` ping, link or heading comes from a message. The contact and the phone details appear only
-  when the user added them. The form's id is never posted.
+  when the user added them. The form's id is never posted; the message id only on the hidden line.
 
 ## Privacy
 

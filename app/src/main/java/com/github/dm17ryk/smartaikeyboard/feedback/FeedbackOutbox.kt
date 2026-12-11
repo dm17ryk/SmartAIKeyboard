@@ -34,7 +34,7 @@ data class QueuedFeedback(
  * A message not sent within [EXPIRY_DAYS] of the user's Send is deleted, never sent again: every
  * retry then reaches the relay well inside the 90 days it remembers message ids, so none is filed
  * twice, and nothing waits on the phone for ever. How many went that way is kept (a count, no text)
- * until the form says so ([takeExpired]).
+ * until the form has said so ([expiredCount], [ackExpired]).
  */
 class FeedbackOutbox(
     private val dir: File,
@@ -104,41 +104,51 @@ class FeedbackOutbox(
     fun delete(id: String): Boolean = synchronized(LOCK) { fileOf(id).delete() }
 
     /**
-     * How many messages expired ([EXPIRY_DAYS]) since the last call, and forgets the count: the form
-     * says it once. Nothing else about them is kept.
+     * How many messages expired ([EXPIRY_DAYS]) that the form has not said yet. The count stays until
+     * the form has shown it and calls [ackExpired]: a page torn down before it showed the count (the
+     * phone turned) leaves it for the next one. Nothing else about the messages is kept.
      */
-    fun takeExpired(): Int = synchronized(LOCK) {
+    fun expiredCount(): Int = synchronized(LOCK) {
         all() // deletes and counts those that expired just now
-        val file = File(dir, EXPIRED_FILE)
-        val count = try {
-            file.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.toIntOrNull() ?: 0
-        } catch (e: IOException) {
-            0
-        }
-        file.delete()
-        count
+        readExpired()
+    }
+
+    /** The form has shown [n] expired messages: they are no longer counted. */
+    fun ackExpired(n: Int) = synchronized(LOCK) {
+        writeExpired(readExpired() - n)
     }
 
     private fun waiting(): List<QueuedFeedback> = all().filter { it.refused == null }
 
-    /** The kept messages, oldest first; those past [EXPIRY_DAYS] are deleted here and counted instead. */
+    /**
+     * The kept messages, oldest first; those past [EXPIRY_DAYS] are deleted here and counted instead.
+     * Temporary files of a write that never finished (the app stopped mid-write) go too: under [LOCK]
+     * no write is under way, and they may hold a message's text.
+     */
     private fun all(): List<QueuedFeedback> {
         val now = clock()
-        val (expired, kept) = dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
+        val files = dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) }
+        files.filter { it.name.endsWith(TMP_SUFFIX) }.forEach { it.delete() }
+        val (expired, kept) = files.filter { it.name.endsWith(SUFFIX) }
             .sortedBy { it.name }
             .mapNotNull { read(it) }
             .partition { now - it.firstTry >= EXPIRY_MS }
         val gone = expired.count { fileOf(it.id).delete() }
-        if (gone > 0) countExpired(gone)
+        if (gone > 0) writeExpired(readExpired() + gone)
         return kept
     }
 
-    /** Adds [n] to the count of expired messages the form has not reported yet. */
-    private fun countExpired(n: Int) {
+    private fun readExpired(): Int = try {
+        File(dir, EXPIRED_FILE).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    } catch (e: IOException) {
+        0
+    }
+
+    /** Keeps [count] expired messages not said yet; none, no file. */
+    private fun writeExpired(count: Int) {
         val file = File(dir, EXPIRED_FILE)
         try {
-            val before = file.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.toIntOrNull() ?: 0
-            file.writeText((before + n).toString(), Charsets.UTF_8)
+            if (count > 0) file.writeText(count.toString(), Charsets.UTF_8) else file.delete()
         } catch (e: IOException) {
             // The messages are gone either way; only the notice is lost.
         }
@@ -165,13 +175,18 @@ class FeedbackOutbox(
         }
     }
 
-    /** Writes [text] as message [id], whole or not at all. */
+    /** Writes [text] as message [id], whole or not at all; a failed write leaves no temporary file. */
     private fun write(id: String, text: String): Boolean {
-        val tmp = File(dir, "$id.tmp")
-        tmp.writeText(text, Charsets.UTF_8)
-        val file = fileOf(id)
-        if (file.exists() && !file.delete()) return false.also { tmp.delete() }
-        return tmp.renameTo(file)
+        val tmp = File(dir, "$id$TMP_SUFFIX")
+        var done = false
+        try {
+            tmp.writeText(text, Charsets.UTF_8)
+            val file = fileOf(id)
+            done = (!file.exists() || file.delete()) && tmp.renameTo(file)
+        } finally {
+            if (!done) tmp.delete()
+        }
+        return done
     }
 
     /** A file that cannot be read stays (it may be another write in progress) and is skipped. */
@@ -195,6 +210,7 @@ class FeedbackOutbox(
         const val EXPIRY_MS = EXPIRY_DAYS * DAY_MS
         private const val PREFIX = "fb-"
         private const val SUFFIX = ".txt"
+        private const val TMP_SUFFIX = ".tmp"
         /** The count of expired messages not reported yet: a number, nothing else. */
         private const val EXPIRED_FILE = "expired.count"
         private const val SEPARATOR = "---"

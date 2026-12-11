@@ -18,7 +18,7 @@ class FeedbackFormTest {
 
     @After
     fun resetDraft() {
-        FeedbackDraft.observe {}
+        FeedbackDraft.observe(Any()) {}
         if (FeedbackDraft.sending) FeedbackDraft.finishSend(null, null)
         FeedbackDraft.clearMessage()
         FeedbackDraft.startWith(FeedbackKind.BUG)
@@ -73,9 +73,9 @@ class FeedbackFormTest {
     fun `the outcome reaches the page rebuilt after the phone turned, not the old one`() {
         typeMessage()
         val shown = mutableListOf<String>()
-        FeedbackDraft.observe { shown += "old page" } // the page Send was tapped on
+        FeedbackDraft.observe(Any()) { shown += "old page" } // the page Send was tapped on
         FeedbackDraft.beginSend()
-        FeedbackDraft.observe { shown += "new page" } // the phone turns: the form is built again
+        FeedbackDraft.observe(Any()) { shown += "new page" } // the phone turns: the form is built again
         // The rebuilt page still sees the message being sent, not an empty form.
         assertTrue(FeedbackDraft.sending)
         assertEquals("Dark mode", FeedbackDraft.title)
@@ -95,7 +95,7 @@ class FeedbackFormTest {
         typeMessage()
         var rebuilt = 0
         FeedbackDraft.beginSend()
-        FeedbackDraft.observe { rebuilt++ }
+        FeedbackDraft.observe(Any()) { rebuilt++ }
         FeedbackDraft.finishSend("Kept on your phone" to "goes later", null)
         assertEquals(1, rebuilt)
         assertEquals("Kept on your phone" to "goes later", FeedbackDraft.result)
@@ -106,7 +106,7 @@ class FeedbackFormTest {
         typeMessage()
         var rebuilt = 0
         FeedbackDraft.beginSend()
-        FeedbackDraft.observe { rebuilt++ }
+        FeedbackDraft.observe(Any()) { rebuilt++ }
         FeedbackDraft.finishSend(null, "refused: title is too long")
         assertEquals(1, rebuilt)
         assertNull(FeedbackDraft.result)
@@ -116,6 +116,70 @@ class FeedbackFormTest {
         // Trying again clears the old reason.
         assertTrue(FeedbackDraft.beginSend())
         assertNull(FeedbackDraft.status)
+    }
+
+    /** Message ids made in order: id-1, id-2, ... */
+    private class Ids {
+        var made = 0
+        fun next(): String = "id-${++made}"
+    }
+
+    /** One Send of the form as it is now: the id it goes with, then the outcome ([result], [uncertain]). */
+    private fun sendOnce(ids: Ids, result: Pair<String, String>?, uncertain: Boolean): String {
+        val id = FeedbackDraft.messageIdFor(FeedbackDraft.message(device), "form-1", ids::next)
+        assertTrue(FeedbackDraft.beginSend())
+        FeedbackDraft.finishSend(result, if (result == null) "not sent" else null, uncertain)
+        return id
+    }
+
+    @Test
+    fun `Send again after an unknown outcome reuses the id, so the relay files the message once`() {
+        typeMessage()
+        val ids = Ids()
+        // The relay took it but its answer was lost, and the phone could not keep it (NotQueued).
+        val first = sendOnce(ids, null, uncertain = true)
+        val second = sendOnce(ids, null, uncertain = true)
+        assertEquals(first, second)
+        assertEquals(1, ids.made)
+        // It goes at last: the same id once more.
+        assertEquals(first, sendOnce(ids, "Thank you!" to "sent", uncertain = false))
+    }
+
+    @Test
+    fun `an edit after an unknown outcome makes a new message with a new id`() {
+        typeMessage()
+        val ids = Ids()
+        val first = sendOnce(ids, null, uncertain = true)
+        FeedbackDraft.text = "Please, with a schedule."
+        val edited = sendOnce(ids, null, uncertain = true)
+        assertFalse(first == edited)
+        // A form id that changed (the install's id was reset) is a new message as well.
+        assertFalse(edited == FeedbackDraft.messageIdFor(FeedbackDraft.message(device), "form-2", ids::next))
+    }
+
+    @Test
+    fun `after a known outcome the next send is a new message`() {
+        typeMessage()
+        val ids = Ids()
+        // Refused for good: the relay did not store it, so the same text again is a new message.
+        val refused = sendOnce(ids, null, uncertain = false)
+        val again = sendOnce(ids, null, uncertain = true)
+        assertFalse(refused == again)
+        // Sent: the form empties; the same text typed again is another message.
+        sendOnce(ids, "Thank you!" to "sent", uncertain = false)
+        typeMessage()
+        assertFalse(again == sendOnce(ids, null, uncertain = true))
+    }
+
+    @Test
+    fun `only the page built last is current`() {
+        val old = Any()
+        val new = Any()
+        FeedbackDraft.observe(old) {}
+        assertTrue(FeedbackDraft.isCurrent(old))
+        FeedbackDraft.observe(new) {} // the phone turns
+        assertFalse(FeedbackDraft.isCurrent(old))
+        assertTrue(FeedbackDraft.isCurrent(new))
     }
 
     @Test

@@ -119,12 +119,18 @@ object FeedbackRelay {
     }
 
     /**
-     * How many kept messages expired (FeedbackOutbox.EXPIRY_DAYS) since the form last said so, given
-     * to [done] on the sending thread (after any send under way); the count is then forgotten.
+     * How many kept messages expired (FeedbackOutbox.EXPIRY_DAYS) that the form has not said yet, given
+     * to [done] on the sending thread (after any send under way). The count stays until [ackExpired].
      */
-    fun takeExpired(context: Context, done: (Int) -> Unit) {
+    fun expiredCount(context: Context, done: (Int) -> Unit) {
         val app = context.applicationContext
-        work.execute { done(guarded(0) { outbox(app).takeExpired() }) }
+        work.execute { done(guarded(0) { outbox(app).expiredCount() }) }
+    }
+
+    /** The form has shown [n] expired messages: they are no longer counted. */
+    fun ackExpired(context: Context, n: Int) {
+        val app = context.applicationContext
+        work.execute { guarded(Unit) { outbox(app).ackExpired(n) } }
     }
 
     /** At a start of the app or the keyboard: sends the messages still waiting, if any. */

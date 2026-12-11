@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {
   createRelay, FEEDBACK_DAYS, FEEDBACK_RETRIES_PER_RUN, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY,
 } from '../src/relay.js';
-import { FEEDBACK_KINDS, FEEDBACK_LIMITS } from '../src/feedback.js';
-import { fakeD1, brokenD1, fakeLimiter, fakeContext, fakeGithub } from './fakes.js';
+import { FEEDBACK_KINDS, FEEDBACK_LIMITS, feedbackMarker } from '../src/feedback.js';
+import { FEEDBACK_CLAIM_TIMEOUT_MS } from '../src/feedback-store.js';
+import { fakeD1, flakyD1, brokenD1, fakeLimiter, fakeContext, fakeGithub } from './fakes.js';
 import { NOW, feedbackMessage, javaReport } from './samples.js';
 
 const URL_FEEDBACK = 'https://crash-relay.example.workers.dev/v1/feedback';
@@ -321,4 +322,95 @@ test('a storage outage answers 503 unavailable so the phone keeps the message', 
   assert.equal(json.code, 'unavailable');
   assert.equal(headers.get('retry-after'), '60');
   assert.equal(github.calls.length, 0);
+});
+
+// --- GitHub's outcome not known (#278): an issue made once, found again by its hidden marker ---
+
+test('the issue body ends with the hidden marker of the message id, and nothing else of it', async () => {
+  const { send, github } = setup();
+  const message = feedbackMessage();
+  await send(message);
+  const [issue] = github.issues;
+  assert.ok(issue.body.trimEnd().endsWith(feedbackMarker(message.messageId)));
+  assert.equal(feedbackMarker(message.messageId), `<!-- feedback-id: ${message.messageId} -->`);
+  assert.ok(!issue.body.includes(message.installId));
+});
+
+test('an issue whose answer from GitHub was lost is found by its marker, not filed again', async () => {
+  const github = fakeGithub({ lost: ['issue'] });
+  const { send, cron, rows } = setup({ github });
+  const message = feedbackMessage();
+  assert.equal((await send(message)).status, 202);
+  // GitHub made the issue, but its answer never came: the row does not know it.
+  assert.equal(github.issues.length, 1);
+  assert.equal(rows()[0].issue_number, null);
+  assert.notEqual(rows()[0].issue_tried, null);
+  assert.equal(rows()[0].issue_claim, null);
+  github.heal('issue');
+  await cron();
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(github.of('list').length, 1);
+  assert.equal(rows()[0].issue_number, 300);
+  assert.equal(rows()[0].payload, null);
+  // The look-up asks only for issues since the message arrived (a minute earlier, for clock skew).
+  assert.equal(github.of('list')[0].query.get('since'), new Date(NOW - 60_000).toISOString());
+  assert.equal(github.of('list')[0].query.get('state'), 'all');
+});
+
+test('an issue filed whose number could not be stored is found after the claim lapses, not filed again', async () => {
+  const db = flakyD1(fakeD1(), /SET issue_number/);
+  const { send, cron, rows, clock, github, logs } = setup({ env: { DB: db } });
+  assert.equal((await send(feedbackMessage())).status, 202);
+  assert.equal(github.issues.length, 1);
+  assert.equal(rows()[0].issue_number, null);
+  assert.match(logs.join('\n'), /issue #300 filed but not stored/);
+  // The claim still holds: the cron trigger leaves the message alone meanwhile.
+  db.heal();
+  await cron();
+  assert.equal(github.calls.length, 1);
+  assert.equal(rows()[0].issue_number, null);
+  // Once it lapses, the issue is found by its marker and its number stored.
+  clock.now = NOW + FEEDBACK_CLAIM_TIMEOUT_MS + 1;
+  await cron();
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(rows()[0].issue_number, 300);
+  assert.equal(rows()[0].payload, null);
+});
+
+test('a number that fails to store once is stored again at once, with no second issue', async () => {
+  const db = flakyD1(fakeD1(), /SET issue_number/, 1);
+  const { send, rows, github } = setup({ env: { DB: db } });
+  await send(feedbackMessage());
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(rows()[0].issue_number, 300);
+  assert.equal(rows()[0].issue_claim, null);
+});
+
+test('when the look-up fails, nothing is filed blind: the message waits', async () => {
+  const github = fakeGithub({ lost: ['issue'], failing: ['list'] });
+  const { send, cron, rows } = setup({ github });
+  await send(feedbackMessage());
+  github.heal('issue');
+  await cron();
+  await cron();
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(github.issues.length, 1);
+  assert.equal(rows()[0].issue_number, null);
+  assert.equal(rows()[0].issue_claim, null);
+  github.heal('list');
+  await cron();
+  assert.equal(github.of('issue').length, 1);
+  assert.equal(rows()[0].issue_number, 300);
+});
+
+test('a message tried before but never made is filed once the look-up finds nothing', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send, cron, rows } = setup({ github });
+  await send(feedbackMessage());
+  assert.equal(github.issues.length, 0);
+  github.heal('issue');
+  await cron();
+  assert.equal(github.of('list').length, 1);
+  assert.equal(github.issues.length, 1);
+  assert.equal(rows()[0].issue_number, 300);
 });

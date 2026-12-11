@@ -112,7 +112,7 @@ class FeedbackOutboxTest {
         val before = FakeSender(offline)
         outbox(before).flush()
         assertEquals(listOf(body(1)), before.sent)
-        assertEquals(0, box.takeExpired())
+        assertEquals(0, box.expiredCount())
 
         // At 30 days: never sent again, gone from the phone, and the form is told once.
         now = kept.firstTry + FeedbackOutbox.EXPIRY_MS
@@ -121,8 +121,9 @@ class FeedbackOutboxTest {
         assertTrue(after.sent.isEmpty())
         assertTrue(box.pending().isEmpty())
         assertFalse(box.hasWaiting())
-        assertEquals(1, box.takeExpired())
-        assertEquals(0, box.takeExpired())
+        assertEquals(1, box.expiredCount())
+        box.ackExpired(1)
+        assertEquals(0, box.expiredCount())
     }
 
     @Test
@@ -138,7 +139,7 @@ class FeedbackOutboxTest {
         // A message refused for good expires too: nothing waits on the phone for ever.
         now = first + FeedbackOutbox.EXPIRY_MS
         assertTrue(box.pending().isEmpty())
-        assertEquals(1, box.takeExpired())
+        assertEquals(1, box.expiredCount())
     }
 
     @Test
@@ -151,9 +152,70 @@ class FeedbackOutboxTest {
         val left = dir.listFiles().orEmpty().filter { it.isFile }
         assertEquals(listOf("expired.count"), left.map { it.name })
         assertEquals("2", left.single().readText())
-        // The form opens later: told once.
-        assertEquals(2, box.takeExpired())
+        // The form opens later: told once, and forgotten only once it has shown it.
+        assertEquals(2, box.expiredCount())
+        box.ackExpired(2)
         assertTrue(dir.listFiles().orEmpty().none { it.isFile })
+    }
+
+    @Test
+    fun `the expired count stays until the form has shown it`() {
+        val box = outbox(FakeSender(offline))
+        (1..3).forEach { box.submit(FeedbackKind.BUG, "b$it", it) }
+        now += FeedbackOutbox.EXPIRY_MS + 1
+        // A page asks, then is torn down before it shows the count (the phone turned): still there.
+        assertEquals(3, box.expiredCount())
+        assertEquals(3, box.expiredCount())
+        // The new page shows it and says so.
+        box.ackExpired(3)
+        assertEquals(0, box.expiredCount())
+        assertTrue(dir.listFiles().orEmpty().none { it.isFile })
+    }
+
+    @Test
+    fun `an expiry while a page shows the count is not lost by its acknowledgement`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.BUG, "old", 1)
+        now += 10 * FeedbackOutbox.DAY_MS
+        box.submit(FeedbackKind.BUG, "newer", 2)
+        now += FeedbackOutbox.EXPIRY_MS - 5 * FeedbackOutbox.DAY_MS
+        assertEquals(1, box.expiredCount()) // the page shows 1
+        now += 10 * FeedbackOutbox.DAY_MS
+        assertTrue(box.pending().isEmpty()) // meanwhile the second expires
+        box.ackExpired(1)
+        assertEquals(1, box.expiredCount())
+    }
+
+    @Test
+    fun `a write that never finished leaves no temporary file behind`() {
+        dir.mkdirs()
+        // The app stopped mid-write: a temporary copy of a message that never became one.
+        val stray = File(dir, "fb-000000000000001-abcdef12.tmp").apply { writeText("kind: bug\n---\n{\"text\":\"secret\"}") }
+        val other = File(dir, "notes.tmp").apply { writeText("not ours") }
+        assertTrue(outbox(FakeSender(offline)).pending().isEmpty())
+        assertFalse(stray.exists())
+        assertTrue(other.exists())
+        // Saving and flushing leave none either.
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.IDEA, "i", 1)
+        box.flush()
+        assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("fb-") && it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun `a write that fails deletes its temporary file`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.BUG, "b", 1)
+        val kept = box.pending().single()
+        // The temporary file cannot be written: an (empty) folder stands where it would go.
+        val tmpFile = File(dir, kept.id + ".tmp")
+        assertTrue(tmpFile.mkdir())
+        outbox(FakeSender(refused)).flush() // tries to mark it refused: the write fails
+        assertFalse(tmpFile.exists())
+        // Unmarked, the message is still kept whole and is tried again next time.
+        val still = box.pending().single()
+        assertNull(still.refused)
+        assertEquals(body(1), still.json)
     }
 
     @Test

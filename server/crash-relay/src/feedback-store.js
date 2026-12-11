@@ -78,6 +78,20 @@ export async function setFeedbackIssue(db, id, number) {
   await db.prepare('UPDATE feedback SET issue_number = ?, issue_claim = NULL, payload = NULL WHERE id = ?').bind(number, id).run();
 }
 
+/**
+ * Notes that message [id] is being sent to GitHub at [now] (the first time only). From then on an
+ * issue may exist even when no answer came back, so a later try looks for it before filing again.
+ */
+export async function markFeedbackTried(db, id, now) {
+  await db.prepare('UPDATE feedback SET issue_tried = coalesce(issue_tried, ?) WHERE id = ?').bind(now, id).run();
+}
+
+/** Whether message [id] was ever sent to GitHub ([markFeedbackTried]). */
+export async function feedbackTried(db, id) {
+  const tried = await db.prepare('SELECT issue_tried FROM feedback WHERE id = ?').bind(id).first('issue_tried');
+  return tried !== null && tried !== undefined;
+}
+
 /** Ends a claim whose issue could not be created; the cron trigger tries again. */
 export async function releaseFeedbackClaim(db, id) {
   await db.prepare('UPDATE feedback SET issue_claim = NULL WHERE id = ? AND issue_number IS NULL').bind(id).run();

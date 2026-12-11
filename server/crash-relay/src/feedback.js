@@ -147,12 +147,24 @@ export function feedbackTitle(feedback) {
 }
 
 /**
+ * The hidden last line of a feedback issue: the message id and nothing else. A try whose answer from
+ * GitHub was lost finds the issue it made by this line instead of filing a second one. The user's
+ * text cannot forge it: its punctuation is escaped ([literal]).
+ * @param {string} id the message id (a lower-case UUID).
+ */
+export function feedbackMarker(id) {
+  return `<!-- feedback-id: ${id} -->`;
+}
+
+/**
  * The private issue's body: where it came from, the kind and when, the contact and the phone only
- * when the user gave them, then the text exactly as written. Never the install id.
+ * when the user gave them, then the text exactly as written, then the hidden [feedbackMarker] of
+ * message [id]. Never the install id.
  * @param {Feedback} feedback
  * @param {number} received ms since the epoch.
+ * @param {string} [id] the message id.
  */
-export function feedbackBody(feedback, received) {
+export function feedbackBody(feedback, received, id) {
   const device = feedback.device;
   return [
     'Sent from the app\'s feedback form through the crash relay, without a GitHub account. This repository is ' +
@@ -169,6 +181,7 @@ export function feedbackBody(feedback, received) {
     '',
     quoted(feedback.text),
     '',
+    ...(id !== undefined ? [feedbackMarker(id), ''] : []),
   ].join('\n');
 }
 
