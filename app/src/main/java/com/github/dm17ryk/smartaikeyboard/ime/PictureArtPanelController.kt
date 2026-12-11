@@ -78,6 +78,11 @@ class PictureArtPanelController(private val context: Context, private val host: 
         redraw()
     }
 
+    /** Incognito was switched on while the panel is open (#36): from now on nothing is remembered. */
+    fun stopRemembering() {
+        app = null
+    }
+
     /**
      * "Draw me": the request at the end of [text] (the text before the cursor, or the selection) is drawn
      * for [app] (null: unknown, nothing is remembered). [typed]: the text is the one before the cursor, so
