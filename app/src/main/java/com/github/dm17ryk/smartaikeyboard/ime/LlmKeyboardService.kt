@@ -15,6 +15,7 @@ import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.about.ChangeLog
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
+import com.github.dm17ryk.smartaikeyboard.engine.EmojiSearch
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.engine.ScriptNormalizer
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
@@ -25,6 +26,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.EditPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
+import com.github.dm17ryk.smartaikeyboard.emoji.Emoji
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiCatalog
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiGroup
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
@@ -32,6 +34,7 @@ import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashState
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
@@ -185,6 +188,8 @@ class LlmKeyboardService : InputMethodService() {
         session.whyNoCorrector = { if (correctors.isLoading(currentLangCode())) "loading" else "noDictionary" }
         session.onWordChanged = { showSuggestions(it) }
         DebugLog.init(this)
+        // A keyboard start sends the crashes kept so far, if automatic crash reports are on (#248).
+        CrashRelay.sendAtStart(this)
         session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         learner = FinalEditLearner { currentCorrector() }
         learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
@@ -200,6 +205,8 @@ class LlmKeyboardService : InputMethodService() {
                 android.util.Log.w(TAG, "emoji list not loaded", e)
                 emptyList()
             }
+            // Set here, on the worker, so every emoji code search queued after this task sees it.
+            searchCatalog = groups.flatMap { it.emoji }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
             // The change notes new in this build arrive now, before anything is tried (#223).
             ChangeLog.register(this)
@@ -1119,6 +1126,49 @@ class LlmKeyboardService : InputMethodService() {
     private fun emojiFor(lang: String, word: String?): String? =
         if (!emojiSuggestionsOn || word.isNullOrEmpty()) null else emojiHintsFor(lang).lookup(word).firstOrNull()
 
+    /** Every emoji of the list, for code search; written and read on [suggestionWorker] only. */
+    @Volatile private var searchCatalog: List<Emoji>? = null
+
+    /** Code search (":rose") per language: the emoji list's names plus that language's emoji words. */
+    private val emojiSearches = java.util.concurrent.ConcurrentHashMap<String, EmojiSearch>()
+
+    /** Runs on [suggestionWorker]. Built once per language, after the emoji list is read. */
+    private fun emojiSearchFor(lang: String): EmojiSearch {
+        val catalog = searchCatalog ?: return EmojiSearch(emptyList(), emojiHintsFor(lang)) // not read yet: not kept
+        return emojiSearches.getOrPut(lang) { EmojiSearch(catalog, emojiHintsFor(lang)) }
+    }
+
+    /**
+     * The word being typed is an emoji code (":rose"): the strip offers the emoji found for it
+     * instead of spellings. Nothing while the code is too short or emoji suggestions are off.
+     */
+    private fun showEmojiCode(code: String, generation: Int) {
+        val s = strip ?: return
+        loggedStrip = null
+        if (!emojiSuggestionsOn || code.length < EmojiSearch.MIN_QUERY) {
+            s.show(emptyList())
+            return
+        }
+        val lang = currentLangCode()
+        suggestionWorker.execute {
+            if (suggestionGeneration.get() != generation) return@execute
+            val found = emojiSearchFor(lang).find(code, emojiPrefs.recent)
+            mainHandler.post {
+                if (suggestionGeneration.get() == generation) renderEmojiCode(code, found)
+            }
+        }
+    }
+
+    /** The best emoji in the middle slot, where the strip's first choice always is; each in the user's skin tone. */
+    private fun renderEmojiCode(code: String, found: List<Emoji>) {
+        val items = found.map { SuggestionStripView.Item(emojiPrefs.toned(it), emoji = true) }
+        val empty = SuggestionStripView.Item("", "")
+        val shown = if (items.isEmpty()) emptyList() else listOf(items.getOrNull(1) ?: empty, items[0], items.getOrNull(2) ?: empty)
+        strip?.show(shown)
+        suggestionsWord = code
+        logStrip(code, shown.map { it.text }, auto = null, phrase = null)
+    }
+
     /**
      * The word right before the cursor when exactly one space follows it ("кот |"), or null. A word
      * that may be cut off at the start of what was read is not trusted.
@@ -1129,6 +1179,8 @@ class LlmKeyboardService : InputMethodService() {
         val text = before.dropLast(1)
         val start = text.indexOfLast { !AutocorrectSession.isWordChar(it) } + 1
         if (start == 0 && before.length >= WORD_LOOKBACK) return null
+        // An emoji code left as typed (":rose ") is not a word to add an emoji after.
+        if (EmojiSearch.codeBefore(text, fieldStart = before.length < WORD_LOOKBACK) != null) return null
         return text.substring(start).takeIf { it.isNotEmpty() }
     }
 
@@ -1197,8 +1249,10 @@ class LlmKeyboardService : InputMethodService() {
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
+        val code = if (session.correctionEnabled && word.isNotEmpty()) session.emojiCode else null
         when {
             !session.correctionEnabled -> { s.show(emptyList()); loggedStrip = null }
+            code != null -> showEmojiCode(code, generation)
             corrector == null && correctors.isLoading(currentLangCode()) -> {
                 s.showStatus(getString(R.string.dictionary_loading))
                 loggedStrip = null
@@ -1277,6 +1331,15 @@ class LlmKeyboardService : InputMethodService() {
         val typed = session.currentWord
         // A tap on suggestions computed for an older word would replace letters typed since.
         if (suggestionsWord != typed) return
+        if (item.emoji) {
+            // The emoji takes the code's place, colon included; it counts as used, like a tap in the panel.
+            val ic = connection ?: return
+            lastSpaceAt = 0L
+            var replaced = false
+            sessionEdit(ic) { replaced = session.replaceEmojiCode(item.text) }
+            if (replaced) emojiPrefs.use(item.text)
+            return
+        }
         if (item.phrase) {
             // Finishing a phrase is not a spelling fix: nothing is learned from it.
             DebugLog.event("phrase", "typed" to typed, "phrase" to item.text, "lang" to currentLangCode())

@@ -162,6 +162,38 @@ class ExitMarkTest {
     }
 
     @Test
+    fun `offers off first, then automatic reporting on, records and keeps crashes from then on`() {
+        // Offers turned off at 1_000; automatic reporting turned on at 2_000; no Debug mode.
+        assertTrue(CrashRecording.records(offer = false, debug = false, autoReport = true))
+        val keeping = ExitKeeping(offer = false, debug = false, offeredAfter = 1_000, autoSendSince = 2_000)
+        assertFalse(keeping.keeps(1_500, relayable = true))
+        assertTrue(keeping.keeps(2_000, relayable = true))
+        assertTrue(keeping.keeps(2_500, relayable = true))
+        // A freeze is never sent through the relay, so it is not kept for it.
+        assertFalse(keeping.keeps(2_500, relayable = false))
+    }
+
+    @Test
+    fun `automatic reporting on first, then offers off, still records and keeps crashes`() {
+        // Automatic reporting turned on at 1_000; offers turned off at 2_000; no Debug mode.
+        assertTrue(CrashRecording.records(offer = false, debug = false, autoReport = true))
+        val keeping = ExitKeeping(offer = false, debug = false, offeredAfter = 2_000, autoSendSince = 1_000)
+        assertFalse(keeping.keeps(500, relayable = true))
+        assertTrue(keeping.keeps(1_500, relayable = true))
+        assertTrue(keeping.keeps(2_500, relayable = true))
+    }
+
+    @Test
+    fun `nothing is recorded only when every switch is off`() {
+        assertFalse(CrashRecording.records(offer = false, debug = false, autoReport = false))
+        listOf(
+            Triple(true, false, false), Triple(false, true, false), Triple(false, false, true),
+        ).forEach { (offer, debug, auto) -> assertTrue(CrashRecording.records(offer, debug, auto)) }
+        // With automatic reporting off, no exit is kept for it.
+        assertFalse(ExitKeeping(offer = false, debug = false, offeredAfter = 0, autoSendSince = null).keeps(9_000, relayable = true))
+    }
+
+    @Test
     fun `an engine crash not read before offers were turned on is still kept in Debug mode`() {
         // Read up to 1_000; the engine crashed at 2_000 while Settings was on another page (no look);
         // offers were turned on at 3_000. The next look reads it, and Debug mode keeps it.

@@ -233,10 +233,11 @@ class CrashReportTest {
         assertEquals(empty, CrashReport.parse(CrashReport.serialize(empty)))
     }
 
+    /** A dump as it is kept: already scrubbed ([DumpScrubber]), so reading it back changes nothing. */
     private val dump = CrashDump.format(
         listOf("process" to "com.example", "debug mode" to "on"),
         listOf("{\"t\":1,\"e\":\"key\"}"),
-        listOf("12-11 10:00:00.000 1 1 I Tag: line"),
+        listOf("12-11 10:00:00.000 1 1 I CrashCatcher: crash not recorded"),
     )
 
     @Test
@@ -268,7 +269,7 @@ class CrashReportTest {
         val sent = params(url).values.joinToString("\n")
         assertFalse(sent.contains("Dump"))
         assertFalse(sent.contains("\"e\":\"key\""))
-        assertFalse(sent.contains("Tag: line"))
+        assertFalse(sent.contains("CrashCatcher: crash not recorded"))
     }
 
     @Test
@@ -276,7 +277,7 @@ class CrashReportTest {
         val withDump = info("x.A\n    at b").copy(dump = dump)
         val copied = CrashReport.text(withDump)
         assertTrue(copied.contains("\n    at b\n\n${CrashDump.HEADING}\nState\n"))
-        assertTrue(copied.endsWith("Tag: line"))
+        assertTrue(copied.endsWith("CrashCatcher: crash not recorded"))
         val forForm = CrashReport.text(withDump, withDump = false)
         assertTrue(forForm.endsWith("\n\nx.A\n    at b"))
         assertFalse(forForm.contains(CrashDump.HEADING))

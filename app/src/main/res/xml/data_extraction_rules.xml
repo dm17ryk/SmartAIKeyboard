@@ -3,7 +3,7 @@
    Backup and device-transfer rules for Android 12 (API 31) and newer.
    What the keyboard learns from typing, the debug logs, the debug token and the install id never leave the phone.
    The on-device model (gigabytes, far over the backup quota) and its download state stay out too,
-   and so do crash reports waiting to be offered.
+   and so do crash reports waiting to be offered, and the crash relay choices (a new phone asks again).
    So does the user's own background photo: a personal picture stays on the phone.
    Settings (theme, look, typing options, recent emoji) are still backed up and transferred.
    Keep this list in sync with backup_rules.xml (BackupRulesTest checks both).
@@ -22,6 +22,7 @@
         <exclude domain="sharedpref" path="app_art.xml" />
         <exclude domain="file" path="backdrop" />
         <exclude domain="file" path="crashes" />
+        <exclude domain="sharedpref" path="crash_relay.xml" />
         <exclude domain="file" path="clipboard" />
     </cloud-backup>
     <device-transfer>
@@ -37,6 +38,7 @@
         <exclude domain="sharedpref" path="app_art.xml" />
         <exclude domain="file" path="backdrop" />
         <exclude domain="file" path="crashes" />
+        <exclude domain="sharedpref" path="crash_relay.xml" />
         <exclude domain="file" path="clipboard" />
     </device-transfer>
 </data-extraction-rules>

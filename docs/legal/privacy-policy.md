@@ -3,7 +3,7 @@
 > **Draft, to be reviewed by a lawyer before release.**
 > Text in `[square brackets]` is a decision still open for the developer. Each statement here is backed by the code; see the [data inventory](data-inventory.md).
 
-**Version 0.2 (draft) · 11 December 2026**
+**Version 0.3 (draft) · 11 December 2026**
 
 ## Typegrain in one paragraph
 
@@ -16,7 +16,7 @@ This policy covers the Typegrain app as published on Google Play by `[developer 
 ## The short version
 
 - **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else.
-- We have **no server**, **no accounts**, **no ads** and **no analytics of our own**. We never sell data. We have no data to sell.
+- We have **no accounts**, **no ads** and **no analytics of our own**. Our only server is a small **crash relay**, and it gets a crash report only when you send one, or after you turn on automatic crash reports (see [Sending a crash report to us](#5-sending-a-crash-report-to-us-the-crash-relay)). We never sell data.
 - What the keyboard learns from your typing is saved only on your phone, is left out of backups, and can be erased with one button.
 - The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate or downloaded a translation pack in Settings. After that, opening Settings > On-device AI starts it too. Details are below.
 
@@ -77,9 +77,9 @@ The keyboard works without the internet. It goes online only in the cases below.
 
 When you pick a key font that is not on your phone yet, the app asks **Google Play services** on your phone for it. Google Play services downloads the font from Google Fonts. Only the font's name and weight are asked for. The app keeps a copy so the keyboard works offline. Google's [Privacy Policy](https://policies.google.com/privacy) covers Google Play services.
 
-### 4. Reporting a crash (only when you choose to)
+### 4. Reporting a crash on GitHub (only when you choose to)
 
-If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. (The one exception is Debug mode in a test build, which can upload or share crash reports with its logs; see [Test builds with Debug mode](#test-builds-with-debug-mode).) If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
+If the app crashed, Settings can show a crash card with the report. For GitHub's form, the app makes no network request itself. (Two exceptions: the crash relay in section 5, and Debug mode in a test build, which can upload or share crash reports with its logs; see [Test builds with Debug mode](#test-builds-with-debug-mode).) If you tap **Report on GitHub** (called **Open on GitHub** in builds with the crash relay), the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
 
 - **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
 - **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
@@ -88,11 +88,29 @@ The crash card says this before you tap. **Report** opens the page in your web b
 
 The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. The dump kept with it (see the table above) is never put in the web address, so **Report** never sends it to GitHub. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
 
-### 5. Links
+### 5. Sending a crash report to us: the crash relay
+
+`[RELEASE CONDITION: this section applies only to builds made with a crash relay address (the build property crashRelayUrl; the release build passes -PcrashRelayUrl=https://crash-relay.typegrain.workers.dev/v1/crash). Without one, the app has none of it and offers only GitHub's form (section 4). Keep or remove this section to match the Play build.]`
+
+So that you can report a crash without a GitHub account, the app can send it to our **crash relay**, a small service we run on Cloudflare. The relay files the crash as an issue on the project's GitHub page for you.
+
+- **When:** only after you agree. The first time you tap **Report** on the crash card, the app shows what a report holds and what it never holds, and sends nothing until you tap **Send**. After that, **Report** sends at once. **Send crash reports automatically** in Settings > Help & feedback is **off** by default; turning it on asks the same question first. With it on, each new crash is sent once, the next time the app or the keyboard starts, on any network. It works even with **Offer to report crashes** off: crashes are then kept on the phone only until they are sent. The app never sends from a process that is crashing. Freezes ("not responding") are never sent to the relay: they stay on the card for GitHub's form.
+- **What is sent:** the kind of crash (in the app's code or in the on-device AI engine), when it happened, the app version, your phone's maker, model and Android version, which part of the app stopped, and the stack: class and method names and line numbers, never error messages. With it goes the dump described in the table above (memory, temperature, how long the app ran, the keyboard language, the last tool used, whether Debug mode and incognito were on). Only if Debug mode was on in a test build does the dump also hold the last debug events and the app's own log lines, and only with every word taken out first: an event keeps its name, its time, numbers, yes/no values and short names chosen by the app (such as the keyboard language), and a pressed key is kept only as its kind (letter, digit, space, delete, Shift, Enter or symbol), never as the key itself. Log lines are kept only when the app's own code wrote them, and of an error only its class and code lines, never its message. While Debug mode is on, the report also carries its random install id. Outside Debug mode, no identifier goes with the report.
+- **What is never sent:** what you type, in any mode: no words, no letters you pressed, no text of a field. Nor your contacts, accounts or files.
+- **What happens to it:**
+  - The relay stores the report in a database at Cloudflare (D1) and **deletes it after 90 days**. It also keeps, for each kind of crash, a count, when it was first and last seen, and the app versions that had it.
+  - The first report of a crash opens a **public issue** on GitHub with the stack, the app version and the phone (maker, model, Android version). This means those three are **shared publicly**: anyone can read the issue. The issue never holds the dump or the install id, and it holds nothing that identifies you. A crash seen again in a new app version adds a comment with that version. The issue stays on GitHub.
+  - The **dump** goes only to the developer's **private** GitHub repository, and is then removed from the relay's database. In that repository, dumps are processed automatically when they arrive and **deleted once they are processed, and in any case after 30 days**.
+  - **No IP address is stored.** Like any web service, Cloudflare's network sees your IP address while it delivers the request. The relay does not read it, store it or log it, and its request logs are turned off.
+- **After sending,** the crash card shows "Reported as #N", a link to the issue, or "Sent" when the issue does not exist yet. **Open on GitHub** stays as the other choice for reports you want to post yourself.
+
+All of this goes over HTTPS. Cloudflare's [Privacy Policy](https://www.cloudflare.com/privacypolicy/) and GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) cover their own processing.
+
+### 6. Links
 
 Links to help pages, the source code and these documents open in your browser, some in a browser tab shown over the app. The app sends nothing with them, with one exception: **Report a bug** on the Help & feedback page opens GitHub's bug form with the app version and your phone's maker, model and Android version filled in, and nothing else. As with a crash report, these are part of the web address, so GitHub receives them as soon as the page opens; they become public only if you post the issue.
 
-### 6. No Debug mode on Google Play
+### 7. No Debug mode on Google Play
 
 The Google Play version has no Debug mode and does not update itself. It sends no typing logs anywhere. Test builds are different; see [Test builds with Debug mode](#test-builds-with-debug-mode).
 
@@ -110,7 +128,7 @@ The Google Play version has no Debug mode and does not update itself. It sends n
 | Permission | What it is for |
 |---|---|
 | Vibration | Key vibration |
-| Internet | The downloads and the ML Kit traffic described above |
+| Internet | The downloads, the ML Kit traffic and the crash relay described above |
 
 `[Check the merged manifest of the Play build: ML Kit and Play services can add permissions, for example network state. The two install permissions must not be in it (issue #180).]`
 
@@ -129,7 +147,7 @@ Typegrain is a general keyboard. It is not made for children, and we do not know
 
 ## Your choices and rights
 
-We hold no personal data about you on any server of ours, so there is nothing for us to look up, export or delete. Everything the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
+We hold no personal data about you on any server of ours. Crash reports you send through the crash relay (section 5) hold no name, account, IP address or anything you typed, and outside Debug mode no identifier at all, so nothing links a report to you and we could not find yours if you asked. Instead they are deleted automatically: the relay's records after 90 days, the dumps once they are processed and in any case after 30 days. The public GitHub issue a report opens stays, but it holds no personal data. Reports sent while Debug mode was on carry its install id; see [Test builds with Debug mode](#test-builds-with-debug-mode) for having those deleted. Everything else the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
 
 **Crash reports you posted on GitHub.** You can edit the text of an issue or comment you posted, from your own GitHub account. You cannot delete the issue yourself: on GitHub, only the owner of the repository can delete an issue. To have an issue deleted, ask the repository owner, by commenting on the issue or through the contact channel below. A report that reached GitHub only because you opened the page, without posting, never reaches us; GitHub handles it under its Privacy Statement.
 
@@ -157,7 +175,7 @@ Nothing is recorded in password, e-mail, web address or private (incognito) fiel
 
 The logs waiting on the phone take at most 10 MB together. When a new log file starts and they would take more, the oldest are deleted first.
 
-**Crash dumps.** A crash report kept in Debug mode carries a dump, which goes with it when it is uploaded or shared. It holds the last 200 debug events before the crash (the same kind of events as the log, so they can include field text) and the app's own last log lines. Neither is kept from password or private fields, or while incognito is on. The dump is never put in the link that opens GitHub's crash form.
+**Crash dumps.** A crash report kept in Debug mode carries a dump, which goes with it when it is uploaded or shared. It holds the last 200 debug events before the crash and the app's own last log lines, both with every word taken out before the dump is kept (as described in section 5): unlike the log itself, a dump never holds keys you pressed, words or field text. Neither is kept from password or private fields, or while incognito is on. The dump is never put in the link that opens GitHub's crash form. A report sent through the crash relay (section 5) takes its dump along; the relay puts it only in the developer's private repository, and, while Debug mode is on, the report also carries the install id.
 
 **The install id.** The first time you turn Debug mode on, the app makes a random install id. It is a random number, not made from anything about you or your phone. Uploads go to a folder named after it, and it is written in the short text that comes with a shared zip, so the developer can tell one tester's logs from another's without knowing who you are. It is kept out of backups, so a restored or new phone gets its own. **New install id** on the Debug page replaces it: later uploads then go to a new folder.
 
@@ -178,7 +196,7 @@ Logs go to the developer's private GitHub repository, over HTTPS, into a folder 
 - **To stop recording and delete the logs on the phone:** turn Debug mode off. The app asks first, then deletes every log waiting on the phone and any zip made to share them. Crash reports are not deleted: they belong to the crash card.
 - **To stop all uploads and updates:** delete the token. Turning Debug mode off stops all log uploads, but updates still come while a token is saved.
 - **To delete crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them. Turn **Offer to report crashes** on: the card then lists them, and you can dismiss them there. With offers off, an upload also deletes them. Otherwise up to 3 stay on the phone until you clear the app's storage or uninstall the app.
-- **To delete logs or crash reports that were uploaded:** ask the developer through the contact channel below. A zip you shared is in the hands of the app you picked and the people you sent it to.
+- **To delete logs or crash reports that were uploaded,** or crash reports sent through the crash relay while Debug mode was on (they carry the install id): ask the developer through the contact channel below. A zip you shared is in the hands of the app you picked and the people you sent it to.
 
 The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
 

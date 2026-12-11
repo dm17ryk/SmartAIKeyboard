@@ -10,7 +10,9 @@ SHA=$(git rev-parse --short HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 DIRTY=$(git status --porcelain --untracked-files=no | head -c1)
 NAME="dev-$CODE-$SHA${DIRTY:+-dirty}"
-./gradlew --console=plain -q assembleDebug -PversionCode="$CODE" -PversionName="$NAME"
+# The crash relay's address (#248), the same file CI's dev-build.yml and release.yml read.
+./gradlew --console=plain -q assembleDebug -PversionCode="$CODE" -PversionName="$NAME" \
+  -PcrashRelayUrl="$(< tools/crash-relay-url.txt)"
 APK=app/build/outputs/apk/debug/app-debug.apk
 cp "$APK" "app/build/Typegrain-$NAME.apk"
 # Marked latest unless a higher build (e.g. CI's) is already out.
