@@ -61,7 +61,14 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         val intent = Intent(app, SettingsActivity::class.java)
             .putExtra(SettingsActivity.EXTRA_PAGE, case.screen.page?.name)
             .putExtra(SettingsActivity.EXTRA_HIGHLIGHT, case.screen.highlight?.key)
-        val activity = Robolectric.buildActivity(SettingsActivity::class.java, intent).setup().get()
+        // Destroyed after the image, also when it or a check fails (ActivityController is AutoCloseable).
+        Robolectric.buildActivity(SettingsActivity::class.java, intent).use { controller ->
+            draw(controller.setup().get())
+        }
+        idle()
+    }
+
+    private fun draw(activity: SettingsActivity) {
         idle()
         if (case.screen.crash) {
             // The card is drawn once the kept crashes are read, off the main thread.

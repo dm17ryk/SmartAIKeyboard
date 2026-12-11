@@ -18,6 +18,8 @@ import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import org.robolectric.Robolectric
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.android.controller.ServiceController
 
 /**
  * The real keyboard (#261) without a phone: Robolectric starts [LlmKeyboardService], which builds its
@@ -26,8 +28,15 @@ import org.robolectric.Robolectric
  *
  * Pages and panels open through the service's own private methods (found by name, so a renamed
  * method fails here with its name): a test has no editor connection to send the keys' taps through.
+ *
+ * [close] ends the field and destroys the service and the window, as the system does, so the
+ * service's worker threads (suggestions, dictionary loading) stop after each image: use it in `use`.
  */
-class KeyboardHarness(private val look: Look) {
+class KeyboardHarness(private val look: Look) : AutoCloseable {
+    private var serviceController: ServiceController<LlmKeyboardService>? = null
+    private var windowController: ActivityController<Activity>? = null
+    private var inputStarted = false
+
     lateinit var service: LlmKeyboardService
         private set
     lateinit var window: Activity
@@ -46,9 +55,13 @@ class KeyboardHarness(private val look: Look) {
         AppLanguages.of(app).remember(null, language)
         TypingPrefs(app).oneHanded = oneHanded
 
-        service = Robolectric.buildService(LlmKeyboardService::class.java).create().get()
+        val keyboardService = Robolectric.buildService(LlmKeyboardService::class.java)
+        serviceController = keyboardService
+        service = keyboardService.create().get()
         input = service.onCreateInputView()
-        window = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val host = Robolectric.buildActivity(Activity::class.java)
+        windowController = host
+        window = host.setup().get()
         val screen = FrameLayout(window).apply { setBackgroundColor(if (look.dark) APP_DARK else APP_LIGHT) }
         screen.addView(input, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         window.setContentView(screen)
@@ -59,10 +72,36 @@ class KeyboardHarness(private val look: Look) {
             imeOptions = EditorInfo.IME_ACTION_SEND
             packageName = "com.example.notes"
         }
+        inputStarted = true
         service.onStartInput(field, false)
         service.onStartInputView(field, false)
         idle()
         check(keysContainer.childCount > 0) { "no keys were built" }
+    }
+
+    /**
+     * Ends the field, destroys the service (its onDestroy stops its executors and listeners) and the
+     * window, whatever [start] got to. Every step runs even when one before it fails.
+     */
+    override fun close() {
+        val steps = listOfNotNull(
+            if (inputStarted) ({ service.onFinishInputView(true); service.onFinishInput() }) else null,
+            serviceController?.let { c -> { c.destroy(); Unit } },
+            windowController?.let { c -> { c.close() } },
+            { idle() },
+        )
+        var failure: Throwable? = null
+        for (step in steps) {
+            try {
+                step()
+            } catch (e: Throwable) {
+                failure?.addSuppressed(e) ?: run { failure = e }
+            }
+        }
+        serviceController = null
+        windowController = null
+        inputStarted = false
+        failure?.let { throw it }
     }
 
     /** The digits page ("123"). */

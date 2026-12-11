@@ -41,7 +41,11 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
     @Test
     fun keyboard() {
         applyScreen(case.device, case.look)
-        val keyboard = KeyboardHarness(case.look)
+        // Closed after the image, also when it or a check fails: the service's threads stop.
+        KeyboardHarness(case.look).use { draw(it) }
+    }
+
+    private fun draw(keyboard: KeyboardHarness) {
         keyboard.start(
             language = case.screen.language,
             oneHanded = if (case.screen == KeyboardScreen.ONE_HANDED) OneHandedMode.RIGHT else OneHandedMode.OFF,

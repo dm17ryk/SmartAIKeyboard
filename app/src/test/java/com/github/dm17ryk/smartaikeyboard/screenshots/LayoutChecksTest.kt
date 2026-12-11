@@ -46,8 +46,8 @@ class LayoutChecksTest {
     }
 
     @Test
-    fun aLabelWiderThanItsView() {
-        val window = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun aLabelWiderThanItsView() = Robolectric.buildActivity(Activity::class.java).use { controller ->
+        val window = controller.setup().get()
         val screen = FrameLayout(window)
         val label = TextView(window).apply { text = "a label far too long for its view"; setSingleLine() }
         screen.addView(label, FrameLayout.LayoutParams(40, 40))
@@ -57,8 +57,8 @@ class LayoutChecksTest {
     }
 
     @Test
-    fun aLabelCutShortOnPurposeIsFine() {
-        val window = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun aLabelCutShortOnPurposeIsFine() = Robolectric.buildActivity(Activity::class.java).use { controller ->
+        val window = controller.setup().get()
         val screen = FrameLayout(window)
         val label = TextView(window).apply { text = "a label far too long for its view"; setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
         screen.addView(label, FrameLayout.LayoutParams(40, 40))
