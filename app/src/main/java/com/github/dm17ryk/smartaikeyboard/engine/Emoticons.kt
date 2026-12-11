@@ -72,7 +72,17 @@ object Emoticons {
      * right before [trailing] and the cursor. [toEmoji]: [original] is an emoticon and [choices] emoji;
      * else [original] is an emoji and [choices] its text forms.
      */
-    data class Offer(val original: String, val trailing: String, val choices: List<String>, val toEmoji: Boolean)
+    data class Offer(val original: String, val trailing: String, val choices: List<String>, val toEmoji: Boolean) {
+        /**
+         * How the strip shows [choice]: a text form in a left-to-right isolate, so ":)" never reads "(:"
+         * on a Hebrew keyboard. Only the label: the text put in is [choice] as it is.
+         */
+        fun labelOf(choice: String): String = if (toEmoji) choice else "$LRI$choice$PDI"
+    }
+
+    /** Left-to-right isolate and its end (Unicode bidi). */
+    private const val LRI = '⁦'
+    private const val PDI = '⁩'
 
     /**
      * The offer for [before], the text before the cursor ([fieldStart]: it begins at the start of the
@@ -109,6 +119,18 @@ object Emoticons {
             if (startsWord) return Match(text, row.emoji)
         }
         return null
+    }
+
+    /**
+     * [before] (the text before the cursor) ends with the start of an emoticon, or a whole one, that
+     * starts a word ([emojiBefore] has the rule): "ok O:" may become "ok O:)". [fieldStart] as there.
+     */
+    fun startsEmoticonBefore(before: CharSequence, fieldStart: Boolean): Boolean = BY_LENGTH.any { (text, _) ->
+        (text.length downTo 1).any { n ->
+            val start = before.length - n
+            start >= 0 && endsWith(before, text.substring(0, n)) &&
+                (if (start == 0) fieldStart else before[start - 1].isWhitespace())
+        }
     }
 
     /** Some emoticon starts with [prefix] (or is it): typing on may finish one. */

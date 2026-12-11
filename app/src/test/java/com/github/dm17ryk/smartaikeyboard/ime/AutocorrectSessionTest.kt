@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -313,7 +314,50 @@ class AutocorrectSessionTest {
         assertTrue(session.swap("❤️", "<3", " ", emptyList()))
         assertEquals("я <3 ", editor.toString())
         backspace()
-        assertEquals("я ❤️", editor.toString())
+        assertEquals("the space that was there stays", "я ❤️ ", editor.toString())
+    }
+
+    @Test
+    fun `every emoticon of the table is typed as it is, with the English corrector (#288)`() {
+        val en = TestData.corrector("en")
+        val editor = FakeEditor()
+        val session = AutocorrectSession(editor) { en }
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        fun keys(s: String) {
+            for (ch in s) when {
+                ch == ' ' -> session.onSpace()
+                ch.isLetter() || ch == '-' -> session.onLetter(ch.toString())
+                else -> session.onSeparator(ch.toString())
+            }
+        }
+        // "ok O:)" must not become "ok I:)", nor "ok o_O" "ok i_I": the letters are kept while the
+        // emoticon is still being typed, as well as once it is whole.
+        Emoticons.TABLE.flatMap { it.texts }.forEach { text ->
+            editor.text.setLength(0)
+            session.reset()
+            got.clear()
+            keys("ok $text ")
+            assertEquals(text, "ok $text ", editor.toString())
+            assertEquals(text, listOf("ok"), got.map { it.typed })
+        }
+        // A word before punctuation is still corrected.
+        editor.text.setLength(0)
+        session.reset()
+        keys("ok teh:")
+        assertEquals("ok the:", editor.toString())
+    }
+
+    @Test
+    fun `an emoticon left by moving the cursor is not learned (#288)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        keys("да xD")
+        session.reset() // the keyboard is hidden or the language switched
+        assertEquals(listOf("да"), got.map { it.typed })
+        keys(" да")
+        session.reset()
+        assertEquals(listOf("да", "да"), got.map { it.typed })
     }
 
     @Test

@@ -68,6 +68,28 @@ class EmoticonsTest {
     }
 
     @Test
+    fun `a text form is labelled left to right, an emoji as it is`() {
+        val back = Emoticons.offerFor("ну 🙂", fieldStart = true, emojiJustPut = true)!!
+        assertEquals(listOf(":)", "=)"), back.choices)
+        // Isolated, so a right-to-left strip never shows "(:"; the text put in stays ":)".
+        assertEquals("⁦:)⁩", back.labelOf(":)"))
+        val forward = Emoticons.offerFor("ну :)", fieldStart = true, emojiJustPut = false)!!
+        assertEquals("🙂", forward.labelOf("🙂"))
+    }
+
+    @Test
+    fun `the start of an emoticon before the cursor counts only at the start of a word`() {
+        listOf("ok O:", "ok o_", "ok T_", "ok B)", "ok ¯\\_(ツ)").forEach {
+            assertTrue(it, Emoticons.startsEmoticonBefore(it, fieldStart = false))
+        }
+        assertTrue(Emoticons.startsEmoticonBefore("O:", fieldStart = true))
+        assertFalse(Emoticons.startsEmoticonBefore("O:", fieldStart = false))
+        listOf("okO:", "ok so:", "10:", "ok teh:", "ok x_y").forEach {
+            assertFalse(it, Emoticons.startsEmoticonBefore(it, fieldStart = false))
+        }
+    }
+
+    @Test
     fun `an emoji offers its best one or two text forms`() {
         assertEquals(listOf(":)", "=)"), Emoticons.backFor("🙂"))
         assertEquals(listOf(":D", "xD"), Emoticons.backFor("😀"))

@@ -1321,7 +1321,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** The best choice in the middle slot, where the strip's first choice always is. */
     private fun renderSwapOffer(word: String, offer: Emoticons.Offer) {
-        val items = offer.choices.map { SuggestionStripView.Item(it, replaces = offer.original) }
+        val items = offer.choices.map { SuggestionStripView.Item(it, label = offer.labelOf(it), replaces = offer.original) }
         val empty = SuggestionStripView.Item("", "")
         val shown = listOf(items.getOrNull(1) ?: empty, items[0], items.getOrNull(2) ?: empty)
         strip?.show(shown)

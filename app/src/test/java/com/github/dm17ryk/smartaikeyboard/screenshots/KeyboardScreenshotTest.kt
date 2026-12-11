@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.screenshots
 
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import org.junit.Assert.assertEquals
@@ -22,6 +23,8 @@ enum class KeyboardScreen(val id: String, val language: String = "en", val keys:
     TOOLS("tools", keys = false),
     /** One tool's panel in place of the keys: the editing panel. */
     EDIT_PANEL("edit_panel", keys = false),
+    /** The strip offering the text forms of 🙂 on the Hebrew keys: ":)" reads left to right (#288). */
+    EMOTICON_OFFER_HE("emoticon_offer_he", language = "he"),
 }
 
 data class KeyboardCase(val screen: KeyboardScreen, val device: Device, val look: Look) {
@@ -60,6 +63,8 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             KeyboardScreen.EMOJI -> keyboard.openEmoji()
             KeyboardScreen.TOOLS -> keyboard.openTools()
             KeyboardScreen.EDIT_PANEL -> keyboard.useTool(Tool.EDIT)
+            KeyboardScreen.EMOTICON_OFFER_HE ->
+                keyboard.showSwapOffer(Emoticons.offerFor("🙂", fieldStart = true, emojiJustPut = true)!!)
             else -> Unit
         }
         val density = keyboard.input.resources.displayMetrics.density
@@ -86,9 +91,12 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
                     KeyboardCase(KeyboardScreen.LETTERS_HE, d, Look.RTL)
             }
             // The rest on fewer devices, light and dark, so the images stay reviewable.
-            val rest = KeyboardScreen.entries.filter { it != KeyboardScreen.LETTERS_EN && it != KeyboardScreen.LETTERS_HE }
+            val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE)
+            val rest = KeyboardScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
-            return letters + rest
+            // The strip's emoticon offer, where it could turn around: Hebrew, right to left.
+            val emoticonOffer = KeyboardCase(KeyboardScreen.EMOTICON_OFFER_HE, Device.PHONE, Look.RTL)
+            return letters + rest + emoticonOffer
         }
     }
 }
