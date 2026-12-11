@@ -1,4 +1,4 @@
-// The three GitHub REST calls the relay makes (#248). [fetch] is injected, so tests need no network.
+// The GitHub REST calls the relay makes (#248, #278). [fetch] is injected, so tests need no network.
 
 const API = 'https://api.github.com';
 /** GitHub refuses requests without a User-Agent. */
@@ -30,6 +30,15 @@ export function githubClient({ fetch, token }) {
     async createIssue(repo, { title, body, labels }) {
       const issue = await call('POST', `/repos/${repo}/issues`, { title, body, labels });
       return issue.number;
+    },
+    /**
+     * One [page] (from 1) of up to [perPage] issues of [repo], open and closed, updated at or after
+     * [since] (ISO time), newest first: number and body each.
+     */
+    async listIssues(repo, { since, page, perPage }) {
+      const query = new URLSearchParams({ state: 'all', since, sort: 'created', direction: 'desc', per_page: String(perPage), page: String(page) });
+      const issues = await call('GET', `/repos/${repo}/issues?${query}`);
+      return issues.map((issue) => ({ number: issue.number, body: issue.body ?? '' }));
     },
     /** Comments on issue [number] in [repo]. */
     async addComment(repo, number, body) {

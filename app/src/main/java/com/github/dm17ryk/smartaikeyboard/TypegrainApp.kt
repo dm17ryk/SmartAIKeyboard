@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard
 import android.app.Application
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackRelay
 import com.github.dm17ryk.smartaikeyboard.settings.FirstRunHelp
 
 /**
@@ -15,6 +16,8 @@ class TypegrainApp : Application() {
         super.onCreate()
         CrashCatcher.install(this)
         CrashRelay.sendAtStart(this)
+        // Feedback messages kept because the relay was out of reach go now (#278).
+        FeedbackRelay.sendAtStart(this)
         // The first start of a fresh install, not an update, gets the help step after setup (#260).
         FirstRunHelp.noteStart(this)
     }

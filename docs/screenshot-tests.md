@@ -70,6 +70,7 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Settings: "Send crash reports automatically" pointed out (its Turn it on) | phone | light, dark |
 | Settings: Emoticons ↔ emoji, top of the page | phone | light, dark, right to left |
 | Settings: Emoticons ↔ emoji, end of the page (emoji to text, kaomoji) | phone | light, right to left |
+| Settings: the feedback form, new and empty | phone | light, dark, right to left |
 
 The screenshots show the app as released, with a crash relay: each test sets an address that never
 resolves in place of the build's (`RelayShown`, through `CrashRelay.urlForTests`) and clears it after,

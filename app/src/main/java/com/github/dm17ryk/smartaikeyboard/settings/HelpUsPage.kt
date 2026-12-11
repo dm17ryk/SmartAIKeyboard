@@ -16,6 +16,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.google.android.material.button.MaterialButton
@@ -45,7 +46,7 @@ fun helpUsPage(host: SettingsHost): PageContent {
         HelpSection.of(CrashRelay.available).forEach { section ->
             when (section) {
                 HelpSection.CRASH_REPORTS -> addView(crashReportsPart(host, twoColumns))
-                HelpSection.FEEDBACK -> addView(feedbackPart(ctx, twoColumns))
+                HelpSection.FEEDBACK -> addView(feedbackPart(host, twoColumns))
             }
         }
         addView(ctx.button(ctx.getString(R.string.help_us_done), leave), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -137,19 +138,30 @@ private fun Context.stepCell(size: Int, @DrawableRes picture: Int, @StringRes ca
     })
 }
 
-/** Report a bug, request a feature, post an idea, ask a question: the links of Help & feedback (#172). */
-private fun feedbackPart(ctx: Activity, twoColumns: Boolean): View = ctx.column {
-    addView(ctx.section(ctx.getString(R.string.help_us_feedback_section)))
-    val account = ctx.getString(R.string.help_us_feedback_note)
-    // Only a build with the crash relay can send a crash report without a GitHub account.
-    addView(ctx.bodyText(if (CrashRelay.available) "$account ${ctx.getString(R.string.help_us_feedback_no_account)}" else account))
-    val rows = feedbackRows(ctx)
-    if (twoColumns) {
-        addView(ctx.twoColumns(rows), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    } else {
-        rows.forEach { addView(it, navRowParams(ctx)) }
+/**
+ * Report a bug, request a feature, post an idea, ask a question: the rows of Help & feedback (#172).
+ * With the crash relay they open the feedback form (#278), no GitHub account needed.
+ */
+private fun feedbackPart(host: SettingsHost, twoColumns: Boolean): View {
+    val ctx = host.activity
+    return ctx.column {
+        addView(ctx.section(ctx.getString(R.string.help_us_feedback_section)))
+        addView(ctx.bodyText(feedbackNote(ctx)))
+        val rows = feedbackRows(host)
+        if (twoColumns) {
+            addView(ctx.twoColumns(rows), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        } else {
+            rows.forEach { addView(it, navRowParams(ctx)) }
+        }
     }
 }
+
+/**
+ * What the feedback rows do: with the crash relay they open the private form, no account needed
+ * (#278); without it they open GitHub and need an account.
+ */
+private fun feedbackNote(ctx: Context): String =
+    if (FeedbackRelay.available) ctx.getString(R.string.feedback_rows_note_form) else ctx.getString(R.string.help_us_feedback_note)
 
 /** Plain text at reading size. */
 private fun Context.bodyText(text: String) = TextView(this).apply {

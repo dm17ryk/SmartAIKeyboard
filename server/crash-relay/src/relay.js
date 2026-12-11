@@ -1,8 +1,11 @@
 // The crash relay's request flow (#248): check, rate-limit, store, answer 202, then GitHub in
 // waitUntil. The report is stored before any GitHub call, so a GitHub failure loses nothing; a
 // missing issue is created again on the signature's next report.
+// Feedback from the app's form (#278) takes the same path to a private issue: check, limits and
+// store in one D1 statement, answer 202, then the issue in waitUntil; the cron trigger retries
+// messages GitHub did not take.
 
-import { error, json, mediaType, readBodyCapped } from './http.js';
+import { codedError, error, json, readJsonBody } from './http.js';
 import { LIMITS, validateReport } from './validate.js';
 import { signatureOf } from './signature.js';
 import {
@@ -11,11 +14,31 @@ import {
 } from './store.js';
 import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment } from './github.js';
 import { githubClient } from './github-api.js';
+import { FEEDBACK_LIMITS, feedbackBody, feedbackLabels, feedbackMarker, feedbackTitle, validateFeedback } from './feedback.js';
+import {
+  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, feedbackTried, markFeedbackTried,
+  releaseFeedbackClaim, saveFeedback, setFeedbackIssue, unfiledFeedback,
+} from './feedback-store.js';
 
 export const CRASH_PATH = '/v1/crash';
+export const FEEDBACK_PATH = '/v1/feedback';
 /** Reports are kept this many days; signatures stay. */
 export const REPORT_DAYS = 90;
-export { MAX_NEW_ISSUES_PER_DAY };
+/**
+ * Feedback rows are kept as long as reports, counted from arrival; the message itself goes as soon as
+ * it is filed. The row's id is the app's messageId, so the row is also what makes a retry known: no
+ * separate table of seen ids is needed, because the app deletes a message it could not send 30 days
+ * after the first Send (FeedbackOutbox.EXPIRY_DAYS), well before the row goes.
+ */
+export const FEEDBACK_DAYS = REPORT_DAYS;
+/** Messages still waiting for their issue that one cron run files, oldest first. */
+export const FEEDBACK_RETRIES_PER_RUN = 20;
+/** Tries at storing a filed issue's number before the claim is left to lapse. */
+export const FEEDBACK_RECORD_ATTEMPTS = 3;
+/** Looking for an issue filed before: pages of issues read, and issues per page (GitHub's maximum). */
+export const FEEDBACK_LOOKUP_PAGES = 10;
+export const FEEDBACK_LOOKUP_PER_PAGE = 100;
+export { MAX_NEW_ISSUES_PER_DAY, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY };
 const DAY_MS = 24 * 3600 * 1000;
 /** Rate-limit key for reports without an install id. */
 const ANON_KEY = 'anon';
@@ -34,22 +57,31 @@ export function createRelay({ fetch, now = Date.now, newId = () => crypto.random
   const deps = { fetch, now, newId, log };
   return {
     fetch: (request, env, ctx) => handle(request, env, ctx, deps),
-    /** The cron trigger: deletes reports older than REPORT_DAYS. */
+    /**
+     * The cron trigger: deletes reports older than REPORT_DAYS and feedback older than FEEDBACK_DAYS,
+     * and files the messages GitHub did not take yet.
+     */
     async scheduled(controller, env, ctx) {
       ctx.waitUntil(
         deleteReportsBefore(env.DB, now() - REPORT_DAYS * DAY_MS).then((count) => log.info(`crash-relay: deleted ${count} old reports`)),
       );
+      ctx.waitUntil(feedbackCron(env, deps));
     },
   };
 }
 
 /** Any unexpected failure answers 500; its message goes to the log only. */
 async function handle(request, env, ctx, deps) {
+  const path = new URL(request.url).pathname;
   try {
-    return await handleCrash(request, env, ctx, deps);
+    if (path === CRASH_PATH) return await handleCrash(request, env, ctx, deps);
+    if (path === FEEDBACK_PATH) return await handleFeedback(request, env, ctx, deps);
+    return error(404, 'not found');
   } catch (e) {
     deps.log.warn(`crash-relay: request failed: ${e?.message ?? e}`);
-    return error(500, 'internal error, try later', RETRY_AFTER);
+    return path === FEEDBACK_PATH
+      ? codedError(500, 'internal', 'internal error, try later', RETRY_AFTER)
+      : error(500, 'internal error, try later', RETRY_AFTER);
   }
 }
 
@@ -58,20 +90,9 @@ async function handle(request, env, ctx, deps) {
  * block real reports.
  */
 async function handleCrash(request, env, ctx, deps) {
-  if (new URL(request.url).pathname !== CRASH_PATH) return error(404, 'not found');
-  if (request.method !== 'POST') return error(405, 'use POST', { allow: 'POST' });
-  if (mediaType(request) !== 'application/json') return error(415, 'content type must be application/json');
-
-  const body = await readBodyCapped(request, LIMITS.maxBodyBytes);
-  if (body.tooLarge) return error(413, `body is larger than ${LIMITS.maxBodyBytes} bytes`);
-  if (body.text === null) return error(400, 'body is not UTF-8');
-  let input;
-  try {
-    input = JSON.parse(body.text);
-  } catch {
-    return error(400, 'body is not valid JSON');
-  }
-  const checked = validateReport(input, deps.now());
+  const read = await readJsonBody(request, LIMITS.maxBodyBytes);
+  if (read.fail) return error(read.fail.status, read.fail.reason, read.fail.headers);
+  const checked = validateReport(read.input, deps.now());
   if (!checked.ok) return error(400, checked.reason);
   const report = checked.report;
   if (!(await allowed(env.INSTALL_LIMITER, report.installId ?? ANON_KEY))) return error(429, 'too many reports from this install, try later', RETRY_AFTER);
@@ -165,4 +186,137 @@ async function dumpWork(env, deps, job) {
   const text = dumpFile(job.report, job.signature, job.id, job.received);
   await github.putFile(repo, dumpPath(job.signature, job.id), text, `crash relay: dump ${job.id} (${job.signature.slice(0, 12)})`);
   await dropStoredDump(env.DB, job.id);
+}
+
+// --- Feedback (#278) ---
+
+/**
+ * POST /v1/feedback: one message from the app's form. Every error carries a stable code for the
+ * app (http.js codedError). Only a valid message counts against the limits; the limits and the
+ * store are one D1 statement. The answer comes once the message is stored; its issue follows.
+ */
+async function handleFeedback(request, env, ctx, deps) {
+  const read = await readJsonBody(request, FEEDBACK_LIMITS.maxBodyBytes);
+  if (read.fail) return codedError(read.fail.status, read.fail.code, read.fail.reason, read.fail.headers);
+  const checked = validateFeedback(read.input);
+  if (!checked.ok) return codedError(400, 'invalid', checked.reason);
+  // The app's messageId is the row's id: a retry of a message the relay already has is the same row.
+  const { installId, messageId, ...feedback } = checked.feedback;
+  const job = { id: messageId, received: deps.now(), feedback };
+  let saved;
+  try {
+    saved = await saveFeedback(env.DB, { id: job.id, installId, received: job.received, kind: feedback.kind, payload: feedback });
+  } catch (e) {
+    deps.log.warn(`crash-relay: storing feedback failed: ${e.message}`);
+    return codedError(503, 'unavailable', 'storage unavailable, try later', RETRY_AFTER);
+  }
+  if (!saved.saved) {
+    const retryAfter = { 'retry-after': String(Math.ceil(saved.retryAfterMs / 1000)) };
+    return saved.limit === 'install'
+      ? codedError(429, 'install_limit', `at most ${MAX_FEEDBACK_PER_INSTALL_PER_DAY} messages a day from one install`, retryAfter)
+      : codedError(429, 'daily_cap', `the inbox takes at most ${MAX_FEEDBACK_PER_DAY} messages a day`, retryAfter);
+  }
+  // A retry (the phone never got the first 202): the same answer, nothing stored, filed or counted
+  // again. If its issue is not filed yet, the first request or the cron trigger files it.
+  if (saved.duplicate) return json(202, { id: job.id });
+  ctx.waitUntil(fileFeedback(env, deps, job).catch((e) => deps.log.warn(`crash-relay: feedback ${job.id}: ${e?.message ?? e}`)));
+  return json(202, { id: job.id });
+}
+
+/**
+ * The private repo of feedback: FEEDBACK_REPO, else DUMP_REPO (both private). Never the public
+ * ISSUE_REPO: a configuration that names it is refused, so a message is never made public by itself.
+ */
+function feedbackRepo(env) {
+  const repo = env.FEEDBACK_REPO || env.DUMP_REPO || DEFAULT_DUMP_REPO;
+  const publicRepo = env.ISSUE_REPO || DEFAULT_ISSUE_REPO;
+  if (repo.toLowerCase() === publicRepo.toLowerCase()) throw new Error('the feedback repo is the public issue repo; feedback is not filed');
+  return repo;
+}
+
+/**
+ * Files message [job] as an issue in the private repo, once (a claim stops a second request), and
+ * then drops it from D1. Uses FEEDBACK_TOKEN, else DUMP_TOKEN, else GITHUB_TOKEN: the token needs
+ * Issues read and write on the private repo. Without one, or when GitHub fails, the message waits in
+ * D1 for the cron trigger.
+ */
+async function fileFeedback(env, deps, job) {
+  const token = env.FEEDBACK_TOKEN || env.DUMP_TOKEN || env.GITHUB_TOKEN;
+  if (!token) throw new Error('no FEEDBACK_TOKEN, DUMP_TOKEN or GITHUB_TOKEN; the message waits in D1');
+  const repo = feedbackRepo(env);
+  if (!(await claimFeedback(env.DB, job.id, deps.now()))) return;
+  let number;
+  try {
+    const github = githubClient({ fetch: deps.fetch, token });
+    // Sent to GitHub before (its answer lost, or the number not stored): the issue may exist; find it.
+    if (await feedbackTried(env.DB, job.id)) number = await filedFeedbackIssue(github, repo, job);
+    if (number === null || number === undefined) {
+      await markFeedbackTried(env.DB, job.id, deps.now());
+      number = await github.createIssue(repo, {
+        title: feedbackTitle(job.feedback), body: feedbackBody(job.feedback, job.received, job.id), labels: feedbackLabels(job.feedback),
+      });
+    }
+  } catch (e) {
+    await releaseFeedbackClaim(env.DB, job.id).catch(() => {});
+    throw e;
+  }
+  // The issue exists now. Storing its number is tried again on its own; if that still fails, the
+  // claim lapses and the cron trigger finds this issue by its marker instead of filing another.
+  await recordFeedbackIssue(env.DB, job.id, number);
+}
+
+/** Stores issue [number] of message [id], tried up to FEEDBACK_RECORD_ATTEMPTS times. */
+async function recordFeedbackIssue(db, id, number) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await setFeedbackIssue(db, id, number);
+      return;
+    } catch (e) {
+      if (attempt >= FEEDBACK_RECORD_ATTEMPTS) throw new Error(`issue #${number} filed but not stored: ${e?.message ?? e}`);
+    }
+  }
+}
+
+/**
+ * The issue already filed for message [job], found by its hidden marker (feedbackMarker) among the
+ * private repo's issues updated since the message arrived; null when there is none. Throws when
+ * GitHub cannot be asked, or when there are too many issues to look through: filing blind could make
+ * a second issue, so the message rather waits.
+ */
+async function filedFeedbackIssue(github, repo, job) {
+  const marker = feedbackMarker(job.id);
+  // A minute earlier than the arrival: the clocks of the Worker and GitHub may differ a little.
+  const since = new Date(job.received - 60_000).toISOString();
+  for (let page = 1; page <= FEEDBACK_LOOKUP_PAGES; page++) {
+    const issues = await github.listIssues(repo, { since, page, perPage: FEEDBACK_LOOKUP_PER_PAGE });
+    // Only the body's real last line counts: a contact or phone field may quote another message's marker.
+    const found = issues.find((issue) => issue.body.trimEnd().endsWith(marker));
+    if (found) return found.number;
+    if (issues.length < FEEDBACK_LOOKUP_PER_PAGE) return null;
+  }
+  throw new Error(`more than ${FEEDBACK_LOOKUP_PAGES * FEEDBACK_LOOKUP_PER_PAGE} issues since the message arrived; not filed again blind`);
+}
+
+/** The cron trigger's feedback work: the retry first, then the cleanup, each on its own. */
+async function feedbackCron(env, deps) {
+  await retryFeedback(env, deps).catch((e) => deps.log.warn(`crash-relay: feedback retry failed: ${e?.message ?? e}`));
+  try {
+    const count = await deleteFeedbackBefore(env.DB, deps.now() - FEEDBACK_DAYS * DAY_MS);
+    deps.log.info(`crash-relay: deleted ${count} old feedback rows`);
+  } catch (e) {
+    deps.log.warn(`crash-relay: feedback cleanup failed: ${e?.message ?? e}`);
+  }
+}
+
+/** The cron trigger's retry: files up to FEEDBACK_RETRIES_PER_RUN waiting messages, oldest first; stops at the first failure. */
+async function retryFeedback(env, deps) {
+  const waiting = await unfiledFeedback(env.DB, FEEDBACK_RETRIES_PER_RUN);
+  for (const job of waiting) {
+    try {
+      await fileFeedback(env, deps, job);
+    } catch (e) {
+      deps.log.warn(`crash-relay: feedback ${job.id} still waits: ${e?.message ?? e}`);
+      return;
+    }
+  }
 }

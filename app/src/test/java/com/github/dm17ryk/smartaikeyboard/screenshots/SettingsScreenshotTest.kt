@@ -10,6 +10,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackKind
+import com.github.dm17ryk.smartaikeyboard.settings.FeedbackDraft
 import com.github.dm17ryk.smartaikeyboard.settings.FirstRunHelp
 import com.github.dm17ryk.smartaikeyboard.settings.Highlight
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
@@ -49,6 +51,8 @@ enum class SettingsScreen(
     EMOTICONS("emoticons", SettingsPage.EMOTICONS),
     /** Its end: emoji to text, with the kaomoji. */
     EMOTICONS_END("emoticons_end", SettingsPage.EMOTICONS, atEnd = true),
+    /** The feedback form (#278), new and empty, a bug chosen. */
+    FEEDBACK("feedback", SettingsPage.FEEDBACK),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -73,6 +77,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         // The first-run step must not take over the page an image is meant to show.
         FirstRunHelp.step(app).markShown()
         if (case.screen.crash) CrashCatcher.store(app).save(CRASH)
+        // The form's draft lives as long as the process: each image starts from a new, empty one.
+        FeedbackDraft.startWith(FeedbackKind.BUG)
+        FeedbackDraft.clearMessage()
         val intent = Intent(app, SettingsActivity::class.java)
             .putExtra(SettingsActivity.EXTRA_PAGE, case.screen.page?.name)
             .putExtra(SettingsActivity.EXTRA_HIGHLIGHT, case.screen.highlight?.key)
@@ -131,6 +138,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         private val HELP_US_DEVICES = listOf(Device.PHONE, Device.PHONE_LAND, Device.TABLET7, Device.TABLET10_LAND)
         private val HELP_US_LOOKS = listOf(Look.LIGHT, Look.DARK, Look.RTL)
 
+        /** The feedback form: the phone, light, dark and Hebrew. */
+        private val FEEDBACK_LOOKS = listOf(Look.LIGHT, Look.DARK, Look.RTL)
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases(): List<SettingsCase> {
@@ -140,10 +150,14 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val spotlight = Look.LIGHT_DARK.map { SettingsCase(SettingsScreen.SPOTLIGHT, Device.PHONE, it) }
             val emoticons = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS, Device.PHONE, it) } +
                 listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS_END, Device.PHONE, it) }
-            val own = setOf(SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT, SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END)
+            val feedback = FEEDBACK_LOOKS.map { SettingsCase(SettingsScreen.FEEDBACK, Device.PHONE, it) }
+            val own = setOf(
+                SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
+                SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
+            )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
-            return home + rest + helpUs + spotlight + emoticons
+            return home + rest + helpUs + spotlight + emoticons + feedback
         }
     }
 }

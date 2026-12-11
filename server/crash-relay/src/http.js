@@ -1,4 +1,4 @@
-// Small HTTP helpers for the relay (#248). The request's address headers are never read.
+// Small HTTP helpers for the relay (#248, #278). The request's address headers are never read.
 
 /** A JSON response that is never cached. */
 export function json(status, body, headers = {}) {
@@ -11,6 +11,33 @@ export function json(status, body, headers = {}) {
 /** An error answer: {"error": reason}. */
 export function error(status, reason, headers = {}) {
   return json(status, { error: reason }, headers);
+}
+
+/**
+ * An error answer with a stable [code] the app turns into its own message (#278):
+ * {"error": reason, "code": code}. The reason is for people reading logs; the app reads the code.
+ */
+export function codedError(status, code, reason, headers = {}) {
+  return json(status, { error: reason, code }, headers);
+}
+
+/**
+ * The checks every endpoint makes before its own: POST, a JSON content type, a body of at most
+ * [maxBytes] in UTF-8, and valid JSON. Returns {input} (the parsed JSON) or {fail}: the status,
+ * a stable code, the reason and any headers of the error answer.
+ * @returns {Promise<{input: unknown} | {fail: {status: number, code: string, reason: string, headers?: Record<string, string>}}>}
+ */
+export async function readJsonBody(request, maxBytes) {
+  if (request.method !== 'POST') return { fail: { status: 405, code: 'bad_request', reason: 'use POST', headers: { allow: 'POST' } } };
+  if (mediaType(request) !== 'application/json') return { fail: { status: 415, code: 'bad_request', reason: 'content type must be application/json' } };
+  const body = await readBodyCapped(request, maxBytes);
+  if (body.tooLarge) return { fail: { status: 413, code: 'too_large', reason: `body is larger than ${maxBytes} bytes` } };
+  if (body.text === null) return { fail: { status: 400, code: 'bad_request', reason: 'body is not UTF-8' } };
+  try {
+    return { input: JSON.parse(body.text) };
+  } catch {
+    return { fail: { status: 400, code: 'bad_request', reason: 'body is not valid JSON' } };
+  }
 }
 
 /** The request's media type without parameters, lower case: "application/json". */

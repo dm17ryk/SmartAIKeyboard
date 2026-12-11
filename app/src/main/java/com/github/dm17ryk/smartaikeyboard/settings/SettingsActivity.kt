@@ -67,8 +67,20 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
      */
     private var stepFromHome = false
 
+    /**
+     * The page the feedback form (#278) was opened from, Help & feedback or the first-run step, and
+     * whether that step had been opened by itself: Back from the form returns there as it was.
+     */
+    private var feedbackFrom: SettingsPage? = null
+    private var feedbackFromStepHome = false
+
     /** Back from a page to the page it was opened from, or to the home list. */
-    private fun goBack() = show(if (page == SettingsPage.HELP_US && stepFromHome) null else page?.parent)
+    private fun goBack() {
+        val target = backFrom(page, stepFromHome, feedbackFrom)
+        val restoreStep = page == SettingsPage.FEEDBACK && target == SettingsPage.HELP_US && feedbackFromStepHome
+        show(target)
+        if (restoreStep) stepFromHome = true
+    }
 
     override fun open(page: SettingsPage) = show(page)
 
@@ -152,6 +164,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         if (savedInstanceState == null && highlight != null) {
             openAt(highlight)
         } else {
+            feedbackFrom = SettingsPage.byName(savedInstanceState?.getString(KEY_FEEDBACK_FROM))
+            feedbackFromStepHome = savedInstanceState?.getBoolean(KEY_FEEDBACK_FROM_STEP_HOME) == true
             show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE)) ?: landing.page)
             stepFromHome = savedInstanceState?.getBoolean(KEY_STEP_FROM_HOME) == true && page == SettingsPage.HELP_US
         }
@@ -161,6 +175,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_PAGE, page?.name)
         outState.putBoolean(KEY_STEP_FROM_HOME, stepFromHome)
+        outState.putString(KEY_FEEDBACK_FROM, feedbackFrom?.name)
+        outState.putBoolean(KEY_FEEDBACK_FROM_STEP_HOME, feedbackFromStepHome)
     }
 
     override fun onStart() {
@@ -230,6 +246,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     /** Opens [target], or the home list when null. */
     private fun show(target: SettingsPage?) {
         if (page == null) homeScrollY = scroll.scrollY
+        // Opening the feedback form from another page: remember where Back goes (#278). Rebuilding the
+        // form itself (after a send, on rotation) keeps what was remembered.
+        if (target == SettingsPage.FEEDBACK && page != SettingsPage.FEEDBACK && page != null) {
+            feedbackFrom = page
+            feedbackFromStepHome = page == SettingsPage.HELP_US && stepFromHome
+        }
         page = target
         stepFromHome = false // set again by the caller that opens the step by itself
         // Which page opened, by name only: the test guide (#223) counts it as that feature tried, also
@@ -303,6 +325,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         const val EXTRA_HIGHLIGHT = "highlight"
         private const val KEY_PAGE = "settings_page"
         private const val KEY_STEP_FROM_HOME = "help_step_from_home"
+        private const val KEY_FEEDBACK_FROM = "feedback_from"
+        private const val KEY_FEEDBACK_FROM_STEP_HOME = "feedback_from_step_home"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
         private const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
 

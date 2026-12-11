@@ -6,29 +6,38 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.annotation.StringRes
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackKind
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
- * Help & feedback (#172): straight to the project on GitHub. Report a bug, request a feature, post
- * an idea or a question, read the wiki, and the crash reports (#171). Nothing is sent from the
- * phone and no token is needed: GitHub's own forms post from the user's own account. Only the
- * build, phone model and Android version are filled in, never typed text, settings or the clipboard.
- * In Debug mode, Report a bug can also share the debug logs through the share sheet (#231).
+ * Help & feedback (#172): report a bug, request a feature, post an idea or a question, read the
+ * wiki, and the crash reports (#171). In a build with the crash relay the feedback rows open the
+ * in-app form (#278), which sends privately to the developer without a GitHub account; without it
+ * they go straight to GitHub, where the user posts from their own account. Only the build, phone
+ * model and Android version are filled in, never typed text, settings or the clipboard. In Debug
+ * mode, Report a bug on GitHub can also share the debug logs through the share sheet (#231).
  */
 fun helpPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val card = crashCard(host)
     val root = ctx.column {
         addView(ctx.section("Feedback"))
+        // With the crash relay, the rows open the in-app form (#278); without it, GitHub as before.
         addView(ctx.note(
-            "These open GitHub, where the project's issues and discussions are. You post from your own GitHub " +
-                "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
+            if (FeedbackRelay.available) {
+                ctx.getString(R.string.feedback_rows_note_form)
+            } else {
+                "These open GitHub, where the project's issues and discussions are. You post from your own GitHub " +
+                    "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
+            }
         ))
-        feedbackRows(ctx).forEach { addView(it, navRowParams(ctx)) }
+        feedbackRows(host).forEach { addView(it, navRowParams(ctx)) }
         // The first-run step again (#260): why crash reports help, and these links.
         addView(ctx.navRow("🌱", ctx.getString(R.string.help_us_title), ctx.getString(R.string.help_us_row_desc)) {
             host.open(SettingsPage.HELP_US)
@@ -55,21 +64,43 @@ fun helpPage(host: SettingsHost): PageContent {
 }
 
 /**
- * Report a bug, request a feature, post an idea, ask a question: each opens GitHub's own form or a
- * new discussion. Shared by this page and the first-run step (#260).
+ * Report a bug, request a feature, post an idea, ask a question. Shared by this page and the
+ * first-run step (#260). In a build with the crash relay each opens the feedback form (#278) for its
+ * kind, no GitHub account needed; without it, GitHub's own form or a new discussion, as before.
  */
-internal fun feedbackRows(ctx: Activity): List<View> = listOf(
-    ctx.navRow("🐞", ctx.getString(R.string.feedback_bug), ctx.getString(R.string.feedback_bug_desc)) { reportBug(ctx) },
-    ctx.navRow("✨", ctx.getString(R.string.feedback_feature), ctx.getString(R.string.feedback_feature_desc)) {
-        ctx.openForm(GithubLinks.featureRequest())
-    },
-    ctx.navRow("💡", ctx.getString(R.string.feedback_idea), ctx.getString(R.string.feedback_idea_desc)) {
-        ctx.openForm(GithubLinks.newDiscussion(GithubLinks.IDEAS))
-    },
-    ctx.navRow("❓", ctx.getString(R.string.feedback_question), ctx.getString(R.string.feedback_question_desc)) {
-        ctx.openForm(GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
-    },
-)
+internal fun feedbackRows(host: SettingsHost): List<View> {
+    val ctx = host.activity
+    val target = FeedbackTarget.of(FeedbackRelay.available)
+    val form = target == FeedbackTarget.FORM
+    fun row(glyph: String, kind: FeedbackKind, @StringRes title: Int, @StringRes github: Int, @StringRes inForm: Int) =
+        ctx.navRow(glyph, ctx.getString(title), ctx.getString(if (form) inForm else github)) {
+            when (target) {
+                FeedbackTarget.FORM -> host.openFeedback(kind)
+                FeedbackTarget.GITHUB -> openOnGithub(ctx, kind)
+            }
+        }
+    return listOf(
+        row("🐞", FeedbackKind.BUG, R.string.feedback_bug, R.string.feedback_bug_desc, R.string.feedback_bug_desc_form),
+        row("✨", FeedbackKind.FEATURE, R.string.feedback_feature, R.string.feedback_feature_desc, R.string.feedback_feature_desc),
+        row("💡", FeedbackKind.IDEA, R.string.feedback_idea, R.string.feedback_idea_desc, R.string.feedback_idea_desc_form),
+        row("❓", FeedbackKind.QUESTION, R.string.feedback_question, R.string.feedback_question_desc, R.string.feedback_question_desc_form),
+    )
+}
+
+/** Where a feedback row leads (#278): the in-app form in a build with the crash relay, else GitHub (#172). */
+enum class FeedbackTarget {
+    FORM,
+    GITHUB;
+
+    companion object {
+        fun of(relayAvailable: Boolean): FeedbackTarget = if (relayAvailable) FORM else GITHUB
+    }
+}
+
+/** GitHub's own form or a new discussion for [kind]: the rows without a relay, and the form's Open on GitHub. */
+internal fun openOnGithub(ctx: Activity, kind: FeedbackKind) {
+    if (kind == FeedbackKind.BUG) reportBug(ctx) else ctx.openForm(GithubLinks.forKind(kind, "", ""))
+}
 
 /**
  * Report a bug: GitHub's bug form. In Debug mode it first offers to attach the logs (#231). A link
@@ -77,7 +108,7 @@ internal fun feedbackRows(ctx: Activity): List<View> = listOf(
  * report to fill in, sent by whichever app the user picks; the form stays one tap away.
  */
 private fun reportBug(ctx: Activity) {
-    val openForm = { ctx.openForm(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device())) }
+    val openForm = { ctx.openForm(GithubLinks.forKind(FeedbackKind.BUG, CrashCatcher.version(ctx), CrashCatcher.device())) }
     if (!DebugPrefs(ctx).enabled) {
         openForm()
         return
