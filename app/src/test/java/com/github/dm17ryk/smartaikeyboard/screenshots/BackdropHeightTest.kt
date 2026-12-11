@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardWindow
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase as CaseLook
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
@@ -38,8 +39,11 @@ class BackdropHeightTest(private val case: BackdropCase) {
             assertEquals("case frame above the keys", frame, keys.paddingTop)
             // The navigation bar's room the keyboard keeps under its keys, which the settings read from their own window.
             val inset = keys.paddingBottom - frame
-            val expected = KeyboardSize.backdropHeightPx(case.style, metrics.density, metrics.heightPixels, inset)
+            // The window is the keyboard's, as the settings page (an activity) gets it.
+            val window = KeyboardWindow.area(keyboard.window)
+            val expected = KeyboardSize.backdropHeightPx(case.style, metrics.density, window.heightPx, inset)
             assertEquals("$case: the frame's height against the keys'", expected, keys.height)
+            assertEquals("$case: the frame's width against the keys'", KeyboardSize.backdropWidthPx(window.widthPx, metrics.density), keys.width)
         }
     }
 

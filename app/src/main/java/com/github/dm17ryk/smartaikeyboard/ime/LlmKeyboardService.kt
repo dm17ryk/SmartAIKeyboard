@@ -26,6 +26,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EditPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardWindow
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
 import com.github.dm17ryk.smartaikeyboard.emoji.Emoji
@@ -987,8 +988,8 @@ class LlmKeyboardService : InputMethodService() {
      *
      * The window is the input method's own, which spans the display area it is attached to: in split
      * screen that is still the whole display, not the app's half (the system attaches the keyboard to
-     * the app only for a full-screen app, and the service's configuration and window metrics are its
-     * window token's). No API tells the keyboard the app window's bounds. Held upright, split screen
+     * the app only for a full-screen app). [KeyboardWindow] gives that area, to the settings' photo
+     * frame too. No API tells the keyboard the app window's bounds. Held upright, split screen
      * keeps the keys' height and the system's split layout moves the app above the keyboard; on a
      * turned phone the display itself is short, so the rows get shorter there.
      *
@@ -997,8 +998,8 @@ class LlmKeyboardService : InputMethodService() {
      * photo the keyboard shows.
      */
     private fun fitRowsToWindow() {
-        val metrics = resources.displayMetrics
-        dyn.rowFit = KeyboardSize.windowFit(dyn.style, metrics.density, metrics.heightPixels)
+        val window = KeyboardWindow.area(this)
+        dyn.rowFit = KeyboardSize.windowFit(dyn.style, resources.displayMetrics.density, window.heightPx)
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {

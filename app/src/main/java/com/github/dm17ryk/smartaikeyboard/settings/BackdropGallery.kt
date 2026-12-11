@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardWindow
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Backdrop
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropDrawable
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropGroup
@@ -221,15 +222,17 @@ internal class BackdropGallery(private val host: SettingsHost) {
     /**
      * Width over height of the area the keyboard draws the photo on (the keys, not the suggestion
      * strip), from the style as the keyboard lays itself out, so the frame matches what it crops. A short
-     * screen (a phone turned sideways) gets shorter rows of keys (#263), as on the keyboard.
+     * screen (a phone turned sideways) gets shorter rows of keys (#263), as on the keyboard. The screen is
+     * the keyboard's window ([KeyboardWindow]), not this page's: in split screen the page has half of it.
      */
     private fun keyboardAspect(s: KeyboardStyle): Float {
         val dm = ctx.resources.displayMetrics
+        val window = KeyboardWindow.area(ctx)
         // The keyboard keeps room for the navigation bar under its keys, and its background covers it.
         val nav = ViewCompat.getRootWindowInsets(ctx.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         // One-handed mode (#30) narrows the keys, and the background behind them, to one side.
-        return KeyboardSize.backdropAspect(s, dm.widthPixels, dm.heightPixels, dm.density, nav, typing.oneHanded)
+        return KeyboardSize.backdropAspect(s, window.widthPx, window.heightPx, dm.density, nav, typing.oneHanded)
     }
 
     /**
