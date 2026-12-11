@@ -22,7 +22,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * The tools panel (#24), shown in place of the keys by More on the tool row (or by the grid when the
  * tools are not grouped, #160): every tool as a tile.
  * A tap uses the tool; touch and hold pins it to the toolbar or takes it off. Pinned tiles have an
- * accent outline. ABC goes back to the keys.
+ * accent outline; a switch that is on (Incognito) is filled with the accent. ABC goes back to the keys.
  */
 class ToolsPanelView(context: Context) : LinearLayout(context) {
 
@@ -35,10 +35,12 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     private var textColor = 0xFFE0E0E0.toInt()
     private var hintColor = 0xFF9E9E9E.toInt()
     private var accent = 0xFF4FC3F7.toInt()
+    private var accentIcon = 0xFF000000.toInt()
     private var tileColor = 0x22FFFFFF
 
     private var tools = emptyList<Tool>()
     private var pinned = emptyList<Tool>()
+    private var switchedOn = emptySet<Tool>()
 
     private val grid = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -78,10 +80,11 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
         showNote(HOW_TO)
     }
 
-    /** Shows [tools] as tiles; the [pinned] ones are outlined. */
-    fun setTools(tools: List<Tool>, pinned: List<Tool>) {
+    /** Shows [tools] as tiles; the [pinned] ones are outlined, the [switchedOn] ones (Incognito) filled. */
+    fun setTools(tools: List<Tool>, pinned: List<Tool>, switchedOn: Set<Tool> = emptySet()) {
         this.tools = tools
         this.pinned = pinned
+        this.switchedOn = switchedOn
         rebuild()
     }
 
@@ -95,6 +98,7 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
         textColor = theme.stripText
         hintColor = theme.hint
         accent = theme.accent.top
+        accentIcon = theme.accent.legend
         tileColor = (textColor and 0x00FFFFFF) or 0x1A000000
         abc.setTextColor(textColor)
         note.setTextColor(hintColor)
@@ -119,20 +123,23 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     private fun tile(tool: Tool) = LinearLayout(context).apply {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        contentDescription = tool.label
+        val switched = tool in switchedOn
+        contentDescription = if (switched) "${tool.label}, on" else tool.label
         isFocusable = false
         val on = tool in pinned
+        // A switch that is on fills its tile with the accent, as the toolbar marks an open panel.
+        val ink = if (switched) accentIcon else textColor
         background = InsetDrawable(
             GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(tileColor)
-                if (on) setStroke(dp(2), accent)
+                setColor(if (switched) accent else tileColor)
+                if (on) setStroke(dp(2), if (switched) ink else accent)
             },
             dp(4),
         )
         addView(ImageView(context).apply {
             setImageResource(tool.icon)
-            imageTintList = ColorStateList.valueOf(textColor)
+            imageTintList = ColorStateList.valueOf(ink)
         }, LayoutParams(dp(28), dp(28)))
         addView(TextView(context).apply {
             text = tool.label
@@ -140,7 +147,7 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(textColor)
+            setTextColor(ink)
             setPadding(dp(4), dp(4), dp(4), 0)
         }, LayoutParams(MATCH, WRAP))
         setOnClickListener { feedback(it); onTool(tool) }
