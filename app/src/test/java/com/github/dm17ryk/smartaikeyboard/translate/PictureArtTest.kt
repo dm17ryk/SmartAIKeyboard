@@ -184,6 +184,10 @@ class PictureArtTest {
         assertEquals("\n@@", PictureArt.forField("@@", codeBlock = false, before = "Look:"))
         assertEquals("\n```\n@@\n```", PictureArt.forField("@@", codeBlock = true, before = "Look:"))
         assertEquals("```\n@@\n```", PictureArt.forField("@@", codeBlock = true, before = ""))
+        // Text after the cursor starts on a line of its own: the closing fence stays alone (#220 review).
+        assertEquals("```\n@@\n```\n", PictureArt.forField("@@", codeBlock = true, before = "", after = "w"))
+        assertEquals("\n@@\n", PictureArt.forField("@@", codeBlock = false, before = "Look:", after = "w"))
+        assertEquals("@@", PictureArt.forField("@@", codeBlock = false, before = "", after = "\nw"))
     }
 
     // ------------------------------------------------------------------ pixels

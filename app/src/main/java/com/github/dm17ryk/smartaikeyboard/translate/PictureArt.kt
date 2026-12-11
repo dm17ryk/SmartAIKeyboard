@@ -174,11 +174,14 @@ object PictureArt {
 
     /**
      * What goes into the field for [art]: in a code block if [codeBlock], and on a line of its own when the
-     * field has text before the cursor ([before]), so the first row lines up with the others.
+     * field has text before the cursor ([before]), so the first row lines up with the others. Text after
+     * the cursor ([after]) starts on a new line, so it doesn't join the last row or the closing fence.
      */
-    fun forField(art: String, codeBlock: Boolean, before: String): String {
+    fun forField(art: String, codeBlock: Boolean, before: String, after: String = ""): String {
         val body = if (codeBlock) codeBlock(art) else art
-        return if (before.isEmpty() || before.endsWith('\n')) body else "\n$body"
+        val lead = if (before.isEmpty() || before.endsWith('\n')) "" else "\n"
+        val tail = if (after.isEmpty() || after.startsWith('\n')) "" else "\n"
+        return lead + body + tail
     }
 
     private fun shade(chars: String, ink: Float): Char =

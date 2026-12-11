@@ -75,7 +75,8 @@ class PictureArtPanelController(private val context: Context, private val host: 
 
     private fun changeLook(next: ArtChoices.Look) {
         look = next
-        choices.rememberLook(next)
+        // Nothing is remembered in a private (or unknown) field, the look included.
+        if (app != null) choices.rememberLook(next)
         redraw()
     }
 
@@ -124,7 +125,8 @@ class PictureArtPanelController(private val context: Context, private val host: 
         val ic = host.inputConnection ?: return
         host.finishWord()
         val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-        ic.commitText(PictureArt.forField(art, perApp.codeBlock, before), 1)
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        ic.commitText(PictureArt.forField(art, perApp.codeBlock, before, after), 1)
         inserted = true
         log("insert")
         view.showStatus("Put in at the cursor")
