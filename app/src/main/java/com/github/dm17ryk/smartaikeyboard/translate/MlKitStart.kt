@@ -10,8 +10,9 @@ import com.google.mlkit.common.MlKit
  * opens. Call [ensure] before any other ML Kit call.
  */
 object MlKitStart {
-    private const val PREFS = "translate_panel"
-    private const val KEY_EVER = "mlkit_started"
+    private const val PREFS = TranslatePrefs.NAME
+    /** Whether ML Kit was ever started; Restore defaults keeps it (see [everStarted]). */
+    const val KEY_EVER = "mlkit_started"
 
     private val once = StartOnce<Context> { context -> MlKit.initialize(context.applicationContext) }
 

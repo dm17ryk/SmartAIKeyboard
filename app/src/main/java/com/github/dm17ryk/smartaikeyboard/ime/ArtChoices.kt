@@ -58,8 +58,9 @@ class ArtChoices(private val store: Store) {
     companion object {
         /** The SharedPreferences file: excluded from backup and device transfer (BackupRulesTest). */
         const val FILE = "app_art"
-        private const val WIDTH_PREFIX = "width:"
-        private const val CODE_PREFIX = "code:"
+        /** Key prefixes of the per-app choices (followed by the package name); Restore defaults keeps them. */
+        const val WIDTH_PREFIX = "width:"
+        const val CODE_PREFIX = "code:"
         private const val KEY_MODE = "mode"
         private const val KEY_INVERT = "invert"
         private const val KEY_CONTRAST = "contrast"

@@ -4,7 +4,8 @@ import android.content.Context
 
 /** Stores the [KeyboardStyle] in SharedPreferences, shared by the settings screen and the keyboard service. */
 object StylePrefs {
-    private const val FILE = "keyboard_style"
+    /** The SharedPreferences file of the style; Restore defaults clears it (see SettingsReset). */
+    const val FILE = "keyboard_style"
 
     fun load(context: Context): KeyboardStyle {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

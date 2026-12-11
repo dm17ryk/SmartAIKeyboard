@@ -290,6 +290,7 @@ class LlmKeyboardService : InputMethodService() {
         if (noAi && artTool == Tool.DRAW_ME) closeArt()
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
+        reloadPinnedTools()
         if (toolsOpen) refreshToolsPanel()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
@@ -1262,6 +1263,14 @@ class LlmKeyboardService : InputMethodService() {
         toolsPanel?.setTools(tools, pinnedTools)
     }
 
+    /** Restore defaults (#61) may have reset the pinned tools since the toolbar was built. */
+    private fun reloadPinnedTools() {
+        val saved = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        if (saved == pinnedTools) return
+        pinnedTools = saved
+        toolbar?.setPinned(saved)
+    }
+
     private fun pinTool(tool: Tool) {
         val next = Tools.toggle(pinnedTools, tool)
         toolsPanel?.showNote(
@@ -1876,7 +1885,7 @@ class LlmKeyboardService : InputMethodService() {
         /** Emoji panel height if the keys have not been measured yet. */
         private const val EMOJI_PANEL_DP = 260
         /** The tools pinned to the toolbar (#24); see [Tools.parse]. */
-        private const val TOOL_PREFS = "toolbar"
+        const val TOOL_PREFS = "toolbar"
         private const val KEY_PINNED = "pinned"
         /** How much of the field's text the debug log records. */
         private const val FIELD_TEXT_CHARS = 4000

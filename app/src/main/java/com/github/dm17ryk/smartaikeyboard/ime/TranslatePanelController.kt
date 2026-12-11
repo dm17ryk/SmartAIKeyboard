@@ -697,17 +697,18 @@ class TranslatePanelController(private val context: Context, private val host: H
 
     private fun englishName(code: String) = TranslateLogic.englishName(code)
 
-    private companion object {
+    companion object {
         /** No run has asked for packs yet (runs count up from 0). */
-        const val NO_RUN = -1
+        private const val NO_RUN = -1
         /** The most languages the search line offers; Done shows them all. */
-        const val MAX_MATCHES = 12
+        private const val MAX_MATCHES = 12
+        /** The panel's choices; Restore defaults keeps the language pair and the recent languages (see SettingsReset). */
         const val PREFS = TranslatePrefs.NAME
         const val KEY_PAIR = "pair"
         const val KEY_RECENT = "recent"
         const val KEY_ENGINE = "engine"
         const val KEY_WIFI_ONLY = TranslatePrefs.KEY_WIFI_ONLY
         /** A magnifying glass: Detect. */
-        const val DETECT_ICON = "🔍"
+        private const val DETECT_ICON = "🔍"
     }
 }

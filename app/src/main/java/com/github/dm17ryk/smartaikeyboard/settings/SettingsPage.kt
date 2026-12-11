@@ -50,6 +50,8 @@ interface SettingsHost {
     fun pickPhoto()
     /** Opens [page] (a page of this one, see [SettingsPage.parent]). */
     fun open(page: SettingsPage)
+    /** Reads the saved settings again and rebuilds the page and the live keyboard (after Restore defaults). */
+    fun reload()
 }
 
 /**

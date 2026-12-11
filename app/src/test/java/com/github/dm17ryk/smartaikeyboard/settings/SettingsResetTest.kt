@@ -1,0 +1,149 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
+import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
+import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
+import com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService
+import com.github.dm17ryk.smartaikeyboard.ime.StartLanguage
+import com.github.dm17ryk.smartaikeyboard.ime.StylePanelController
+import com.github.dm17ryk.smartaikeyboard.ime.TranslatePanelController
+import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
+import com.github.dm17ryk.smartaikeyboard.translate.PictureArt
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyShape
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Restore defaults (#61): settings go back to their defaults, the languages, the user's data and the
+ * privacy choices stay, and every SharedPreferences file of the app is classified.
+ */
+class SettingsResetTest {
+
+    @Test
+    fun `every SharedPreferences file in the code is classified, and only those`() {
+        assertEquals(usedFiles(), SettingsReset.files.keys)
+    }
+
+    @Test
+    fun `nothing stores settings outside the classified SharedPreferences files`() {
+        val other = sources().filterValues { text -> UNCLASSIFIED_STORES.any { it in text } }.keys.map { it.name }
+        assertTrue("classify these in SettingsReset: $other", other.isEmpty())
+    }
+
+    @Test
+    fun `the look goes back to its defaults, the kept photo's color and version stay`() {
+        val tint = 0xFF336699.toInt()
+        val custom = KeyboardStyle(
+            shape = KeyShape.entries.first { it != KeyboardStyle().shape }, heightPct = 120, hapticPct = 10, mechanical = true, photoTint = tint, photoRev = 7L,
+        )
+        val left = restored(StylePrefs.FILE, custom.toMap())
+        assertEquals(KeyboardStyle(photoTint = tint, photoRev = 7L), KeyboardStyle.fromMap(left))
+    }
+
+    @Test
+    fun `typing settings go back to their defaults, the languages and privacy choices stay`() {
+        val kept = mapOf(
+            TypingPrefs.KEY_START_LANGUAGE to StartLanguage.FIXED.name,
+            TypingPrefs.KEY_FIXED_LANGUAGE to "he",
+            TypingPrefs.KEY_LEARN to "false",
+            TypingPrefs.KEY_CLIPBOARD to "false",
+            TypingPrefs.KEY_CLIPBOARD_KEEP to "MIN_15",
+            TypingPrefs.KEY_DICTIONARY_CHANGED_AT to "1700000000000",
+        )
+        val settings = mapOf(
+            TypingPrefs.KEY_AUTOCORRECT to AutocorrectStrength.STRONG.name,
+            TypingPrefs.KEY_PERSONAL to "false",
+            TypingPrefs.KEY_EMOJI to "false",
+            TypingPrefs.KEY_GROUP_TOOLS to "false",
+            TypingPrefs.KEY_ONE_HANDED to "left",
+            TypingPrefs.KEY_ONE_HANDED_SIDE to "left",
+        )
+        assertEquals(kept, restored(TypingPrefs.FILE, kept + settings))
+    }
+
+    @Test
+    fun `sound, the pinned tools and the panels' last choices go back, their languages stay`() {
+        assertEquals(emptyMap<String, String>(), restored(SoundPrefs.FILE, mapOf(SoundPrefs.KEY_PROFILE to "x", SoundPrefs.KEY_VOLUME to "5")))
+        assertEquals(emptyMap<String, String>(), restored(LlmKeyboardService.TOOL_PREFS, mapOf("pinned" to "STYLE")))
+        assertEquals(
+            mapOf(StylePanelController.KEY_TARGET to "ru"),
+            restored(StylePanelController.PREFS, mapOf(StylePanelController.KEY_TARGET to "ru", StylePanelController.KEY_STYLE to "FORMAL")),
+        )
+        val translateKept = mapOf(
+            TranslatePanelController.KEY_PAIR to "en>he",
+            TranslatePanelController.KEY_RECENT to "he,ru",
+            MlKitStart.KEY_EVER to "true",
+        )
+        val translateSettings = mapOf(TranslatePanelController.KEY_ENGINE to "AI", TranslatePanelController.KEY_WIFI_ONLY to "false")
+        assertEquals(translateKept, restored(TranslatePanelController.PREFS, translateKept + translateSettings))
+    }
+
+    @Test
+    fun `picture art keeps each app's width and code block, and its look goes back to the default`() {
+        val saved = HashMap<String, String>()
+        val before = artChoices(saved)
+        before.rememberForApp("com.chat", ArtChoices.PerApp(60, codeBlock = true))
+        before.rememberLook(ArtChoices.Look(PictureArt.Mode.entries.last(), invert = true, contrast = PictureArt.CONTRASTS.last()))
+
+        val after = artChoices(HashMap(restored(ArtChoices.FILE, saved)))
+        assertEquals(ArtChoices.PerApp(60, codeBlock = true), after.forApp("com.chat"))
+        assertEquals(ArtChoices.Look(), after.look())
+    }
+
+    @Test
+    fun `data files are kept whole`() {
+        val keys = setOf("last", "app:com.chat", "recent", "tones", "download_x", "verified_x", "enabled", "offer")
+        listOf(AppLanguages.FILE, EmojiPrefs.FILE, ModelStore.PREFS, DebugPrefs.FILE, CrashPrefs.FILE).forEach { file ->
+            assertEquals(file, emptySet<String>(), SettingsReset.files.getValue(file).toRemove(keys))
+        }
+    }
+
+    /** What is left of [stored] in [file] after Restore defaults. */
+    private fun restored(file: String, stored: Map<String, String>): Map<String, String> =
+        stored - SettingsReset.files.getValue(file).toRemove(stored.keys)
+
+    private fun artChoices(saved: MutableMap<String, String>) = ArtChoices(object : ArtChoices.Store {
+        override fun get(key: String): String? = saved[key]
+        override fun put(key: String, value: String) { saved[key] = value }
+    })
+
+    /** Every file name passed to getSharedPreferences in the app's sources, resolved through constants. */
+    private fun usedFiles(): Set<String> {
+        val all = sources()
+        val calls = all.filterKeys { it.name != "SettingsReset.kt" } // it opens the classified files themselves
+            .flatMap { (_, text) -> CALL.findAll(text).map { resolve(it.groupValues[1], text, all.values) }.toList() }
+        assertTrue("no getSharedPreferences call found", calls.isNotEmpty())
+        return calls.toSet()
+    }
+
+    /** A string literal, or a constant (CONST or Owner.CONST) followed to its string value. */
+    private fun resolve(arg: String, text: String, all: Collection<String>): String {
+        if (arg.startsWith('"')) return arg.trim('"')
+        val owner = arg.substringBeforeLast('.', "")
+        val name = arg.substringAfterLast('.')
+        val home = if (owner.isEmpty()) text else all.firstOrNull { Regex("""\b(class|object)\s+$owner\b""").containsMatchIn(it) }
+            ?: error("$owner not found for $arg")
+        val value = Regex("""const val $name\s*=\s*("[^"]*"|[A-Za-z_][\w.]*)""").find(home)?.groupValues?.get(1)
+            ?: error("cannot resolve $arg: use a string constant (const val) as the file name")
+        return resolve(value, home, all)
+    }
+
+    private fun sources(): Map<File, String> {
+        val root = listOf("src/main/java", "app/src/main/java").map(::File).firstOrNull { it.isDirectory }
+            ?: error("sources not found from ${File(".").absolutePath}")
+        return root.walk().filter { it.isFile && it.extension == "kt" }.associateWith { it.readText() }
+    }
+
+    private companion object {
+        val CALL = Regex("""getSharedPreferences\(\s*("[^"]*"|[A-Za-z_][\w.]*)""")
+        /** Other places settings could be kept; a new one must be classified in SettingsReset first. */
+        val UNCLASSIFIED_STORES = listOf("getDefaultSharedPreferences", "PreferenceManager", "DataStore", "dataStore")
+    }
+}
