@@ -104,6 +104,53 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
         failure?.let { throw it }
     }
 
+    /**
+     * Starts the keyboard as a phone does on its first show after the keyboard's process starts (#286),
+     * in the order of InputMethodService.showWindow: the field starts, the input view is created into the
+     * window while that window is still hidden (it was added invisible when the service got its window
+     * token), the input view starts, onWindowShown runs, and only then does the window become visible.
+     * Nothing is drawn before onWindowShown.
+     *
+     * [loseFirstFrame] takes the input view out of the window and puts it back right after onWindowShown,
+     * before anything is drawn: whatever was waiting for the view's first frame (a one-shot pre-draw
+     * listener, which removes itself when its view leaves the window) never hears of it.
+     */
+    fun startCold(language: String, loseFirstFrame: Boolean = false) {
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        AppLanguages.of(app).remember(null, language)
+        TypingPrefs(app).oneHanded = OneHandedMode.OFF
+
+        val keyboardService = Robolectric.buildService(LlmKeyboardService::class.java)
+        serviceController = keyboardService
+        service = keyboardService.create().get()
+        val host = Robolectric.buildActivity(Activity::class.java)
+        windowController = host
+        window = host.setup().get()
+        val screen = FrameLayout(window).apply {
+            setBackgroundColor(if (look.dark) APP_DARK else APP_LIGHT)
+            visibility = View.INVISIBLE
+        }
+        window.setContentView(screen)
+
+        val field = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            packageName = "org.telegram.messenger"
+        }
+        inputStarted = true
+        service.onStartInput(field, false)
+        input = service.onCreateInputView()
+        val bottom = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
+        screen.addView(input, bottom)
+        service.onStartInputView(field, false)
+        service.onWindowShown()
+        if (loseFirstFrame) {
+            screen.removeView(input)
+            screen.addView(input, bottom)
+        }
+        screen.visibility = View.VISIBLE
+    }
+
     /** The digits page ("123"). */
     fun showDigits() = showMode("NUM")
 

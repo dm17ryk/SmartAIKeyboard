@@ -11,7 +11,8 @@ enum class StyleGroup { BASIC, TONE, FUN, SLANG }
  * The playful styles and the slangs (#150) are marked [forFun]: a small model knows them poorly. A slang
  * has a [base] language (a code: "ru", "en", "he"); its label is in that language, and picking it makes
  * the answer come in that language (#207). A slang the one-line task describes too weakly has a [guide]
- * (#208, [SlangGuides]). Adding a style is one line here: a label, a task, its group, its base.
+ * (#208, [SlangGuides]). A poet's style is [verse] (#282): the answer is a poem, a line of verse per
+ * line. Adding a style is one line here: a label, a task, its group, its base.
  */
 enum class Style(
     val label: String,
@@ -22,6 +23,8 @@ enum class Style(
     val base: String? = null,
     /** The features, rules and examples that go with the task, for a slang that needs them (#208). */
     val guide: String? = null,
+    /** The answer is a poem (#282): the task asks for one line of verse per line ([VERSE]). */
+    val verse: Boolean = false,
 ) {
     FIX(
         "Fix errors",
@@ -51,12 +54,17 @@ enum class Style(
     // Playful styles (#150): any language.
     YODA("Yoda", "the way Yoda speaks: the verb and object first, the subject last, short and wise", StyleGroup.FUN, forFun = true),
     PIRATE("Pirate", "like an old-time pirate, with pirate words and exclamations of that language (arr, matey, ahoy in English)", StyleGroup.FUN, forFun = true),
-    SHAKESPEARE("Shakespearean", "in the lofty, theatrical style of Shakespeare's plays (thou, thee, hath, doth in English; the same old, poetic stage style in other languages)", StyleGroup.FUN, forFun = true),
+    SHAKESPEARE("Shakespearean", "in the lofty, theatrical verse of Shakespeare's plays: lines of iambic pentameter (about ten syllables), in rhymed couplets where they come naturally (thou, thee, hath, doth in English; the same old, poetic stage style in other languages)", StyleGroup.FUN, forFun = true, verse = true),
 
     // Slangs and dialects (#150): the answer is in their base language (#207).
     FENYA("Феня", "in Russian thieves' cant (феня, блатная музыка)", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.FENYA),
     ODESSA("Одесский говор", "in Odessa Jewish speech (одесский говор) of the old Odessa streets: lively, ironic and warm, full of turns of phrase", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.ODESSA),
     PADONKI("Олбанский", "in the 2000s Russian internet slang олбанский (язык падонков), with deliberate misspellings like «превед», «аффтар жжот», «зачот», «йа креведко»", StyleGroup.SLANG, forFun = true, base = "ru"),
+    // Poets and a cartoon (#282).
+    PUSHKIN("Пушкин", "in the Russian of Pushkin's time, as verse in his manner: rhymed iambic tetrameter, as in «Евгений Онегин»", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.PUSHKIN, verse = true),
+    MAYAKOVSKY("Маяковский", "as a poem in the manner of Mayakovsky: loud, declamatory accented verse in his «лесенка» (stepped lines), with bold new words and rhymes at the line ends", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.MAYAKOVSKY, verse = true),
+    YESENIN("Есенин", "as a lyrical poem in the manner of Yesenin: village Russia, tender images and colour words, accented rhymed quatrains with cross rhyme (ABAB)", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.YESENIN, verse = true),
+    POOH("Винни-Пух", "the way Winnie-the-Pooh speaks in the Soviet cartoon (Винни-Пух): naive, cheerful and a little philosophical, with his chains of reasoning and a little made-up ditty", StyleGroup.SLANG, forFun = true, base = "ru", guide = SlangGuides.POOH),
     COCKNEY("Cockney", "in Cockney rhyming slang, replacing words with rhyming phrases like apples and pears (stairs), dog and bone (phone), plates of meat (feet)", StyleGroup.SLANG, forFun = true, base = "en"),
     // English parallels of Феня (#214).
     THIEVES_CANT("Thieves' cant", "in old English thieves' cant, the secret speech of 17th- and 18th-century rogues, beggars and thieves", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.THIEVES_CANT),
@@ -64,6 +72,9 @@ enum class Style(
     SCOTS("Scots", "in Scots, with words like aye, wee, ken, bairn, dinnae, cannae, braw, lassie", StyleGroup.SLANG, forFun = true, base = "en"),
     AUSSIE("Aussie slang", "in Australian slang, with words like arvo, brekkie, mate, reckon, heaps, no worries, fair dinkum", StyleGroup.SLANG, forFun = true, base = "en"),
     JAZZ("1920s jazz", "in 1920s American jazz-age slang, with words like the bee's knees, swell, the cat's pajamas, ritzy, giggle water", StyleGroup.SLANG, forFun = true, base = "en"),
+    // A poet and the music (#282).
+    ELIZABETHAN("Elizabethan English", "in the English of Shakespeare's time (Elizabethan English), as verse in his manner: thou, thee, thy, thine with their own verb forms, in iambic pentameter", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.ELIZABETHAN, verse = true),
+    HIP_HOP("Hip-hop", "as a short rap verse: one bar per line, rhymes at the line ends, a steady flow and hip-hop slang like lit, drip, no cap, bars, fire, homie, flex", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.HIP_HOP, verse = true),
     ARMY("סלנג צבאי", "in Israeli army slang (סלנג צבאי), with words like ג׳ובניק, חפ״ש, פזצט״א, סגירה, יציאה הביתה", StyleGroup.SLANG, forFun = true, base = "he"),
     YIDDISH("בטעם יידיש", "in Hebrew with a Yiddish flavour, with the Yiddish words Hebrew speakers use, like נו, נודניק, שלומיאל, שמאטע, פרצוף, חוצפה", StyleGroup.SLANG, forFun = true, base = "he");
 
@@ -71,17 +82,18 @@ enum class Style(
      * "Rewrite this text in …", "Translate this text into Russian, writing it in …", or a fix. A
      * translation names the text's language when it is known ([sourceLanguage]: "from French into
      * German"), so a word that is spelled the same in two languages is read in the right one; without
-     * it, the model finds the language itself.
+     * it, the model finds the language itself. A [verse] style adds [VERSE].
      */
     fun task(targetLanguage: String?, sourceLanguage: String? = null): String {
         val into = if (sourceLanguage != null) "from $sourceLanguage into $targetLanguage" else "into $targetLanguage"
-        return when {
+        val asked = when {
             targetLanguage != null && fixes ->
                 "Translate this text $into. Keep the meaning and the tone, and write it correctly."
             targetLanguage != null -> "Translate this text $into, writing it $task. Keep the meaning."
             fixes -> task
             else -> "Rewrite this text $task. Keep the meaning and the language of the text."
         }
+        return if (verse) "$asked $VERSE" else asked
     }
 
     /** The panel's main button: Translate, Fix or Rewrite. */
@@ -94,6 +106,11 @@ enum class Style(
     companion object {
         /** What the panel picks before the user has chosen anything. */
         val DEFAULT = FIX
+
+        /** What a [verse] style's task ends with (#282): a poem, not one paragraph. */
+        const val VERSE =
+            "Write it as a poem: put every line of verse on its own line, with line breaks between the lines, " +
+                "never as one paragraph."
     }
 }
 

@@ -11,8 +11,10 @@ import org.junit.Test
 
 /** The style menu (#207): its groups, the playful styles and slangs (#150), and how a slang sets the language. */
 class StyleRowTest {
-    private val russianSlangs = listOf(Style.FENYA, Style.ODESSA, Style.PADONKI)
-    private val englishSlangs = listOf(Style.COCKNEY, Style.THIEVES_CANT, Style.POLARI, Style.SCOTS, Style.AUSSIE, Style.JAZZ)
+    private val russianSlangs = listOf(Style.FENYA, Style.ODESSA, Style.PADONKI, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.POOH)
+    private val englishSlangs = listOf(
+        Style.COCKNEY, Style.THIEVES_CANT, Style.POLARI, Style.SCOTS, Style.AUSSIE, Style.JAZZ, Style.ELIZABETHAN, Style.HIP_HOP,
+    )
     private val hebrewSlangs = listOf(Style.ARMY, Style.YIDDISH)
     private val playful = listOf(Style.YODA, Style.PIRATE, Style.SHAKESPEARE)
 
@@ -64,6 +66,18 @@ class StyleRowTest {
         assertEquals("Yoda ${StylePanelLogic.FUN_MARK}", StylePanelLogic.chipLabel(Style.YODA))
         assertEquals("Феня ${StylePanelLogic.FUN_MARK}", StylePanelLogic.chipLabel(Style.FENYA))
         assertEquals("Formal", StylePanelLogic.chipLabel(Style.FORMAL))
+    }
+
+    @Test
+    fun `the poets and the cartoon are labelled in their own language (#282)`() {
+        assertEquals("Пушкин", Style.PUSHKIN.label)
+        assertEquals("Маяковский", Style.MAYAKOVSKY.label)
+        assertEquals("Есенин", Style.YESENIN.label)
+        assertEquals("Винни-Пух", Style.POOH.label)
+        assertEquals("Elizabethan English", Style.ELIZABETHAN.label)
+        assertEquals("Hip-hop", Style.HIP_HOP.label)
+        assertEquals("ru", StyleMenu.targetAfterStyle(Style.PUSHKIN, "en"))
+        assertEquals("en", StyleMenu.targetAfterStyle(Style.HIP_HOP, "ru"))
     }
 
     // ------------------------------------------------------------------ a slang sets the language

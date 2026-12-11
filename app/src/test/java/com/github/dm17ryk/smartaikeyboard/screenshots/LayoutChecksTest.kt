@@ -6,6 +6,7 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -65,6 +66,39 @@ class LayoutChecksTest {
         window.setContentView(screen)
         idle()
         assertEquals(emptyList<String>(), LayoutChecks.texts(screen))
+    }
+
+    /**
+     * A page of three 300px rows in a scrolling view [scrollHeight] tall, in a window part [windowHeight]
+     * tall (mdpi: px = dp).
+     */
+    private fun page(scrollHeight: Int, windowHeight: Int, check: (ScrollView) -> Unit) =
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            val window = controller.setup().get()
+            val screen = FrameLayout(window)
+            val part = FrameLayout(window)
+            val scroll = ScrollView(window)
+            val content = LinearLayout(window).apply { orientation = LinearLayout.VERTICAL }
+            repeat(3) { content.addView(View(window), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 300)) }
+            scroll.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            part.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, scrollHeight))
+            screen.addView(part, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, windowHeight))
+            window.setContentView(screen)
+            idle()
+            check(scroll)
+        }
+
+    @Test
+    fun aPageWhoseEndCanBeScrolledToIsFine() = page(scrollHeight = 400, windowHeight = 400) { scroll ->
+        assertEquals(emptyList<String>(), LayoutChecks.page(scroll, density = 1f))
+    }
+
+    @Test
+    fun aPageWhoseEndIsBelowTheWindowIsFound() = page(scrollHeight = 600, windowHeight = 400) { scroll ->
+        // The scrolling view is taller than the space it has: scrolled to its end, the last row is
+        // still cut off (#280: before, scrollTo(Int.MAX_VALUE) overflowed and this passed).
+        val problems = LayoutChecks.page(scroll, density = 1f)
+        assertTrue(problems.toString(), problems.any { it.startsWith("the end of the page") })
     }
 
     @Test

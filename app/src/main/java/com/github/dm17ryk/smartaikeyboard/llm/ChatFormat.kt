@@ -13,13 +13,27 @@ enum class ChatFormat {
 
     abstract fun prompt(system: String, user: String): String
 
-    /** The answer without any thinking block a model may still write, and without the end-of-turn marks. */
-    fun clean(answer: String): String = answer
-        .replace(THOUGHT, "")
-        .replace("<turn|>", "")
-        .trim()
+    /**
+     * The answer without any thinking block a model may still write, without the end-of-turn marks, and
+     * without the blank around it ([tidy]): the line breaks and indents of a poem (#282) stay.
+     */
+    fun clean(answer: String): String = tidy(answer.replace(THOUGHT, "").replace("<turn|>", ""))
 
-    private companion object {
-        val THOUGHT = Regex("<\\|channel>.*?(<channel\\|>|$)", RegexOption.DOT_MATCHES_ALL)
+    companion object {
+        private val THOUGHT = Regex("<\\|channel>.*?(<channel\\|>|$)", RegexOption.DOT_MATCHES_ALL)
+
+        /**
+         * [text] without the blank around it. One line is trimmed. Several lines (ASCII art #217, a poem
+         * #282) keep their line breaks and the spaces before each line, the first one too, so rows stay
+         * lined up and a stepped verse keeps its steps: only the blank lines before and the whitespace
+         * after go.
+         */
+        fun tidy(text: String): String {
+            val lines = text.replace("\r\n", "\n").trimEnd().split('\n')
+            val first = lines.indexOfFirst { it.isNotBlank() }
+            if (first < 0) return ""
+            val kept = lines.drop(first)
+            return if (kept.size == 1) kept[0].trim() else kept.joinToString("\n")
+        }
     }
 }

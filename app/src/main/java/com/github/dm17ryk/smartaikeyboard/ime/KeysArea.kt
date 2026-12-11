@@ -33,4 +33,17 @@ object KeysArea {
 
     /** The entrance (#49) plays on key rows only, never on a panel's views. */
     fun canPlayEntrance(shows: Shows): Boolean = shows == Shows.KEYS
+
+    /**
+     * Why the keys shown on screen are not there to see (#286), or null when they are: the area has
+     * [rows] rows and is [heightPx] high, and of its [keys] keys, [hiddenKeys] are not drawn (transparent
+     * or not visible). Only for an area that shows the keys, not a panel.
+     */
+    fun emptyReason(rows: Int, heightPx: Int, keys: Int, hiddenKeys: Int): String? = when {
+        rows == 0 -> "noRows"
+        heightPx <= 0 -> "noHeight"
+        keys == 0 -> "noKeys"
+        hiddenKeys > 0 -> "hidden"
+        else -> null
+    }
 }
