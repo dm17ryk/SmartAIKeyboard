@@ -1447,7 +1447,7 @@ class LlmKeyboardService : InputMethodService() {
                 rerender()
                 showSuggestions(session.currentWord)
             }
-            Tool.PICTURE_ART -> if (artOpen && artTool == Tool.PICTURE_ART) closeArt() else pickPicture()
+            Tool.PICTURE_ART -> if (artOpen && artTool == Tool.PICTURE_ART) dismissArt() else pickPicture()
             Tool.DRAW_ME -> if (artOpen && artTool == Tool.DRAW_ME) closeArt() else drawMe()
             Tool.INCOGNITO -> switchIncognito()
         }
@@ -1527,13 +1527,22 @@ class LlmKeyboardService : InputMethodService() {
         showSuggestions(session.currentWord)
     }
 
+    /**
+     * The user closed the art panel (ABC, Insert, or the tool again): a picture kept for a field started
+     * twice (#237) must not open it again.
+     */
+    private fun dismissArt() {
+        PictureInbox.cancel()
+        closeArt()
+    }
+
     private inner class ArtHost : PictureArtPanelController.Host {
         override val inputConnection get() = connection // marks the tracked cursor stale (#188)
         override fun finishWord() = StyleHost().finishWord()
         override fun pickPicture() = this@LlmKeyboardService.pickPicture()
         override fun emojiHint(word: String) = emojiHintsFor(currentLangCode()).lookup(word).firstOrNull()
         override fun feedback(v: View) = tapFeedback(v)
-        override fun close() = closeArt()
+        override fun close() = dismissArt()
     }
 
     // ------------------------------------------------------------------ clipboard panel (#22)
