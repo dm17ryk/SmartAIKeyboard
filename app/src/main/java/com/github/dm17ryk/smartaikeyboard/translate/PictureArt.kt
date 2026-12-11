@@ -69,16 +69,22 @@ object PictureArt {
         }
     }
 
+    /** The narrowest art the width slider offers, in columns (#236). */
+    const val MIN_WIDTH = 12
+    /** The widest art the width slider offers, in columns (#236): wider rows wrap in every chat app. */
+    const val MAX_WIDTH = 60
+
     /**
-     * The widths offered, in columns (#217): a phone's chat bubble holds about 30, a Telegram bubble
-     * with a large font about 26 (#232), hence 24.
+     * The widths offered, in columns: any from [MIN_WIDTH] to [MAX_WIDTH] (#236). A phone's chat bubble
+     * holds about 30, a Telegram bubble with a large font about 26 (#232). The widths of the older fixed
+     * list (20, 24, 30, 40, 60) are all in it, so the widths people kept stay valid.
      */
-    val WIDTHS = listOf(20, 24, 30, 40, 60)
+    val WIDTHS: IntRange = MIN_WIDTH..MAX_WIDTH
     const val DEFAULT_WIDTH = 30
     val DEFAULT_MODE = Mode.BRAILLE
 
-    /** The contrast steps the panel cycles through; 1 is the picture as it is (after the levels are stretched). */
-    val CONTRASTS = listOf(1f, 1.5f, 2f, 0.7f)
+    /** The contrast steps offered, softest first; 1 is the picture as it is (after the levels are stretched). */
+    val CONTRASTS = listOf(0.7f, 1f, 1.5f, 2f)
     const val DEFAULT_CONTRAST = 1f
 
     /** Classic: light to dark. */

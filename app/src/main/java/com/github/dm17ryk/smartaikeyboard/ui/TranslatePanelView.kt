@@ -20,9 +20,10 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 /**
  * The Translate panel shown in place of the keys (#149). At the top the From and To pickers (flag and
  * name) with the swap button between them and the engine chip (Fast or AI); then the text to translate,
- * the answer as it comes, a Download row when a language pack is missing, and a status line; at the bottom
- * ABC, Type, Copy and Use. A picker opens its language menu in the middle of the panel, with a search
- * field over it (#198). The panel only shows things; TranslatePanelController decides.
+ * the answer as it comes, a Download row when a language pack is missing (with the Wi-Fi only switch), and
+ * a status line; at the bottom ABC, Type, Copy and Use. A picker opens its language menu in the middle of
+ * the panel, with a search field over it (#198). The pickers and the switch are the shared panel controls
+ * (#236). The panel only shows things; TranslatePanelController decides.
  */
 class TranslatePanelView(context: Context) : LinearLayout(context) {
 
@@ -53,6 +54,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
 
     private val from = picker("Translate from") { onFrom() }
     private val to = picker("Translate into") { onTo() }
+    /** The picker tapped last: its outline shows its menu is open (#236). */
+    private var tappedPicker: DropDownButton? = null
     private val swap = ImageView(context).apply {
         setImageResource(R.drawable.ic_tr_swap)
         scaleType = ImageView.ScaleType.CENTER
@@ -86,7 +89,11 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         addView(answer, ViewGroup.LayoutParams(MATCH, WRAP))
     }
     private val download = barButton("Download", "Download the language pack") { onDownload() }
-    private val wifiOnly = barButton("Wi-Fi only", "Download only on Wi-Fi") { onWifiOnly() }
+    /** On: downloads wait for Wi-Fi; off: they may use mobile data (#236: a switch, not a "✓" chip). */
+    private val wifiOnly = PanelSwitch(context, "Wi-Fi only", "Download only on Wi-Fi").also { s ->
+        s.onChange = { onWifiOnly() }
+        s.feedback = { feedback(it) }
+    }
     private val downloadRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -185,8 +192,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
 
     /** The pickers: "🇬🇧 English ▾". */
     fun setPair(fromLabel: String, toLabel: String, canSwap: Boolean) {
-        from.text = "$fromLabel  ▾"
-        to.text = "$toLabel  ▾"
+        from.setChoice(fromLabel)
+        to.setChoice(toLabel)
         enable(swap, canSwap)
     }
 
@@ -228,10 +235,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         download.contentDescription = label
         enable(download, !downloading)
         this.wifiOnly.visibility = if (wifiOnly == null) GONE else VISIBLE
-        this.wifiOnly.text = if (wifiOnly == true) "✓ Wi-Fi only" else "Wi-Fi only"
-        this.wifiOnly.contentDescription =
-            if (wifiOnly == true) "Downloads wait for Wi-Fi. Tap to allow mobile data" else "Downloads may use mobile data. Tap to wait for Wi-Fi"
-        enable(this.wifiOnly, !downloading)
+        this.wifiOnly.setOn(wifiOnly == true)
+        this.wifiOnly.isEnabled = !downloading
     }
 
     /**
@@ -271,6 +276,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         paintMenu(selected)
         menu.visibility = VISIBLE
         content.visibility = INVISIBLE
+        from.open = tappedPicker === from
+        to.open = tappedPicker === to
         (menuList.parent as? ScrollView)?.post {
             val scroll = menuList.parent as ScrollView
             val target = menuRows.getOrNull(selected) ?: return@post scroll.scrollTo(0, 0)
@@ -292,6 +299,8 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
     fun hideMenu() {
         menu.visibility = GONE
         content.visibility = VISIBLE
+        from.open = false
+        to.open = false
     }
 
     val menuOpen get() = menu.visibility == VISIBLE
@@ -316,7 +325,11 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         divider.setBackgroundColor(hintColor)
         divider.alpha = DIVIDER_ALPHA
         swap.setColorFilter(textColor)
-        for (b in listOf(abc, stop, type, copy, menuDone, menuSearchClear, download, wifiOnly, from, to)) b.setTextColor(textColor)
+        for (b in listOf(abc, stop, type, copy, menuDone, menuSearchClear, download)) b.setTextColor(textColor)
+        val colors = PanelColors.of(theme)
+        from.applyColors(colors)
+        to.applyColors(colors)
+        wifiOnly.applyColors(colors)
         paintSearch()
         engine.setTextColor(textColor)
         engine.background = chip(filled = false)
@@ -350,15 +363,13 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
         v.alpha = if (on) 1f else DISABLED_ALPHA
     }
 
-    private fun picker(description: String, onTap: () -> Unit) = TextView(context).apply {
-        gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(6), 0, dp(6), 0)
-        contentDescription = description
-        isFocusable = false
-        setOnClickListener { feedback(it); onTap() }
+    /** A language picker: the shared drop-down button (#236); the controller opens its menu. */
+    private fun picker(description: String, onTap: () -> Unit): DropDownButton = DropDownButton(context, description).apply {
+        setOnClickListener {
+            feedback(it)
+            tappedPicker = this
+            onTap()
+        }
     }
 
     private fun barButton(label: String, description: String, onTap: () -> Unit) = TextView(context).apply {
@@ -376,7 +387,7 @@ class TranslatePanelView(context: Context) : LinearLayout(context) {
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
 
     private companion object {
-        const val ROW_DP = 44
+        const val ROW_DP = PanelControl.TOUCH_DP
         const val STATUS_DP = 20
         const val BAR_DP = 44
         const val MENU_ROW_DP = 44

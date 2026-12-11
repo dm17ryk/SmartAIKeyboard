@@ -111,8 +111,8 @@ class StylePanelView(context: Context) : LinearLayout(context) {
 
     /** The two buttons: "Same language ▾", "Fix errors ▾". */
     fun setChoices(languageLabel: String, styleLabel: String) {
-        languageButton.text = "$languageLabel  ▾"
-        styleButton.text = "$styleLabel  ▾"
+        languageButton.setChoice(languageLabel)
+        styleButton.setChoice(styleLabel)
     }
 
     /** Opens [which] over the answer; the controller has filled [menu] just before. */
@@ -171,22 +171,16 @@ class StylePanelView(context: Context) : LinearLayout(context) {
             dp(4), dp(5), dp(6), dp(5),
         )
         menu.applyColors(textColor, hintColor, accent, accentText)
+        val colors = PanelColors.of(theme)
+        languageButton.applyColors(colors)
+        styleButton.applyColors(colors)
         paintButtons()
     }
 
-    /** A drop-down button: outlined; the one whose menu is open in the accent color. */
+    /** The drop-down buttons (#236): the one whose menu is open is outlined in the accent color. */
     private fun paintButtons() {
-        for ((button, which) in listOf(languageButton to Menu.LANGUAGE, styleButton to Menu.STYLE)) {
-            val open = openMenu == which
-            button.setTextColor(textColor)
-            button.background = InsetDrawable(
-                GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setStroke(dp(if (open) 2 else 1), if (open) accent else hintColor)
-                },
-                dp(3), dp(5), dp(3), dp(5),
-            )
-        }
+        languageButton.open = openMenu == Menu.LANGUAGE
+        styleButton.open = openMenu == Menu.STYLE
     }
 
     private fun enable(b: TextView, on: Boolean) {
@@ -194,14 +188,8 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         b.alpha = if (on) 1f else DISABLED_ALPHA
     }
 
-    private fun dropButton(description: String, onTap: () -> Unit) = TextView(context).apply {
-        gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(10), 0, dp(10), 0)
-        contentDescription = description
-        isFocusable = false
+    /** A drop-down button: the shared one (#236); the controller fills and opens its menu. */
+    private fun dropButton(description: String, onTap: () -> Unit) = DropDownButton(context, description).apply {
         setOnClickListener { feedback(it); onTap() }
     }
 
@@ -218,7 +206,7 @@ class StylePanelView(context: Context) : LinearLayout(context) {
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
 
     private companion object {
-        const val ROW_DP = 44
+        const val ROW_DP = PanelControl.TOUCH_DP
         const val STATUS_DP = 20
         const val BAR_DP = 44
         const val DISABLED_ALPHA = 0.35f
