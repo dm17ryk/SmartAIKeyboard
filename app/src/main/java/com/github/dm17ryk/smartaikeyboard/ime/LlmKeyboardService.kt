@@ -31,6 +31,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
+import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
@@ -105,6 +106,8 @@ class LlmKeyboardService : InputMethodService() {
     /** Picture to art (#217); made the first time a picked picture comes back. */
     private var artPanel: PictureArtPanelController? = null
     private var artOpen = false
+    /** The tool the art panel is open for: Picture to art, or Draw me. */
+    private var artTool = Tool.PICTURE_ART
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
     /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
@@ -224,6 +227,7 @@ class LlmKeyboardService : InputMethodService() {
         correctors.shutdown()
         stylePanel?.destroy()
         translatePanel?.destroy()
+        artPanel?.destroy()
         super.onDestroy()
     }
 
@@ -265,6 +269,7 @@ class LlmKeyboardService : InputMethodService() {
         closeClipboard()
         closeEdit()
         closeArt() // the picture is dropped
+        artPanel?.keyboardHidden() // a hot phone also unloads the model (#148)
         toolbar?.collapse()
         dyn.pauseLights()
         MainThreadWatch.update(false)
@@ -281,6 +286,8 @@ class LlmKeyboardService : InputMethodService() {
         aiAllowed = !noAi
         if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
         if (!restarting || noAi) { closeStyle(); closeTranslate() }
+        // Draw me reads the field and may ask the model: it closes too, and its request is cancelled.
+        if (noAi && artTool == Tool.DRAW_ME) closeArt()
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
         if (toolsOpen) refreshToolsPanel()
@@ -710,7 +717,8 @@ class LlmKeyboardService : InputMethodService() {
         clipOpen = false
         editPanel = null
         editOpen = false
-        artPanel?.close()
+        // Dropped with the old view: its model client is released too, so no binding is left behind.
+        artPanel?.let { it.close(); it.destroy() }
         artPanel = null
         artOpen = false
         applyStyle(StylePrefs.load(this))
@@ -1214,7 +1222,7 @@ class LlmKeyboardService : InputMethodService() {
             translateOpen || translateTyping -> Tool.TRANSLATE
             clipOpen -> Tool.CLIPBOARD
             editOpen -> Tool.EDIT
-            artOpen -> Tool.PICTURE_ART
+            artOpen -> artTool
             else -> null
         }
         toolbar?.setActive(tool, toolsOpen)
@@ -1294,7 +1302,8 @@ class LlmKeyboardService : InputMethodService() {
                 rerender()
                 showSuggestions(session.currentWord)
             }
-            Tool.PICTURE_ART -> if (artOpen) closeArt() else pickPicture()
+            Tool.PICTURE_ART -> if (artOpen && artTool == Tool.PICTURE_ART) closeArt() else pickPicture()
+            Tool.DRAW_ME -> if (artOpen && artTool == Tool.DRAW_ME) closeArt() else drawMe()
         }
     }
 
@@ -1325,6 +1334,31 @@ class LlmKeyboardService : InputMethodService() {
     private fun openPictureIfWaiting(info: EditorInfo?) {
         if (info == null || inputRoot == null) return
         val picture = PictureInbox.take(info.packageName, SystemClock.elapsedRealtime()) ?: return
+        // Nothing is remembered for private fields.
+        showArtPanel(Tool.PICTURE_ART).open(picture, info.packageName.takeUnless { isPrivateField(info) })
+        showSuggestions(session.currentWord)
+    }
+
+    /**
+     * "Draw me a rose" (#217): the request typed before the cursor on its line (or the selection) picks an
+     * emoji, drawn as art in the art panel. Insert puts the art in place of the request. Never in a private
+     * field: the tool reads the field's text, and the on-device model may pick the emoji.
+     */
+    private fun drawMe() {
+        val info = currentInputEditorInfo ?: return
+        if (inputRoot == null || isPrivateField(info)) return
+        StyleHost().finishWord()
+        val ic = connection ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val typed = selected.isBlank()
+        val text = if (!typed) selected.takeLast(DrawMe.LOOKBACK)
+        else ic.getTextBeforeCursor(DrawMe.LOOKBACK, 0)?.toString().orEmpty().substringAfterLast('\n')
+        showArtPanel(Tool.DRAW_ME).draw(text, typed, info.packageName, useModel = aiAllowed)
+        showSuggestions(session.currentWord)
+    }
+
+    /** The art panel in place of the keys, for [tool]. */
+    private fun showArtPanel(tool: Tool): PictureArtPanelController {
         leavePanels()
         val panel = artPanel ?: PictureArtPanelController(this, ArtHost()).also { p ->
             p.applyTheme(dyn.style.theme)
@@ -1332,10 +1366,9 @@ class LlmKeyboardService : InputMethodService() {
         }
         showInPlaceOfKeys(panel.view)
         artOpen = true
+        artTool = tool
         markActive()
-        // Nothing is remembered for private fields.
-        panel.open(picture, info.packageName.takeUnless { isPrivateField(info) })
-        showSuggestions(session.currentWord)
+        return panel
     }
 
     /** Back to the keys (ABC, the tool again, or the keyboard hiding); the picture is dropped. */
@@ -1349,6 +1382,7 @@ class LlmKeyboardService : InputMethodService() {
         override val inputConnection get() = connection // marks the tracked cursor stale (#188)
         override fun finishWord() = StyleHost().finishWord()
         override fun pickPicture() = this@LlmKeyboardService.pickPicture()
+        override fun emojiHint(word: String) = emojiHintsFor(currentLangCode()).lookup(word).firstOrNull()
         override fun feedback(v: View) = tapFeedback(v)
         override fun close() = closeArt()
     }
