@@ -97,7 +97,7 @@ class CorrectorRepository(
         }
         corrector?.let { old ->
             // Words still on their way to it must not bring the removed ones back.
-            old.onWordLearned = { _, _ -> }
+            old.onWordLearned = { _, _, _ -> }
             old.onWordUsed = {}
             old.onWordForgotten = {}
             old.personal = null
@@ -151,9 +151,10 @@ class CorrectorRepository(
         val learned = loadLearned(lang, personal, gen)
         learned.list().forEach { built.addUserWord(it.word) }
         // Set after loading: only what changes from now on is saved.
-        built.onWordLearned = { word, source ->
-            // Its uses so far (a word typed often was counted before it joined).
-            val uses = personal.wordCount(word).roundToInt()
+        built.onWordLearned = { word, source, inUse ->
+            // Its uses so far (a word typed often was counted before it joined), plus the one being
+            // put in now when it was learned before the message was finished (a pick, an undo).
+            val uses = personal.wordCount(word).roundToInt() + if (inUse) 1 else 0
             if (learned.add(word, source, clock(), count = uses)) saveLearned(lang, learned)
         }
         built.onWordUsed = { word -> if (learned.bump(word, clock())) saveLearned(lang, learned) }

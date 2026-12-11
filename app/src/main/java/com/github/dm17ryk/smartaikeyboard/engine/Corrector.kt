@@ -160,8 +160,11 @@ class Corrector(
     /** Dictionary words the user kept as typed: never replaced by a real-word correction again. */
     private val keptWords: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** Told about every word newly added with [addUserWord] and where it came from, to save the user's dictionary. */
-    @Volatile var onWordLearned: (word: String, source: WordSource) -> Unit = { _, _ -> }
+    /**
+     * Told about every word newly added with [addUserWord] and where it came from, to save the user's
+     * dictionary. [inUse]: the word is being put in now, and the personal model has not counted this use yet.
+     */
+    @Volatile var onWordLearned: (word: String, source: WordSource, inUse: Boolean) -> Unit = { _, _, _ -> }
 
     /** Told about every use of a learned word (see [noteUsed]), to count its uses. */
     @Volatile var onWordUsed: (String) -> Unit = {}
@@ -206,15 +209,16 @@ class Corrector(
     /**
      * Remember a word the user insisted on (for example by undoing an auto-correction).
      * [source] says how the user insisted, for the dictionary page. Returns true when the word was
-     * not remembered before (and [mayLearn] allowed it).
+     * not remembered before (and [mayLearn] allowed it). [inUse]: learned as it is put in (a strip
+     * pick, an undo), before the message is finished, so this use is not counted anywhere yet.
      */
-    fun addUserWord(word: String, source: WordSource = WordSource.UNKNOWN): Boolean {
+    fun addUserWord(word: String, source: WordSource = WordSource.UNKNOWN, inUse: Boolean = false): Boolean {
         val w = word.lowercase()
         if (w.isBlank() || w in userWords || w in keptWords || !mayLearn(w)) return false
         val added = if (lexicon.contains(w)) keptWords.add(w) else userWords.add(w)
         if (added) {
             changes.incrementAndGet()
-            onWordLearned(w, source)
+            onWordLearned(w, source, inUse)
         }
         return added
     }

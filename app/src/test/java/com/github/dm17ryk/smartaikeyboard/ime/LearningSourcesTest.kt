@@ -25,7 +25,10 @@ class LearningSourcesTest {
     private var now = 1_000L
 
     init {
-        ru.onWordLearned = { w, source -> store.add(w, source, now++) }
+        // Wired like CorrectorRepository: a word learned as it is put in counts that use.
+        ru.onWordLearned = { w, source, inUse ->
+            store.add(w, source, now++, count = ru.personal!!.wordCount(w).toInt() + if (inUse) 1 else 0)
+        }
         ru.onWordUsed = { w -> store.bump(w, now++) }
         ru.onWordForgotten = { w -> store.remove(w, RemovedReason.FIXED, now++) }
         ru.mayLearn = { w -> !store.isRemoved(w) }
@@ -47,7 +50,7 @@ class LearningSourcesTest {
             learner.finish("Вот зюзяка!")
         }
         assertEquals(WordSource.TYPED, store.get("зюзяка")!!.source)
-        assertEquals(1, store.get("зюзяка")!!.count) // the store counts uses from here on
+        assertEquals(3, store.get("зюзяка")!!.count) // the uses before it joined count too
     }
 
     @Test
@@ -106,6 +109,18 @@ class LearningSourcesTest {
         commit("зюзякв", "зюзяка", corrected = true) // corrected into the learned word: a use too
         learner.finish("зюзяка")
         assertEquals(4, store.get("зюзяка")!!.count)
+    }
+
+    @Test
+    fun `a pick that learns a word used before counts the earlier uses and this one`() {
+        commit("зюзяка") // one message with it, not learned yet
+        learner.finish("Вот зюзяка!")
+        assertNull(store.get("зюзяка"))
+        // The next message: the user picks the typed spelling from the strip, which learns it.
+        assertTrue(ru.addUserWord("зюзяка", WordSource.PICKED, inUse = true))
+        commit("зюзяка", picked = true, pickLearned = true)
+        learner.finish("И снова зюзяка")
+        assertEquals(2, store.get("зюзяка")!!.count)
     }
 
     @Test

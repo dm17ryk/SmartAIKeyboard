@@ -196,7 +196,7 @@ class AutocorrectSession(
     private fun keepRestored() {
         val r = restored ?: return
         restored = null
-        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it, WordSource.UNDO) == true }
+        val learned = r.learnWord?.takeIf { learningEnabled && corrector()?.addUserWord(it, WordSource.UNDO, inUse = true) == true }
         trace("undo_kept", listOf("restored" to r.text, "learned" to learned))
         onUndone(r.text, learned)
     }

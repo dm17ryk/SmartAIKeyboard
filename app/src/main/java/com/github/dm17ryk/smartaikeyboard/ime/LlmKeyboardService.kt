@@ -1126,7 +1126,7 @@ class LlmKeyboardService : InputMethodService() {
         }
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
         val learned = item.text == typed && session.learningEnabled &&
-            currentCorrector()?.addUserWord(typed, WordSource.PICKED) == true
+            currentCorrector()?.addUserWord(typed, WordSource.PICKED, inUse = true) == true
         DebugLog.event("pick", "typed" to typed, "picked" to item.text, "lang" to currentLangCode())
         session.pick(item.text, learned)
     }
