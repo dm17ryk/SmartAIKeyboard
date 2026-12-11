@@ -16,6 +16,7 @@ import com.github.dm17ryk.smartaikeyboard.about.ChangeLog
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiSearch
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
 import com.github.dm17ryk.smartaikeyboard.engine.ScriptNormalizer
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
@@ -525,6 +526,7 @@ class LlmKeyboardService : InputMethodService() {
         lastSpaceAt = 0L
         DebugLog.event("clip_paste", "chars" to text.length)
         updateAutoCaps()
+        emojiInserted() // a pasted emoji offers its text form (#288)
     }
 
     /** Password fields, and fields that ask the keyboard not to learn (incognito tabs). */
@@ -697,6 +699,8 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        emojiJustInserted = false
+        justSwapped = false
         session.reset()
         wordSlide = null
         languageNoted = false
@@ -836,6 +840,8 @@ class LlmKeyboardService : InputMethodService() {
         }
         // The cursor may have left the word the emoji chip was offered for.
         if (!composing) toolbar?.showEmoji(emojiAfterSpace())
+        // Or the emoticon or emoji offered for a swap (#288): the offer follows the text before the cursor.
+        if (!composing && swapOffer != null) showSuggestions("")
     }
 
     /** Set after a key that changed the text while the session waits on the cursor (see [onUpdateSelection]). */
@@ -1008,6 +1014,12 @@ class LlmKeyboardService : InputMethodService() {
             // long it was held: what the typing simulator (#98) is fitted to.
             DebugLog.event("key", key, "mode" to mode.name, "dx" to touch.dx.toDouble(), "dy" to touch.dy.toDouble(), "hold" to ev.holdMs)
         }
+        // A key that types or deletes ends the offer of a just-inserted emoji or a just-made swap (#288).
+        val edits = ev.special == null || ev.special in EDIT_KEYS
+        if (edits) {
+            emojiJustInserted = false
+            justSwapped = false
+        }
         when (ev.special) {
             SpecialKey.SHIFT -> Unit
             SpecialKey.LANG,
@@ -1040,6 +1052,9 @@ class LlmKeyboardService : InputMethodService() {
                 sessionEdit(ic) { if (isWordPart(out)) session.onLetter(out, ev.touch) else session.onSeparator(out) }
             }
         }
+        // With no word being typed the strip is not refreshed by the session: an emoticon just finished
+        // (":)"), or one just deleted or typed on, is seen here (#288).
+        if (edits && session.currentWord.isEmpty()) showSuggestions("")
         if (ev.special != SpecialKey.SHIFT) updateAutoCaps()
     }
 
@@ -1105,6 +1120,7 @@ class LlmKeyboardService : InputMethodService() {
         val strength = typingPrefs.autocorrect
         session.autoCorrectEnabled = strength != AutocorrectStrength.OFF
         emojiSuggestionsOn = typingPrefs.emojiSuggestions
+        emoticonsOn = typingPrefs.emoticons
         correctors.configure(strength.boldness, typingPrefs.personalSuggestions)
         reloadDictionaryIfChanged()
     }
@@ -1262,6 +1278,7 @@ class LlmKeyboardService : InputMethodService() {
         if (typed.isEmpty() || suggestionsWord != typed) return
         DebugLog.event("emoji", "typed" to typed, "emoji" to emoji, "lang" to currentLangCode())
         lastSpaceAt = 0L
+        markEmojiInserted() // its text form may be offered right after (#288)
         sessionEdit(ic) { session.replaceWord(emoji) }
     }
 
@@ -1275,8 +1292,99 @@ class LlmKeyboardService : InputMethodService() {
             return
         }
         DebugLog.event("emoji_after", "emoji" to emoji, "lang" to currentLangCode())
-        commitEmoji("$emoji ")
         toolbar?.showEmoji(null)
+        commitEmoji("$emoji ")
+    }
+
+    // ------------------------------------------------------------------ emoticons and emoji (#288)
+
+    /** The user's switch (Settings > Autocorrect > Emoticons and emoji), read with the other typing settings. */
+    private var emoticonsOn = true
+
+    /** What the strip offers now; null when it offers no swap. */
+    private var swapOffer: Emoticons.Offer? = null
+
+    /** The debug log's name for the way an offer goes. */
+    private val Emoticons.Offer.direction: String get() = if (toEmoji) TO_EMOJI else TO_TEXT
+
+    /**
+     * The keyboard just put an emoji in (the emoji panel, the strip, a paste): its text form may be
+     * offered while the cursor stays right after it. Any key ends it.
+     */
+    private var emojiJustInserted = false
+
+    /** A swap was just tapped: its result is not offered back until the next key. */
+    private var justSwapped = false
+
+    /**
+     * The swap to offer for the text before the cursor ([word]: the word being typed): the emoticon it
+     * ends with, or, right after the keyboard put an emoji in, that emoji's text forms. Never with the
+     * switch off, in fields without suggestions, or while a panel other than emoji or clipboard is open.
+     */
+    private fun swapOfferFor(word: String): Emoticons.Offer? {
+        if (!emoticonsOn || !session.correctionEnabled || justSwapped) return null
+        if (styleOpen || styleSearching || translateOpen || translateTyping || toolsOpen || editOpen || artOpen) return null
+        if (selectionFresh && selStart != selEnd) return null
+        val before = connection?.getTextBeforeCursor(Emoticons.READ_BEFORE, 0) ?: return null
+        return Emoticons.offerFor(before, fieldStart = before.length < Emoticons.READ_BEFORE, emojiJustPut = emojiJustInserted && word.isEmpty())
+    }
+
+    /**
+     * Debug mode: a new offer is logged once, with `taken` false, and the emoticon only: the one typed,
+     * or the best text form offered for an emoji. The tap logs it taken (see [AutocorrectSession.swap]).
+     */
+    private fun noteSwapOffer(offer: Emoticons.Offer?) {
+        if (offer != null && offer != swapOffer) {
+            val emoticon = if (offer.toEmoji) offer.original else offer.choices.first()
+            DebugLog.event("emoticon", "emoticon" to emoticon, "direction" to offer.direction, "taken" to false)
+        }
+        swapOffer = offer
+        if (offer == null) emojiJustInserted = false
+    }
+
+    /** The best choice in the middle slot, where the strip's first choice always is. */
+    private fun renderSwapOffer(word: String, offer: Emoticons.Offer) {
+        val items = offer.choices.map { SuggestionStripView.Item(it, label = offer.labelOf(it), replaces = offer.original) }
+        val empty = SuggestionStripView.Item("", "")
+        val shown = listOf(items.getOrNull(1) ?: empty, items[0], items.getOrNull(2) ?: empty)
+        strip?.show(shown)
+        suggestionsWord = word
+        logStrip(word, shown.map { it.text }, auto = null, phrase = null)
+    }
+
+    /** The keyboard put an emoji (or text that may end with one) in: offer its text form (#288). */
+    private fun emojiInserted() {
+        markEmojiInserted()
+        showSuggestions(session.currentWord)
+    }
+
+    /** An emoji goes in now: its text form may be offered, also right after a swap (the emoji panel sends no keys). */
+    private fun markEmojiInserted() {
+        emojiJustInserted = true
+        justSwapped = false
+    }
+
+    /** A choice of the swap offer was tapped: it takes the place of the emoticon or emoji. */
+    private fun pickSwap(item: SuggestionStripView.Item) {
+        val offer = swapOffer?.takeIf { it.original == item.replaces } ?: return
+        val ic = connection ?: return
+        lastSpaceAt = 0L
+        val toEmoji = offer.toEmoji
+        val event = listOf<Pair<String, Any?>>("emoticon" to (if (toEmoji) offer.original else item.text), "direction" to offer.direction)
+        // Set first: the swap refreshes the strip, which must not offer the result back.
+        justSwapped = true
+        emojiJustInserted = false
+        swapOffer = null
+        var swapped = false
+        // An emoji goes in with a space after it, as the strip's other emoji do; a text form as it is.
+        val replacement = if (toEmoji) "${item.text} " else item.text
+        sessionEdit(ic) { swapped = session.swap(offer.original, replacement, offer.trailing, event) }
+        if (!swapped) {
+            justSwapped = false
+            showSuggestions(session.currentWord)
+            return
+        }
+        if (toEmoji) emojiPrefs.use(item.text)
     }
 
     private fun isWordPart(text: String): Boolean =
@@ -1303,14 +1411,20 @@ class LlmKeyboardService : InputMethodService() {
         val generation = suggestionGeneration.incrementAndGet()
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
-        // The toolbar shows the suggestions only while there is a word to suggest for.
-        toolbar?.setTyping(!(emojiOpen || styleOpen || styleSearching || translateOpen || translateTyping || toolsOpen || clipOpen || editOpen || !session.correctionEnabled || word.isEmpty()))
+        val offer = swapOfferFor(word)
+        noteSwapOffer(offer)
+        // The toolbar shows the suggestions only while there is a word to suggest for, or an emoticon
+        // or emoji to swap (#288), also over the emoji and clipboard panels it was put in from.
+        val panelOpen = styleOpen || styleSearching || translateOpen || translateTyping || toolsOpen || editOpen ||
+            (offer == null && (emojiOpen || clipOpen))
+        toolbar?.setTyping(!(panelOpen || !session.correctionEnabled || (word.isEmpty() && offer == null)))
         val corrector = if (session.correctionEnabled) currentCorrector() else null
         s.showEmoji(null)
         toolbar?.showEmoji(if (word.isEmpty()) emojiAfterSpace() else null)
         val code = if (session.correctionEnabled && word.isNotEmpty()) session.emojiCode else null
         when {
             !session.correctionEnabled -> { s.show(emptyList()); loggedStrip = null }
+            offer != null -> renderSwapOffer(word, offer)
             code != null -> showEmojiCode(code, generation)
             corrector == null && correctors.isLoading(currentLangCode()) -> {
                 s.showStatus(getString(R.string.dictionary_loading))
@@ -1390,13 +1504,15 @@ class LlmKeyboardService : InputMethodService() {
         val typed = session.currentWord
         // A tap on suggestions computed for an older word would replace letters typed since.
         if (suggestionsWord != typed) return
+        if (item.replaces != null) return pickSwap(item)
         if (item.emoji) {
             // The emoji takes the code's place, colon included; it counts as used, like a tap in the panel.
             val ic = connection ?: return
             lastSpaceAt = 0L
             var replaced = false
+            markEmojiInserted() // its text form may be offered right after (#288)
             sessionEdit(ic) { replaced = session.replaceEmojiCode(item.text) }
-            if (replaced) emojiPrefs.use(item.text)
+            if (replaced) emojiPrefs.use(item.text) else emojiJustInserted = false
             return
         }
         if (item.phrase) {
@@ -1876,6 +1992,7 @@ class LlmKeyboardService : InputMethodService() {
         lastSpaceAt = 0L
         DebugLog.event("clip_history_paste", "chars" to item.text.length, "pinned" to item.pinned)
         updateAutoCaps()
+        emojiInserted() // a pasted emoji offers its text form (#288)
     }
 
     // ------------------------------------------------------------------ editing panel (#28)
@@ -2184,6 +2301,7 @@ class LlmKeyboardService : InputMethodService() {
         session.reset()
         lastSpaceAt = 0L
         ic.commitText(text, 1)
+        emojiInserted()
     }
 
     private fun openSettings() {
@@ -2273,6 +2391,11 @@ class LlmKeyboardService : InputMethodService() {
         private const val EMOJI_DIR = "emoji"
         /** Phrase suggestion lists: assets/phrases/<lang>.txt. */
         private const val PHRASES_DIR = "phrases"
+        /** The direction of an emoticon swap (#288), as the debug log names it. */
+        private const val TO_EMOJI = "to_emoji"
+        private const val TO_TEXT = "to_text"
+        /** The special keys that change the text (besides the keys that type it). */
+        private val EDIT_KEYS = setOf(SpecialKey.SPACE, SpecialKey.DELETE, SpecialKey.ENTER, SpecialKey.DELETE_WORD, SpecialKey.DELETE_FORWARD)
         /** Two spaces closer than this type a period. */
         const val DOUBLE_SPACE_MS = 600L
         /** How much text before the cursor is read for one word (Backspace-slide, the emoji chip). */

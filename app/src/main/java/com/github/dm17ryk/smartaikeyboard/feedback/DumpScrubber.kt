@@ -55,6 +55,7 @@ object DumpScrubber {
         "suggest" to mapOf("fragment" to B, LANG),
         "phrase" to mapOf(LANG),
         "pick" to mapOf(LANG),
+        "emoticon" to mapOf("direction" to ID, "taken" to B, "undone" to B, LANG),
         "picture_art" to mapOf("action" to ID, "mode" to ID, "width" to N, "codeBlock" to B),
         "picture_art_failed" to mapOf("error" to ID),
         "draw_me" to mapOf("action" to ID, "found" to ID, "mode" to ID, "width" to N, "codeBlock" to B),
