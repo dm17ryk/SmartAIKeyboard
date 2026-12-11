@@ -101,6 +101,9 @@ class LlmKeyboardService : InputMethodService() {
     private var editOpen = false
     /** Select on the editing panel: the arrows extend the selection. */
     private var editSelecting = false
+    /** Picture to art (#217); made the first time a picked picture comes back. */
+    private var artPanel: PictureArtPanelController? = null
+    private var artOpen = false
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
     /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
@@ -108,7 +111,7 @@ class LlmKeyboardService : InputMethodService() {
         OneHandedController(this, dyn).also { h ->
             h.feedback = { v -> tapFeedback(v) }
             // Keys on screen are rebuilt for the new width; an open panel just resizes, and the keys follow when it closes.
-            h.onChanged = { if (!emojiOpen && !styleOpen && !translateOpen && !toolsOpen && !clipOpen && !editOpen) rerender() }
+            h.onChanged = { if (!emojiOpen && !styleOpen && !translateOpen && !toolsOpen && !clipOpen && !editOpen && !artOpen) rerender() }
         }
     }
     /** False in password and private fields: their text never goes to the model. */
@@ -224,6 +227,7 @@ class LlmKeyboardService : InputMethodService() {
         if (KeysArea.canPlayEntrance(ensureKeysArea())) dyn.playEntrance()
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
+        openPictureIfWaiting(currentInputEditorInfo)
     }
 
     /**
@@ -252,6 +256,7 @@ class LlmKeyboardService : InputMethodService() {
         dyn.finishEntrance()
         closeClipboard()
         closeEdit()
+        closeArt() // the picture is dropped
         toolbar?.collapse()
         dyn.pauseLights()
         MainThreadWatch.update(false)
@@ -266,7 +271,7 @@ class LlmKeyboardService : InputMethodService() {
         // field becomes private too, even on a restart of the same field.
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); toolbar?.collapse() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
         if (!restarting || noAi) { closeStyle(); closeTranslate() }
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
@@ -299,6 +304,8 @@ class LlmKeyboardService : InputMethodService() {
         ensureKeysArea()
         updateAutoCaps()
         refreshClipChip()
+        // Back from the photo picker (#217): the picture picked for this app opens as art.
+        openPictureIfWaiting(info)
     }
 
     private val appIconColors by lazy { AppIconColors(this) }
@@ -311,8 +318,8 @@ class LlmKeyboardService : InputMethodService() {
     private fun ensureKeysArea(): KeysArea.Shows {
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return KeysArea.Shows.KEYS
         val open = openPanelView()
-        val panelOpen = emojiOpen || styleOpen || translateOpen || toolsOpen || clipOpen || editOpen
-        val panels = listOfNotNull(emojiPanel, stylePanel?.view, translatePanel?.view, toolsPanel, clipPanel, editPanel)
+        val panelOpen = emojiOpen || styleOpen || translateOpen || toolsOpen || clipOpen || editOpen || artOpen
+        val panels = listOfNotNull(emojiPanel, stylePanel?.view, translatePanel?.view, toolsPanel, clipPanel, editPanel, artPanel?.view)
         val children = (0 until container.childCount).map { container.getChildAt(it) }
         val shows = KeysArea.shows(
             children.size,
@@ -334,6 +341,7 @@ class LlmKeyboardService : InputMethodService() {
         toolsOpen -> toolsPanel
         clipOpen -> clipPanel
         editOpen -> editPanel
+        artOpen -> artPanel?.view
         else -> null
     }
 
@@ -541,6 +549,7 @@ class LlmKeyboardService : InputMethodService() {
         oneHand.applyTheme(style.theme)
         clipPanel?.applyTheme(style.theme)
         editPanel?.applyTheme(style.theme)
+        artPanel?.applyTheme(style.theme)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -693,6 +702,9 @@ class LlmKeyboardService : InputMethodService() {
         clipOpen = false
         editPanel = null
         editOpen = false
+        artPanel?.close()
+        artPanel = null
+        artOpen = false
         applyStyle(StylePrefs.load(this))
         oneHand.attach(view as LinearLayout, view.findViewById(R.id.keyboard_body), dyn.style.theme)
         renderCurrentLayout(container)
@@ -1165,6 +1177,10 @@ class LlmKeyboardService : InputMethodService() {
             mainHandler.removeCallbacks(clipPanelExpiry)
         }
         editOpen = false
+        if (artOpen) {
+            artOpen = false
+            artPanel?.close()
+        }
         markActive()
     }
 
@@ -1176,6 +1192,7 @@ class LlmKeyboardService : InputMethodService() {
             translateOpen || translateTyping -> Tool.TRANSLATE
             clipOpen -> Tool.CLIPBOARD
             editOpen -> Tool.EDIT
+            artOpen -> Tool.PICTURE_ART
             else -> null
         }
         toolbar?.setActive(tool, toolsOpen)
@@ -1255,7 +1272,63 @@ class LlmKeyboardService : InputMethodService() {
                 rerender()
                 showSuggestions(session.currentWord)
             }
+            Tool.PICTURE_ART -> if (artOpen) closeArt() else pickPicture()
         }
+    }
+
+    // ------------------------------------------------------------------ picture to art (#217)
+
+    /**
+     * Opens the system photo picker through [PicturePickActivity]: a keyboard cannot get an activity's
+     * result itself. The picture comes back in memory through [PictureInbox], and the art panel opens
+     * when the keyboard is back in this app ([openPictureIfWaiting]).
+     */
+    private fun pickPicture() {
+        val info = currentInputEditorInfo ?: return
+        closeArt()
+        closeTools()
+        PictureInbox.expect(info.packageName)
+        DebugLog.event("picture_art", "action" to "pick")
+        val intent = Intent(this, PicturePickActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        try {
+            startActivity(intent)
+        } catch (e: RuntimeException) { // no such activity, or the system refused to start it
+            DebugLog.event("picture_art_failed", "error" to e.javaClass.simpleName)
+            PictureInbox.cancel()
+        }
+    }
+
+    /** A picture picked for this app is waiting: the art panel opens with it in place of the keys. */
+    private fun openPictureIfWaiting(info: EditorInfo?) {
+        if (info == null || inputRoot == null) return
+        val picture = PictureInbox.take(info.packageName, SystemClock.elapsedRealtime()) ?: return
+        leavePanels()
+        val panel = artPanel ?: PictureArtPanelController(this, ArtHost()).also { p ->
+            p.applyTheme(dyn.style.theme)
+            artPanel = p
+        }
+        showInPlaceOfKeys(panel.view)
+        artOpen = true
+        markActive()
+        // Nothing is remembered for private fields.
+        panel.open(picture, info.packageName.takeUnless { isPrivateField(info) })
+        showSuggestions(session.currentWord)
+    }
+
+    /** Back to the keys (ABC, the tool again, or the keyboard hiding); the picture is dropped. */
+    private fun closeArt() {
+        if (!artOpen) return
+        rerender()
+        showSuggestions(session.currentWord)
+    }
+
+    private inner class ArtHost : PictureArtPanelController.Host {
+        override val inputConnection get() = connection // marks the tracked cursor stale (#188)
+        override fun finishWord() = StyleHost().finishWord()
+        override fun pickPicture() = this@LlmKeyboardService.pickPicture()
+        override fun feedback(v: View) = tapFeedback(v)
+        override fun close() = closeArt()
     }
 
     // ------------------------------------------------------------------ clipboard panel (#22)
