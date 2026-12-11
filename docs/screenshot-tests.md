@@ -64,6 +64,13 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, editing panel | phone, phone turned, large tablet turned | light, dark |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
+| Settings: first-run step "Help make Typegrain better" | phone, phone turned, small tablet, large tablet turned | light, dark, right to left |
+| Settings: "Send crash reports automatically" pointed out (its Turn it on) | phone | light, dark |
+
+The screenshots show the app as released, with a crash relay: a screenshot run that builds no APK
+sets `crashRelayUrl` to an address that never resolves (`app/build.gradle.kts`), so nothing is sent.
+The run then compiles the app once more than a plain unit test run. The first-run step is marked as
+shown before each Settings image, so it never opens by itself over the page being drawn.
 
 Devices (`Device` in `ScreenConfig.kt`): phone 411x891dp, small tablet 600x960dp (sw600dp), large
 tablet 800x1280dp, each upright and turned, and split screen (411x400dp). Looks (`Look`): light,

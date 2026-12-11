@@ -2,27 +2,41 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
+import android.widget.CompoundButton
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
+import com.github.dm17ryk.smartaikeyboard.settings.FirstRunHelp
+import com.github.dm17ryk.smartaikeyboard.settings.Highlight
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 
-/** A page of Settings in an image; [crash] keeps a crash first, so home shows its card. */
-enum class SettingsScreen(val id: String, val page: SettingsPage?, val crash: Boolean = false) {
+/**
+ * A page of Settings in an image; [crash] keeps a crash first, so home shows its card. [highlight]
+ * opens Settings the way the first-run step's Turn it on does: at a setting, pointed out.
+ */
+enum class SettingsScreen(val id: String, val page: SettingsPage?, val crash: Boolean = false, val highlight: Highlight? = null) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
     HELP("help", SettingsPage.HELP),
     ABOUT("about", SettingsPage.ABOUT),
+    /** The first-run step, "Help make Typegrain better" (#260). */
+    HELP_US("help_us", SettingsPage.HELP_US),
+    /** Help & feedback with "Send crash reports automatically" pointed out. */
+    SPOTLIGHT("spotlight_crash_auto_send", null, highlight = Highlight.CRASH_AUTO_SEND),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -41,8 +55,12 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
     fun settings() {
         applyScreen(case.device, case.look)
         val app = ApplicationProvider.getApplicationContext<Context>()
+        // The first-run step must not take over the page an image is meant to show.
+        FirstRunHelp.step(app).markShown()
         if (case.screen.crash) CrashCatcher.store(app).save(CRASH)
-        val intent = Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, case.screen.page?.name)
+        val intent = Intent(app, SettingsActivity::class.java)
+            .putExtra(SettingsActivity.EXTRA_PAGE, case.screen.page?.name)
+            .putExtra(SettingsActivity.EXTRA_HIGHLIGHT, case.screen.highlight?.key)
         val activity = Robolectric.buildActivity(SettingsActivity::class.java, intent).setup().get()
         idle()
         if (case.screen.crash) {
@@ -50,6 +68,13 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             idleUntil("the crash card") {
                 descendants(activity.window.decorView).any { it is TextView && it.isShown && it.text.contains("stopped unexpectedly") }
             }
+        }
+        case.screen.highlight?.let { highlight ->
+            // The scroll to the setting and the ring's pulses end within a few seconds, ring fully drawn.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(SPOTLIGHT_SETTLE_S))
+            val label = activity.getString(highlight.label)
+            val ringed = descendants(activity.window.decorView).any { it is CompoundButton && it.text == label && it.foreground != null }
+            assertTrue("${case.image}: \"$label\" is not pointed out", ringed)
         }
         capture(activity, case.image)
 
@@ -73,14 +98,22 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             dump = "memory: 120 MB",
         )
 
+        private const val SPOTLIGHT_SETTLE_S = 6L
+
+        /** The first-run step: phone both ways, the small tablet upright, the large one turned. */
+        private val HELP_US_DEVICES = listOf(Device.PHONE, Device.PHONE_LAND, Device.TABLET7, Device.TABLET10_LAND)
+        private val HELP_US_LOOKS = listOf(Look.LIGHT, Look.DARK, Look.RTL)
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases(): List<SettingsCase> {
             // Home in full: every device and every look.
             val home = Device.ALL.flatMap { d -> Look.ALL.map { SettingsCase(SettingsScreen.HOME, d, it) } }
-            val rest = SettingsScreen.entries.filter { it != SettingsScreen.HOME }
+            val helpUs = HELP_US_DEVICES.flatMap { d -> HELP_US_LOOKS.map { SettingsCase(SettingsScreen.HELP_US, d, it) } }
+            val spotlight = Look.LIGHT_DARK.map { SettingsCase(SettingsScreen.SPOTLIGHT, Device.PHONE, it) }
+            val rest = SettingsScreen.entries.filter { it !in setOf(SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT) }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
-            return home + rest
+            return home + rest + helpUs + spotlight
         }
     }
 }

@@ -36,9 +36,22 @@ val gitBranch = listOf("GITHUB_HEAD_REF", "GITHUB_REF_NAME")
 // Uncommitted changes to tracked files: a local build of work in progress.
 val gitDirty = git("status", "--porcelain", "--untracked-files=no").isNotEmpty()
 
+// The screenshot tests take minutes, so they run only with a Roborazzi task (record, verify, compare)
+// or -Pscreenshots; those runs take nothing else. Plain unit test runs leave them out.
+val screenshotRun = providers.gradleProperty("screenshots").isPresent ||
+    gradle.startParameter.taskNames.any { it.contains("Roborazzi") }
+val screenshotTests = "com.github.dm17ryk.smartaikeyboard.screenshots.*"
+
+// The screenshots show the app as released, with the crash relay's parts (the first-run step's crash
+// reports, the crash card's switch). A screenshot run that builds no APK gets an address that never
+// resolves (.invalid), so nothing can be sent; -PcrashRelayUrl still wins.
+val screenshotRelayUrl = "https://crash-relay.invalid/v1/crash"
+val buildsApk = gradle.startParameter.taskNames.any { name -> listOf("assemble", "bundle", "install").any { it in name } }
+
 // The crash relay's address (#248), from -PcrashRelayUrl. Only an https address with no quotes,
 // backslashes or spaces is taken, so it is safe inside the generated Java string.
-val crashRelayUrl = ((findProperty("crashRelayUrl") as String?) ?: "").trim().also { url ->
+val crashRelayUrl = ((findProperty("crashRelayUrl") as String?)
+    ?: if (screenshotRun && !buildsApk) screenshotRelayUrl else "").trim().also { url ->
     if (url.isNotEmpty() && !Regex("https://[^\\s\"\\\\]+").matches(url)) {
         throw GradleException("crashRelayUrl must be an https:// address without spaces or quotes, got: $url")
     }
@@ -258,12 +271,6 @@ roborazzi {
         outputDir.set(layout.buildDirectory.dir("outputs/screenshots_comparison"))
     }
 }
-
-// The screenshot tests take minutes, so they run only with a Roborazzi task (record, verify, compare)
-// or -Pscreenshots; those runs take nothing else. Plain unit test runs leave them out.
-val screenshotRun = providers.gradleProperty("screenshots").isPresent ||
-    gradle.startParameter.taskNames.any { it.contains("Roborazzi") }
-val screenshotTests = "com.github.dm17ryk.smartaikeyboard.screenshots.*"
 
 // ChangeNotesTest checks every note: a changed note must run the unit tests again.
 tasks.withType<Test>().configureEach {
