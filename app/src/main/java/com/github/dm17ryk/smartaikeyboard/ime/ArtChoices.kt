@@ -76,8 +76,10 @@ class ArtChoices(private val store: Store) {
         /** The width [app] starts at before a width is chosen there. */
         fun defaultWidth(app: String?): Int =
             if (app != null && NARROW_APPS.any { app.startsWith(it) }) NARROW_WIDTH else PictureArt.DEFAULT_WIDTH
-        private const val WIDTH_PREFIX = "width:"
-        private const val CODE_PREFIX = "code:"
+
+        /** Key prefixes of the per-app choices (followed by the package name); Restore defaults keeps them. */
+        const val WIDTH_PREFIX = "width:"
+        const val CODE_PREFIX = "code:"
         private const val KEY_MODE = "mode"
         private const val KEY_INVERT = "invert"
         private const val KEY_CONTRAST = "contrast"
