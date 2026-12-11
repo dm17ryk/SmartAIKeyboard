@@ -73,9 +73,10 @@ object Tombstone {
         if (name.isEmpty()) return null
         val code = signal.firstOrNull { it.number == SIGNAL_CODE_NAME }?.text.orEmpty()
         val hasFault = signal.firstOrNull { it.number == SIGNAL_HAS_FAULT_ADDRESS }?.varint == 1L
-        val fault = signal.firstOrNull { it.number == SIGNAL_FAULT_ADDRESS }?.varint
+        // proto3 leaves a zero out, so a null-pointer crash has no address field: read it as 0x0.
+        val fault = signal.firstOrNull { it.number == SIGNAL_FAULT_ADDRESS }?.varint ?: 0L
         return "signal $name" + (if (code.isEmpty()) "" else " ($code)") +
-            (if (hasFault && fault != null) ", fault address 0x${java.lang.Long.toHexString(fault)}" else "")
+            (if (hasFault) ", fault address 0x${java.lang.Long.toHexString(fault)}" else "")
     }
 
     /** A threads map entry: the thread id and its frames; null when it is damaged. */

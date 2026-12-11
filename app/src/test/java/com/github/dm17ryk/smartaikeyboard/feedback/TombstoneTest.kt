@@ -68,6 +68,22 @@ class TombstoneTest {
     }
 
     @Test
+    fun `a null-pointer crash shows fault address 0x0, though the zero address field is left out`() {
+        val signal = Proto().number(1, 11).text(2, "SIGSEGV").number(3, 1).text(4, "SEGV_MAPERR").number(8, 1)
+        val bytes = Proto().number(6, 7).message(10, signal)
+            .message(16, threadEntry(7, thread(7, "t", frame(0x10, "f", 0, "/lib.so")))).build()
+        assertTrue(Tombstone.trace(bytes).startsWith("signal SIGSEGV (SEGV_MAPERR), fault address 0x0\n"))
+    }
+
+    @Test
+    fun `a signal without a fault address shows none`() {
+        val signal = Proto().number(1, 6).text(2, "SIGABRT")
+        val bytes = Proto().number(6, 7).message(10, signal)
+            .message(16, threadEntry(7, thread(7, "t", frame(0x10, "f", 0, "/lib.so")))).build()
+        assertTrue(Tombstone.trace(bytes).startsWith("signal SIGABRT\n"))
+    }
+
+    @Test
     fun `nothing but code and addresses is kept`() {
         val trace = Tombstone.trace(tombstone())
         assertFalse(trace.contains("typed words"))
