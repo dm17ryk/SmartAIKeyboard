@@ -1,5 +1,8 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.text.InputType
+import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
+
 /**
  * What the Translate & style panel rewrites, and how its answer goes back into the field (#133).
  * Pure text logic: every position is absolute in the field, as the editor reports the selection.
@@ -52,15 +55,29 @@ object RewriteEdit {
 
     /**
      * The answer without the blank around it. A one-line answer is trimmed. An answer of several lines
-     * (ASCII art, #217) keeps the spaces before its first row, so its rows stay lined up: only the blank
-     * lines before it and the whitespace after it go.
+     * (ASCII art #217, a poem #282) keeps its line breaks and the spaces before its rows, so they stay
+     * lined up: only the blank lines before it and the whitespace after it go (see [ChatFormat.tidy]).
      */
-    fun tidy(answer: String): String {
-        val lines = answer.trimEnd().split('\n')
-        val first = lines.indexOfFirst { it.isNotBlank() }
-        if (first < 0) return ""
-        val kept = lines.drop(first)
-        return if (kept.size == 1) kept[0].trim() else kept.joinToString("\n")
+    fun tidy(answer: String): String = ChatFormat.tidy(answer)
+
+    /** How the lines of a poem are joined in a field of one line (#282): "line one / line two". */
+    const val LINE_JOIN = " / "
+
+    /**
+     * Whether a field of EditorInfo.[inputType] takes line breaks: a text field with
+     * TYPE_TEXT_FLAG_MULTI_LINE. A search, URL or name field has one line.
+     */
+    fun isMultiLine(inputType: Int) =
+        (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+
+    /**
+     * The answer as the field takes it: as it is in a field of several lines; in a field of one line its
+     * lines trimmed and joined with [LINE_JOIN], blank lines left out (a poem in a search box, #282).
+     */
+    fun forField(answer: String, multiLine: Boolean): String {
+        if (multiLine || '\n' !in answer) return answer
+        return answer.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(LINE_JOIN)
     }
 
     /** Insert: the answer replaces the text it was made from. */

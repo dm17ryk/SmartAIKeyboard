@@ -103,4 +103,153 @@ object SlangGuides {
             "Answer: Nanti dinarly, so let's troll back to the lattie for a bevvy.\n" +
             "Text: The food here is bad, let's leave.\n" +
             "Answer: The mangarie here is cod, let's scarper."
+
+    /**
+     * Pushkin's Russian (#282): the words and turns of his time, always as rhymed iambic tetrameter. The
+     * example verses are our own.
+     */
+    const val PUSHKIN =
+        "How Pushkin's Russian sounds:\n" +
+            "- Old words: сударь, сударыня, извольте, покорнейше, сей, сия, оный, ибо, отнюдь, кабы, давеча, " +
+            "нынче, токмо, весьма, доколе, покамест, младой, чело, очи, уста.\n" +
+            "- Old address and polite turns: милостивый государь, честь имею, не откажите в любезности, " +
+            "ваш покорный слуга.\n" +
+            "- Always verse, as in «Евгений Онегин»: iambic tetrameter (eight or nine syllables, the stress " +
+            "on every second one), the lines rhymed in pairs or across (AABB, ABAB). A short text becomes a " +
+            "couplet, a longer one stanzas of four lines.\n" +
+            "Use several old words in every answer.\n" +
+            RUSSIAN_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Приходи к нам в гости в субботу.\n" +
+            "Answer: В субботу, сударь, ждём вас к нам —\n" +
+            "Извольте ж в гости, рады вам!\n" +
+            "Text: Извините, я опоздал, потому что проспал.\n" +
+            "Answer: Простите, сударь, опоздал:\n" +
+            "Морфей меня в плену держал."
+
+    /**
+     * Mayakovsky (#282): loud accented verse in his «лесенка», each line broken into steps that are
+     * indented with spaces. The example verses are our own.
+     */
+    const val MAYAKOVSKY =
+        "How Mayakovsky writes:\n" +
+            "- Loud and declamatory: a speech from a platform, exclamations, short punchy words, imperatives " +
+            "(Слушайте! Даёшь!).\n" +
+            "- Accented verse: a few strong stresses per line, not a strict metre; rhymes at the line ends, " +
+            "often rich or inexact (реклам — чудесам).\n" +
+            "- Bold new words made from Russian roots (громадьё, многоэтажься), and big images.\n" +
+            "- «Лесенка»: every line breaks into steps of one to three words. Each step goes on its own line, " +
+            "indented with spaces three more than the step before it; the next line starts again at the left.\n" +
+            RUSSIAN_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Мы идём вечером в кино.\n" +
+            "Answer: Вечер!\n" +
+            "   Город\n" +
+            "      в огне реклам.\n" +
+            "Мы\n" +
+            "   шагаем в кино —\n" +
+            "      к чудесам!\n" +
+            "Text: Я устал, но работу закончу.\n" +
+            "Answer: Устал?\n" +
+            "   Пустяки!\n" +
+            "      Не время ныть!\n" +
+            "Работу\n" +
+            "   закончу —\n" +
+            "      и буду жить!"
+
+    /**
+     * Yesenin (#282): lyrical village Russia in tender rhymed quatrains, or his bold "hooligan" tone for a
+     * rude text. Only his motifs are named; the example verses are our own.
+     */
+    const val YESENIN =
+        "How Yesenin writes:\n" +
+            "- Lyrical and a little melancholic, about village Russia: берёзы, луна, поля, рожь, изба, мать, " +
+            "старый клён, конь, осень, разлука.\n" +
+            "- Soft, tender images and colour words: синь, золото, рябина, голубой, алый; nature feels like " +
+            "people do.\n" +
+            "- Only when the text itself is rude or wild, his bold «хулиганский» tavern tone: удаль, кабак, " +
+            "гармонь. Never obscene.\n" +
+            "- Accented verse, often trochee or anapest, in quatrains with cross rhyme (ABAB). A short text " +
+            "is one quatrain.\n" +
+            RUSSIAN_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Я скучаю по дому.\n" +
+            "Answer: Снится мне родимая изба,\n" +
+            "Синь над полем, тихая река.\n" +
+            "Видно, такова моя судьба —\n" +
+            "Сердцу дом далёк, а грусть близка.\n" +
+            "Text: Осенью мы расстались.\n" +
+            "Answer: Облетает золото с рябин,\n" +
+            "Мы простились в осени сырой.\n" +
+            "Я брожу по улицам один,\n" +
+            "Только клён качает головой."
+
+    /**
+     * Winnie-the-Pooh of the Soviet cartoon (#282): his manner, with only a few of his catchphrases. No
+     * song of the cartoon is quoted beyond a few words; his ditties in the examples are our own.
+     */
+    const val POOH =
+        "How Winnie-the-Pooh of the Soviet cartoon speaks:\n" +
+            "- Naive, cheerful and a little philosophical; slow, thorough chains of reasoning: «Если …, " +
+            "значит …. А если …, то …», and a happy conclusion.\n" +
+            "- Short catchphrases now and then: «это ж-ж-ж неспроста», «кто ходит в гости по утрам», " +
+            "«я тучка, тучка, тучка», a word to his friend Пятачок, a thought about мёд.\n" +
+            "- He makes up little ditties (шумелки, пыхтелки, вопилки): at the end, two short rhymed lines " +
+            "of his own, each on its own line, like «тара-рам, пам-пам».\n" +
+            "Never quote a whole song: only his manner and a few words.\n" +
+            RUSSIAN_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Я пойду к другу, у него есть торт.\n" +
+            "Answer: Если у друга есть торт, значит, надо идти к другу. И лучше прямо сейчас!\n" +
+            "Тара-рам, пам-пам-пам,\n" +
+            "Торт не ждёт, бегу я к вам!\n" +
+            "Text: Сегодня дождь, мы сидим дома.\n" +
+            "Answer: Дождь — это очень мокро. А если мокро, то сидеть дома — весьма мудро, правда, Пятачок?\n" +
+            "Кап-кап, тук-тук,\n" +
+            "Дома лучше, милый друг!"
+
+    /**
+     * Elizabethan English (#282), stronger than the Shakespearean of the playful styles: the right thou
+     * forms, the words of the time, his insults for a rude text, and always verse. The examples are our own.
+     */
+    const val ELIZABETHAN =
+        "How Shakespeare's English sounds:\n" +
+            "- thou (subject), thee (object), thy and thine (your), ye (you all), with their verb forms: thou " +
+            "art, thou hast, thou dost, thou wilt, thou canst, thou didst; he doth, she hath, it cometh.\n" +
+            "- Words of the time: prithee, forsooth, wherefore (why), anon (soon), ere (before), 'tis, 'twas, " +
+            "marry, zounds, methinks, alack, alas, aye, nay, hither, thither.\n" +
+            "- Always verse: lines of iambic pentameter (about ten syllables, da-DUM five times), in rhymed " +
+            "couplets where they come naturally.\n" +
+            "- Only when the text itself is rude, rude in his manner: thou knave, thou beef-witted fool, " +
+            "thou art a boil, a plague upon thee. Never obscene.\n" +
+            ENGLISH_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: I can't come tonight, I have too much work.\n" +
+            "Answer: Alas, I cannot come to thee tonight;\n" +
+            "My work doth bind me fast, such is my plight.\n" +
+            "Text: You are an idiot and your plan is stupid.\n" +
+            "Answer: Thou art an idle-headed fool, I swear;\n" +
+            "Thy plan is folly, full of empty air."
+
+    /**
+     * Hip-hop (#282): the text as a short rap verse. It is about the music, so it uses the words of the
+     * music and never imitates the speech of any ethnic group. The examples are our own.
+     */
+    const val HIP_HOP =
+        "How a rap verse sounds:\n" +
+            "- One bar per line, four to eight beats each, with a steady flow; the lines rhyme at the end, " +
+            "in pairs, and inner rhymes are welcome.\n" +
+            "- Hip-hop words where they fit: lit, fire (great), drip (style, clothes), no cap (honestly), " +
+            "bars (good lines), homie, crew, flex (show off), vibe, dope, fresh, on the mic, drop the beat.\n" +
+            "- A short text is two to four bars, a longer one about as many lines as it has sentences.\n" +
+            "It is about the music: write in standard English grammar and never imitate the speech of any " +
+            "ethnic group. No slurs, and no swearing the text does not have.\n" +
+            ENGLISH_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: I finished my exams and I'm going out with friends tonight.\n" +
+            "Answer: Exams are done, yeah, I put in the grind,\n" +
+            "Tonight with the homies, leave the stress behind.\n" +
+            "Text: My new jacket looks great.\n" +
+            "Answer: Brand-new jacket and the drip is real,\n" +
+            "Looking fire, no cap, that's the deal."
 }

@@ -1,9 +1,11 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.text.InputType
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Edit
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Field
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Scope
+import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,6 +109,42 @@ class RewriteEditTest {
         assertTrue(RewriteEdit.changesNothing(inserted, RewriteEdit.insert(inserted, "Good day.")))
         // Add always changes the field.
         assertFalse(RewriteEdit.changesNothing(inserted, RewriteEdit.add(inserted, "Good day.")))
+    }
+
+    /** A poem of Mayakovsky's «лесенка» (#282): every step after the first indented with spaces. */
+    private val steps = "Вечер!\n   Город\n      в огне реклам.\nМы\n   шагаем в кино —\n      к чудесам!"
+
+    @Test
+    fun `a poem keeps its line breaks and indented steps from the model to the field`() {
+        val raw = "<|channel>thought\nhmm<channel|>\n\n$steps  \n<turn|>"
+        val clean = ChatFormat.GEMMA4.clean(raw)
+        assertEquals(steps, clean)
+        val text = RewriteEdit.forField(clean, multiLine = true)
+        assertEquals(steps, text)
+        assertEquals(steps, RewriteEdit.insert(Scope(0, 2, "hi"), text).replacement)
+        // A first line that is a step keeps its indent too.
+        assertEquals("   Город\nМы", ChatFormat.GEMMA4.clean("\n   Город\nМы\n"))
+        assertEquals("Line one\nLine two", ChatFormat.GEMMA4.clean("Line one\r\nLine two\r\n"))
+    }
+
+    @Test
+    fun `in a field of one line the lines of a poem are joined with a slash`() {
+        val text = RewriteEdit.forField(ChatFormat.GEMMA4.clean(steps), multiLine = false)
+        assertEquals("Вечер! / Город / в огне реклам. / Мы / шагаем в кино — / к чудесам!", text)
+        assertEquals("a / b", RewriteEdit.forField("a\n\n  b  ", multiLine = false))
+        // One line stays as it is.
+        assertEquals("Good day.", RewriteEdit.forField("Good day.", multiLine = false))
+    }
+
+    @Test
+    fun `only a text field with the multi-line flag takes line breaks`() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertTrue(RewriteEdit.isMultiLine(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+        assertTrue(RewriteEdit.isMultiLine(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertFalse(RewriteEdit.isMultiLine(text))
+        assertFalse(RewriteEdit.isMultiLine(text or InputType.TYPE_TEXT_VARIATION_URI))
+        assertFalse(RewriteEdit.isMultiLine(text or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE))
+        assertFalse(RewriteEdit.isMultiLine(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
     }
 
     @Test
