@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.BidiFormatter
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -123,6 +124,9 @@ internal object FeedbackDraft {
  */
 internal const val FEEDBACK_FIELD_IME_OPTIONS = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
 
+/** Side padding of the kind buttons. */
+private const val KIND_PADDING_DP = 4
+
 /** Opens the feedback form for [kind] (#278). */
 internal fun SettingsHost.openFeedback(kind: FeedbackKind) {
     FeedbackDraft.startWith(kind)
@@ -156,7 +160,7 @@ fun feedbackPage(host: SettingsHost): PageContent {
         deviceNote.visibility = if (bug) View.VISIBLE else View.GONE
         val sent = FeedbackPayload.clean(draft.message(device)).device
         deviceNote.text = if (sent != null) {
-            ctx.getString(R.string.feedback_form_device_adds, sent.build, sent.model, sent.android)
+            ctx.getString(R.string.feedback_form_device_adds, isolated(sent.build), isolated(sent.model), isolated(sent.android))
         } else {
             ctx.getString(R.string.feedback_form_device_none)
         }
@@ -173,7 +177,11 @@ fun feedbackPage(host: SettingsHost): PageContent {
             updateDevice()
         }
         addView(kindRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        if (draft.sending) (0 until kindRow.childCount).forEach { kindRow.getChildAt(it).isEnabled = false }
+        (0 until kindRow.childCount).map { kindRow.getChildAt(it) }.forEach { button ->
+            // Four in a row: the buttons' wide default side padding would cut "Feature" and "Question" on a phone.
+            button.setPaddingRelative(ctx.dp(KIND_PADDING_DP), button.paddingTop, ctx.dp(KIND_PADDING_DP), button.paddingBottom)
+            if (draft.sending) button.isEnabled = false
+        }
 
         val title = ctx.formField(
             ctx.getString(R.string.feedback_form_title_hint), draft.title, FeedbackPayload.MAX_TITLE_CHARS,
@@ -249,12 +257,19 @@ private fun previewText(ctx: Context, sent: FeedbackMessage, id: String): String
     append(ctx.getString(R.string.feedback_preview_kind, kindLabel(ctx, sent.kind))).append('\n')
     append(ctx.getString(R.string.feedback_preview_title_line, sent.title)).append("\n\n")
     append(ctx.getString(R.string.feedback_preview_text)).append('\n').append(sent.text).append("\n\n")
-    append(sent.contact?.let { ctx.getString(R.string.feedback_preview_contact, it) } ?: ctx.getString(R.string.feedback_preview_no_contact))
+    append(sent.contact?.let { ctx.getString(R.string.feedback_preview_contact, isolated(it)) } ?: ctx.getString(R.string.feedback_preview_no_contact))
     append('\n')
-    append(sent.device?.let { ctx.getString(R.string.feedback_preview_device, it.build, it.model, it.android) }
+    append(sent.device?.let { ctx.getString(R.string.feedback_preview_device, isolated(it.build), isolated(it.model), isolated(it.android)) }
         ?: ctx.getString(R.string.feedback_preview_no_device))
-    append("\n\n").append(ctx.getString(R.string.feedback_preview_id, id))
+    append("\n\n").append(ctx.getString(R.string.feedback_preview_id, isolated(id)))
 }
+
+/**
+ * [value] marked as one run in its own direction, for the screen only (what is sent is unchanged): in
+ * Hebrew, "0.1.0-dev (build 1)" or an e-mail address would otherwise be split and reordered around
+ * the sentence it sits in.
+ */
+private fun isolated(value: String): String = BidiFormatter.getInstance().unicodeWrap(value)
 
 /**
  * Sends the preview's message [sent] with the form's id [formId], at most one at a time
