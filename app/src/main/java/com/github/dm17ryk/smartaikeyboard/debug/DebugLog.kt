@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.debug
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.about.FeatureUse
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -88,6 +89,7 @@ object DebugLog {
     fun init(context: Context) {
         dir = File(File(context.filesDir, DIR), "pending").apply { mkdirs() }
         enabled = DebugPrefs(context).enabled
+        FeatureUse.init(context)
     }
 
     /** Finds the log directory when nothing in this process has called [init] yet (e.g. Settings alone). */
@@ -101,9 +103,14 @@ object DebugLog {
         enabled = on
     }
 
-    /** Records one event: [type] plus its fields (strings, numbers, booleans, lists, maps). */
+    /**
+     * Records one event: [type] plus its fields (strings, numbers, booleans, lists, maps). The name
+     * alone also counts as a use of that feature for the test guide (#223), even with debug mode off.
+     */
     fun event(type: String, vararg fields: Pair<String, Any?>) {
-        if (!enabled || paused) return
+        if (paused) return
+        FeatureUse.record(type)
+        if (!enabled) return
         val line = JSONObject().apply {
             put("t", System.currentTimeMillis())
             put("e", type)

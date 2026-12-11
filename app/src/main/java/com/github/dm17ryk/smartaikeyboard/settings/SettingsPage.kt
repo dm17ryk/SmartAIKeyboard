@@ -30,6 +30,8 @@ enum class SettingsPage(
     HELP("💬", "Help & feedback", "Report a bug, ask for a feature, share an idea, read the help", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
     ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false),
+    WHATS_NEW("🆕", "What's new", "Every change, by day, newest first", false, parent = ABOUT),
+    TEST_GUIDE("🧪", "Test guide", "What to try in this build, untried first", false, parent = ABOUT),
     LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY);
 
     companion object {
@@ -71,6 +73,8 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.AI -> aiPage(host)
     SettingsPage.HELP -> helpPage(host)
     SettingsPage.DEBUG -> debugPage(host)
+    SettingsPage.WHATS_NEW -> whatsNewPage(host)
+    SettingsPage.TEST_GUIDE -> testGuidePage(host)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
 }

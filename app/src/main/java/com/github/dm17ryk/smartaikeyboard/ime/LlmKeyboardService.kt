@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import com.github.dm17ryk.smartaikeyboard.about.ChangeLog
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
@@ -190,6 +191,8 @@ class LlmKeyboardService : InputMethodService() {
                 emptyList()
             }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
+            // The change notes new in this build arrive now, before anything is tried (#223).
+            ChangeLog.register(this)
         }
         // Copies that expired while the keyboard was not running; the file is read off the main thread.
         ClipStore.preload(this) { if (!destroyed) pruneClipStore() }
@@ -1284,6 +1287,8 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun useTool(tool: Tool) {
         toolbar?.collapse()
+        // One event name per tool: the test guide (#223) counts names only, so each tool needs its own.
+        DebugLog.event("tool_${tool.name.lowercase()}")
         when (tool) {
             Tool.STYLE -> if (styleOpen || styleSearching) closeStyle() else openStyle()
             Tool.TRANSLATE -> if (translateOpen || translateTyping) closeTranslate() else openTranslate()
