@@ -16,7 +16,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * Runs the Picture to art panel (#217): draws the picked picture as characters with the chosen mode,
  * width, invert and contrast, redrawn at every change, and puts it in at the cursor (Insert) or on the
  * clipboard (Copy), in a code block when that is on. The width and the code block are remembered per app,
- * the rest once ([ArtChoices]). The picture is kept only while the panel is open.
+ * the rest once ([ArtChoices]). The picture is kept only while the panel is open. While the width slider
+ * is dragged the art is redrawn at most every [SLIDE_REDRAW_MS], and the width is kept when it is let go
+ * (#236). Taller asks the keyboard for more height while the panel is open, for a larger preview.
  *
  * "Draw me a rose" ([draw]) uses the same panel: the request picks an emoji ([DrawMe]: the table, the
  * keyboard's emoji hints, then the on-device model), which is drawn large ([EmojiPicture]) and shown as
@@ -34,6 +36,8 @@ class PictureArtPanelController(private val context: Context, private val host: 
         /** The keyboard's emoji hint for [word] in the language typed, or null. */
         fun emojiHint(word: String): String?
         fun feedback(v: View)
+        /** Makes the area of the panel taller (about 70% of the screen for the whole keyboard), or as the keys again. */
+        fun setTaller(on: Boolean)
         fun close()
     }
 
@@ -57,13 +61,21 @@ class PictureArtPanelController(private val context: Context, private val host: 
     /** What the panel says in place of art (no picture for a word, the model at work); null to draw. */
     private var note: String? = null
 
+    /** A redraw is waiting while the width slider is dragged. */
+    private var redrawPending = false
+    private val redrawLater = Runnable {
+        redrawPending = false
+        redraw()
+    }
+
     val view = PictureArtPanelView(context).also { v ->
         v.onAbc = { host.close() }
         v.onMode = { mode -> changeLook(look.copy(mode = mode)) }
-        v.onInvert = { changeLook(look.copy(invert = !look.invert)) }
-        v.onContrast = { changeLook(look.copy(contrast = nextContrast(look.contrast))) }
-        v.onWidth = { width -> changePerApp(perApp.copy(width = width)) }
-        v.onCodeBlock = { changePerApp(perApp.copy(codeBlock = !perApp.codeBlock)) }
+        v.onInvert = { on -> changeLook(look.copy(invert = on)) }
+        v.onContrast = { contrast -> changeLook(look.copy(contrast = contrast)) }
+        v.onTaller = { on -> changeTaller(on) }
+        v.onWidth = { width, done -> changeWidth(width, done) }
+        v.onCodeBlock = { on -> changePerApp(perApp.copy(codeBlock = on)) }
         v.onPicture = { host.pickPicture() }
         v.onCopy = { copy() }
         v.onInsert = { insert() }
@@ -72,11 +84,16 @@ class PictureArtPanelController(private val context: Context, private val host: 
 
     /** Shows [picture] as art for [app] (null: unknown or a private field, where nothing is remembered). */
     fun open(picture: Luma, app: String?) {
-        start(app)
-        look = choices.look()
+        start(app, choices.look())
         this.picture = picture
         redraw()
     }
+
+    /** The keyboard's Back: closes an open drop-down list; true when one was open. */
+    fun back(): Boolean = view.closeMenu()
+
+    /** A drop-down list is open, so Back closes it rather than the keyboard. */
+    val canGoBack: Boolean get() = view.menuOpen
 
     /** Incognito was switched on while the panel is open (#36): from now on nothing is remembered. */
     fun stopRemembering() {
@@ -90,9 +107,8 @@ class PictureArtPanelController(private val context: Context, private val host: 
      * model may pick the emoji when nothing else does (never in a private field).
      */
     fun draw(text: String, typed: Boolean, app: String?, useModel: Boolean) {
-        start(app)
-        // Drawn emoji start in Braille: it keeps one width in most phone fonts; invert and contrast stay.
-        look = choices.look().copy(mode = PictureArt.DEFAULT_MODE)
+        // Drawn emoji start in Braille: it keeps one width in most phone fonts; invert, contrast and taller stay.
+        start(app, choices.look().copy(mode = PictureArt.DEFAULT_MODE))
         val found = DrawMe.parse(text) { host.emojiHint(it) }
         if (found == null || found.query.isEmpty() && found.emoji == null) {
             logDrawn(DrawMe.Found.NONE)
@@ -111,6 +127,9 @@ class PictureArtPanelController(private val context: Context, private val host: 
     /** The panel is going away: the picture is dropped, and a model's pick still coming is dropped too. */
     fun close() {
         model.cancel()
+        view.removeCallbacks(redrawLater)
+        redrawPending = false
+        view.closeMenu()
         picture = null
         art = ""
         inserted = false
@@ -126,10 +145,13 @@ class PictureArtPanelController(private val context: Context, private val host: 
 
     fun applyTheme(theme: KeyboardTheme) = view.applyTheme(theme)
 
-    private fun start(app: String?) {
+    /** A fresh start for [app] with [look]; the keyboard takes the height the look asks for. */
+    private fun start(app: String?, look: ArtChoices.Look) {
         close()
         this.app = app
         perApp = choices.forApp(app)
+        this.look = look
+        host.setTaller(look.taller)
     }
 
     private fun drawEmoji(emoji: String, found: DrawMe.Found) {
@@ -183,13 +205,36 @@ class PictureArtPanelController(private val context: Context, private val host: 
         redraw()
     }
 
-    private fun nextContrast(current: Float): Float {
-        val steps = PictureArt.CONTRASTS
-        return steps[(steps.indexOf(current) + 1).mod(steps.size)]
+    /**
+     * The width slider moved. While it is dragged ([done] false) the art is redrawn at most every
+     * [SLIDE_REDRAW_MS] and nothing is kept; where it is let go is kept for the app and drawn at once.
+     */
+    private fun changeWidth(width: Int, done: Boolean) {
+        if (!done) {
+            perApp = perApp.copy(width = width)
+            if (!redrawPending) {
+                redrawPending = true
+                view.postDelayed(redrawLater, SLIDE_REDRAW_MS)
+            }
+            return
+        }
+        view.removeCallbacks(redrawLater)
+        redrawPending = false
+        changePerApp(perApp.copy(width = width))
+    }
+
+    /** The Taller switch: the keyboard grows (or shrinks back) now, and the choice is kept like the look. */
+    private fun changeTaller(on: Boolean) {
+        look = look.copy(taller = on)
+        if (app != null) choices.rememberLook(look)
+        host.setTaller(on)
+        DebugLog.event("art_taller", "on" to on)
     }
 
     private fun redraw() {
-        view.setChoices(look.mode, perApp.width, look.invert, look.contrast, perApp.codeBlock)
+        view.setChoices(
+            PictureArtPanelView.Choices(look.mode, perApp.width, look.invert, look.contrast, perApp.codeBlock, look.taller),
+        )
         val image = picture
         art = if (image == null) "" else PictureArt.render(image, PictureArt.Options(look.mode, perApp.width, look.contrast, look.invert))
         inserted = false
@@ -266,4 +311,9 @@ class PictureArtPanelController(private val context: Context, private val host: 
     private fun logDrawn(found: DrawMe.Found) = DebugLog.event(
         "draw_me", "found" to found.log, "mode" to look.mode.name, "width" to perApp.width,
     )
+
+    private companion object {
+        /** How often the art is redrawn at most while the width slider is dragged: about 20 times a second. */
+        const val SLIDE_REDRAW_MS = 50L
+    }
 }

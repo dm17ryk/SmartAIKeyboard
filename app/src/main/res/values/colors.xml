@@ -9,4 +9,21 @@
     <color name="white">#FFFFFFFF</color>
     <!-- Цвет фона клавиатуры для светлой темы (по умолчанию белый): -->
     <color name="keyboard_background">#FFFFFF</color>
+
+    <!-- "Help make Typegrain better" (#260): the ring that points out a setting, and the pictures.
+         Brand colours from docs/brand (keys #E2E2D8 / #7D8681, Sky Enter #23CAFC / #0163A3);
+         values-night has the dark-theme set. -->
+    <color name="spotlight">#0163A3</color>
+    <color name="illus_ink">#2F3E41</color>
+    <color name="illus_body">#F4F6F5</color>
+    <color name="illus_screen">#FFFFFF</color>
+    <color name="illus_deck">#C9CFCB</color>
+    <color name="illus_key_face">#E2E2D8</color>
+    <color name="illus_key_side">#7D8681</color>
+    <color name="illus_enter_face">#23CAFC</color>
+    <color name="illus_enter_side">#0163A3</color>
+    <color name="illus_line">#7D8681</color>
+    <color name="illus_alert">#C62828</color>
+    <color name="illus_ok">#2E7D32</color>
+    <color name="illus_badge_mark">#FFFFFF</color>
 </resources>

@@ -1,7 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.view.View
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 
 /**
@@ -17,6 +19,8 @@ enum class SettingsPage(
     val preview: Boolean,
     val previewOnTop: Boolean = false,
     val parent: SettingsPage? = null,
+    /** The title from the app's strings, translated (0: [title], in English, as most pages so far). */
+    @StringRes val titleRes: Int = 0,
 ) {
     THEMES("🎨", "Themes", "Light, dark or AMOLED mode, and color themes in collections", true),
     BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
@@ -33,7 +37,12 @@ enum class SettingsPage(
     ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false),
     WHATS_NEW("🆕", "What's new", "Every change, by day, newest first", false, parent = ABOUT),
     TEST_GUIDE("🧪", "Test guide", "What to try in this build, untried first", false, parent = ABOUT),
-    LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY);
+    LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY),
+    /** The first-run step (#260): opened once by itself after setup, and from Help & feedback. */
+    HELP_US(
+        "🌱", "Help make Typegrain better", "Crash reports and feedback", false, parent = HELP,
+        titleRes = R.string.help_us_title,
+    );
 
     companion object {
         fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
@@ -53,6 +62,8 @@ interface SettingsHost {
     fun pickPhoto()
     /** Opens [page] (a page of this one, see [SettingsPage.parent]). */
     fun open(page: SettingsPage)
+    /** Opens the page of [target] and points out its setting ([Highlight], #260). */
+    fun openAt(target: Highlight)
     /** Reads the saved settings again and rebuilds the page and the live keyboard (after Restore defaults). */
     fun reload()
 }
@@ -81,4 +92,5 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.OPEN_SOURCE -> openSourcePage(host)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
+    SettingsPage.HELP_US -> helpUsPage(host)
 }

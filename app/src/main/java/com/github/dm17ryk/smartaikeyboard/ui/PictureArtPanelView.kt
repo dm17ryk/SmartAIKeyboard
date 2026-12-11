@@ -18,42 +18,31 @@ import com.github.dm17ryk.smartaikeyboard.translate.PictureArt
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
 /**
- * The Picture to art panel (#217), shown in place of the keys once a picture is picked: the mode (Braille,
- * Classic, Blocks), Invert and Contrast on the first row; the width (20, 30, 40, 60 columns) and "Code
- * block" on the second; then a live preview of the art and a status line; at the bottom ABC, Picture (pick
- * another), Copy and Insert. The panel only shows things; PictureArtPanelController decides.
+ * The Picture to art panel (#217), shown in place of the keys once a picture is picked. Its choices use
+ * the shared panel controls (#236): on the first row the style and the contrast as drop-downs, then the
+ * Invert and Taller switches; on the second the width as a slider (12 to 60 columns) and the Code block
+ * switch. Then a live preview of the art and a status line; at the bottom ABC, Picture (pick another),
+ * Copy and Insert. A drop-down's list opens over everything under the first row. The panel only shows
+ * things; PictureArtPanelController decides.
  */
 class PictureArtPanelView(context: Context) : LinearLayout(context) {
 
     var onAbc: () -> Unit = {}
     var onMode: (PictureArt.Mode) -> Unit = {}
-    var onWidth: (Int) -> Unit = {}
-    var onInvert: () -> Unit = {}
-    var onContrast: () -> Unit = {}
-    var onCodeBlock: () -> Unit = {}
+    /** The width slider moved: [done] is false while a finger still drags it. */
+    var onWidth: (width: Int, done: Boolean) -> Unit = { _, _ -> }
+    var onInvert: (Boolean) -> Unit = {}
+    var onContrast: (Float) -> Unit = {}
+    var onCodeBlock: (Boolean) -> Unit = {}
+    /** The Taller switch: the keyboard grows while the panel is open, for a larger preview. */
+    var onTaller: (Boolean) -> Unit = {}
     var onPicture: () -> Unit = {}
     var onCopy: () -> Unit = {}
     var onInsert: () -> Unit = {}
     /** Plays the tap vibration if the keyboard's vibration is on. */
     var feedback: (View) -> Unit = {}
 
-    private var textColor = 0xFFE0E0E0.toInt()
-    private var hintColor = 0xFF9E9E9E.toInt()
-    private var accent = 0xFF4FC3F7.toInt()
-    private var accentText = 0xFF000000.toInt()
-
-    private val modes = PictureArt.Mode.entries.associateWith { mode ->
-        chip(mode.label, "Draw with ${mode.label.lowercase()}") { onMode(mode) }
-    }
-    private val invert = chip("Invert", "Invert: light parts drawn dark, for dark chat backgrounds") { onInvert() }
-    private val contrast = chip("", "Contrast. Tap for the next step") { onContrast() }
-    private val widths = PictureArt.WIDTHS.associateWith { w -> chip("$w", "$w columns wide") { onWidth(w) } }
-    private val codeBlock = chip("``` Code block", "Wrap in a code block, so chat apps show it in a monospace font") { onCodeBlock() }
-
-    private var selectedMode = PictureArt.DEFAULT_MODE
-    private var selectedWidth = PictureArt.DEFAULT_WIDTH
-    private var inverted = false
-    private var wrapped = false
+    private var colors = PanelColors.DEFAULT
 
     private val preview = TextView(context).apply {
         typeface = Typeface.MONOSPACE
@@ -83,10 +72,21 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
     private val insert = barButton("Insert", "Put the art in at the cursor") { onInsert() }
         .apply { typeface = Typeface.DEFAULT_BOLD }
 
-    init {
+    private val widthSlider = PanelSlider(context, SliderSteps.of(PictureArt.WIDTHS), "Width in columns") { "Width $it" }.also { s ->
+        s.onChange = { value, done -> onWidth(value, done) }
+        s.feedback = { feedback(it) }
+    }
+    private val codeBlock = switch("Code block", "Wrap in a code block, so chat apps show it in a monospace font") { onCodeBlock(it) }
+
+    /** Everything under the first row: what a drop-down's list opens over. */
+    private val under = LinearLayout(context).apply {
         orientation = VERTICAL
-        addView(chipRow(modes.values + listOf(invert, contrast)), LayoutParams(MATCH, dp(ROW_DP)))
-        addView(chipRow(widths.values + listOf(codeBlock)), LayoutParams(MATCH, dp(ROW_DP)))
+        addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(widthSlider, LayoutParams(0, MATCH, 1f))
+            addView(codeBlock, LayoutParams(WRAP, MATCH))
+        }, LayoutParams(MATCH, dp(PanelControl.TOUCH_DP)))
         addView(previewScroll, LayoutParams(MATCH, 0, 1f))
         addView(status, LayoutParams(MATCH, dp(STATUS_DP)))
         addView(LinearLayout(context).apply {
@@ -96,24 +96,64 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
             addView(View(context), LayoutParams(0, MATCH, 1f))
             for (b in listOf(picture, copy, insert)) addView(b, LayoutParams(WRAP, MATCH))
         }, LayoutParams(MATCH, dp(BAR_DP)))
+    }
+    private val area = DropDownArea(context, under).also { it.feedback = { v -> feedback(v) } }
+
+    private val mode = DropDown(
+        context, area, "Style", "Drawing style", PictureArt.Mode.entries,
+        label = { it.label }, line = { "${it.label}  ·  ${modeNote(it)}" },
+    ).also { d ->
+        d.onPick = { onMode(it) }
+        d.feedback = { feedback(it) }
+    }
+    private val contrast = DropDown(
+        context, area, "Contrast", "Contrast", PictureArt.CONTRASTS,
+        label = { "◐ ${contrastLabel(it)}" }, line = { contrastLine(it) }, spoken = { contrastLabel(it) },
+    ).also { d ->
+        d.onPick = { onContrast(it) }
+        d.feedback = { feedback(it) }
+    }
+    private val invert = switch("Invert", "Invert: light parts drawn dark, for dark chat backgrounds") { onInvert(it) }
+    private val taller = switch("Taller", "Taller keyboard while drawing, for a larger preview") { onTaller(it) }
+
+    init {
+        orientation = VERTICAL
+        addView(controlRow(listOf(mode.button, contrast.button, invert, taller)), LayoutParams(MATCH, dp(PanelControl.TOUCH_DP)))
+        addView(area, LayoutParams(MATCH, 0, 1f))
         setActions(canUse = false)
     }
 
-    /** The choices on the chips: the selected mode and width are filled, and so are Invert and Code block when on. */
-    fun setChoices(mode: PictureArt.Mode, width: Int, invert: Boolean, contrast: Float, codeBlock: Boolean) {
-        selectedMode = mode
-        selectedWidth = width
-        inverted = invert
-        wrapped = codeBlock
-        this.contrast.text = "Contrast ${contrastLabel(contrast)}"
-        paintChips()
+    /** The controls show these choices; nothing is reported back. */
+    fun setChoices(choices: Choices) {
+        mode.select(choices.mode)
+        contrast.select(choices.contrast)
+        invert.setOn(choices.invert)
+        taller.setOn(choices.taller)
+        widthSlider.setValue(choices.width)
+        codeBlock.setOn(choices.codeBlock)
     }
+
+    /** What the controls show. */
+    data class Choices(
+        val mode: PictureArt.Mode,
+        val width: Int,
+        val invert: Boolean,
+        val contrast: Float,
+        val codeBlock: Boolean,
+        val taller: Boolean,
+    )
+
+    /** A drop-down's list is open. */
+    val menuOpen: Boolean get() = area.isOpen
+
+    /** Closes an open drop-down list (the keyboard's Back); true when one was open. */
+    fun closeMenu(): Boolean = area.close()
 
     /** The art as it goes in, in a font small enough for its widest row to fit; [hint] shows a note instead. */
     fun showArt(text: String, hint: Boolean = false) {
         previewIsHint = hint
         preview.text = text
-        preview.setTextColor(if (hint) hintColor else textColor)
+        preview.setTextColor(if (hint) colors.hint else colors.text)
         preview.typeface = if (hint) Typeface.DEFAULT else Typeface.MONOSPACE
         if (hint) {
             preview.setHorizontallyScrolling(false)
@@ -137,20 +177,22 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
 
     fun applyTheme(theme: KeyboardTheme) {
         setBackgroundColor(theme.deck)
-        textColor = theme.stripText
-        hintColor = theme.hint
-        accent = theme.accent.top
-        accentText = theme.accent.legend
-        preview.setTextColor(if (previewIsHint) hintColor else textColor)
-        status.setTextColor(hintColor)
-        for (b in listOf(abc, picture, copy)) b.setTextColor(textColor)
+        colors = PanelColors.of(theme)
+        preview.setTextColor(if (previewIsHint) colors.hint else colors.text)
+        status.setTextColor(colors.hint)
+        for (b in listOf(abc, picture, copy)) b.setTextColor(colors.text)
         // Insert is the one filled button: it is what the panel is for.
-        insert.setTextColor(accentText)
+        insert.setTextColor(colors.accentText)
+        val fill = colors.accent // GradientDrawable has a colors of its own
         insert.background = InsetDrawable(
-            GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(accent) },
+            GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(fill) },
             dp(4), dp(5), dp(6), dp(5),
         )
-        paintChips()
+        mode.button.applyColors(colors)
+        contrast.button.applyColors(colors)
+        area.applyColors(colors)
+        widthSlider.applyColors(colors)
+        for (s in listOf(invert, taller, codeBlock)) s.applyColors(colors)
     }
 
     /** The preview's text size: the widest row fills the preview's width, up to [MAX_PREVIEW_SP]. */
@@ -165,48 +207,27 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         preview.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize * scale)
     }
 
-    private fun paintChips() {
-        for ((mode, chip) in modes) paintChip(chip, mode == selectedMode)
-        for ((w, chip) in widths) paintChip(chip, w == selectedWidth)
-        paintChip(invert, inverted)
-        paintChip(contrast, false)
-        paintChip(codeBlock, wrapped)
-    }
-
-    private fun paintChip(chip: TextView, on: Boolean) {
-        chip.isSelected = on // TalkBack reads the choice's state
-        chip.setTextColor(if (on) accentText else textColor)
-        chip.background = InsetDrawable(
-            GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                if (on) setColor(accent) else setStroke(dp(1), hintColor)
-            },
-            dp(3), dp(6), dp(3), dp(6),
-        )
-    }
-
-    /** A row of chips that scrolls sideways when the keyboard is narrow (one-handed mode). */
-    private fun chipRow(chips: List<TextView>) = HorizontalScrollView(context).apply {
+    /**
+     * A row of controls: they share the row's width when it is wide enough, and the row scrolls sideways
+     * when the keyboard is narrow (one-handed mode).
+     */
+    private fun controlRow(controls: List<View>) = HorizontalScrollView(context).apply {
         overScrollMode = OVER_SCROLL_NEVER
         isHorizontalScrollBarEnabled = false
+        isFillViewport = true
         addView(LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
-            for (c in chips) addView(c, LayoutParams(WRAP, MATCH))
+            for (c in controls) addView(c, LayoutParams(WRAP, MATCH, 1f))
         }, ViewGroup.LayoutParams(WRAP, MATCH))
     }
 
-    private fun chip(label: String, description: String, onTap: () -> Unit) = TextView(context).apply {
-        text = label
-        gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setPadding(dp(12), 0, dp(12), 0)
-        maxLines = 1
-        contentDescription = description
-        isFocusable = false
-        setOnClickListener { feedback(it); onTap() }
-    }
+    private fun switch(label: String, description: String, onChange: (Boolean) -> Unit) =
+        PanelSwitch(context, label, description).also { s ->
+            s.onChange = onChange
+            s.feedback = { feedback(it) }
+        }
 
     private fun barButton(label: String, description: String, onTap: () -> Unit) = TextView(context).apply {
         text = label
@@ -222,25 +243,38 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
 
     private fun enable(v: View, on: Boolean) {
         v.isEnabled = on
-        v.alpha = if (on) 1f else DISABLED_ALPHA
+        v.alpha = if (on) 1f else PanelControl.DISABLED_ALPHA
     }
 
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
 
     private companion object {
-        const val ROW_DP = 40
         const val STATUS_DP = 20
         const val BAR_DP = 44
         const val MAX_PREVIEW_SP = 14f
         const val HINT_SP = 14f
-        const val DISABLED_ALPHA = 0.35f
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+        /** What a style draws with, in its line of the list. */
+        fun modeNote(mode: PictureArt.Mode): String = when (mode) {
+            PictureArt.Mode.BRAILLE -> "dots; keeps its width in most fonts"
+            PictureArt.Mode.CLASSIC -> "letters and signs"
+            PictureArt.Mode.BLOCKS -> "shaded blocks"
+        }
 
         /** "1×", "1.5×", "0.7×". */
         fun contrastLabel(contrast: Float): String {
             val whole = contrast.toInt()
             return if (contrast == whole.toFloat()) "$whole×" else "$contrast×"
+        }
+
+        /** The contrast's line in the list: the step, and what it does at the ends and in the middle. */
+        fun contrastLine(contrast: Float): String = contrastLabel(contrast) + when {
+            contrast < PictureArt.DEFAULT_CONTRAST -> "  ·  softer"
+            contrast == PictureArt.DEFAULT_CONTRAST -> "  ·  as the picture is"
+            contrast == PictureArt.CONTRASTS.last() -> "  ·  strongest"
+            else -> "  ·  stronger"
         }
     }
 }

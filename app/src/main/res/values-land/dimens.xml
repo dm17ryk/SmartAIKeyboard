@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A phone on its side: little height, so the pictures of the help step (#260) get smaller. -->
+<resources>
+    <dimen name="help_step_picture">56dp</dimen>
+</resources>

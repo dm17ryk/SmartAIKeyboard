@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Russian. Only the first-run step (#260) and the feedback links it shares with Help & feedback
+     are translated so far; every other string falls back to values/strings.xml. -->
+<resources>
+    <string name="help_us_title">Помогите сделать Typegrain лучше</string>
+    <string name="help_us_row_desc">Отчёты о сбоях и обратная связь: зачем они и как их отправить</string>
+    <string name="help_us_intro">Typegrain становится лучше с вашей помощью. Оба способа ниже — по желанию, и ничего не включится, пока вы сами этого не решите.</string>
+    <string name="help_us_skip">Пропустить</string>
+    <string name="help_us_done">Готово</string>
+    <string name="help_us_crash_section">Отчёты о сбоях</string>
+    <string name="help_us_step_stops">Клавиатура падает</string>
+    <string name="help_us_step_stops_desc">Шаг 1: телефон с открытой клавиатурой и знаком тревоги: клавиатура остановилась.</string>
+    <string name="help_us_step_report">Уходит отчёт, и в нём нет ни одного слова</string>
+    <string name="help_us_step_report_desc">Шаг 2: отчёт состоит из строк кода, а не из текста: зачёркнутое облачко с репликой.</string>
+    <string name="help_us_step_fixed">Исправление приходит со следующим обновлением</string>
+    <string name="help_us_step_fixed_desc">Шаг 3: тот же телефон после обновления, с галочкой: клавиатура снова работает.</string>
+    <string name="help_us_crash_why">С включёнными отчётами о сбоях мы можем исправлять сбои, которые вам не придётся описывать. Каждое исправление получают все, кто печатает с Typegrain, на любом языке.</string>
+    <string name="help_us_sent">Отправляется: модель телефона и версия Android, версия приложения, строки кода, где произошёл сбой, и немного сведений о приложении в тот момент (память, температура, язык клавиатуры).</string>
+    <string name="help_us_never">Никогда не отправляется: всё, что вы печатаете, в любом режиме.</string>
+    <string name="help_us_privacy">Политика конфиденциальности</string>
+    <string name="help_us_privacy_desc">Всё, что приложение хранит и отправляет, полностью</string>
+    <string name="help_us_turn_on">Включить</string>
+    <string name="help_us_turn_on_note">Покажет нужный переключатель в настройках. Ничего не отправится, пока вы не нажмёте на него и не согласитесь.</string>
+    <string name="help_us_already_on">Отчёты о сбоях включены. Спасибо!</string>
+    <string name="help_us_feedback_section">Расскажите, что вы думаете</string>
+    <string name="help_us_feedback_note">Сообщите об ошибке, попросите новую функцию, поделитесь идеей или задайте вопрос. Всё это открывается на GitHub, и для этого нужен аккаунт GitHub.</string>
+    <string name="help_us_feedback_no_account">Для отчётов о сбоях он не нужен.</string>
+
+    <string name="feedback_bug">Сообщить об ошибке</string>
+    <string name="feedback_bug_desc">Что-то работает не так: форма ошибки, где уже указаны сборка и телефон</string>
+    <string name="feedback_feature">Предложить функцию</string>
+    <string name="feedback_feature_desc">То, что клавиатура должна уметь</string>
+    <string name="feedback_idea">Поделиться идеей</string>
+    <string name="feedback_idea_desc">Новое обсуждение в разделе Ideas</string>
+    <string name="feedback_question">Задать вопрос</string>
+    <string name="feedback_question_desc">Новое обсуждение в разделе Q&amp;A</string>
+</resources>

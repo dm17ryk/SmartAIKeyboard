@@ -83,7 +83,8 @@ object SettingsReset {
         TranslatePanelController.PREFS to Reset(
             keep = setOf(TranslatePanelController.KEY_PAIR, TranslatePanelController.KEY_RECENT, MlKitStart.KEY_EVER),
         ),
-        // Picture to art: the width and code block remembered for each app stay, like each app's language.
+        // Picture to art: the width and code block remembered for each app stay, like each app's language;
+        // the look (mode, invert, contrast, the taller keyboard of #236) goes back to its defaults.
         ArtChoices.FILE to Reset(keepPrefixes = setOf(ArtChoices.WIDTH_PREFIX, ArtChoices.CODE_PREFIX)),
         AppLanguages.FILE to Keep("the language last used in each app"),
         EmojiPrefs.FILE to Keep("recent emoji and the skin tone chosen for each"),
@@ -94,6 +95,7 @@ object SettingsReset {
         InstallId.FILE to Keep("the random id that groups this phone's debug logs, made when Debug mode is first turned on"),
         CrashPrefs.FILE to Keep("whether crashes are offered (a privacy choice) and which were already handled"),
         RelayPrefs.FILE to Keep("the crash relay consent and whether crashes are sent automatically (privacy choices)"),
+        FirstRunPrefs.FILE to Keep("whether the first-run help step was already shown (#260)"),
     )
 
     /** Puts every setting back to its default and keeps everything else (see [files]). */
