@@ -413,12 +413,19 @@ object DrawMe {
     private fun isTag(cp: Int) = cp in 0xE0020..0xE007E
     private fun isKeycapBase(cp: Int) = cp in '0'.code..'9'.code || cp == '#'.code || cp == '*'.code
 
-    /** A code point that is a picture on its own: the emoji blocks, and the symbol blocks emoji come from. */
+    /**
+     * Emoji (Unicode's Emoji property) whose base sits outside the blocks below: © ® ‼ ⁉ ™ ℹ Ⓜ 〰 〽 ㊗ ㊙.
+     * The keycap bases (digits, # and *) are handled on their own.
+     */
+    private val OTHER_EMOJI_BASES = setOf(0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139, 0x24C2, 0x3030, 0x303D, 0x3297, 0x3299)
+
+    /** A code point that is a picture on its own: the emoji blocks, the symbol blocks emoji come from, and the rest. */
     private fun isPictographic(cp: Int) = when {
         isRegional(cp) || isSkinTone(cp) -> false
         cp in 0x1F000..0x1FAFF -> true
         cp in 0x2190..0x21FF || cp in 0x2300..0x23FF || cp in 0x25A0..0x25FF -> true
         cp in 0x2600..0x27BF || cp in 0x2900..0x297F || cp in 0x2B00..0x2BFF -> true
+        cp in OTHER_EMOJI_BASES -> true
         else -> false
     }
 

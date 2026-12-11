@@ -216,6 +216,14 @@ class DrawMeTest {
     }
 
     @Test
+    fun `emoji whose base is outside the emoji blocks are one emoji too`() {
+        for (e in listOf("©️", "®️", "‼️", "⁉️", "™️", "ℹ️", "Ⓜ️", "〰️", "〽️", "㊗️", "㊙️")) {
+            assertEquals(e, e, DrawMe.singleEmoji(e))
+        }
+        assertNull(DrawMe.singleEmoji("™️ rose"))
+    }
+
+    @Test
     fun `text, two emoji or broken sequences are not one emoji`() {
         for (s in listOf("", " ", "rose", "a", "1", "#", "🌹🌹", "🌹 rose", "rose 🌹", "🇺", "🇺🇦🇮🇱", "🌹‍", "‍🌹", "🏽", "👍🏽🏽")) {
             assertNull(s, DrawMe.singleEmoji(s))

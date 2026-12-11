@@ -709,7 +709,8 @@ class LlmKeyboardService : InputMethodService() {
         clipOpen = false
         editPanel = null
         editOpen = false
-        artPanel?.close()
+        // Dropped with the old view: its model client is released too, so no binding is left behind.
+        artPanel?.let { it.close(); it.destroy() }
         artPanel = null
         artOpen = false
         applyStyle(StylePrefs.load(this))
