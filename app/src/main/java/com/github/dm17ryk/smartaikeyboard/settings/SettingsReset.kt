@@ -7,6 +7,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import com.github.dm17ryk.smartaikeyboard.emoji.EmojiPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
@@ -96,6 +97,7 @@ object SettingsReset {
         CrashPrefs.FILE to Keep("whether crashes are offered (a privacy choice) and which were already handled"),
         RelayPrefs.FILE to Keep("the crash relay consent and whether crashes are sent automatically (privacy choices)"),
         FirstRunPrefs.FILE to Keep("whether the first-run help step was already shown (#260)"),
+        FeedbackPrefs.FILE to Keep("the feedback form's random id, the relay's per-phone daily limit key (#278)"),
     )
 
     /** Puts every setting back to its default and keeps everything else (see [files]). */

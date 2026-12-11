@@ -81,6 +81,14 @@ class GithubLinksTest {
     }
 
     @Test
+    fun `each feedback kind opens its own GitHub place for Open on GitHub`() {
+        assertEquals(GithubLinks.bugReport("1.0 (build 1)", "Pixel"), GithubLinks.forKind(FeedbackKind.BUG, "1.0 (build 1)", "Pixel"))
+        assertEquals(GithubLinks.featureRequest(), GithubLinks.forKind(FeedbackKind.FEATURE, "1.0 (build 1)", "Pixel"))
+        assertEquals(GithubLinks.newDiscussion(GithubLinks.IDEAS), GithubLinks.forKind(FeedbackKind.IDEA, "", ""))
+        assertEquals(GithubLinks.newDiscussion(GithubLinks.QUESTIONS), GithubLinks.forKind(FeedbackKind.QUESTION, "", ""))
+    }
+
+    @Test
     fun `empty fields are left out`() {
         val url = GithubLinks.issueForm("feature.yml", listOf("build" to "", "device" to "x"))
         assertTrue(url.endsWith("?template=feature.yml&device=x"))

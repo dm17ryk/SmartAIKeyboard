@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Hebrew (values-iw: the folder name every Android version resolves for Hebrew). Only the first-run
-     step (#260), the feedback links it shares with Help & feedback and the emoticons (#288) are translated so far; every
+     step (#260), the feedback links it shares with Help & feedback, the feedback form (#278) and the emoticons (#288)
+     are translated so far; every
      other string falls back to values/strings.xml. -->
 <resources>
     <string name="help_us_title">עזרו לשפר את Typegrain</string>
@@ -25,7 +26,6 @@
     <string name="help_us_already_on">דוחות הקריסה מופעלים. תודה!</string>
     <string name="help_us_feedback_section">ספרו לנו מה אתם חושבים</string>
     <string name="help_us_feedback_note">דווחו על באג, בקשו תכונה, שתפו רעיון או שאלו שאלה. אלה נפתחים ב-GitHub ודורשים חשבון GitHub.</string>
-    <string name="help_us_feedback_no_account">דוחות קריסה לא דורשים חשבון.</string>
 
     <string name="feedback_bug">דיווח על באג</string>
     <string name="feedback_bug_desc">משהו לא עובד כמו שצריך: טופס הבאג, עם הגרסה והטלפון כבר ממולאים</string>
@@ -36,6 +36,74 @@
     <string name="feedback_question">שאילת שאלה</string>
     <string name="feedback_question_desc">פתיחת דיון ב-Q&amp;A</string>
 
+    <!-- טופס המשוב (#278), בגרסאות עם crash relay: לא צריך חשבון GitHub -->
+    <string name="feedback_rows_note_form">דווחו על באג, בקשו תכונה, שתפו רעיון או שאלו שאלה. לא צריך חשבון GitHub: ההודעה מגיעה ישירות ובפרטיות למפתח.</string>
+    <string name="feedback_bug_desc_form">משהו לא עובד כמו שצריך: ספרו למפתח, בפרטיות</string>
+    <string name="feedback_idea_desc_form">רעיון ל-Typegrain, נשלח בפרטיות</string>
+    <string name="feedback_question_desc_form">שאלו את המפתח, בפרטיות</string>
+    <string name="feedback_form_title">שליחת משוב</string>
+    <string name="feedback_form_intro">לא צריך חשבון GitHub. ההודעה מגיעה למפתח בפרטיות: שום דבר לא מתפרסם בפומבי.</string>
+    <string name="feedback_form_kind">במה מדובר?</string>
+    <string name="feedback_kind_bug">באג</string>
+    <string name="feedback_kind_feature">תכונה</string>
+    <string name="feedback_kind_idea">רעיון</string>
+    <string name="feedback_kind_question">שאלה</string>
+    <string name="feedback_form_title_hint">כותרת</string>
+    <string name="feedback_form_text_hint">ההודעה שלכם</string>
+    <string name="feedback_form_contact_hint">פרטי קשר (רשות)</string>
+    <string name="feedback_form_contact_help">שם משתמש ב-GitHub או כתובת אימייל, רק אם תרצו תשובה.</string>
+    <string name="feedback_form_device_switch">הוספת הגרסה, דגם הטלפון וגרסת Android</string>
+    <string name="feedback_form_device_adds">יתווסף בדיוק: גרסה %1$s · %2$s · Android %3$s</string>
+    <string name="feedback_form_device_none">שום פרט על הטלפון לא מתווסף.</string>
+    <string name="feedback_form_privacy">נשלח רק מה שתכתבו כאן, ופרטי הטלפון אם תוסיפו אותם: בלי יומנים, ובלי שום דבר שהקלדתם באפליקציות אחרות. המקלדת לא לומדת מהשדות האלה, ומצב ניפוי באגים לא רושם אותם.</string>
+    <string name="feedback_form_preview">תצוגה מקדימה</string>
+    <string name="feedback_form_incomplete">כתבו קודם כותרת והודעה.</string>
+    <string name="feedback_form_unavailable">בגרסה הזו אין תיבה פרטית למשוב. ״פתיחה ב-GitHub״ עובדת עם חשבון GitHub.</string>
+    <string name="feedback_form_open_github">פתיחה ב-GitHub</string>
+    <string name="feedback_form_open_github_desc">פרסמו בעצמכם מחשבון GitHub, כדי לעקוב בפומבי</string>
+    <string name="feedback_preview_title">זה מה שיישלח</string>
+    <string name="feedback_preview_private">ההודעה מגיעה למפתח בפרטיות, כ-issue במאגר פרטי שרק המפתח רואה. שום דבר לא פומבי. באג או רעיון מועילים עשויים לעבור מאוחר יותר לפרויקט הציבורי באופן ידני, אבל אף פעם לא עם פרטי הקשר שלכם.</string>
+    <string name="feedback_preview_kind">סוג: %1$s</string>
+    <string name="feedback_preview_title_line">כותרת: %1$s</string>
+    <string name="feedback_preview_text">הודעה:</string>
+    <string name="feedback_preview_contact">פרטי קשר: %1$s</string>
+    <string name="feedback_preview_no_contact">פרטי קשר: אין</string>
+    <string name="feedback_preview_device">גרסה: %1$s\nטלפון: %2$s\nAndroid: %3$s</string>
+    <string name="feedback_preview_no_device">פרטי טלפון: אין</string>
+    <string name="feedback_preview_id">יחד איתה נשלח מזהה אקראי של האפליקציה הזו, %1$s. הוא רק מגביל כמה הודעות אפשר לשלוח מטלפון אחד ביום, והוא לא מתפרסם עם ההודעה.</string>
+    <string name="feedback_preview_send">שליחה</string>
+    <string name="feedback_preview_edit">עריכה</string>
+    <string name="feedback_sending">שולח…</string>
+    <string name="feedback_thanks_title">תודה!</string>
+    <string name="feedback_thanks_text">ההודעה שלכם הגיעה למפתח בפרטיות.</string>
+    <string name="feedback_kept_title">נשמר בטלפון</string>
+    <string name="feedback_queued_offline">עוד לא נשלח: אי אפשר להגיע כרגע לתיבה של המפתח. ההודעה שמורה בטלפון ותישלח מעצמה בפעם הבאה שהאפליקציה או המקלדת יופעלו.</string>
+    <string name="feedback_queued_install_limit">שלחתם היום את המספר המרבי של הודעות ליום. ההודעה שמורה בטלפון ותישלח מעצמה אחרי %1$s.</string>
+    <string name="feedback_queued_daily_cap">התיבה של המפתח לא מקבלת היום עוד הודעות. ההודעה שלכם שמורה בטלפון ותישלח מעצמה אחרי %1$s.</string>
+    <string name="feedback_queued_later">זמן מה</string>
+    <string name="feedback_not_queued_full">לא נשלח: אי אפשר להגיע לתיבה, וכבר ממתינות בטלפון הודעות לשליחה (%1$d). ההודעה שלכם נשארה בטופס. מחקו אחת מההודעות הממתינות, או נסו שוב מאוחר יותר.</string>
+    <string name="feedback_not_queued">לא נשלח, וגם לא היה אפשר לשמור בטלפון (%1$s). ההודעה נשארה בטופס; נסו שוב מאוחר יותר.</string>
+    <string name="feedback_rejected">התיבה לא יכלה לקבל את ההודעה הזו (%1$s). היא נשארה בטופס: שנו אותה ונסו שוב, או השתמשו בפתיחה ב-GitHub.</string>
+    <string name="feedback_done">סיום</string>
+    <string name="feedback_send_another">שליחת הודעה נוספת</string>
+    <string name="feedback_waiting_section">ממתינות לשליחה</string>
+    <string name="feedback_waiting_note">הן יישלחו מעצמן ברגע שאפשר להגיע לתיבה. ״מחיקה״ מסירה הודעה מהטלפון. הודעות שלא נשלחו תוך 30 יום נמחקות.</string>
+    <plurals name="feedback_waiting_days_left">
+        <item quantity="one">תימחק בלי להישלח בעוד יום אחד</item>
+        <item quantity="two">תימחק בלי להישלח בעוד יומיים</item>
+        <item quantity="many">תימחק בלי להישלח בעוד %d ימים</item>
+        <item quantity="other">תימחק בלי להישלח בעוד %d ימים</item>
+    </plurals>
+    <plurals name="feedback_expired_notice">
+        <item quantity="one">הודעה אחת לא נשלחה תוך 30 יום ונמחקה מהטלפון.</item>
+        <item quantity="two">שתי הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+        <item quantity="many">%d הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+        <item quantity="other">%d הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+    </plurals>
+    <string name="feedback_waiting_refused">לא התקבלה: %1$s</string>
+    <string name="feedback_waiting_try">ניסיון עכשיו</string>
+    <string name="feedback_waiting_delete">מחיקה</string>
+    <string name="feedback_waiting_delete_desc">מחיקת ההודעה הממתינה ״%1$s״</string>
     <string name="emoticons_title">סמיילים ↔ אימוג׳י</string>
     <string name="emoticons_row_desc">הקלידו :) וקבלו 🙂, או הכניסו 🙂 וקבלו :)</string>
     <string name="emoticons_switch">סמיילים ↔ אימוג׳י</string>
