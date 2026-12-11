@@ -20,6 +20,8 @@ enum class KeyboardScreen(val id: String, val language: String = "en", val keys:
     EMOJI("emoji", keys = false),
     /** Every tool as a tile: the toolbar's grid button. */
     TOOLS("tools", keys = false),
+    /** The open tool row above the keys: X, the pinned tools (#289's defaults), More, Hide. */
+    TOOL_ROW("tool_row"),
     /** One tool's panel in place of the keys: the editing panel. */
     EDIT_PANEL("edit_panel", keys = false),
 }
@@ -59,6 +61,7 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             KeyboardScreen.SYMBOLS -> keyboard.showSymbols()
             KeyboardScreen.EMOJI -> keyboard.openEmoji()
             KeyboardScreen.TOOLS -> keyboard.openTools()
+            KeyboardScreen.TOOL_ROW -> keyboard.openToolRow()
             KeyboardScreen.EDIT_PANEL -> keyboard.useTool(Tool.EDIT)
             else -> Unit
         }
@@ -88,7 +91,9 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             // The rest on fewer devices, light and dark, so the images stay reviewable.
             val rest = KeyboardScreen.entries.filter { it != KeyboardScreen.LETTERS_EN && it != KeyboardScreen.LETTERS_HE }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
-            return letters + rest
+            // The tools in Hebrew too, right to left, with their translated labels (#289).
+            val toolsRtl = listOf(KeyboardScreen.TOOLS, KeyboardScreen.TOOL_ROW).map { KeyboardCase(it, Device.PHONE, Look.RTL) }
+            return letters + rest + toolsRtl
         }
     }
 }

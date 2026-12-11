@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Hebrew (values-iw: the folder name every Android version resolves for Hebrew). Only the first-run
-     step (#260) and the feedback links it shares with Help & feedback are translated so far; every
+     step (#260), the feedback links it shares with Help & feedback and the one-tap fixes (#289) are translated so far; every
      other string falls back to values/strings.xml. -->
 <resources>
     <string name="help_us_title">עזרו לשפר את Typegrain</string>
@@ -35,4 +35,28 @@
     <string name="feedback_idea_desc">פתיחת דיון ב-Ideas</string>
     <string name="feedback_question">שאילת שאלה</string>
     <string name="feedback_question_desc">פתיחת דיון ב-Q&amp;A</string>
+
+    <!-- One-tap Fix errors and Punctuation in the toolbar (#289) -->
+    <string name="tool_fix_errors">תיקון שגיאות</string>
+    <string name="tool_fix_errors_desc">תיקון שגיאות בטקסט</string>
+    <string name="tool_punctuation">פיסוק</string>
+    <string name="tool_punctuation_desc">תיקון הפיסוק</string>
+    <string name="quick_fix_running">מתקן… ✕</string>
+    <string name="quick_fix_running_fix_desc">מתקן שגיאות. הקישו כדי לעצור</string>
+    <string name="quick_fix_running_punctuation_desc">מתקן את הפיסוק. הקישו כדי לעצור</string>
+    <string name="quick_fix_running_button_desc">%1$s: פועל. הקישו כדי לעצור</string>
+    <string name="quick_fix_done">תוקן · ביטול</string>
+    <string name="quick_fix_done_desc">תוקן. הקישו כדי לבטל</string>
+    <string name="quick_fix_no_errors">לא נמצאו שגיאות</string>
+    <string name="quick_fix_punctuation_ok">הפיסוק תקין</string>
+    <string name="quick_fix_empty">קודם כתבו או סמנו טקסט</string>
+    <string name="quick_fix_too_long">ארוך מדי: סמנו עד %1$d תווים</string>
+    <string name="quick_fix_no_model">הורידו את מודל ה-AI · פתיחה</string>
+    <string name="quick_fix_no_model_desc">מודל ה-AI לא הורד. הקישו כדי לפתוח את ההגדרות, AI במכשיר</string>
+    <string name="quick_fix_unreadable">אי אפשר לקרוא את הטקסט של השדה הזה</string>
+    <string name="quick_fix_changed">הטקסט השתנה בינתיים: הוא נשאר כמו שהיה</string>
+    <string name="quick_fix_no_answer">לא התקבלה תשובה. נסו שוב</string>
+    <string name="quick_fix_stopped">נעצר</string>
+    <string name="quick_fix_undone">בוטל</string>
+    <string name="quick_fix_cannot_undo">הטקסט השתנה: אין מה לבטל</string>
 </resources>

@@ -170,6 +170,15 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
         idle()
     }
 
+    /** The tool row (#160): X, the pinned tools, More and Hide, as the toolbar's grid button shows it. */
+    fun openToolRow() {
+        val found = ArrayList<View>()
+        input.findViewsWithText(found, "Show tools", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        val grid = found.singleOrNull() ?: error("no grid button (\"Show tools\") on the toolbar: update the screenshot harness")
+        grid.performClick()
+        idle()
+    }
+
     /** A tool, as its tile or toolbar button does it. */
     fun useTool(tool: Tool) {
         call("useTool", tool)

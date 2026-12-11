@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Russian. Only the first-run step (#260) and the feedback links it shares with Help & feedback
-     are translated so far; every other string falls back to values/strings.xml. -->
+<!-- Russian. Only the first-run step (#260), the feedback links it shares with Help & feedback and
+     the one-tap fixes (#289) are translated so far; every other string falls back to values/strings.xml. -->
 <resources>
     <string name="help_us_title">Помогите сделать Typegrain лучше</string>
     <string name="help_us_row_desc">Отчёты о сбоях и обратная связь: зачем они и как их отправить</string>
@@ -34,4 +34,28 @@
     <string name="feedback_idea_desc">Новое обсуждение в разделе Ideas</string>
     <string name="feedback_question">Задать вопрос</string>
     <string name="feedback_question_desc">Новое обсуждение в разделе Q&amp;A</string>
+
+    <!-- One-tap Fix errors and Punctuation in the toolbar (#289) -->
+    <string name="tool_fix_errors">Исправить ошибки</string>
+    <string name="tool_fix_errors_desc">Исправить ошибки в тексте</string>
+    <string name="tool_punctuation">Пунктуация</string>
+    <string name="tool_punctuation_desc">Исправить пунктуацию</string>
+    <string name="quick_fix_running">Исправляю… ✕</string>
+    <string name="quick_fix_running_fix_desc">Исправляю ошибки. Нажмите, чтобы остановить</string>
+    <string name="quick_fix_running_punctuation_desc">Исправляю пунктуацию. Нажмите, чтобы остановить</string>
+    <string name="quick_fix_running_button_desc">%1$s: идёт. Нажмите, чтобы остановить</string>
+    <string name="quick_fix_done">Исправлено · Отменить</string>
+    <string name="quick_fix_done_desc">Исправлено. Нажмите, чтобы отменить</string>
+    <string name="quick_fix_no_errors">Ошибок не найдено</string>
+    <string name="quick_fix_punctuation_ok">С пунктуацией всё в порядке</string>
+    <string name="quick_fix_empty">Сначала напишите или выделите текст</string>
+    <string name="quick_fix_too_long">Слишком длинно: выделите до %1$d символов</string>
+    <string name="quick_fix_no_model">Скачайте ИИ-модель · Открыть</string>
+    <string name="quick_fix_no_model_desc">ИИ-модель не скачана. Нажмите, чтобы открыть Настройки, ИИ на телефоне</string>
+    <string name="quick_fix_unreadable">Текст этого поля нельзя прочитать</string>
+    <string name="quick_fix_changed">Текст изменился за это время: оставлен как был</string>
+    <string name="quick_fix_no_answer">Ответа нет. Попробуйте ещё раз</string>
+    <string name="quick_fix_stopped">Остановлено</string>
+    <string name="quick_fix_undone">Отменено</string>
+    <string name="quick_fix_cannot_undo">Текст изменился: отменять нечего</string>
 </resources>

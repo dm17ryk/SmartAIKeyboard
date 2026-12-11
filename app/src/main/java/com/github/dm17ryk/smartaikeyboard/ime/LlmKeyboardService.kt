@@ -121,6 +121,8 @@ class LlmKeyboardService : InputMethodService() {
     private var artOpen = false
     /** The tool the art panel is open for: Picture to art, or Draw me. */
     private var artTool = Tool.PICTURE_ART
+    /** The one-tap Fix errors and Punctuation tools (#289); made the first time one is used. */
+    private var quickFix: QuickFixController? = null
     private val toolPrefs by lazy { getSharedPreferences(TOOL_PREFS, MODE_PRIVATE) }
     private var pinnedTools = Tools.DEFAULT_PINNED
     /** One-handed mode (#30): narrower keys at one side, with the strip of its buttons at the other. */
@@ -252,6 +254,7 @@ class LlmKeyboardService : InputMethodService() {
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         stylePanel?.destroy()
+        quickFix?.destroy()
         translatePanel?.destroy()
         artPanel?.destroy()
         super.onDestroy()
@@ -291,6 +294,7 @@ class LlmKeyboardService : InputMethodService() {
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
         stylePanel?.keyboardHidden() // a hot phone also unloads the model (#148)
+        quickFix?.keyboardHidden() // a running fix stops too (#289)
         closeTranslate()
         translatePanel?.keyboardHidden()
         closeTools()
@@ -315,7 +319,7 @@ class LlmKeyboardService : InputMethodService() {
         val noAi = info == null || isPrivateField(info)
         aiAllowed = !noAi
         if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
-        if (!restarting || noAi) { closeStyle(); closeTranslate() }
+        if (!restarting || noAi) { closeStyle(); closeTranslate(); quickFix?.fieldChanged() }
         // Draw me reads the field and may ask the model: it closes too, and its request is cancelled.
         if (noAi && artTool == Tool.DRAW_ME) closeArt()
         toolbar?.setAiVisible(!noAi)
@@ -869,7 +873,7 @@ class LlmKeyboardService : InputMethodService() {
             onEmoji = { e -> replaceWordWithEmoji(e) }
         }
         strip = s
-        pinnedTools = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        pinnedTools = savedPins()
         // The strip sits in the toolbar's row, next to its grid button, while a word is typed (#160).
         toolbar = ToolbarView(this).also { t ->
             t.onTools = { if (toolsOpen) closeTools() else openTools() }
@@ -882,9 +886,12 @@ class LlmKeyboardService : InputMethodService() {
             t.onHide = { requestHideSelf(0) }
             t.onPasteClip = { pasteClip() }
             t.onEmoji = { e -> addEmojiAfterWord(e) }
+            t.onNotice = { quickFix?.tapNotice() }
             t.feedback = { v -> tapFeedback(v) }
             stripFrame.addView(t, FrameLayout.LayoutParams(fill))
         }
+        // The old toolbar showed a one-tap tool's progress or notice: that tool stops with it.
+        quickFix?.fieldChanged()
         // A new input view starts with its keys; the old panel belonged to the old view.
         emojiPanel?.dismiss()
         emojiPanel = null
@@ -1534,7 +1541,8 @@ class LlmKeyboardService : InputMethodService() {
             clipOpen -> Tool.CLIPBOARD
             editOpen -> Tool.EDIT
             artOpen -> artTool
-            else -> null
+            // A one-tap tool while it runs (#289): its highlighted button stops it.
+            else -> quickFix?.running
         }
         toolbar?.setActive(tool, toolsOpen)
     }
@@ -1573,9 +1581,21 @@ class LlmKeyboardService : InputMethodService() {
         toolsPanel?.setTools(tools, pinnedTools, switchedOnTools())
     }
 
+    /**
+     * The pinned tools as saved. Once per install, a bar still saved as the defaults before #289 is
+     * moved to the new defaults; a bar the user picked stays ([Tools.migrate]).
+     */
+    private fun savedPins(): List<Tool> {
+        if (toolPrefs.getInt(KEY_PINS_VERSION, 0) < Tools.PINS_VERSION) {
+            val migrated = Tools.migrate(toolPrefs.getString(KEY_PINNED, null))
+            toolPrefs.edit().putString(KEY_PINNED, migrated).putInt(KEY_PINS_VERSION, Tools.PINS_VERSION).apply()
+        }
+        return Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+    }
+
     /** Restore defaults (#61) may have reset the pinned tools since the toolbar was built. */
     private fun reloadPinnedTools() {
-        val saved = Tools.parse(toolPrefs.getString(KEY_PINNED, null))
+        val saved = savedPins()
         if (saved == pinnedTools) return
         pinnedTools = saved
         toolbar?.setPinned(saved)
@@ -1586,8 +1606,8 @@ class LlmKeyboardService : InputMethodService() {
         toolsPanel?.showNote(
             when {
                 next == pinnedTools -> "The bar is full: take a tool off first (touch and hold it)."
-                tool in next -> "${tool.label} is on the bar."
-                else -> "${tool.label} is off the bar."
+                tool in next -> "${tool.title(this)} is on the bar."
+                else -> "${tool.title(this)} is off the bar."
             }
         )
         if (next == pinnedTools) return
@@ -1600,10 +1620,11 @@ class LlmKeyboardService : InputMethodService() {
     /**
      * A tool from the bar or the tools panel. A second tap on an open panel's button closes it. The
      * tool row closes too (#160), except for a switch (Incognito): the row stays, so its new state shows.
+     * A one-tap tool (#289) keeps the row while it runs, so a second tap on it stops it.
      */
     private fun useTool(tool: Tool) {
         CrashState.lastTool = tool.name // for a crash dump (#241)
-        if (tool != Tool.INCOGNITO) toolbar?.collapse()
+        if (tool != Tool.INCOGNITO && !tool.oneTap) toolbar?.collapse()
         // One event name per tool: the test guide (#223) counts names only, so each tool needs its own.
         DebugLog.event("tool_${tool.name.lowercase()}")
         when (tool) {
@@ -1627,6 +1648,45 @@ class LlmKeyboardService : InputMethodService() {
             Tool.PICTURE_ART -> if (artOpen && artTool == Tool.PICTURE_ART) dismissArt() else pickPicture()
             Tool.DRAW_ME -> if (artOpen && artTool == Tool.DRAW_ME) closeArt() else drawMe()
             Tool.INCOGNITO -> switchIncognito()
+            Tool.FIX_ERRORS, Tool.PUNCTUATION -> quickFix(tool)
+        }
+    }
+
+    // ------------------------------------------------------------------ one-tap fixes (#289)
+
+    /**
+     * Fix errors or Punctuation at once, on the selection or the whole field, in its own language. As
+     * Fix & style, never in a password or private field. Any panel gives way to the keys first: the text
+     * under it is about to change.
+     */
+    private fun quickFix(tool: Tool) {
+        val info = currentInputEditorInfo
+        if (inputRoot == null || info == null || isPrivateField(info)) return
+        val fix = quickFix ?: QuickFixController(this, QuickFixHost()).also { quickFix = it }
+        if (fix.running != tool && (openPanelView() != null || styleSearching || translateTyping)) {
+            if (styleSearching || translateTyping) leavePanels()
+            rerender()
+            showSuggestions(session.currentWord)
+        }
+        fix.tap(tool, currentLangCode())
+    }
+
+    private inner class QuickFixHost : QuickFixController.Host {
+        private val shared = StyleHost()
+        override val inputConnection get() = connection // marks the tracked cursor stale (#188)
+        override val selStart get() = this@LlmKeyboardService.selStart
+        override val selEnd get() = this@LlmKeyboardService.selEnd
+        override fun finishWord() = shared.finishWord()
+        override fun openAiSettings() = shared.openAiSettings()
+        override fun showNotice(text: String?, description: String?) {
+            toolbar?.showNotice(text, description)
+        }
+
+        override fun runningChanged(tool: Tool?) {
+            // The row stayed open while the tool ran (see useTool); now that it is over it closes, and the
+            // notice shows in the clipboard chip's place.
+            if (tool == null) toolbar?.collapse()
+            markActive()
         }
     }
 
@@ -2239,7 +2299,9 @@ class LlmKeyboardService : InputMethodService() {
         private const val EMOJI_PANEL_DP = 260
         /** The tools pinned to the toolbar (#24); see [Tools.parse]. */
         const val TOOL_PREFS = "toolbar"
-        private const val KEY_PINNED = "pinned"
+        const val KEY_PINNED = "pinned"
+        /** Which [Tools.migrate] the saved pins went through (#289): a record, kept by Restore defaults. */
+        const val KEY_PINS_VERSION = "pins_version"
         /** How much of the field's text the debug log records. */
         private const val FIELD_TEXT_CHARS = 4000
         /** The field is read this long after its last change. */

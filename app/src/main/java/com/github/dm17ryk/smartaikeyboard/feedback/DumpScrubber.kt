@@ -64,6 +64,8 @@ object DumpScrubber {
         ),
         "llm_end" to mapOf("tool" to ID, "outcome" to ID, "thermal" to ID, "tokens" to N, "ms" to N),
         "llm_unload" to mapOf("thermal" to ID),
+        "quick_fix" to mapOf("tool" to ID, "outcome" to ID, LANG),
+        "quick_fix_undo" to mapOf("outcome" to ID),
         "translate" to mapOf("engine" to ID, "from" to ID, "to" to ID, "chars" to N),
         "translate_download" to mapOf("wifiOnly" to B, "from" to ID),
         "font_download_failed" to mapOf("font" to ID, "weight" to N, "status" to N, "error" to ID),

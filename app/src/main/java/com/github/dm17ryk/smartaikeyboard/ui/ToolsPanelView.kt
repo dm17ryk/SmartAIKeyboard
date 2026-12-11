@@ -124,7 +124,7 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
         orientation = VERTICAL
         gravity = Gravity.CENTER
         val switched = tool in switchedOn
-        contentDescription = if (switched) "${tool.label}, on" else tool.label
+        contentDescription = if (switched) "${tool.label}, on" else tool.description(context)
         isFocusable = false
         val on = tool in pinned
         // A switch that is on fills its tile with the accent, as the toolbar marks an open panel.
@@ -142,7 +142,7 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
             imageTintList = ColorStateList.valueOf(ink)
         }, LayoutParams(dp(28), dp(28)))
         addView(TextView(context).apply {
-            text = tool.label
+            text = tool.title(context)
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END

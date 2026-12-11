@@ -1,18 +1,38 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.content.Context
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.llm.Style
 
 /**
  * The keyboard's tools (#24, #80): all of them are in the tools panel (the grid button), and up to
  * [Tools.MAX_PINNED] are also pinned to the toolbar. There is no emoji button on the toolbar by default:
  * the keyboard has an emoji key. [ai] tools read the field's text; they are hidden in password and
- * private fields.
+ * private fields. A tool with a [style] runs that Fix & style task at once, with no panel (#289).
+ * [labelRes] and [descriptionRes], when set, are the translated label and content description.
  */
-enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
+enum class Tool(
+    val label: String,
+    val icon: Int,
+    val ai: Boolean = false,
+    val style: Style? = null,
+    private val labelRes: Int = 0,
+    private val descriptionRes: Int = 0,
+) {
     /** Fixes and styles on the on-device model (#133), which can also write the result in another language. */
     STYLE("Fix & style", R.drawable.ic_tb_ai, ai = true),
     /** The Translate panel (#149): From and To, Type, Copy and Use. */
     TRANSLATE("Translate", R.drawable.ic_tb_translate, ai = true),
+    /** Fix errors of Fix & style in one tap (#289), on the selection or the whole field, in its own language. */
+    FIX_ERRORS(
+        "Fix errors", R.drawable.ic_tb_fix_errors, ai = true, style = Style.FIX,
+        labelRes = R.string.tool_fix_errors, descriptionRes = R.string.tool_fix_errors_desc,
+    ),
+    /** Punctuation of Fix & style in one tap (#289), as [FIX_ERRORS]. */
+    PUNCTUATION(
+        "Punctuation", R.drawable.ic_tb_punctuation, ai = true, style = Style.PUNCTUATION,
+        labelRes = R.string.tool_punctuation, descriptionRes = R.string.tool_punctuation_desc,
+    ),
     CLIPBOARD("Clipboard", R.drawable.ic_tb_clipboard),
     EDIT("Edit text", R.drawable.ic_tb_edit),
     LANGUAGE("Next language", R.drawable.ic_tb_language),
@@ -28,14 +48,33 @@ enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
      */
     DRAW_ME("Draw me", R.drawable.ic_tb_draw, ai = true),
     /** Incognito (#36): a switch, highlighted while on; nothing typed is learned or kept ([Incognito]). */
-    INCOGNITO("Incognito", R.drawable.ic_tb_incognito),
+    INCOGNITO("Incognito", R.drawable.ic_tb_incognito);
+
+    /** Runs at once in one tap, without a panel (#289). */
+    val oneTap: Boolean get() = style != null
+
+    /** The label on its tile, in the phone's language when it has a translation. */
+    fun title(context: Context): String = if (labelRes != 0) context.getString(labelRes) else label
+
+    /** What a screen reader says for its button. */
+    fun description(context: Context): String = if (descriptionRes != 0) context.getString(descriptionRes) else label
 }
 
 /** Which tools are pinned to the toolbar, as saved in the preferences (pure, so it can be tested). */
 object Tools {
     const val MAX_PINNED = 4
-    /** The bar holds four: Settings stays one tap away in the tools panel (More). */
-    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.TRANSLATE, Tool.CLIPBOARD, Tool.LANGUAGE)
+    /**
+     * The bar holds four: the one-tap fixes (#289) are used far more often than Clipboard (the clipboard
+     * chip pastes the last copy) and Next language (the space bar swipe). Settings stays one tap away
+     * in the tools panel (More).
+     */
+    val DEFAULT_PINNED = listOf(Tool.STYLE, Tool.TRANSLATE, Tool.FIX_ERRORS, Tool.PUNCTUATION)
+
+    /** The default bar before #289, as an install that kept it has it saved. */
+    val OLD_DEFAULT_PINNED = listOf(Tool.STYLE, Tool.TRANSLATE, Tool.CLIPBOARD, Tool.LANGUAGE)
+
+    /** The version of the saved pins [migrate] brings them to. */
+    const val PINS_VERSION = 2
 
     /** The saved pins ("STYLE,SETTINGS"), or the defaults when nothing is saved. Unknown names are dropped. */
     fun parse(saved: String?): List<Tool> {
@@ -47,6 +86,14 @@ object Tools {
     }
 
     fun format(pinned: List<Tool>) = pinned.joinToString(",") { it.name }
+
+    /**
+     * What to keep saved after the move to the #289 defaults, run once per install ([PINS_VERSION]):
+     * a bar saved as the old defaults goes back to "nothing saved", so it gets the new defaults; any
+     * other saved bar is the user's choice and stays as it is. Nothing saved stays nothing.
+     */
+    fun migrate(saved: String?): String? =
+        if (saved != null && parse(saved) == OLD_DEFAULT_PINNED) null else saved
 
     /**
      * Pins [tool] at the end, or unpins it when it is pinned. A full bar stays as it is: the caller tells

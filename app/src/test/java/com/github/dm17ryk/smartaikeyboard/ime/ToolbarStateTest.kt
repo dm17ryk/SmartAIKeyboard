@@ -94,6 +94,45 @@ class ToolbarStateTest {
     }
 
     @Test
+    fun `the default row shows Fix & style, Translate, Fix errors, Punctuation and More (#289)`() {
+        val row = ToolbarState().tapGrid().items(Tools.DEFAULT_PINNED, aiVisible = true)
+        assertEquals(
+            listOf(
+                BarItem.Close, BarItem.Pin(Tool.STYLE), BarItem.Pin(Tool.TRANSLATE), BarItem.Pin(Tool.FIX_ERRORS),
+                BarItem.Pin(Tool.PUNCTUATION), BarItem.More, BarItem.Fill, BarItem.Hide,
+            ),
+            row,
+        )
+        // In a private field the AI tools all leave: only X, More and Hide are left.
+        assertEquals(
+            listOf(BarItem.Close, BarItem.More, BarItem.Fill, BarItem.Hide),
+            ToolbarState().tapGrid().items(Tools.DEFAULT_PINNED, aiVisible = false),
+        )
+    }
+
+    @Test
+    fun `a one-tap tool's notice takes the clipboard chip's place, or the row's free space`() {
+        assertEquals(
+            listOf(BarItem.Notice, BarItem.Emoji, BarItem.Grid, BarItem.Hide),
+            ToolbarState(notice = true).items(),
+        )
+        assertEquals(
+            listOf(BarItem.Close) + pinItems + listOf(BarItem.More, BarItem.Notice, BarItem.Hide),
+            ToolbarState(notice = true).tapGrid().items(),
+        )
+        assertEquals(
+            listOf(BarItem.Grid) + pinItems + listOf(BarItem.Notice, BarItem.Emoji, BarItem.Hide),
+            ToolbarState(grouped = false, notice = true).items(),
+        )
+        // The suggestions keep the row while a word is typed.
+        assertEquals(listOf(BarItem.Suggestions, BarItem.Grid), ToolbarState(typing = true, notice = true).items())
+        // The notice stays when the row closes, and goes when it is taken away.
+        val shown = ToolbarState().tapGrid().withNotice(true)
+        assertTrue(BarItem.Notice in shown.collapse().items())
+        assertEquals(ToolbarState().items(), shown.collapse().withNotice(false).items())
+    }
+
+    @Test
     fun `an empty bar of pins still has X, More and Hide`() {
         assertEquals(
             listOf(BarItem.Close, BarItem.More, BarItem.Fill, BarItem.Hide),
