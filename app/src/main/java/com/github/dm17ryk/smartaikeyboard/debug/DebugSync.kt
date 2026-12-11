@@ -50,6 +50,7 @@ object DebugSync {
         }
     }
 
+    /** Send logs: uploads at once, but only while Debug mode is on (#231); otherwise only says so. */
     fun uploadNow(context: Context, done: (String) -> Unit) {
         val app = context.applicationContext
         worker.execute { done(upload(app)) }
@@ -65,23 +66,26 @@ object DebugSync {
         if (prefs.hasToken) "The saved token cannot be read; type it again in Settings" else "No GitHub token"
 
     /**
-     * Sends every finished log file; a file is deleted only after GitHub stored it. In debug mode the
-     * kept crash reports (#171) go too, once each.
+     * Sends every finished log file, with the kept crash reports (#171), once each, into this
+     * install's folders ([UploadPaths]); a file is deleted only after GitHub stored it. Nothing is
+     * sent while Debug mode is off (#231).
      */
     private fun upload(context: Context): String {
         val prefs = DebugPrefs(context)
+        if (!prefs.enabled) return report(prefs, "Debug mode is off: turn it on to send logs")
         val token = prefs.token.ifEmpty { return report(prefs, noToken(prefs)) }
         DebugLog.ensureInit(context)
-        val crashes = if (prefs.enabled) CrashCatcher.store(context).unsent() else emptyList()
+        val crashes = CrashCatcher.store(context).unsent()
         val files = DebugLog.closeAndList()
         if (files.isEmpty() && crashes.isEmpty()) return report(prefs, "No new logs")
-        val device = Build.MODEL.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        // Debug mode turned on in a build from before install ids has none yet.
+        val install = InstallId.of(context).getOrCreate()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val total = files.size + crashes.size
         var sent = 0
         // Each upload: the file, where it goes, and whether it is a crash report (kept and marked sent).
-        val uploads = files.map { Triple(it, "logs/$device/$day/${it.name}", false) } +
-            crashes.map { Triple(it, "crashes/$device/${it.name}", true) }
+        val uploads = files.map { Triple(it, UploadPaths.log(install, day, it.name), false) } +
+            crashes.map { Triple(it, UploadPaths.crash(install, it.name), true) }
         for ((file, path, isCrash) in uploads) {
             val code = try {
                 putFile("$API/contents/$path", token, file)

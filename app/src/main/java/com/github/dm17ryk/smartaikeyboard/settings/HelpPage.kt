@@ -1,16 +1,21 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.app.Activity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.Toast
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Help & feedback (#172): straight to the project on GitHub. Report a bug, request a feature, post
  * an idea or a question, read the wiki, and the crash reports (#171). Nothing is sent from the
  * phone and no token is needed: GitHub's own forms post from the user's own account. Only the
  * build, phone model and Android version are filled in, never typed text, settings or the clipboard.
+ * In Debug mode, Report a bug can also share the debug logs through the share sheet (#231).
  */
 fun helpPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -22,7 +27,7 @@ fun helpPage(host: SettingsHost): PageContent {
                 "account. A bug report comes with the build, phone model and Android version filled in, nothing else."
         ))
         addView(ctx.navRow("🐞", "Report a bug", "Something works wrong: the bug form, with the build and phone filled in") {
-            ctx.openLink(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device()))
+            reportBug(ctx)
         }, navRowParams(ctx))
         addView(ctx.navRow("✨", "Request a feature", "Something the keyboard should be able to do") {
             ctx.openLink(GithubLinks.featureRequest())
@@ -49,10 +54,46 @@ fun helpPage(host: SettingsHost): PageContent {
     return PageContent(root, onStart = { card.refreshCrashCard() })
 }
 
-/** The privacy policy and terms of use, opened in a Custom Tab (Google Play wants the policy reachable in the app). */
+/**
+ * Report a bug: GitHub's bug form. In Debug mode it first offers to attach the logs (#231). A link
+ * to the form cannot carry a file, so Attach logs opens the share sheet with the log zip and a short
+ * report to fill in, sent by whichever app the user picks; the form stays one tap away.
+ */
+private fun reportBug(ctx: Activity) {
+    val openForm = { ctx.openLink(GithubLinks.bugReport(CrashCatcher.version(ctx), CrashCatcher.device())) }
+    if (!DebugPrefs(ctx).enabled) {
+        openForm()
+        return
+    }
+    MaterialAlertDialogBuilder(ctx)
+        .setTitle("Attach the debug logs?")
+        .setMessage(REPORT_WITH_LOGS_TEXT)
+        .setPositiveButton("Attach logs") { _, _ ->
+            ctx.shareLogs("Typegrain problem report", ctx.logsText("Typegrain problem report") + "\n\nWhat went wrong:\n") { problem ->
+                if (problem != null) Toast.makeText(ctx, problem, Toast.LENGTH_LONG).show()
+            }
+        }
+        .setNeutralButton("Open the form") { _, _ -> openForm() }
+        .setNegativeButton("Cancel", null)
+        .show()
+}
+
+/** Why Attach logs uses the share sheet, and what goes with it. */
+internal const val REPORT_WITH_LOGS_TEXT =
+    "Debug mode is on, so the logs can go with your report. GitHub's form cannot take a file from a link, so " +
+        "Attach logs opens the share sheet instead: pick an app (e-mail, a chat) and say what went wrong. The zip " +
+        "holds the debug logs and the crash reports kept on the phone, and it goes only to the app you pick. " +
+        "Open the form to post on GitHub without the logs."
+
+/**
+ * The open-source credits (#115), and the privacy policy and terms of use, opened in a Custom Tab
+ * (Google Play wants the policy reachable in the app).
+ */
 internal fun legalLinks(host: SettingsHost) = host.activity.let { ctx ->
     ctx.column {
         addView(ctx.section("Legal"))
+        val openSource = SettingsPage.OPEN_SOURCE
+        addView(ctx.navRow(openSource.glyph, openSource.title, openSource.description) { host.open(openSource) }, navRowParams(ctx))
         addView(ctx.navRow("🔒", "Privacy policy", "What the app keeps, what it sends, and when") {
             ctx.openInTab(GithubLinks.PRIVACY_POLICY)
         }, navRowParams(ctx))

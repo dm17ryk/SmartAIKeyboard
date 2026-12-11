@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.text.InputType
 import android.util.TypedValue
@@ -13,15 +14,17 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
+import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
-import com.github.dm17ryk.smartaikeyboard.ui.theme.LegendFont
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.Executors
 
 /**
- * Debug mode: typing logs go to the private debug repository, and new development builds are
- * installed from it. Both need a GitHub token limited to that repository.
+ * Debug mode: typing logs are recorded on the phone after the user agrees (#231), shared by any app
+ * with Share logs, and with a GitHub token limited to the private debug repository uploaded there;
+ * new development builds are installed from it too.
  */
 fun debugPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -45,14 +48,47 @@ fun debugPage(host: SettingsHost): PageContent {
         setPadding(0, ctx.dp(6), 0, 0)
     }
     fun show(msg: String) = ctx.runOnUiThread { status.text = msg }
+    val installId = TextView(ctx).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextIsSelectable(true)
+    }
+    fun showInstallId() {
+        val id = InstallId.of(ctx).current()
+        installId.text = if (id == null) "Install id: none yet (made when Debug mode is first turned on)" else "Install id: $id"
+    }
+    showInstallId()
     val root = ctx.column {
         addView(ctx.section("Debug"))
         addView(ctx.note(
-            "While debug mode is on, the keyboard records the keys you press, what it corrected and why, " +
-                "and the text of the field when you close the keyboard, and sends it to the developer's private " +
-                "repository, with the crash reports kept on the phone. Never in password fields. Updates come from the same place."
+            "While Debug mode is on, the keyboard records on this phone the keys you press, what it suggested and " +
+                "corrected, and the text of fields where it may learn. Never in password, e-mail, web address or " +
+                "incognito fields. Share logs sends them, with the crash reports kept on the phone, by any app you pick. " +
+                "With a GitHub token they are also uploaded to the developer's private repository, and updates come " +
+                "from there. Turning Debug mode off deletes the logs waiting on the phone."
         ))
-        addView(ctx.switch("Debug mode", prefs.enabled) { DebugLog.setEnabled(ctx, it) })
+        addView(debugSwitch(ctx, prefs) { on ->
+            showInstallId()
+            show(if (on) "Debug mode on: recording on this phone" else "Debug mode off: the logs on this phone were deleted")
+        })
+        addView(installId)
+        addView(ctx.note("Uploads go to a folder named after this random id, not after you or your phone. A new id starts a new folder."))
+        addView(ctx.row(
+            ctx.button("Share logs") {
+                if (!prefs.enabled) {
+                    show("Turn on Debug mode first")
+                } else {
+                    show("Making the zip…")
+                    ctx.shareLogs("Typegrain debug logs", ctx.logsText("Typegrain debug logs")) { problem ->
+                        show(problem ?: "Shared logs stay on the phone until they are uploaded or Debug mode is turned off")
+                    }
+                }
+            },
+            ctx.button("New install id") {
+                val renewed = InstallId.of(ctx).renew()
+                showInstallId()
+                show(if (renewed == null) "There is no install id yet: it is made when Debug mode is turned on" else "New install id saved")
+            },
+        ))
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.row(
             ctx.button("Save token") {
@@ -82,7 +118,9 @@ fun debugPage(host: SettingsHost): PageContent {
             },
         ))
         addView(ctx.row(
-            ctx.button("Send logs") { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } },
+            ctx.button("Send logs") {
+                if (!prefs.enabled) show("Turn on Debug mode first") else { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } }
+            },
             ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
         ))
         addView(status)
@@ -110,23 +148,43 @@ fun debugPage(host: SettingsHost): PageContent {
     return PageContent(root)
 }
 
+/**
+ * The Debug mode switch (#231). Turning it on asks for consent first and makes the install id;
+ * turning it off asks first and deletes the logs waiting on the phone. The switch moves only once
+ * the dialog is answered: Cancel, or closing the dialog, leaves it as it was. [changed] runs after.
+ */
+private fun debugSwitch(ctx: Activity, prefs: DebugPrefs, changed: (Boolean) -> Unit): MaterialSwitch {
+    var quiet = false // set while the code moves the switch, so that move is not a new request
+    lateinit var switch: MaterialSwitch
+    fun moveTo(on: Boolean) {
+        quiet = true
+        switch.isChecked = on
+        quiet = false
+    }
+    switch = ctx.switch("Debug mode", prefs.enabled) { on ->
+        if (quiet) return@switch
+        moveTo(!on)
+        val apply = {
+            if (on) InstallId.of(ctx).getOrCreate()
+            DebugLog.setEnabled(ctx, on)
+            moveTo(on)
+            changed(on)
+        }
+        if (on) ctx.confirmDebugOn(apply) else ctx.confirmDebugOff(apply)
+    }
+    return switch
+}
+
 /** Reads and saves of the debug token (Keystore work), in order and off the main thread. */
 private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-token").apply { isDaemon = true } }
 
 /**
- * The code license, the credits the shipped data requires (CC BY, CC BY-SA), and ML Kit's terms with the
- * translation disclaimer Google requires in the app (#149); the full list is in NOTICE.
+ * The code license, and ML Kit's terms with the translation disclaimer Google requires in the app (#149).
+ * Every data set and library, with its author and license, is on the Open source page (#115).
  */
 private const val LICENSES_TEXT =
-    "Typegrain is open source under the Apache License 2.0. The name and logo are not covered by it.\n\n" +
-        "Word lists: FrequencyWords by Hermit Dave, from OpenSubtitles 2018, CC BY-SA 4.0. Filtered and cleaned for the keyboard; the changed lists are shared under the same license.\n\n" +
-        "Word pairs: counted from Tatoeba (tatoeba.org) sentences, CC BY 2.0 FR.\n\n" +
-        "Emoji data: Unicode, Inc., Unicode License v3.\n\n" +
-        "ASCII-art fonts: the FIGlet fonts Standard, Small, Big, Slant, Block and Shadow by Glenn Chappell and Ian Chai, " +
-        "with additions by John Cowan, Bruce Jakeway, Paul Burton and Patrick Gillespie, from FIGlet 2.2.5 (figlet.org). " +
-        "Copyright (C) 1991, 1993, 1994 Glenn Chappell and Ian Chai; (C) 1996-2001 John Cowan; (C) 2002 Christiaan Keet; " +
-        "(C) 2011 Claudio Matsuoka. New BSD License (BSD-3-Clause); the full text is in the source's NOTICE.\n\n" +
-        "On-device model runtime: llama.cpp and ggml, MIT License. AndroidX and Material Components: Apache License 2.0.\n\n" +
+    "Typegrain is open source under the Apache License 2.0. The name and logo are not covered by it. " +
+        "The data and libraries it is built with keep their own licenses: see Open source below.\n\n" +
         "Translation and language detection: Google ML Kit, under the ML Kit Terms of Service (developers.google.com/ml-kit/terms). " +
         "THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, " +
         "EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, " +
@@ -148,7 +206,6 @@ fun aboutPage(host: SettingsHost): PageContent {
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
-        addView(ctx.note(LegendFont.noticeText()))
 
         addView(legalLinks(host))
     }

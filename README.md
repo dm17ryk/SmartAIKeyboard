@@ -41,9 +41,10 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Learns your words, the typos you make and where your finger lands on each key.
 - The **Learned words** page shows every learned word and where it came from. Edit, keep, delete or restore a word, or add your own.
 - Nothing is learned in password or private fields.
+- An **Incognito** switch, in the tools panel or Settings > Typing: while it is on, nothing you type is learned or remembered in any field, and new copies stay out of the clipboard history.
 
 **Tools above the keys**
-- A toolbar with your pinned tools and a grid button for all of them: Fix & style, Translate, Clipboard, Edit text, Next language, Emoji, Settings, One-handed, Picture to art and Draw me.
+- A toolbar with your pinned tools and a grid button for all of them: Fix & style, Translate, Clipboard, Edit text, Next language, Emoji, Settings, One-handed, Incognito, Picture to art and Draw me.
 - **Translate:** pick From and To, or let Detect find the language. Translation runs on the phone with Google ML Kit language packs, or with the optional on-device AI model for other languages. For fun, To also offers Morse code, Braille, runes, upside-down text, ASCII-art banners and more.
 - **Fix & style:** fix spelling and punctuation, or rewrite the text in another tone (Formal, Casual, Literary, Gen Z and more) or a playful slang. It runs on the optional on-device AI model.
 - **Picture to art:** turns a photo into Braille, classic or block text art.
@@ -139,8 +140,13 @@ The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100
 ## License
 The code is licensed under the [Apache License 2.0](LICENSE).
 
-- **Data in the app** keeps its own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > About**:
+- **Data and libraries in the app** keep their own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > Open source**:
   - word lists: CC BY-SA 4.0;
   - word pairs from Tatoeba: CC BY 2.0 FR;
-  - emoji data: Unicode License.
+  - emoji data: Unicode License;
+  - FIGlet fonts: BSD-3-Clause;
+  - libraries: Apache License 2.0, MIT (llama.cpp) and Google's terms (ML Kit, Play services).
+
+  The page is built from the `NOTICE` files in `app/src/main/assets` (one credit block per data set or
+  library); a unit test fails when an asset file or a Gradle dependency has no credit.
 - **The Typegrain name and logo** are not covered by the code license. A fork must use its own name and icon.

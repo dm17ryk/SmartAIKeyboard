@@ -58,6 +58,15 @@ AndroidX and Material Components for Android
   Google Fonts provider certificates (app/src/main/res/values/font_certs.xml)
   are from the Android DownloadableFonts sample, Apache License 2.0.
 
+Other libraries in the APK (Apache License 2.0)
+  Kotlin standard library and kotlinx.coroutines (JetBrains), JetBrains Java
+  Annotations, OkHttp and Okio (Square, Inc.), Guava ListenableFuture, Error
+  Prone annotations, javax.inject, JSpecify, and the Firebase components and
+  Data Transport libraries that ML Kit uses. Google Play services, which ML Kit
+  also uses, comes under the Android Software Development Kit License. Every
+  library, with its author, license and link, is listed in
+  app/src/main/assets/libraries/NOTICE.txt and shown in Settings > Open source.
+
 Key legend fonts (not in the APK; used from the phone)
   System fonts that come with Android: Roboto, Roboto Condensed and Droid Sans
   Mono (Apache License 2.0); Noto Serif and Cutive Mono (SIL Open Font
@@ -67,7 +76,8 @@ Key legend fonts (not in the APK; used from the phone)
   Round, Comfortaa, Montserrat, Arimo, Heebo, Oswald, PT Serif, Tinos, Frank
   Ruhl Libre, Cousine, JetBrains Mono, Caveat, Amatic SC, Press Start 2P,
   Russo One and Secular One (SIL Open Font License 1.1).
-  The list and each font's license are in LegendFont.kt and in the app's About.
+  The list and each font's license are in LegendFont.kt and in the app's
+  Settings > Open source.
 
 Google ML Kit on-device Translation and Language Identification
   (com.google.mlkit:translate, com.google.mlkit:language-id)

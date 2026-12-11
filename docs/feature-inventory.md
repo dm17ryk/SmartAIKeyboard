@@ -316,7 +316,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 74 | Character counter for maxLength fields | yes | no | missing | S | L |
 | 75 | Typing statistics | yes (+weekly notif, widget) | Achievements | missing | M | L |
 | 76 | Backup / restore (file, password, auto) | yes | cloud (account) | missing | M | M |
-| 77 | Restore defaults | yes | no | missing | S | M |
+| 77 | Restore defaults | yes | no | have (#61: languages, words, data and privacy choices stay) | - | M |
 | 78 | Settings search | yes | no | missing | M | L |
 | 79 | Physical keyboard settings / auto-hide | no | yes | missing | M | L |
 | 80 | Hide toolbar / switch-keyboard button | yes | globe in nav | partial (settings + hide buttons) | S | M |

@@ -6,7 +6,7 @@ import com.github.dm17ryk.smartaikeyboard.translate.PictureArt
 /**
  * What Picture to art (#217) remembers. The width and "Wrap in a code block" are kept per app, as the
  * language is (#147): each chat app has its own bubble width and its own way of showing code. A new app
- * gets [PictureArt.DEFAULT_WIDTH] columns and no code block. The mode, invert and contrast are kept once,
+ * gets [defaultWidth] columns (narrower for Telegram, #232) and no code block. The mode, invert and contrast are kept once,
  * as last used. Only the app's package name and these choices are kept, on the phone only (the file is left
  * out of backup). Nothing is remembered for private fields: the caller does not report them.
  */
@@ -28,11 +28,14 @@ class ArtChoices(private val store: Store) {
         val contrast: Float = PictureArt.DEFAULT_CONTRAST,
     )
 
-    /** [app]'s width and code block (null or unknown app: the defaults). A width no longer offered is the default. */
+    /**
+     * [app]'s width and code block (null or unknown app: the defaults). An app with no width kept, or a
+     * width no longer offered, gets [defaultWidth].
+     */
     fun forApp(app: String?): PerApp {
         if (app.isNullOrEmpty()) return PerApp()
         val width = store.get(WIDTH_PREFIX + app)?.toIntOrNull()?.takeIf { it in PictureArt.WIDTHS }
-        return PerApp(width ?: PictureArt.DEFAULT_WIDTH, store.get(CODE_PREFIX + app) == TRUE)
+        return PerApp(width ?: defaultWidth(app), store.get(CODE_PREFIX + app) == TRUE)
     }
 
     /** Keeps [choice] for [app]; nothing is kept when the app is unknown. */
@@ -58,8 +61,25 @@ class ArtChoices(private val store: Store) {
     companion object {
         /** The SharedPreferences file: excluded from backup and device transfer (BackupRulesTest). */
         const val FILE = "app_art"
-        private const val WIDTH_PREFIX = "width:"
-        private const val CODE_PREFIX = "code:"
+
+        /** The width a narrow-bubble chat app starts at (#232): 30 Braille columns wrap in Telegram. */
+        const val NARROW_WIDTH = 24
+
+        /** Package prefixes of chat apps whose bubbles hold fewer than 30 art columns: Telegram and its clients. */
+        private val NARROW_APPS = listOf(
+            "org.telegram.", // Telegram and its web, beta and plus builds
+            "org.thunderdog.challegram", // Telegram X
+            "tw.nekomimi.nekogram",
+            "nekox.messenger",
+        )
+
+        /** The width [app] starts at before a width is chosen there. */
+        fun defaultWidth(app: String?): Int =
+            if (app != null && NARROW_APPS.any { app.startsWith(it) }) NARROW_WIDTH else PictureArt.DEFAULT_WIDTH
+
+        /** Key prefixes of the per-app choices (followed by the package name); Restore defaults keeps them. */
+        const val WIDTH_PREFIX = "width:"
+        const val CODE_PREFIX = "code:"
         private const val KEY_MODE = "mode"
         private const val KEY_INVERT = "invert"
         private const val KEY_CONTRAST = "contrast"
