@@ -464,35 +464,35 @@
         "toMs": 80,
         "presses": 0,
         "lost": 0,
-        "p": 0.0028
+        "p": 0.0031
       },
       {
         "fromMs": 80,
         "toMs": 120,
         "presses": 0,
         "lost": 1,
-        "p": 0.0104
+        "p": 0.0115
       },
       {
         "fromMs": 120,
         "toMs": 180,
         "presses": 81,
         "lost": 0,
-        "p": 0.002
+        "p": 0.0022
       },
       {
         "fromMs": 180,
         "toMs": 300,
         "presses": 1153,
         "lost": 4,
-        "p": 0.0049
+        "p": 0.0054
       },
       {
         "fromMs": 300,
         "toMs": null,
         "presses": 2009,
         "lost": 1,
-        "p": 0.0009
+        "p": 0.001
       }
     ]
   },
@@ -504,15 +504,15 @@
       "source": "data"
     },
     "otherSubstitution": {
-      "count": 15,
+      "count": 14,
       "of": 4181,
-      "rate": 0.0036,
+      "rate": 0.0033,
       "source": "data"
     },
     "omission": {
-      "count": 10,
+      "count": 11,
       "of": 4181,
-      "rate": 0.0024,
+      "rate": 0.0026,
       "source": "data"
     },
     "doubling": {
@@ -537,7 +537,6 @@
   "substitutionDirections": {
     "E": 132,
     "NE": 2,
-    "NW": 1,
     "S": 3,
     "SE": 4,
     "SW": 2,

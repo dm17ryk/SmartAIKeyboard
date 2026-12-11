@@ -28,11 +28,12 @@ class TypistFitterTest {
         var t = 1_796_000_000_000L
         var letters = 0
 
-        fun key(k: String, dx: Double = 0.0, dy: Double = 0.0, after: Long = 200) {
+        /** A key press; letters and [touch] keys (such as the Hebrew ׳) carry their touch point. */
+        fun key(k: String, dx: Double = 0.0, dy: Double = 0.0, after: Long = 200, touch: Boolean = false) {
             t += after
             val letter = k.length == 1 && k[0].isLetter()
             if (letter) letters++
-            lines += if (letter) {
+            lines += if (letter || touch) {
                 String.format(Locale.ROOT, """{"e":"key","k":"%s","mode":"ALPHA","dx":%.2f,"dy":%.2f,"hold":80,"t":%d}""", k, dx, dy, t)
             } else {
                 """{"e":"key","k":"$k","mode":"ALPHA","t":$t}"""
@@ -117,11 +118,45 @@ class TypistFitterTest {
     }
 
     @Test
+    fun `a repair finished at the word's end is classified as the whole word`() {
+        // "ct", the "t" deleted, then "at" and Space: a lost "a" (the "t" came 400 ms after the "c"), not "t" for "a".
+        val log = LogWriter()
+        log.key("c"); log.key("t", after = 400); log.key("DELETE"); log.key("a"); log.key("t"); log.key("SPACE")
+        log.word("cat")
+        val result = SlipFit(layouts).fit(listOf(log.lines.mapNotNull(TypistFitter::parseLine)))
+        assertEquals(mapOf(SlipKind.OMISSION to 1), result.slips)
+        assertEquals(listOf(200L), result.lostAt)
+        val bins = SlipFit.lostBins(result, 0.01)
+        assertEquals(1, bins.single { it.fromMs == 180 }.lost)
+    }
+
+    @Test
+    fun `a key of a shipped layout that is not a letter gets its own offsets and passes the privacy guard`() {
+        // The Hebrew layout has keys for ־ ׳ ״; enough presses on ׳ reach the per-key level.
+        val log = LogWriter()
+        val rnd = java.util.Random(11)
+        repeat(TypistFitter.MIN_LEVEL + 5) {
+            log.key("ש", 0.1 * rnd.nextGaussian(), 0.1 * rnd.nextGaussian())
+            log.key("׳", 0.3 + 0.1 * rnd.nextGaussian(), 0.1 * rnd.nextGaussian(), touch = true)
+            log.key("SPACE")
+        }
+        val dir = tmp.newFolder("he", "2026-12-10")
+        File(dir, "a.jsonl").writeText(log.lines.joinToString("\n") + "\n", Charsets.UTF_8)
+        val model = TypistFitter(layouts).fit(TypistFitter.readLogs(tmp.root.resolve("he")))
+        assertEquals(0.3, model.keys.getValue("he:׳").mx, 0.05)
+        assertEquals(emptyList<String>(), FitPrivacy.problems(Json.parse(Json.write(model.toJson()))))
+    }
+
+    @Test
     fun `the privacy guard catches text in a fit`() {
         assertEquals(1, FitPrivacy.problems(mapOf("touch" to mapOf("n" to 3, "word" to "hello"))).size)
         assertEquals(1, FitPrivacy.problems(mapOf("two words" to 1)).size)
         assertEquals(1, FitPrivacy.problems(mapOf("ru:слово" to 1)).size)
-        assertEquals(emptyList<String>(), FitPrivacy.problems(mapOf("ru:ф" to mapOf("p10" to 1.0), "from" to "2026-12-10")))
+        // One key of that layout only: not two, not a character the layout has no key for.
+        assertEquals(1, FitPrivacy.problems(mapOf("he:׳׳" to 1)).size)
+        assertEquals(1, FitPrivacy.problems(mapOf("he:!" to 1)).size)
+        assertEquals(1, FitPrivacy.problems(mapOf("ru:׳" to 1)).size)
+        assertEquals(emptyList<String>(), FitPrivacy.problems(mapOf("ru:ф" to mapOf("p10" to 1.0), "he:׳" to 1, "from" to "2026-12-10")))
     }
 
     @Test

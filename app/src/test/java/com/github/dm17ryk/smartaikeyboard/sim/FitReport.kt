@@ -61,18 +61,23 @@ internal object FitReport {
 
 /**
  * Guards the public repo against log text in the fit (#250): the fitted JSON may hold only numbers,
- * the names the fitter itself uses, dates, and keys of the form "layout:letter" (one letter).
+ * the names the fitter itself uses, dates, and per-key names "layout:key" where key is one key of
+ * that shipped layout (a letter, or a key such as the Hebrew ׳), never longer text.
  */
 internal object FitPrivacy {
     private val NAME = Regex("^[A-Za-z][A-Za-z0-9]*([/:][A-Za-z]+)?$")
-    private val KEY = Regex("^[a-z]{2}:\\p{L}$")
     private val DATE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    /** "layout:key" for every key of the shipped layouts, read from their XML files. */
+    private val layoutKeys: Set<String> by lazy {
+        SimTools.phoneLayouts().flatMap { (id, kb) -> kb.letters.map { "$id:$it" } }.toSet()
+    }
 
     /** What in [json] (a parsed fit) is not allowed; empty when it is statistics only. */
     fun problems(json: Any?, path: String = ""): List<String> = when (json) {
         is Map<*, *> -> json.entries.flatMap { (k, v) ->
             val key = k.toString()
-            val bad = if (NAME.matches(key) || KEY.matches(key)) emptyList() else listOf("$path: key of ${key.length} chars")
+            val bad = if (NAME.matches(key) || key in layoutKeys) emptyList() else listOf("$path: key of ${key.length} chars")
             bad + problems(v, "$path/${if (bad.isEmpty()) key else "?"}")
         }
         is List<*> -> json.flatMap { problems(it, "$path[]") }
