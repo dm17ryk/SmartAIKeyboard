@@ -42,6 +42,11 @@ enum class SettingsPage(
     HELP_US(
         "🌱", "Help make Typegrain better", "Crash reports and feedback", false, parent = HELP,
         titleRes = R.string.help_us_title,
+    ),
+    /** The emoticons and their emoji, both ways (#288), opened from Help & feedback. */
+    EMOTICONS(
+        "🙂", "Emoticons ↔ emoji", "Type :) to get 🙂, or put in 🙂 to get :)", false, parent = HELP,
+        titleRes = R.string.emoticons_title,
     );
 
     companion object {
@@ -93,4 +98,5 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
     SettingsPage.HELP_US -> helpUsPage(host)
+    SettingsPage.EMOTICONS -> emoticonsPage(host)
 }

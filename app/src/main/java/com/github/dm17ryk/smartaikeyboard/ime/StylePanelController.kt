@@ -35,6 +35,8 @@ class StylePanelController(
         /** The selection as the editor last reported it (absolute; -1 when unknown). */
         val selStart: Int
         val selEnd: Int
+        /** Whether the field takes line breaks ([RewriteEdit.isMultiLine]); a poem goes on one line otherwise. */
+        val multiLine: Boolean
         /** Ends the word being typed, so the field holds plain text. */
         fun finishWord()
         /** Opens Settings → On-device AI (the model is not downloaded yet). */
@@ -285,7 +287,8 @@ class StylePanelController(
 
     private fun put(make: (Scope, String) -> Edit) {
         val s = scope ?: return
-        val text = model.format.clean(answer).trim()
+        // A poem keeps its line breaks and indents (#282), unless the field has one line.
+        val text = RewriteEdit.forField(model.format.clean(answer), host.multiLine)
         if (text.isEmpty() || running) return
         // The field may have changed since the panel read it (a paste from the toolbar, another app):
         // write only over the text the answer was made from.

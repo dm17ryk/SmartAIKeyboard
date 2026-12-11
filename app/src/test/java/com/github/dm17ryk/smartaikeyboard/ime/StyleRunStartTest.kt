@@ -152,6 +152,7 @@ class StyleRunStartTest {
         override val inputConnection: InputConnection = Field(context, text)
         override val selStart = text.length
         override val selEnd = text.length
+        override val multiLine = false
 
         override fun finishWord() = Unit
         override fun openAiSettings() = Unit

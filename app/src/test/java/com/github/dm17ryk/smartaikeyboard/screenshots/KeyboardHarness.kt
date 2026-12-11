@@ -12,11 +12,13 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
+import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import org.robolectric.Robolectric
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
@@ -182,6 +184,13 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
     /** A tool, as its tile or toolbar button does it. */
     fun useTool(tool: Tool) {
         call("useTool", tool)
+        idle()
+    }
+
+    /** The strip offering [offer] (#288), as the service shows it for the text before the cursor. */
+    fun showSwapOffer(offer: Emoticons.Offer) {
+        (field("toolbar") as ToolbarView).setTyping(true)
+        call("renderSwapOffer", "", offer)
         idle()
     }
 

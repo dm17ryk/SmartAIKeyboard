@@ -62,11 +62,15 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Keyboard letters (English) | all 7 | light, dark, large font |
 | Keyboard letters (Hebrew) | all 7 | right to left |
 | Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, open tool row, editing panel | phone, phone turned, large tablet turned | light, dark |
-| Keyboard: tools panel, open tool row | phone | right to left |
+| Keyboard: tools panel (#267) | split screen; phone | light; right to left, large font |
+| Keyboard: open tool row (#289) | phone | right to left |
+| Keyboard (Hebrew): the strip offering the text forms of 🙂 | phone | right to left |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
 | Settings: first-run step "Help make Typegrain better" | phone, phone turned, small tablet, large tablet turned | light, dark, right to left |
 | Settings: "Send crash reports automatically" pointed out (its Turn it on) | phone | light, dark |
+| Settings: Emoticons ↔ emoji, top of the page | phone | light, dark, right to left |
+| Settings: Emoticons ↔ emoji, end of the page (emoji to text, kaomoji) | phone | light, right to left |
 
 The screenshots show the app as released, with a crash relay: each test sets an address that never
 resolves in place of the build's (`RelayShown`, through `CrashRelay.urlForTests`) and clears it after,
@@ -89,6 +93,9 @@ Besides the images, every test checks the layout (`LayoutChecks.kt`) and fails o
 - a key whose touch area is less than 40dp tall, a letter key less than 30dp wide, or a bottom-row
   key less than 16dp wide (the keyboard's own floor);
 - a keyboard taller than its window;
+- a tools panel without a tile for every tool, a tile less than 48dp each way, a tile that cannot be
+  shown whole on screen or by scrolling, or a grid that scrolls with rows taller than its tiles need
+  (#267);
 - a Settings page with less than 120dp of the window, or whose end cannot be scrolled to.
 
 ## Add a screen

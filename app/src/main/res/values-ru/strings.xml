@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Russian. Only the first-run step (#260), the feedback links it shares with Help & feedback and
-     the one-tap fixes (#289) are translated so far; every other string falls back to values/strings.xml. -->
+<!-- Russian. Only the first-run step (#260), the feedback links it shares with Help & feedback, the
+     emoticons (#288) and the one-tap fixes (#289) are translated so far; every other string falls back
+     to values/strings.xml. -->
 <resources>
     <string name="help_us_title">Помогите сделать Typegrain лучше</string>
     <string name="help_us_row_desc">Отчёты о сбоях и обратная связь: зачем они и как их отправить</string>
@@ -58,4 +59,12 @@
     <string name="quick_fix_stopped">Остановлено</string>
     <string name="quick_fix_undone">Отменено</string>
     <string name="quick_fix_cannot_undo">Текст изменился: отменять нечего</string>
+
+    <string name="emoticons_title">Смайлики ↔ эмодзи</string>
+    <string name="emoticons_row_desc">Наберите :) и получите 🙂, или вставьте 🙂 и получите :)</string>
+    <string name="emoticons_switch">Смайлики ↔ эмодзи</string>
+    <string name="emoticons_switch_note">Наберите смайлик, например :) или &lt;3, и подсказки предложат его эмодзи. Вставьте эмодзи из панели эмодзи, из подсказок или из буфера, и подсказки предложат его прежний текстовый вид, например ¯\\_(ツ)_/¯. Ничего не меняется, пока вы не нажмёте. Вся таблица есть в разделе «Помощь и отзывы».</string>
+    <string name="emoticons_intro">Наберите один из них в начале слова, и подсказки предложат его эмодзи. Вставьте одно из этих эмодзи, и подсказки предложат его текстовый вид. Нажмите, чтобы заменить, и сразу нажмите Delete, чтобы вернуть. Переключатель есть в разделе «Автоисправление и подсказки».</string>
+    <string name="emoticons_to_emoji">Набрано → эмодзи</string>
+    <string name="emoticons_to_text">Эмодзи → текст</string>
 </resources>

@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
@@ -42,10 +41,7 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     private var pinned = emptyList<Tool>()
     private var switchedOn = emptySet<Tool>()
 
-    private val grid = LinearLayout(context).apply {
-        orientation = VERTICAL
-        setPadding(dp(6), dp(4), dp(6), dp(4))
-    }
+    private val grid = ToolsGridView(context).apply { setPadding(dp(6), dp(4), dp(6), dp(4)) }
     private val note = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         maxLines = 2
@@ -65,6 +61,9 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
+        // The keys' container is always left to right (the keys keep their places); the tiles read in
+        // the phone's language direction, as the toolbar above them does: Hebrew starts at the right.
+        layoutDirection = LAYOUT_DIRECTION_LOCALE
         val scroll = ScrollView(context).apply {
             overScrollMode = OVER_SCROLL_NEVER
             addView(grid, ViewGroup.LayoutParams(MATCH, WRAP))
@@ -106,18 +105,22 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     }
 
     /**
-     * Lays the tiles out in rows of [COLUMNS] equal shares of the panel's own width (not the screen's:
-     * the keyboard's padding and case take some of it). A short last row is filled with empty shares,
-     * so every tile keeps the same size.
+     * The rows fit the panel above its bottom bar (#267): the grid learns that height before it is
+     * measured, and picks its columns from the panel's own width (not the screen's: the keyboard's
+     * padding and case take some of it). See [ToolsGrid].
      */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val fit = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - dp(BAR_DP)
+        if (fit != grid.fitHeight) {
+            grid.fitHeight = fit
+            grid.forceLayout()
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     private fun rebuild() {
         grid.removeAllViews()
-        for (row in tools.chunked(COLUMNS)) {
-            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
-            for (tool in row) line.addView(tile(tool), LayoutParams(0, dp(TILE_DP), 1f))
-            repeat(COLUMNS - row.size) { line.addView(Space(context), LayoutParams(0, dp(TILE_DP), 1f)) }
-            grid.addView(line, LayoutParams(MATCH, WRAP))
-        }
+        for (tool in tools) grid.addView(tile(tool))
     }
 
     private fun tile(tool: Tool) = LinearLayout(context).apply {
@@ -158,8 +161,6 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
 
     companion object {
         const val HOW_TO = "Tap a tool to use it. Touch and hold to pin it to the bar or take it off."
-        private const val COLUMNS = 4
-        private const val TILE_DP = 84
         private const val BAR_DP = 44
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
