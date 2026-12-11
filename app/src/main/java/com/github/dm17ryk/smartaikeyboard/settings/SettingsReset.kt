@@ -79,7 +79,8 @@ object SettingsReset {
         TranslatePanelController.PREFS to Reset(
             keep = setOf(TranslatePanelController.KEY_PAIR, TranslatePanelController.KEY_RECENT, MlKitStart.KEY_EVER),
         ),
-        // Picture to art: the width and code block remembered for each app stay, like each app's language.
+        // Picture to art: the width and code block remembered for each app stay, like each app's language;
+        // the look (mode, invert, contrast, the taller keyboard of #236) goes back to its defaults.
         ArtChoices.FILE to Reset(keepPrefixes = setOf(ArtChoices.WIDTH_PREFIX, ArtChoices.CODE_PREFIX)),
         AppLanguages.FILE to Keep("the language last used in each app"),
         EmojiPrefs.FILE to Keep("recent emoji and the skin tone chosen for each"),
