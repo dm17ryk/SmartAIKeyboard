@@ -50,12 +50,25 @@ object RewriteEdit {
         }
     }
 
+    /**
+     * The answer without the blank around it. A one-line answer is trimmed. An answer of several lines
+     * (ASCII art, #217) keeps the spaces before its first row, so its rows stay lined up: only the blank
+     * lines before it and the whitespace after it go.
+     */
+    fun tidy(answer: String): String {
+        val lines = answer.trimEnd().split('\n')
+        val first = lines.indexOfFirst { it.isNotBlank() }
+        if (first < 0) return ""
+        val kept = lines.drop(first)
+        return if (kept.size == 1) kept[0].trim() else kept.joinToString("\n")
+    }
+
     /** Insert: the answer replaces the text it was made from. */
-    fun insert(scope: Scope, answer: String) = Edit(scope.start, scope.end, answer.trim())
+    fun insert(scope: Scope, answer: String) = Edit(scope.start, scope.end, tidy(answer))
 
     /** Add: the answer goes after the text, on a new line when either of them has more than one line. */
     fun add(scope: Scope, answer: String): Edit {
-        val result = answer.trim()
+        val result = tidy(answer)
         val separator = if ('\n' in scope.text || '\n' in result) "\n" else " "
         return Edit(scope.end, scope.end, separator + result)
     }

@@ -9,9 +9,17 @@ import java.nio.charset.CodingErrorAction
  * The exact encoders of the Translate panel's To menu (#150): plain tables, no AI model, so they are
  * instant, always the same, and work offline. Morse, Braille, upside-down text, ASCII codes and Base64
  * can be read back ([decode]); runes and leet lose letters (c, k and q are one rune; "1" may be i or l),
- * so they cannot.
+ * so they cannot, and neither can an ASCII-art banner.
+ *
+ * [font] is the FIGlet font of an ASCII-art banner (#217), read from assets/figlet/<font>.flf.
  */
-enum class Encoder(val code: String, val label: String, val icon: String, val aliases: List<String>) {
+enum class Encoder(
+    val code: String,
+    val label: String,
+    val icon: String,
+    val aliases: List<String>,
+    val font: String? = null,
+) {
     RUNES("x-runes", "Runes (Elder Futhark)", "ᚱ", listOf("Futhark", "Runic")),
     MORSE("x-morse", "Morse code", "📡", listOf("Morse")),
     BRAILLE("x-braille", "Braille", "⠃", listOf("Braille cells")),
@@ -22,7 +30,15 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
     ASCII("x-ascii", "ASCII codes", "🔢", listOf("ASCII", "Char codes", "Character codes", "Code points")),
     BINARY("x-binary", "Binary", "🤖", listOf("Bits", "Base 2", "Binary bytes")),
     HEX("x-hex", "Hex", "🔣", listOf("Hexadecimal", "Base 16", "Hex bytes")),
-    BASE64("x-base64", "Base64", "🧩", listOf("Base 64"));
+    BASE64("x-base64", "Base64", "🧩", listOf("Base 64")),
+
+    // ASCII art: text as a FIGlet banner (#217).
+    FIGLET_STANDARD("x-figlet-standard", "ASCII art: Standard", BANNER_ICON, bannerAliases("Standard"), "standard"),
+    FIGLET_SMALL("x-figlet-small", "ASCII art: Small", BANNER_ICON, bannerAliases("Small"), "small"),
+    FIGLET_BIG("x-figlet-big", "ASCII art: Big", BANNER_ICON, bannerAliases("Big"), "big"),
+    FIGLET_SLANT("x-figlet-slant", "ASCII art: Slant", BANNER_ICON, bannerAliases("Slant", "Italic"), "slant"),
+    FIGLET_BLOCK("x-figlet-block", "ASCII art: Block", BANNER_ICON, bannerAliases("Block"), "block"),
+    FIGLET_SHADOW("x-figlet-shadow", "ASCII art: Shadow", BANNER_ICON, bannerAliases("Shadow"), "shadow");
 
     fun encode(text: String): String = when (this) {
         RUNES -> Runes.encode(text)
@@ -34,6 +50,8 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
         BINARY -> ByteCodes.BINARY.encode(text)
         HEX -> ByteCodes.HEX.encode(text)
         BASE64 -> Base64Text.encode(text)
+        FIGLET_STANDARD, FIGLET_SMALL, FIGLET_BIG, FIGLET_SLANT, FIGLET_BLOCK, FIGLET_SHADOW ->
+            Figlet.banner(text, checkNotNull(font))
     }
 
     /** The text back, for the encoders that can be read back; null for the others and for broken Base64. */
@@ -45,11 +63,46 @@ enum class Encoder(val code: String, val label: String, val icon: String, val al
         BINARY -> ByteCodes.BINARY.decode(text)
         HEX -> ByteCodes.HEX.decode(text)
         BASE64 -> Base64Text.decode(text)
-        RUNES, LEET -> null
+        RUNES, LEET, FIGLET_STANDARD, FIGLET_SMALL, FIGLET_BIG, FIGLET_SLANT, FIGLET_BLOCK, FIGLET_SHADOW -> null
     }
 
     companion object {
         fun of(code: String?): Encoder? = entries.firstOrNull { it.code == code }
+    }
+}
+
+private const val BANNER_ICON = "🅰"
+
+/** What the search finds every ASCII-art banner by, and the font's own names. */
+private fun bannerAliases(vararg font: String) = listOf("ASCII art", "Banner", "FIGlet") + font
+
+/**
+ * Russian Cyrillic spelled in Latin letters ("щ" is "shch", "ъ" and "ь" are dropped): for runes, and for
+ * banners in fonts that have no Cyrillic letters.
+ */
+internal object CyrillicLatin {
+    private val LATIN = mapOf(
+        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "jo", 'ж' to "zh",
+        'з' to "z", 'и' to "i", 'й' to "j", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o",
+        'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "ts",
+        'ч' to "ch", 'ш' to "sh", 'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "ju",
+        'я' to "ja",
+    )
+
+    /** The Latin spelling of a lower-case letter, or null when it is not one of the table. */
+    fun of(c: Char): String? = LATIN[c]
+
+    /**
+     * The Latin spelling of the letter at [index] in [text], in its case: a capital starts with a capital
+     * ("Щука" → "Shchuka"), and is all capitals next to another capital ("ЩИ" → "SHCHI"). Null when it is
+     * not a letter of the table.
+     */
+    fun spellAt(text: String, index: Int): String? {
+        val c = text[index]
+        val latin = LATIN[c.lowercaseChar()] ?: return null
+        if (!c.isUpperCase()) return latin
+        val capitalNear = text.getOrNull(index - 1)?.isUpperCase() == true || text.getOrNull(index + 1)?.isUpperCase() == true
+        return if (capitalNear) latin.uppercase() else latin.replaceFirstChar { it.uppercaseChar() }
     }
 }
 
@@ -215,16 +268,8 @@ object Runes {
 
     private val PAIRS = mapOf("th" to "ᚦ", "ng" to "ᛜ")
 
-    private val CYRILLIC = mapOf(
-        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "jo", 'ж' to "zh",
-        'з' to "z", 'и' to "i", 'й' to "j", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o",
-        'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "ts",
-        'ч' to "ch", 'ш' to "sh", 'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "ju",
-        'я' to "ja",
-    )
-
     fun encode(text: String): String {
-        val latin = text.lowercase().map { CYRILLIC[it] ?: it.toString() }.joinToString("")
+        val latin = text.lowercase().map { CyrillicLatin.of(it) ?: it.toString() }.joinToString("")
         val out = StringBuilder()
         var i = 0
         while (i < latin.length) {

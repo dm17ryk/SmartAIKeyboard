@@ -122,6 +122,10 @@ private const val LICENSES_TEXT =
         "Word lists: FrequencyWords by Hermit Dave, from OpenSubtitles 2018, CC BY-SA 4.0. Filtered and cleaned for the keyboard; the changed lists are shared under the same license.\n\n" +
         "Word pairs: counted from Tatoeba (tatoeba.org) sentences, CC BY 2.0 FR.\n\n" +
         "Emoji data: Unicode, Inc., Unicode License v3.\n\n" +
+        "ASCII-art fonts: the FIGlet fonts Standard, Small, Big, Slant, Block and Shadow by Glenn Chappell and Ian Chai, " +
+        "with additions by John Cowan, Bruce Jakeway, Paul Burton and Patrick Gillespie, from FIGlet 2.2.5 (figlet.org). " +
+        "Copyright (C) 1991, 1993, 1994 Glenn Chappell and Ian Chai; (C) 1996-2001 John Cowan; (C) 2002 Christiaan Keet; " +
+        "(C) 2011 Claudio Matsuoka. New BSD License (BSD-3-Clause); the full text is in the source's NOTICE.\n\n" +
         "On-device model runtime: llama.cpp and ggml, MIT License. AndroidX and Material Components: Apache License 2.0.\n\n" +
         "Translation and language detection: Google ML Kit, under the ML Kit Terms of Service (developers.google.com/ml-kit/terms). " +
         "THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, " +

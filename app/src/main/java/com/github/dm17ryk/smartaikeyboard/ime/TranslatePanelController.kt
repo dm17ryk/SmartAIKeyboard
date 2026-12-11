@@ -9,6 +9,7 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.translate.EncoderTranslator
+import com.github.dm17ryk.smartaikeyboard.translate.FigletFonts
 import com.github.dm17ryk.smartaikeyboard.translate.FunTargets
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageDetector
 import com.github.dm17ryk.smartaikeyboard.translate.LanguageSearch
@@ -67,6 +68,12 @@ class TranslatePanelController(private val context: Context, private val host: H
     private val llm = LlmTranslator(context)
     /** Runes, Morse, Braille, leet and upside-down text (#150): plain tables, never the AI model. */
     private val encoders = EncoderTranslator(context.getString(R.string.translate_encoder_note))
+
+    init {
+        // The ASCII-art banners' fonts (#217): read from the app's assets on first use.
+        val assets = context.applicationContext.assets
+        FigletFonts.install { path -> assets.open(path).use { it.readBytes().toString(Charsets.ISO_8859_1) } }
+    }
     private val detector = LanguageDetector()
     /** The languages ML Kit has packs for. */
     private val fast by lazy { MlKitTranslator.languages() }
@@ -585,7 +592,7 @@ class TranslatePanelController(private val context: Context, private val host: H
     // ------------------------------------------------------------------ Copy and Use
 
     private fun copy() {
-        val text = answer.trim()
+        val text = RewriteEdit.tidy(answer)
         if (text.isEmpty() || running) return
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText("Translation", text))
