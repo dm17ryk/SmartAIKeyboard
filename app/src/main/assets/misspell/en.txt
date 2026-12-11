@@ -14,7 +14,7 @@
 #   lightening, defiantly, sargent, incase (a variant of the verb "encase", next to "in case");
 # - spellings a major dictionary lists as a variant: surprize (Merriam-Webster), publically
 #   (Collins);
-# - wellcome: a proper name ("Wellcome Trust");
+# - proper names: wellcome ("Wellcome Trust"), grammer (a surname, as in Kelsey Grammer);
 # - spellings whose right form depends on the writer: realise, judgement, jewelery, allright;
 # - contractions typed without the apostrophe (dont, youre, im): the dictionary has no
 #   apostrophe forms to put in.
@@ -57,7 +57,6 @@ existance	existence
 finaly	finally
 foriegn	foreign
 goverment	government
-grammer	grammar
 happend	happened
 harrass	harass
 immediatly	immediately
