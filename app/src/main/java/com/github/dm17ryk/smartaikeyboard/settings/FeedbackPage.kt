@@ -317,7 +317,7 @@ private fun preview(host: SettingsHost, message: FeedbackMessage) {
 private fun previewText(ctx: Context, sent: FeedbackMessage, id: String): String = buildString {
     append(ctx.getString(R.string.feedback_preview_private)).append("\n\n")
     append(ctx.getString(R.string.feedback_preview_kind, kindLabel(ctx, sent.kind))).append('\n')
-    append(ctx.getString(R.string.feedback_preview_title_line, sent.title)).append("\n\n")
+    append(ctx.getString(R.string.feedback_preview_title_line, isolated(sent.title))).append("\n\n")
     append(ctx.getString(R.string.feedback_preview_text)).append('\n').append(sent.text).append("\n\n")
     append(sent.contact?.let { ctx.getString(R.string.feedback_preview_contact, isolated(it)) } ?: ctx.getString(R.string.feedback_preview_no_contact))
     append('\n')
@@ -434,7 +434,7 @@ private fun fillWaiting(ctx: Activity, box: LinearLayout, list: List<QueuedFeedb
     box.addView(ctx.note(ctx.getString(R.string.feedback_waiting_note)))
     val refill = { left: List<QueuedFeedback> -> ctx.onUi { fillWaiting(ctx, box, left) } }
     list.forEach { item ->
-        val label = item.kind?.let { "${kindLabel(ctx, it)}: ${item.title}" } ?: item.title
+        val label = item.kind?.let { "${kindLabel(ctx, it)}: ${isolated(item.title)}" } ?: item.title
         box.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(ctx.column {
@@ -445,7 +445,7 @@ private fun fillWaiting(ctx: Activity, box: LinearLayout, list: List<QueuedFeedb
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(MaterialButton(ctx, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = ctx.getString(R.string.feedback_waiting_delete)
-                contentDescription = ctx.getString(R.string.feedback_waiting_delete_desc, item.title)
+                contentDescription = ctx.getString(R.string.feedback_waiting_delete_desc, isolated(item.title))
                 setOnClickListener { FeedbackRelay.delete(ctx, item.id, refill) }
             })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))

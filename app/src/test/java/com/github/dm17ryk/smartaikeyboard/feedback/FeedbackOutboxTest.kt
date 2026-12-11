@@ -311,6 +311,31 @@ class FeedbackOutboxTest {
     }
 
     @Test
+    fun `a message set aside by a replace that never finished comes back`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.BUG, "b", 1)
+        val kept = box.pending().single()
+        val file = File(dir, kept.id + ".txt")
+        // The app stopped after the old file stepped aside, before the new one took its place.
+        assertTrue(file.renameTo(File(dir, kept.id + ".txt.old")))
+        val back = box.pending().single()
+        assertEquals(kept.id, back.id)
+        assertEquals(body(1), back.json)
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".old") })
+    }
+
+    @Test
+    fun `a stepped-aside copy is dropped once the new version is in place`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.BUG, "b", 1)
+        val kept = box.pending().single()
+        File(dir, kept.id + ".txt.old").writeText("an older version")
+        outbox(FakeSender(refused)).flush() // replaces the file to mark it refused
+        assertEquals("title is too long", box.pending().single().refused)
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".old") || it.name.endsWith(".tmp") })
+    }
+
+    @Test
     fun `files that are not kept messages are left alone`() {
         dir.mkdirs()
         File(dir, "notes.txt").writeText("hello")

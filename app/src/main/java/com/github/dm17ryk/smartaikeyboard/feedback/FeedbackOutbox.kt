@@ -123,13 +123,18 @@ class FeedbackOutbox(
     /**
      * The kept messages, oldest first; those past [EXPIRY_DAYS] are deleted here and counted instead.
      * Temporary files of a write that never finished (the app stopped mid-write) go too: under [LOCK]
-     * no write is under way, and they may hold a message's text.
+     * no write is under way, and they may hold a message's text. A message set aside by
+     * [replaceAside] and not replaced comes back.
      */
     private fun all(): List<QueuedFeedback> {
         val now = clock()
         val files = dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) }
         files.filter { it.name.endsWith(TMP_SUFFIX) }.forEach { it.delete() }
-        val (expired, kept) = files.filter { it.name.endsWith(SUFFIX) }
+        files.filter { it.name.endsWith(SUFFIX + OLD_SUFFIX) }.forEach { old ->
+            val file = File(dir, old.name.removeSuffix(OLD_SUFFIX))
+            if (file.exists()) old.delete() else old.renameTo(file)
+        }
+        val (expired, kept) = dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
             .sortedBy { it.name }
             .mapNotNull { read(it) }
             .partition { now - it.firstTry >= EXPIRY_MS }
@@ -175,18 +180,38 @@ class FeedbackOutbox(
         }
     }
 
-    /** Writes [text] as message [id], whole or not at all; a failed write leaves no temporary file. */
+    /**
+     * Writes [text] as message [id], whole or not at all. A failed write leaves no temporary file and
+     * the message as it was: the old file is never deleted before the new one has taken its place.
+     */
     private fun write(id: String, text: String): Boolean {
         val tmp = File(dir, "$id$TMP_SUFFIX")
+        val file = fileOf(id)
         var done = false
         try {
             tmp.writeText(text, Charsets.UTF_8)
-            val file = fileOf(id)
-            done = (!file.exists() || file.delete()) && tmp.renameTo(file)
+            // On Android a rename replaces the old file in one step; where it cannot, see [replaceAside].
+            done = tmp.renameTo(file) || replaceAside(tmp, file)
         } finally {
             if (!done) tmp.delete()
         }
         return done
+    }
+
+    /**
+     * Replaces [file] by [tmp] where a rename does not replace: the old file steps aside first and
+     * comes back when [tmp] cannot take its place. Interrupted half way, [all] puts it back.
+     */
+    private fun replaceAside(tmp: File, file: File): Boolean {
+        if (!file.exists()) return false
+        val old = File(dir, file.name + OLD_SUFFIX)
+        if (!file.renameTo(old)) return false
+        if (tmp.renameTo(file)) {
+            old.delete()
+            return true
+        }
+        old.renameTo(file)
+        return false
     }
 
     /** A file that cannot be read stays (it may be another write in progress) and is skipped. */
@@ -211,6 +236,8 @@ class FeedbackOutbox(
         private const val PREFIX = "fb-"
         private const val SUFFIX = ".txt"
         private const val TMP_SUFFIX = ".tmp"
+        /** A kept message stepped aside while its new version takes its place ([replaceAside]). */
+        private const val OLD_SUFFIX = ".old"
         /** The count of expired messages not reported yet: a number, nothing else. */
         private const val EXPIRED_FILE = "expired.count"
         private const val SEPARATOR = "---"

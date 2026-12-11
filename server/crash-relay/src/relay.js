@@ -289,7 +289,8 @@ async function filedFeedbackIssue(github, repo, job) {
   const since = new Date(job.received - 60_000).toISOString();
   for (let page = 1; page <= FEEDBACK_LOOKUP_PAGES; page++) {
     const issues = await github.listIssues(repo, { since, page, perPage: FEEDBACK_LOOKUP_PER_PAGE });
-    const found = issues.find((issue) => issue.body.includes(marker));
+    // Only the body's real last line counts: a contact or phone field may quote another message's marker.
+    const found = issues.find((issue) => issue.body.trimEnd().endsWith(marker));
     if (found) return found.number;
     if (issues.length < FEEDBACK_LOOKUP_PER_PAGE) return null;
   }

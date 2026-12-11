@@ -148,8 +148,9 @@ export function feedbackTitle(feedback) {
 
 /**
  * The hidden last line of a feedback issue: the message id and nothing else. A try whose answer from
- * GitHub was lost finds the issue it made by this line instead of filing a second one. The user's
- * text cannot forge it: its punctuation is escaped ([literal]).
+ * GitHub was lost finds the issue it made by this line instead of filing a second one. Only the
+ * body's last line is matched: the contact and phone fields (inline code) may hold the same text, but
+ * never at the end, and the title and text have their punctuation escaped ([literal]).
  * @param {string} id the message id (a lower-case UUID).
  */
 export function feedbackMarker(id) {

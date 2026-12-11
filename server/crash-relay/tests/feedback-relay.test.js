@@ -414,3 +414,19 @@ test('a message tried before but never made is filed once the look-up finds noth
   assert.equal(github.issues.length, 1);
   assert.equal(rows()[0].issue_number, 300);
 });
+test('a marker quoted in another message (its contact) is not taken for the issue of this one', async () => {
+  const github = fakeGithub({ failing: ['issue'] });
+  const { send, cron, rows, clock } = setup({ github });
+  const victim = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
+  // Someone puts the other message's marker in their contact (inline code in their issue's body).
+  await send(feedbackMessage({ contact: feedbackMarker(victim) }));
+  clock.now = NOW + 1000;
+  await send(feedbackMessage({ messageId: victim, title: 'The real one' }));
+  // Neither reached GitHub; both were tried, so the cron looks each one up before filing it.
+  github.heal('issue');
+  await cron();
+  assert.ok(github.issues[0].body.includes(feedbackMarker(victim)));
+  assert.equal(github.issues.length, 2);
+  assert.equal(rows().find((r) => r.id === victim).issue_number, 301);
+  assert.ok(github.issues[1].body.trimEnd().endsWith(feedbackMarker(victim)));
+});
