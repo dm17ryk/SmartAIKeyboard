@@ -56,5 +56,5 @@ private const val RESTORE_MESSAGE =
         "and the translate engine and Wi-Fi setting.\n\n" +
         "Stays as it is: your languages (the language the keyboard opens in, in each app and in Translate), " +
         "your saved and learned words, the clipboard history, recent emoji, your background photo, " +
-        "downloaded models and language packs, and your privacy choices (learning from your typing, the " +
+        "downloaded models and language packs, and your privacy choices (learning from your typing, incognito, the " +
         "clipboard history switch and keep time, crash reports, debug mode)."

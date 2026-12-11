@@ -44,6 +44,8 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     private var pinned = emptyList<Tool>()
     /** The tool whose panel is open (highlighted), or null. */
     private var active: Tool? = null
+    /** The switch tools that are on (Incognito), highlighted like an open panel's button. */
+    private var switchedOn = emptySet<Tool>()
     private var toolsOpen = false
     private var aiVisible = true
 
@@ -127,6 +129,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
+    /** Highlights the pinned switch tools that are on ([tools], such as Incognito), whatever panel is open. */
+    fun setSwitchedOn(tools: Set<Tool>) {
+        if (tools == switchedOn) return
+        switchedOn = tools
+        refresh()
+    }
+
     /** Hides the AI tools (styles, Translate) in password and private fields: their text never goes to them. */
     fun setAiVisible(visible: Boolean) {
         if (visible == aiVisible) return
@@ -192,7 +201,10 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         paint(more, toolsOpen)
         paint(close, false)
         paint(hide, false)
-        for ((tool, b) in pinButtons) paint(b, tool == active)
+        for ((tool, b) in pinButtons) {
+            paint(b, tool == active || tool in switchedOn)
+            b.contentDescription = if (tool in switchedOn) "${tool.label}, on" else tool.label
+        }
     }
 
     private fun paint(b: ImageView, on: Boolean) {

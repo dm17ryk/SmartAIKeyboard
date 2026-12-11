@@ -27,6 +27,8 @@ enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
      * It reads the field's text, and the on-device model may pick the emoji, so it is an [ai] tool.
      */
     DRAW_ME("Draw me", R.drawable.ic_tb_draw, ai = true),
+    /** Incognito (#36): a switch, highlighted while on; nothing typed is learned or kept ([Incognito]). */
+    INCOGNITO("Incognito", R.drawable.ic_tb_incognito),
 }
 
 /** Which tools are pinned to the toolbar, as saved in the preferences (pure, so it can be tested). */

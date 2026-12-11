@@ -65,6 +65,9 @@ object SettingsReset {
                 TypingPrefs.KEY_LEARN,
                 TypingPrefs.KEY_CLIPBOARD,
                 TypingPrefs.KEY_CLIPBOARD_KEEP,
+                // Incognito (#36) and when it last ended: a reset must not end it, nor let clips copied in it join.
+                TypingPrefs.KEY_INCOGNITO,
+                TypingPrefs.KEY_INCOGNITO_ENDED_AT,
                 // When the saved words last changed: the keyboard reloads them when it moves.
                 TypingPrefs.KEY_DICTIONARY_CHANGED_AT,
             ),

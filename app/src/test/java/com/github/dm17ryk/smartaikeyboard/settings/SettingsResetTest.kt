@@ -56,6 +56,8 @@ class SettingsResetTest {
             TypingPrefs.KEY_CLIPBOARD to "false",
             TypingPrefs.KEY_CLIPBOARD_KEEP to "MIN_15",
             TypingPrefs.KEY_DICTIONARY_CHANGED_AT to "1700000000000",
+            TypingPrefs.KEY_INCOGNITO to "true",
+            TypingPrefs.KEY_INCOGNITO_ENDED_AT to "1700000000001",
         )
         val settings = mapOf(
             TypingPrefs.KEY_AUTOCORRECT to AutocorrectStrength.STRONG.name,

@@ -18,7 +18,7 @@ enum class SettingsPage(
     val previewOnTop: Boolean = false,
     val parent: SettingsPage? = null,
 ) {
-    THEMES("🎨", "Themes", "Color themes, in collections", true),
+    THEMES("🎨", "Themes", "Light, dark or AMOLED mode, and color themes in collections", true),
     BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
     KEYS("⌨️", "Keys & look", "Key shape, mechanical keycaps, case, size and letters", true, previewOnTop = true),
     LIGHTS("💡", "Lights", "Backlight, lighting effects, reflections and the pressed key", true, previewOnTop = true),
@@ -29,6 +29,7 @@ enum class SettingsPage(
     AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
     HELP("💬", "Help & feedback", "Report a bug, ask for a feature, share an idea, read the help", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
+    OPEN_SOURCE("🤝", "Open source", "The data, libraries and fonts in the app, with their licenses", false),
     ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false),
     LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY);
 
@@ -73,6 +74,7 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.AI -> aiPage(host)
     SettingsPage.HELP -> helpPage(host)
     SettingsPage.DEBUG -> debugPage(host)
+    SettingsPage.OPEN_SOURCE -> openSourcePage(host)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
 }

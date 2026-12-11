@@ -13,7 +13,11 @@ class EmojiPrefs(context: Context) {
 
     private val tones: MutableMap<String, String> = decodeTones(prefs.getString(TONES, null)).toMutableMap()
 
+    /** False in private fields and in incognito (#36): emoji typed there do not join the recent ones. */
+    var keepRecent = true
+
     fun use(emoji: String) {
+        if (!keepRecent) return
         recent = pushRecent(recent, emoji, MAX_RECENT)
         prefs.edit().putString(RECENT, recent.joinToString(" ")).apply()
     }

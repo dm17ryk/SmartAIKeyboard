@@ -35,6 +35,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Learns your words, your edits after a correction, and where on each key you tap.
 - Saved words per language, with remove and **Forget everything learned**.
 - Nothing is learned in password or incognito fields.
+- An **Incognito** switch, in the tools panel or Settings > Typing: while it is on, nothing you type is learned or remembered in any field, and new copies stay out of the clipboard history.
 
 **Translate**
 - A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. A search field finds a language by its own name, its English name or its code. It keeps the last pair.
@@ -139,8 +140,13 @@ Drafts for the Google Play release, to be reviewed by a lawyer before release:
 ## License
 The code is licensed under the [Apache License 2.0](LICENSE).
 
-- **Data in the app** keeps its own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > About**:
+- **Data and libraries in the app** keep their own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > Open source**:
   - word lists: CC BY-SA 4.0;
   - word pairs from Tatoeba: CC BY 2.0 FR;
-  - emoji data: Unicode License.
+  - emoji data: Unicode License;
+  - FIGlet fonts: BSD-3-Clause;
+  - libraries: Apache License 2.0, MIT (llama.cpp) and Google's terms (ML Kit, Play services).
+
+  The page is built from the `NOTICE` files in `app/src/main/assets` (one credit block per data set or
+  library); a unit test fails when an asset file or a Gradle dependency has no credit.
 - **The Typegrain name and logo** are not covered by the code license. A fork must use its own name and icon.

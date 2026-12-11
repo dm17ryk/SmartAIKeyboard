@@ -39,7 +39,7 @@ fun vibrationPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Tick while moving the cursor", style.cursorTicks) { host.update(host.style.copy(cursorTicks = it)) })
         addView(ctx.note("Hold the space bar and slide: a light tick for each letter the cursor moves."))
         addView(ctx.switch("Tick while deleting", style.deleteTicks) { host.update(host.style.copy(deleteTicks = it)) })
-        addView(ctx.note("Hold Delete, or slide left on it to delete words."))
+        addView(ctx.note("Hold Delete, or slide left on it to select words to delete. With Shift on, Delete deletes forward."))
     }
     return PageContent(root)
 }
@@ -55,10 +55,22 @@ fun typingPage(host: SettingsHost): PageContent {
         addView(ctx.switch("Enlarged letter while pressing", style.keyPreview) { host.update(host.style.copy(keyPreview = it)) })
         addStartLanguage(ctx)
         addOneHanded(ctx)
+        addIncognito(ctx)
         addClipboard(ctx)
         addToolbar(ctx)
     }
     return PageContent(root)
+}
+
+/** Incognito (#36): the same switch as the Incognito tool on the keyboard. */
+private fun LinearLayout.addIncognito(ctx: Context) {
+    val prefs = TypingPrefs(ctx)
+    addView(ctx.section("Privacy"))
+    addView(ctx.switch("Incognito", prefs.incognito) { prefs.incognito = it })
+    addView(ctx.note(
+        "While it is on, nothing you type is learned and new copies are not kept in the clipboard history. " +
+            "Also the Incognito tool in the tools panel."
+    ))
 }
 
 /** One-handed mode (#30): off, or the keys docked to the left or right. */
