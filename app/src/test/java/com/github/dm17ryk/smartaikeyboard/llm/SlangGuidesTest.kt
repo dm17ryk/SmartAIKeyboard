@@ -3,15 +3,21 @@ package com.github.dm17ryk.smartaikeyboard.llm
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit
 import com.github.dm17ryk.smartaikeyboard.ime.StylePanelLogic
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The richer Odessa speech and Феня prompts (#208), and the English thieves' cant and Polari (#214). */
+/**
+ * The richer Odessa speech and Феня prompts (#208), the English thieves' cant and Polari (#214), and the
+ * poets, the cartoon and hip-hop (#282).
+ */
 class SlangGuidesTest {
-    private val russianGuided = listOf(Style.ODESSA, Style.FENYA)
-    private val englishGuided = listOf(Style.THIEVES_CANT, Style.POLARI)
+    private val russianGuided = listOf(Style.ODESSA, Style.FENYA, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.POOH)
+    private val englishGuided = listOf(Style.THIEVES_CANT, Style.POLARI, Style.ELIZABETHAN, Style.HIP_HOP)
     private val guided = russianGuided + englishGuided
+    private val verse =
+        listOf(Style.SHAKESPEARE, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.ELIZABETHAN, Style.HIP_HOP)
 
     private fun user(style: Style, target: String? = null) = StylePrompt.user(style, target, "Я опоздаю на десять минут.")
 
@@ -21,6 +27,12 @@ class SlangGuidesTest {
         assertEquals(SlangGuides.FENYA, Style.FENYA.guide)
         assertEquals(SlangGuides.THIEVES_CANT, Style.THIEVES_CANT.guide)
         assertEquals(SlangGuides.POLARI, Style.POLARI.guide)
+        assertEquals(SlangGuides.PUSHKIN, Style.PUSHKIN.guide)
+        assertEquals(SlangGuides.MAYAKOVSKY, Style.MAYAKOVSKY.guide)
+        assertEquals(SlangGuides.YESENIN, Style.YESENIN.guide)
+        assertEquals(SlangGuides.POOH, Style.POOH.guide)
+        assertEquals(SlangGuides.ELIZABETHAN, Style.ELIZABETHAN.guide)
+        assertEquals(SlangGuides.HIP_HOP, Style.HIP_HOP.guide)
         assertTrue(Style.entries.filter { it !in guided }.all { it.guide == null })
     }
 
@@ -87,7 +99,7 @@ class SlangGuidesTest {
             "lattie (house, home)", "nanti (no, none)")) {
             assertTrue(word, SlangGuides.POLARI.contains(word))
         }
-        assertTrue(englishGuided.all { it.guide!!.contains("reads naturally") })
+        assertTrue(listOf(Style.THIEVES_CANT, Style.POLARI).all { it.guide!!.contains("reads naturally") })
     }
 
     @Test
@@ -96,6 +108,71 @@ class SlangGuidesTest {
         assertEquals("en", Style.POLARI.base)
         assertTrue(Style.THIEVES_CANT.task(null).startsWith("Rewrite this text in old English thieves' cant"))
         assertTrue(Style.POLARI.task("English").startsWith("Translate this text into English, writing it in Polari"))
+    }
+
+    // ------------------------------------------------------------------ poets, cartoon, hip-hop (#282)
+
+    @Test
+    fun `the poets and hip-hop answer in verse, every other style does not`() {
+        assertEquals(verse.toSet(), Style.entries.filter { it.verse }.toSet())
+        for (style in verse) {
+            assertTrue(style.name, style.task(null).endsWith(Style.VERSE))
+            assertTrue(style.name, style.task("Russian").endsWith(Style.VERSE))
+            assertTrue(style.name, StylePrompt.user(style, null, "hi").contains("every line of verse on its own line"))
+        }
+        assertTrue(Style.VERSE.contains("never as one paragraph"))
+        for (style in Style.entries.filter { it !in verse }) {
+            assertFalse(style.name, style.task(null).contains(Style.VERSE))
+            assertFalse(style.name, style.task("English").contains(Style.VERSE))
+        }
+        // Shakespeare's verse: iambic pentameter, rhymed couplets.
+        assertTrue(Style.SHAKESPEARE.task(null).contains("iambic pentameter"))
+        assertTrue(Style.SHAKESPEARE.task(null).contains("rhymed couplets"))
+    }
+
+    @Test
+    fun `the new prompts name their base language and their guide words`() {
+        val words = mapOf(
+            Style.ELIZABETHAN to listOf("thou art", "thou hast", "he doth", "she hath", "prithee", "forsooth",
+                "wherefore", "anon", "ere", "'tis", "marry", "zounds", "methinks", "alack", "iambic pentameter",
+                "beef-witted"),
+            Style.PUSHKIN to listOf("сударь", "сударыня", "извольте", "покорнейше", "сей", "оный", "ибо", "отнюдь",
+                "кабы", "давеча", "нынче", "токмо", "весьма", "iambic tetrameter", "Евгений Онегин"),
+            Style.MAYAKOVSKY to listOf("Лесенка", "indented with spaces", "Accented verse", "new words", "declamatory"),
+            Style.YESENIN to listOf("берёзы", "луна", "рожь", "изба", "мать", "старый клён", "осень", "разлука",
+                "синь", "золото", "рябина", "хулиганский", "cross rhyme (ABAB)", "trochee or anapest", "Never obscene"),
+            Style.POOH to listOf("это ж-ж-ж неспроста", "кто ходит в гости по утрам", "Пятачок", "шумелки",
+                "пыхтелки", "вопилки", "chains of reasoning"),
+            Style.HIP_HOP to listOf("lit", "drip", "no cap", "bars", "fire", "homie", "flex", "One bar per line"),
+        )
+        val language = mapOf("ru" to "Russian", "en" to "English")
+        for ((style, list) in words) {
+            val into = language.getValue(style.base!!)
+            val prompt = StylePrompt.user(style, into, "Hello there.")
+            assertTrue(style.name, prompt.startsWith("Task: Translate this text into $into, writing it "))
+            for (word in list) assertTrue("${style.name}: $word", prompt.contains(word))
+            assertTrue(style.name, style.forFun && style.group == StyleGroup.SLANG)
+        }
+    }
+
+    @Test
+    fun `hip-hop is about the music, with nothing added that the text does not have`() {
+        val guide = SlangGuides.HIP_HOP
+        assertTrue(guide.contains("It is about the music"))
+        assertTrue(guide.contains("never imitate the speech of any ethnic group"))
+        assertTrue(guide.contains("No slurs"))
+        assertTrue(guide.contains("no swearing the text does not have"))
+    }
+
+    @Test
+    fun `the poets' examples are verse, Mayakovsky's in indented steps`() {
+        for (style in verse - Style.SHAKESPEARE) {
+            val answers = style.guide!!.substringAfter("Examples:").split("\nText: ").drop(1)
+            assertTrue(style.name, answers.all { it.substringAfter("Answer: ").lines().size >= 2 })
+        }
+        assertTrue(SlangGuides.MAYAKOVSKY.contains("\n   Город\n      в огне реклам."))
+        // The cartoon: only its manner and a few words, never a whole song.
+        assertTrue(SlangGuides.POOH.contains("Never quote a whole song"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
+import com.github.dm17ryk.smartaikeyboard.ui.ToolsGridView
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -74,11 +75,27 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
                 "${(window.height / density).toInt()}dp (${100 * keyboard.input.height / window.height}%)",
         )
         val problems = LayoutChecks.fitsWindow(keyboard.input) +
-            if (case.screen.keys) LayoutChecks.keys(keyboard.keysContainer, density)
-            else LayoutChecks.clipped(keyboard.keysContainer) + LayoutChecks.texts(keyboard.keysContainer)
+            (if (case.screen.keys) LayoutChecks.keys(keyboard.keysContainer, density)
+            else LayoutChecks.clipped(keyboard.keysContainer) + LayoutChecks.texts(keyboard.keysContainer)) +
+            if (case.screen == KeyboardScreen.TOOLS) toolTiles(keyboard, density) else emptyList()
 
         capture(keyboard.window, case.image)
         assertEquals("layout problems in ${case.image}", emptyList<String>(), problems)
+    }
+
+    /** Every tool has a tile, whole on screen or once scrolled to (#267); the grid's layout is printed. */
+    private fun toolTiles(keyboard: KeyboardHarness, density: Float): List<String> {
+        val grid = descendants(keyboard.keysContainer).filterIsInstance<ToolsGridView>().firstOrNull()
+        val scroll = grid?.parent as? android.view.View
+        if (grid != null && scroll != null) {
+            val layout = grid.grid
+            println(
+                "tools-grid ${case.image}: ${layout.columns} columns x ${layout.rows} rows, tiles " +
+                    "${(layout.tileHeight / density).toInt()}dp tall in ${(scroll.height / density).toInt()}dp" +
+                    (if (layout.height + grid.paddingTop + grid.paddingBottom > scroll.height) ", scrolls" else ""),
+            )
+        }
+        return LayoutChecks.toolTiles(keyboard.keysContainer, Tool.entries.map { it.label }, density)
     }
 
     companion object {
@@ -94,9 +111,16 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE)
             val rest = KeyboardScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
+            // The tools grid follows the window (#267): also the shortest window, right to left, and a
+            // large font, whose rows do not all fit and scroll.
+            val tools = listOf(
+                KeyboardCase(KeyboardScreen.TOOLS, Device.SPLIT, Look.LIGHT),
+                KeyboardCase(KeyboardScreen.TOOLS, Device.PHONE, Look.RTL),
+                KeyboardCase(KeyboardScreen.TOOLS, Device.PHONE, Look.LARGE_FONT),
+            )
             // The strip's emoticon offer, where it could turn around: Hebrew, right to left.
             val emoticonOffer = KeyboardCase(KeyboardScreen.EMOTICON_OFFER_HE, Device.PHONE, Look.RTL)
-            return letters + rest + emoticonOffer
+            return letters + rest + tools + emoticonOffer
         }
     }
 }

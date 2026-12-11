@@ -62,6 +62,7 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Keyboard letters (English) | all 7 | light, dark, large font |
 | Keyboard letters (Hebrew) | all 7 | right to left |
 | Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, editing panel | phone, phone turned, large tablet turned | light, dark |
+| Keyboard: tools panel (#267) | split screen; phone | light; right to left, large font |
 | Keyboard (Hebrew): the strip offering the text forms of 🙂 | phone | right to left |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
@@ -91,6 +92,9 @@ Besides the images, every test checks the layout (`LayoutChecks.kt`) and fails o
 - a key whose touch area is less than 40dp tall, a letter key less than 30dp wide, or a bottom-row
   key less than 16dp wide (the keyboard's own floor);
 - a keyboard taller than its window;
+- a tools panel without a tile for every tool, a tile less than 48dp each way, a tile that cannot be
+  shown whole on screen or by scrolling, or a grid that scrolls with rows taller than its tiles need
+  (#267);
 - a Settings page with less than 120dp of the window, or whose end cannot be scrolled to.
 
 ## Add a screen
