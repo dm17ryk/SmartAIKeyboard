@@ -398,11 +398,12 @@ class StylePanelController(private val context: Context, private val host: Host)
         return if (engine.isEmpty()) "On this phone" else "On this phone · $engine"
     }
 
-    private companion object {
+    companion object {
+        /** The panel's last target language and style; Restore defaults keeps the language (see SettingsReset). */
         const val PREFS = "style_panel"
         const val KEY_TARGET = "target"
         const val KEY_STYLE = "style"
         /** Varied enough for styles, steady enough for translation (the bake-off of #127 ran at 0.7). */
-        const val TEMPERATURE = 0.7f
+        private const val TEMPERATURE = 0.7f
     }
 }
