@@ -2,4 +2,19 @@
 <resources>
     <!-- Цвет фона клавиатуры для тёмной темы (по умолчанию тёмно-серый #222222): -->
     <color name="keyboard_background">#222222</color>
+
+    <!-- "Help make Typegrain better" (#260), dark theme: see values/colors.xml. -->
+    <color name="spotlight">#23CAFC</color>
+    <color name="illus_ink">#E2E2D8</color>
+    <color name="illus_body">#1C2B33</color>
+    <color name="illus_screen">#132229</color>
+    <color name="illus_deck">#0C151C</color>
+    <color name="illus_key_face">#E2E2D8</color>
+    <color name="illus_key_side">#7D8681</color>
+    <color name="illus_enter_face">#23CAFC</color>
+    <color name="illus_enter_side">#0163A3</color>
+    <color name="illus_line">#9BA6A1</color>
+    <color name="illus_alert">#FF8A80</color>
+    <color name="illus_ok">#81C784</color>
+    <color name="illus_badge_mark">#0D1920</color>
 </resources>

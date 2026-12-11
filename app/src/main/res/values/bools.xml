@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The help step (#260) in two columns: pictures beside the text, feedback links side by side.
+         True from 600dp of window width (values-w600dp). -->
+    <bool name="help_step_two_columns">false</bool>
+</resources>

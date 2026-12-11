@@ -1,0 +1,182 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
+import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
+import com.google.android.material.button.MaterialButton
+
+/**
+ * "Help make Typegrain better" (#260): the first-run step, opened once by itself after the keyboard
+ * is turned on and chosen ([FirstRunHelp]), and again from Help & feedback. It asks for crash
+ * reports, with pictures of how they work, and shows how to send feedback on GitHub.
+ *
+ * It turns nothing on. Turn it on opens the crash card's switch and points it out ([Highlight]); the
+ * switch still asks for its consent. In a build without a crash relay only the feedback part shows.
+ *
+ * In a wide window (values-w600dp) the content keeps a readable width, centred, and the pictures go
+ * beside the text; the pictures are smaller on a phone on its side (values-land) and larger on
+ * tablets (values-sw600dp). The page scrolls like every page, so a short window reaches everything.
+ */
+fun helpUsPage(host: SettingsHost): PageContent {
+    val ctx = host.activity
+    FirstRunHelp.step(ctx).markShown()
+    val twoColumns = ctx.resources.getBoolean(R.bool.help_step_two_columns)
+    val leave = { ctx.onBackPressedDispatcher.onBackPressed() }
+    val content = ReadableColumn(ctx, ctx.resources.getDimensionPixelSize(R.dimen.help_step_max_width)).apply {
+        addView(ctx.textButton(ctx.getString(R.string.help_us_skip), leave), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.END
+        })
+        addView(ctx.bodyText(ctx.getString(R.string.help_us_intro)))
+        HelpSection.of(CrashRelay.available).forEach { section ->
+            when (section) {
+                HelpSection.CRASH_REPORTS -> addView(crashReportsPart(host, twoColumns))
+                HelpSection.FEEDBACK -> addView(feedbackPart(ctx, twoColumns))
+            }
+        }
+        addView(ctx.button(ctx.getString(R.string.help_us_done), leave), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = ctx.dp(16)
+        })
+    }
+    val root = FrameLayout(ctx).apply {
+        addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+    }
+    return PageContent(root)
+}
+
+/** Why crash reports help, the three pictures, what is sent and never sent, and Turn it on. */
+private fun crashReportsPart(host: SettingsHost, twoColumns: Boolean): View {
+    val ctx = host.activity
+    val prefs = RelayPrefs(ctx)
+    val pictures = stepPictures(ctx)
+    val words = ctx.column {
+        addView(ctx.bodyText(ctx.getString(R.string.help_us_crash_why)))
+        addView(ctx.bodyText(ctx.getString(R.string.help_us_sent)))
+        addView(ctx.bodyText(ctx.getString(R.string.help_us_never)).apply { setTypeface(typeface, Typeface.BOLD) })
+        addView(ctx.navRow("🔒", ctx.getString(R.string.help_us_privacy), ctx.getString(R.string.help_us_privacy_desc)) {
+            ctx.openInTab(GithubLinks.PRIVACY_POLICY)
+        }, navRowParams(ctx).apply { topMargin = ctx.dp(4) })
+        if (prefs.autoSend && prefs.consent) {
+            addView(ctx.bodyText("✅ " + ctx.getString(R.string.help_us_already_on)))
+        } else {
+            addView(ctx.button(ctx.getString(R.string.help_us_turn_on)) { host.openAt(Highlight.CRASH_AUTO_SEND) },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(ctx.note(ctx.getString(R.string.help_us_turn_on_note)))
+        }
+    }
+    return ctx.column {
+        addView(ctx.section(ctx.getString(R.string.help_us_crash_section)))
+        if (twoColumns) {
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(pictures, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ctx.dp(16) })
+            })
+        } else {
+            addView(pictures, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.dp(8) })
+            addView(words)
+        }
+    }
+}
+
+/**
+ * The crash report in three pictures: the keyboard stops, a report with no words goes out, the fix
+ * comes in the next update. Each picture says what it shows to TalkBack; its caption repeats the
+ * gist for the eye only. The row follows the reading direction: right to left in Hebrew or Arabic,
+ * with the arrows mirrored (ic_help_flow_next is autoMirrored).
+ */
+private fun stepPictures(ctx: Activity): View {
+    val size = ctx.resources.getDimensionPixelSize(R.dimen.help_step_picture)
+    val steps = listOf(
+        Triple(R.drawable.ill_help_crash_stops, R.string.help_us_step_stops, R.string.help_us_step_stops_desc),
+        Triple(R.drawable.ill_help_crash_report, R.string.help_us_step_report, R.string.help_us_step_report_desc),
+        Triple(R.drawable.ill_help_crash_fixed, R.string.help_us_step_fixed, R.string.help_us_step_fixed_desc),
+    )
+    return LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        steps.forEachIndexed { i, (picture, caption, description) ->
+            if (i > 0) addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_help_flow_next)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(ctx.dp(20), ctx.dp(20)).apply { topMargin = (size - ctx.dp(20)) / 2 })
+            addView(ctx.stepCell(size, picture, caption, description), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+    }
+}
+
+private fun Context.stepCell(size: Int, @DrawableRes picture: Int, @StringRes caption: Int, @StringRes description: Int) = column {
+    gravity = Gravity.CENTER_HORIZONTAL
+    addView(ImageView(context).apply {
+        setImageResource(picture)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = getString(description)
+        // [size] high and the cell's width: FIT_CENTER draws it at [size], or smaller when the cell
+        // is narrower (two columns on a tablet held upright).
+    }, LinearLayout.LayoutParams(MATCH_PARENT, size))
+    addView(TextView(context).apply {
+        text = getString(caption)
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(dp(2), dp(4), dp(2), 0)
+        // The picture's description already says it, more fully.
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    })
+}
+
+/** Report a bug, request a feature, post an idea, ask a question: the links of Help & feedback (#172). */
+private fun feedbackPart(ctx: Activity, twoColumns: Boolean): View = ctx.column {
+    addView(ctx.section(ctx.getString(R.string.help_us_feedback_section)))
+    val account = ctx.getString(R.string.help_us_feedback_note)
+    // Only a build with the crash relay can send a crash report without a GitHub account.
+    addView(ctx.bodyText(if (CrashRelay.available) "$account ${ctx.getString(R.string.help_us_feedback_no_account)}" else account))
+    val rows = feedbackRows(ctx)
+    if (twoColumns) {
+        addView(ctx.twoColumns(rows), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    } else {
+        rows.forEach { addView(it, navRowParams(ctx)) }
+    }
+}
+
+/** Plain text at reading size. */
+private fun Context.bodyText(text: String) = TextView(this).apply {
+    this.text = text
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+    setPadding(0, dp(4), 0, dp(8))
+}
+
+/** A button without a frame, for Skip. */
+private fun Context.textButton(text: String, onClick: () -> Unit) =
+    MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+        this.text = text
+        setOnClickListener { onClick() }
+    }
+
+/**
+ * A column no wider than [maxWidth] pixels (0: no limit), so text does not run across a tablet's
+ * whole width. Put it in a parent that centres it.
+ */
+internal class ReadableColumn(context: Context, private val maxWidth: Int) : LinearLayout(context) {
+    init {
+        orientation = VERTICAL
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec)
+        val width = if (maxWidth in 1 until available) MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.EXACTLY) else widthMeasureSpec
+        super.onMeasure(width, heightMeasureSpec)
+    }
+}
