@@ -1,6 +1,11 @@
 package com.github.dm17ryk.smartaikeyboard.screenshots
 
 import android.app.Activity
+import android.graphics.Rect
+import android.view.WindowInsets
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
@@ -13,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.shadows.ShadowLooper
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -53,7 +59,48 @@ class BackdropSplitSettingsTest {
         }
     }
 
+    @Test
+    fun aSettingsPageWithNoNavigationBarUnderItFramesTheKeysWithTheDisplaysBar() {
+        applyScreen(Device.PHONE, Look.LIGHT)
+        val style = KeyboardStyle()
+        StylePrefs.save(ApplicationProvider.getApplicationContext(), style)
+        KeyboardHarness(Look.LIGHT).use { keyboard ->
+            keyboard.start(language = "en")
+            val keys = keyboard.keysContainer
+            val density = keys.resources.displayMetrics.density
+            val nav = (NAV_BAR_DP * density).toInt()
+            // The keyboard sits at the display's bottom, over the navigation bar: it keeps room for it.
+            ViewCompat.dispatchApplyWindowInsets(
+                keys,
+                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, nav)).build(),
+            )
+            keys.requestLayout()
+            ShadowLooper.idleMainLooper()
+            assertEquals(nav + KeyboardSize.caseFramePx(style, density), keys.paddingBottom)
+
+            // The display, as the settings page's largest window reports it: the bar at its bottom.
+            val own = KeyboardWindow.area(keyboard.service)
+            val display = KeyboardWindow.fromLargestWindow(
+                Rect(0, 0, own.widthPx, own.heightPx + nav),
+                WindowInsets.Builder()
+                    .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 0, nav))
+                    .build(),
+            )
+            assertEquals(KeyboardWindow.Area(own.widthPx, own.heightPx, nav), display)
+
+            // A page in the top half of a split screen has no bar under it: its own bottom inset is 0.
+            val pageNav = 0
+            assertEquals(keys.height, KeyboardSize.backdropHeightPx(style, density, display, pageNav))
+            assertEquals(keys.width / keys.height.toFloat(), KeyboardSize.backdropAspect(style, display, density, pageNav), 0.0001f)
+            // With the page's own inset, as before, the frame would be the bar's height too low.
+            assertEquals(keys.height - nav, KeyboardSize.backdropHeightPx(style, density, display.heightPx, pageNav))
+        }
+    }
+
     private companion object {
+        /** A navigation bar with buttons. */
+        const val NAV_BAR_DP = 48
+
         /** About half of a 891dp phone, less the split's divider. */
         const val SPLIT_HALF_DP = 445
     }

@@ -1,10 +1,12 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 
 /**
  * The area the keyboard's window spans (#263): the display it is on, less its navigation bar and
@@ -18,8 +20,12 @@ import android.view.WindowManager
  */
 object KeyboardWindow {
 
-    /** A width and a height in px. */
-    data class Area(val widthPx: Int, val heightPx: Int)
+    /**
+     * A width and a height in px, and the navigation bar's height at the display's bottom edge, where the
+     * keyboard keeps room for it under its keys; null where it is not known (before Android 11): a
+     * caller then takes its own window's.
+     */
+    data class Area(val widthPx: Int, val heightPx: Int, val navBottomPx: Int? = null)
 
     /** The area for [context]: an activity, or the input method service. */
     fun area(context: Context): Area = largestWindow(context) ?: displayArea(context)
@@ -33,12 +39,20 @@ object KeyboardWindow {
         // A context that is not tied to a display (the input method service on Android 11) throws here.
         val metrics = runCatching { context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics }
             .getOrNull() ?: return null
-        val bounds = metrics.bounds
-        if (bounds.isEmpty) return null
-        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
-            WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
-        )
-        return Area(bounds.width() - bars.left - bars.right, bounds.height() - bars.top - bars.bottom)
+        if (metrics.bounds.isEmpty) return null
+        return fromLargestWindow(metrics.bounds, metrics.windowInsets)
+    }
+
+    /**
+     * The area of a largest window with [bounds] and [insets]: less its navigation bar and cutout, and
+     * the navigation bar's height at its bottom edge. Not a page's own insets: a page in the top half of
+     * a split screen has no navigation bar under it, while the keyboard at the bottom does.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    internal fun fromLargestWindow(bounds: Rect, insets: WindowInsets): Area {
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+        val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        return Area(bounds.width() - bars.left - bars.right, bounds.height() - bars.top - bars.bottom, nav.bottom)
     }
 
     /**

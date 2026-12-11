@@ -137,6 +137,24 @@ object KeyboardSize {
     fun backdropHeightPx(style: KeyboardStyle, density: Float, windowPx: Int, bottomInsetPx: Int): Int =
         pageHeightPx(style, density, windowFit(style, density, windowPx)) + 2 * caseFramePx(style, density) + bottomInsetPx
 
+    /**
+     * Height of the area behind the keys in the keyboard's [window] ([KeyboardWindow.area]): with the
+     * room for the navigation bar at the display's bottom, where the keyboard is, or [ownNavBottomPx]
+     * (the caller's own window's) where the display's is not known.
+     */
+    fun backdropHeightPx(style: KeyboardStyle, density: Float, window: KeyboardWindow.Area, ownNavBottomPx: Int): Int =
+        backdropHeightPx(style, density, window.heightPx, window.navBottomPx ?: ownNavBottomPx)
+
+    /** Width over height of the area behind the keys in the keyboard's [window]; [ownNavBottomPx] as for [backdropHeightPx]. */
+    fun backdropAspect(
+        style: KeyboardStyle,
+        window: KeyboardWindow.Area,
+        density: Float,
+        ownNavBottomPx: Int,
+        oneHanded: OneHandedMode = OneHandedMode.OFF,
+    ): Float = backdropWidthPx(window.widthPx, density, oneHanded) /
+        backdropHeightPx(style, density, window, ownNavBottomPx).toFloat()
+
     /** The share of the screen's height the whole keyboard takes while the art panel is taller (#236). */
     const val TALLER_SCREEN_SHARE = 0.7f
 
