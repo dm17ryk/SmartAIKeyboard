@@ -172,6 +172,7 @@ class LlmKeyboardService : InputMethodService() {
         learner = FinalEditLearner { currentCorrector() }
         learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
         learner.onModelChanged = { correctors.savePersonal(it) }
+        learner.usedElsewhere = { lang, word -> correctors.noteUsed(lang, word) }
         session.onCommitted = { learner.onCommitted(it) }
         session.onUndone = { restored, learned -> learner.onUndone(restored, learned) }
         requestCorrector()

@@ -122,6 +122,19 @@ class LearningSourcesTest {
     }
 
     @Test
+    fun `a use typed before a switch to another language counts in the word's own language`() {
+        ru.addUserWord("зюзяка", WordSource.HAND)
+        var active: Corrector = ru
+        val switching = FinalEditLearner { active }
+        val elsewhere = mutableListOf<Pair<String, String>>()
+        switching.usedElsewhere = { lang, word -> elsewhere += lang to word }
+        switching.onCommitted(CommittedWord("зюзяка", "зюзяка", corrected = false, touches = null))
+        active = TestData.corrector("en").also { it.personal = PersonalModel("en") } // switched before sending
+        switching.finish("Вот зюзяка!")
+        assertEquals(listOf("ru" to "зюзяка"), elsewhere)
+    }
+
+    @Test
     fun `uses of words that were not learned are not counted`() {
         commit("привет")
         learner.finish("привет")

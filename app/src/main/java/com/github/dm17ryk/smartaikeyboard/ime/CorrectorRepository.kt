@@ -89,6 +89,12 @@ class CorrectorRepository(
         val seen = dictionaryStamp
         dictionaryStamp = stamp
         if (seen == null || seen == stamp) return false
+        synchronized(cacheLock) {
+            // A load reading the files now read them before this change: it must not fill the caches.
+            generation++
+            personalModels.clear()
+            learnedWords.clear()
+        }
         corrector?.let { old ->
             // Words still on their way to it must not bring the removed ones back.
             old.onWordLearned = { _, _ -> }
@@ -96,8 +102,6 @@ class CorrectorRepository(
             old.onWordForgotten = {}
             old.personal = null
         }
-        personalModels.clear()
-        learnedWords.clear()
         requestedLang = null
         loadedLang = null
         corrector = null
@@ -111,17 +115,19 @@ class CorrectorRepository(
         requestedLang = lang
         worker.execute {
             if (requestedLang != lang) return@execute // a newer request superseded this one
-            val result = runCatching { load(lang, letterRows) }
+            val gen = generation
+            val result = runCatching { load(lang, letterRows, gen) }
                 .onFailure { Log.e(TAG, "cannot load corrector for $lang", it) }
                 .getOrNull()
-            if (requestedLang != lang) return@execute
+            // The settings changed the files while they were read: the request after the change loads again.
+            if (requestedLang != lang || generation != gen) return@execute
             corrector = result
             loadedLang = lang
             main.post { onLoaded(lang, result) }
         }
     }
 
-    private fun load(lang: String, letterRows: List<List<String>>): Corrector? {
+    private fun load(lang: String, letterRows: List<List<String>>, gen: Long): Corrector? {
         val path = "dict/$lang.txt"
         val files = context.assets.list("dict").orEmpty()
         if ("$lang.txt" !in files) return null
@@ -141,8 +147,8 @@ class CorrectorRepository(
         val built = Languages.buildCorrector(
             lang, lexicon, letterRows, bigrams = bigrams, abbreviations = abbreviations, misspellings = misspellings,
         )
-        val personal = loadPersonal(lang)
-        val learned = loadLearned(lang, personal)
+        val personal = loadPersonal(lang, gen)
+        val learned = loadLearned(lang, personal, gen)
         learned.list().forEach { built.addUserWord(it.word) }
         // Set after loading: only what changes from now on is saved.
         built.onWordLearned = { word, source ->
@@ -171,8 +177,35 @@ class CorrectorRepository(
      */
     private val learnedWords = ConcurrentHashMap<String, LearnedWords>()
 
-    private fun loadLearned(lang: String, personal: PersonalModel): LearnedWords = learnedWords.getOrPut(lang) {
+    /** Guards the caches against [reloadIfChanged] clearing them while a load fills them. */
+    private val cacheLock = Any()
+    /** Goes up with every change the settings made to the files: a load of an older one is not cached. */
+    @Volatile private var generation = 0L
+
+    /**
+     * The cached value of [cache] for [lang], or [read] put in it, unless the files changed since the
+     * load began ([gen]): then the read is used once and never cached.
+     */
+    private fun <T : Any> cached(cache: ConcurrentHashMap<String, T>, lang: String, gen: Long, read: () -> T): T {
+        cache[lang]?.let { return it }
+        val value = read()
+        synchronized(cacheLock) {
+            if (generation != gen) return value
+            return cache.putIfAbsent(lang, value) ?: value
+        }
+    }
+
+    private fun loadLearned(lang: String, personal: PersonalModel, gen: Long): LearnedWords = cached(learnedWords, lang, gen) {
         UserWords.load(context.filesDir, lang) { word -> personal.wordCount(word).takeIf { it > 0.0 } }
+    }
+
+    /**
+     * A use of a learned [word] of [lang] typed before a switch to another language: counted in that
+     * language's list, when it is loaded.
+     */
+    fun noteUsed(lang: String, word: String) {
+        val learned = learnedWords[lang] ?: return
+        if (learned.bump(word, clock())) saveLearned(lang, learned)
     }
 
     /** Lists with a save queued and not yet started: many changes in a row are written once. */
@@ -200,7 +233,7 @@ class CorrectorRepository(
      */
     private val personalModels = java.util.concurrent.ConcurrentHashMap<String, PersonalModel>()
 
-    private fun loadPersonal(lang: String): PersonalModel = personalModels.getOrPut(lang) { readPersonal(lang) }
+    private fun loadPersonal(lang: String, gen: Long): PersonalModel = cached(personalModels, lang, gen) { readPersonal(lang) }
 
     private fun readPersonal(lang: String): PersonalModel {
         val file = personalFile(lang)

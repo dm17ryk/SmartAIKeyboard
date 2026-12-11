@@ -144,6 +144,18 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
      */
     private fun dictionaryOf(entry: Entry): Corrector? = corrector()?.takeIf { it.personal === entry.model }
 
+    /**
+     * Counts a use of a learned word of a language that is not the one loaded now (the user switched
+     * languages before the message was finished): (language, word). Set by the keyboard.
+     */
+    var usedElsewhere: (lang: String, word: String) -> Unit = { _, _ -> }
+
+    /** A use of [word], typed as [entry]: counted in the learned words of the entry's own language. */
+    private fun noteUsed(entry: Entry, word: String) {
+        val c = dictionaryOf(entry)
+        if (c != null) c.noteUsed(word) else usedElsewhere(entry.model.lang, word)
+    }
+
     /** A word the user kept. */
     private fun keep(entry: Entry, word: String, previous: String?, model: PersonalModel) {
         val w = entry.word
@@ -151,7 +163,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val typed = w.typed.lowercase()
         val c = dictionaryOf(entry)
         // A word learned as it was committed (an undo, the pick that added it) started at one use.
-        if (!w.undoLearned && !w.pickLearned) c?.noteUsed(word)
+        if (!w.undoLearned && !w.pickLearned) noteUsed(entry, word)
         if (w.corrected || w.picked || typed != word || c == null) return
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
@@ -177,7 +189,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val c = dictionaryOf(entry)
         if (learnPair) {
             model.learnWord(previous, final)
-            c?.noteUsed(final)
+            noteUsed(entry, final)
         }
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
