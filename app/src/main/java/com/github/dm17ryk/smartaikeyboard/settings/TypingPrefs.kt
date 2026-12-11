@@ -130,6 +130,7 @@ class TypingPrefs(context: Context) {
         const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
         const val KEY_GROUP_TOOLS = "group_tools"
         const val KEY_INCOGNITO = "incognito"
-        private const val KEY_INCOGNITO_ENDED_AT = "incognito_ended_at"
+        /** When incognito was last switched off; Restore defaults keeps it (see SettingsReset). */
+        const val KEY_INCOGNITO_ENDED_AT = "incognito_ended_at"
     }
 }
