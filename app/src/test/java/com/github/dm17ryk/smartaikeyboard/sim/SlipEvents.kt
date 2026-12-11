@@ -1,0 +1,107 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+/**
+ * How [SlipFit] treats every event the app writes to the Debug-mode log (#250). `SlipEventsTest`
+ * reads the event names from the app's sources and fails when one is missing here, so a new event
+ * is never ignored by accident.
+ *
+ * | event | use | what it means for the walk |
+ * |---|---|---|
+ * | `key` | KEY | a key press: see [keyUse] |
+ * | `word` | CLAIM | a word finished; a correction of it is a claim |
+ * | `contraction` | CLAIM | a correction made only when the ending after an apostrophe came ("o'm" to "i'm"): claims "o" to "i" |
+ * | `merge` | CLAIM | two typed parts joined: a space in the word; also takes back the corrections of the earlier parts |
+ * | `pick` | CLAIM | a suggestion tapped for the word being typed; the word ends |
+ * | `undo` | TAKE_BACK | the latest correction or merge of that word, soon after it |
+ * | `pick_up` | TAKE_BACK | as `undo`; the cursor went back into a finished word, so the word being typed is dropped; with `undone`, the text an undo put back: the undone word leaves the learner's journal |
+ * | `learn_undo` | TAKE_BACK | the learner dropped the word the last undo took back: no finished-text event names that claim |
+ * | `learn_revert` | TAKE_BACK | the typed word put back in the finished text, at any time later; each one names a different claim (see [SlipFit]) |
+ * | `learn_fix` | CHANGE | the word edited in the finished text: its claim becomes the final word (or a new claim); each one names a different claim |
+ * | `field` | RESET | another field |
+ * | `text` | RESET | the field's text read when it is hidden, finished or sent; the learner checks and empties its journal right after, so it also closes the claims before it (see [SlipFit]) |
+ * | `log_start` | IGNORED | the first line of every file; which files make one log is [TypistFitter.readLogs]'s call (a file cut at the size limit goes on in the next, even mid-word) |
+ * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
+ * | `emoji`, `phrase` | RESET | the word being typed replaced by an emoji or finished as a phrase: not a spelling fix |
+ * | `emoji_code` | RESET | an emoji tapped for the code being typed (":rose"): the code, colon included, becomes the emoji; codes are never corrected, so it is not a spelling fix |
+ * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
+ * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
+ * | `undo_kept` | IGNORED | an undo kept: the `undo` already took its claim back (`learn_undo` follows when the learner had the word) |
+ * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
+ * | `colon_unglue` | IGNORED | a letter right after a colon gives back the spaces the colon took ("so :rose"): spaces only, logged after the key of that letter, which stays the first of the word |
+ * | `learn_word`, `suggest` | IGNORED | what the keyboard learned or offered, not what was typed (`learn_word` still marks the learner's check, see [SlipFit]) |
+ * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter] |
+ * | `art_taller` | IGNORED | the picture-art panel's Taller switch: the keyboard grows or shrinks, the text is not touched (the art itself goes in as `picture_art`) |
+ * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
+ * | `picture_art_failed`, `font_download_failed`, `font_read_failed`, `backdrop_work_failed`, `backdrop_photo_failed` | IGNORED | failures outside typing |
+ * | `settings_*` | IGNORED | a Settings page opened, outside any text field |
+ */
+internal object SlipEvents {
+
+    enum class Use {
+        /** Says nothing about what was meant to be typed. */
+        IGNORED,
+        /** A key press ([keyUse]). */
+        KEY,
+        /** The text around the word changed without keys: the word being typed and a Delete run under way are dropped, not judged. */
+        RESET,
+        /** A typed word and what it became: counted when its log ends, unless taken back. */
+        CLAIM,
+        /** Takes a claim back: not a slip. */
+        TAKE_BACK,
+        /** Changes what a claim became. */
+        CHANGE,
+    }
+
+    val EVENTS: Map<String, Use> = buildMap {
+        put("key", Use.KEY)
+        listOf("word", "contraction", "merge", "pick").forEach { put(it, Use.CLAIM) }
+        listOf("undo", "pick_up", "learn_undo", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
+        put("learn_fix", Use.CHANGE)
+        listOf(
+            "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "phrase",
+            "emoji_after", "keys_back", "translate", "picture_art", "draw_me",
+        ).forEach { put(it, Use.RESET) }
+        listOf(
+            "log_start", "undo_kept", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
+            "gap", "slow_key", "art_taller", "stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
+            "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
+        ).forEach { put(it, Use.IGNORED) }
+    }
+
+    /** Events logged with a name made at run time: the fixed start of the name. */
+    val PREFIXES: Map<String, Use> = mapOf("tool_" to Use.RESET, "settings_" to Use.IGNORED)
+
+    fun use(event: String): Use? = EVENTS[event] ?: PREFIXES.entries.firstOrNull { event.startsWith(it.key) }?.value
+
+    /** What a key press does to the word being typed. */
+    enum class KeyUse {
+        /** A letter of the word. */
+        LETTER,
+        /** Deletes the last letter: a Delete run that may repair a slip. */
+        DELETE,
+        /** Finishes the word: Space, Enter, punctuation, digits, any key outside the letter mode. */
+        END,
+        /** Moves away from the word without finishing it (cursor, language, panels): see [Use.RESET]. */
+        RESET,
+        /** Changes nothing in the text (Shift, the mode keys: the next key tells). */
+        NONE,
+    }
+
+    /** Every special key of the keyboard (DynamicKeyboardView.SpecialKey), by the name the log writes. */
+    val SPECIAL_KEYS: Map<String, KeyUse> = mapOf(
+        "SHIFT" to KeyUse.NONE, "MODE_NUM" to KeyUse.NONE, "MODE_SYM" to KeyUse.NONE, "MODE_ALPHA" to KeyUse.NONE,
+        "MODE_PAD" to KeyUse.NONE,
+        "SPACE" to KeyUse.END, "ENTER" to KeyUse.END,
+        "DELETE" to KeyUse.DELETE,
+        "LANG" to KeyUse.RESET, "LANG_PREV" to KeyUse.RESET, "LANG_NEXT" to KeyUse.RESET,
+        "CURSOR_LEFT" to KeyUse.RESET, "CURSOR_RIGHT" to KeyUse.RESET, "DELETE_WORD" to KeyUse.RESET,
+        "DELETE_FORWARD" to KeyUse.RESET, "SELECT_WORDS" to KeyUse.RESET, "EMOJI" to KeyUse.RESET,
+    )
+
+    /** What the key [k] (its text, or a special key's name) pressed in [mode] does. */
+    fun keyUse(k: String, mode: String?): KeyUse {
+        SPECIAL_KEYS[k]?.let { return it }
+        val c = k.singleOrNull()
+        return if (mode == "ALPHA" && c != null && c.isLetter()) KeyUse.LETTER else KeyUse.END
+    }
+}
