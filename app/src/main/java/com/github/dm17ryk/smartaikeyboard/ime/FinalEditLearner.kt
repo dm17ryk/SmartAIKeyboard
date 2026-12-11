@@ -104,8 +104,8 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         /** The context the keyboard asks the corrector with when this word is typed. */
         fun previousOf(fi: Int): String? = finalWithContext[fi].second
 
-        countCompounds(finalText, typedTokens)
         val matches = align(typedTokens.map { it.first }, finalTokens)
+        countCompounds(finalText, typedTokens, matches)
         for ((ti, fi) in matches) {
             val entry = typedTokens[ti].second
             val model = entry.model
@@ -153,15 +153,25 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
 
     /**
      * Hyphenated words ("кто-то"): the tokens are only their parts, so a learned compound in the final
-     * text is counted on its own, once per time it appears, when all its parts were typed in this message.
+     * text is counted on its own. Only an occurrence whose every part lines up ([matches]) with a word
+     * typed in this message counts, so text that was already in the field or pasted adds nothing. An
+     * occurrence learned as it was put in (a strip pick, an undo) had that use counted then.
      */
-    private fun countCompounds(finalText: String, typed: List<Pair<String, Entry>>) {
-        val byToken = typed.groupBy({ it.first }, { it.second })
-        COMPOUND.findAll(finalText).toList().takeLast(MAX_FINAL_TOKENS).forEach { m ->
+    private fun countCompounds(finalText: String, typed: List<Pair<String, Entry>>, matches: List<Pair<Int, Int>>) {
+        val words = WORD.findAll(finalText).toList().takeLast(MAX_FINAL_TOKENS)
+        if (words.isEmpty()) return
+        val tokenAt = words.withIndex().associate { it.value.range.first to it.index }
+        val typedOf = matches.associate { (ti, fi) -> fi to ti }
+        COMPOUND.findAll(finalText).forEach { m ->
+            val first = tokenAt[m.range.first] ?: return@forEach
             val compound = m.value.lowercase()
-            val parts = tokens(compound)
-            if (!parts.all { it in byToken }) return@forEach
-            noteUsed(byToken.getValue(parts.first()).first(), compound)
+            val entries = (first until first + tokens(compound).size).map { fi ->
+                typed[typedOf[fi] ?: return@forEach].second
+            }
+            val learnedNow = entries.any { e ->
+                (e.word.pickLearned || e.word.undoLearned) && e.word.committed.lowercase() == compound
+            }
+            if (!learnedNow) noteUsed(entries.first(), compound)
         }
     }
 

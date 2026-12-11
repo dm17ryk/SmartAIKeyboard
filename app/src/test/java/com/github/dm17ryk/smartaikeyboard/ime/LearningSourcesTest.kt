@@ -160,6 +160,20 @@ class LearningSourcesTest {
         commit("пришёл")
         learner.finish("Пришёл кто-то")
         assertEquals(2, store.get("кто-то")!!.count)
+        // Already in the field twice, typed once more: only the new one counts.
+        commit("кто")
+        commit("то")
+        learner.finish("кто-то и кто-то, и вот кто-то")
+        assertEquals(3, store.get("кто-то")!!.count)
+    }
+
+    @Test
+    fun `a hyphenated word learned by a pick counts that use once`() {
+        assertTrue(ru.addUserWord("кто-то", WordSource.PICKED, inUse = true))
+        assertEquals(1, store.get("кто-то")!!.count)
+        commit("ктото", "кто-то", picked = true, pickLearned = true)
+        learner.finish("Пришёл кто-то")
+        assertEquals(1, store.get("кто-то")!!.count)
     }
 
     @Test
