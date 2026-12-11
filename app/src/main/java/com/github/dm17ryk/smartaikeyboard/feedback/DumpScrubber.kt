@@ -10,8 +10,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
  *   only when its value has the field's [Kind]. A field not listed, or an event not listed, is
  *   dropped by default: a new field never slips into a dump. A pressed key becomes its class
  *   ([keyClass]), as a run of letter keys spells words.
- * - An app log line is kept only when one of the app's own tags ([OWN_TAGS]) wrote it. Of an
- *   error it keeps the class and the frames, never the message, which can quote any text.
+ * - An app log line is kept only when one of the app's own tags ([OWN_TAGS]) wrote it, and its
+ *   message only when it is one of the app's fixed texts; any other message becomes [REMOVED]. Of
+ *   an error it keeps the class and the frames, never the message, which can quote any text.
  *
  * Pure logic, so it is tested on the JVM; it reads JSON with its own small reader, as org.json is
  * not there in JVM tests.
@@ -154,13 +155,20 @@ object DumpScrubber {
     }
 
     /**
-     * [lines] of the app's log (`logcat` threadtime) with only the app's own lines; of an error, its
-     * class and frames, never its message. A line that follows another of the same entry and is
-     * neither of those is dropped: it can only be the rest of a message.
+     * [lines] of the app's log (`logcat` threadtime), failing closed: only a line with a full header
+     * and one of the app's own tags is kept, and of its message only what the app provably wrote.
+     *
+     * - The first line of an entry keeps its message only when it is one of the app's fixed texts
+     *   ([TEMPLATES]) or an error's class; any other message becomes [REMOVED]. The tail of the log
+     *   can start inside a message, so its first line is held to the same rule.
+     * - The next lines of the same entry are kept only after a kept error class: the frames, `... N
+     *   more`, and of a `Caused by:` only its class. The line right after a fixed text may be that
+     *   error's class. Anything else in an entry is the rest of a message and is dropped.
      */
     fun log(lines: List<String>): List<String> {
         val out = mutableListOf<String>()
         var entry: String? = null
+        var state = EntryState.SKIP
         for (line in lines) {
             val m = LOG_LINE.matchEntire(line)
             if (m == null) {
@@ -169,20 +177,51 @@ object DumpScrubber {
             }
             val (head, time, pid, tid, tag, message) = m.destructured
             val key = "$time $pid $tid $tag"
-            val continues = key == entry
+            val first = key != entry
             entry = key
-            if (tag.trim() !in OWN_TAGS) continue
-            val kept = logMessage(message, continues) ?: continue
-            out.add("$head$kept")
+            if (tag.trim() !in OWN_TAGS) {
+                state = EntryState.SKIP
+                continue
+            }
+            val (kept, next) = if (first) entryStart(message) else entryLine(message, state)
+            state = next
+            if (kept != null) out.add("$head$kept")
         }
         return out
     }
 
-    /** What is kept of one log line's [message]: the first line of an entry is the app's own words. */
-    private fun logMessage(message: String, continues: Boolean): String? {
-        if (FRAME.matches(message) || MORE.matches(message)) return message
-        ERROR.matchEntire(message)?.let { return it.groupValues[1] + it.groupValues[2] }
-        return if (continues) null else message
+    /** Where an entry is: what its next lines may keep. */
+    private enum class EntryState {
+        /** After a fixed text: the next line may be its error's class. */
+        MESSAGE,
+        /** After a kept error class: its frames and causes. */
+        FRAMES,
+        /** Nothing more of this entry is kept. */
+        SKIP,
+    }
+
+    /** What is kept of an entry's first [message], and the state of its next lines. */
+    private fun entryStart(message: String): Pair<String, EntryState> {
+        ERROR.matchEntire(message)?.let { return it.groupValues[1] + it.groupValues[2] to EntryState.FRAMES }
+        if (TEMPLATES.any { it.matches(message) }) return message to EntryState.MESSAGE
+        return REMOVED to EntryState.SKIP
+    }
+
+    /** What is kept of a later [message] of an entry in [state], and the state after it. */
+    private fun entryLine(message: String, state: EntryState): Pair<String?, EntryState> = when (state) {
+        EntryState.SKIP -> null to EntryState.SKIP
+        EntryState.MESSAGE -> ERROR.matchEntire(message)
+            ?.takeIf { it.groupValues[1].isBlank() }
+            ?.let { it.groupValues[1] + it.groupValues[2] to EntryState.FRAMES }
+            ?: (null to EntryState.SKIP)
+        EntryState.FRAMES -> when {
+            FRAME.matches(message) || MORE.matches(message) -> message to EntryState.FRAMES
+            else -> ERROR.matchEntire(message)
+                ?.takeIf { it.groupValues[1].isNotBlank() }
+                ?.let { it.groupValues[1] + it.groupValues[2] to EntryState.FRAMES }
+                // the rest of the error's message: dropped, its frames may still follow
+                ?: (null to EntryState.FRAMES)
+        }
     }
 
     /**
@@ -230,6 +269,64 @@ object DumpScrubber {
     private val ERROR = Regex(
         "(\\s*(?:Caused by: |Suppressed: )?)((?:[a-z_$][\\w$]*\\.)+[A-Z][\\w$]*(?:Exception|Error|Throwable))(?::.*)?",
     )
+
+    /** What stands for a log message that is not kept. */
+    const val REMOVED = "[message removed]"
+
+    /**
+     * The app's own fixed log texts, each the whole message, with only numbers, booleans and ids in
+     * them; a message is kept only when one matches. A text with anything else in it (a path, a
+     * status sentence, an object) is not listed, so its message becomes [REMOVED].
+     */
+    private val TEMPLATES: List<Regex> = run {
+        val n = "-?\\d{1,19}"
+        val bool = "(?:true|false)"
+        val lang = "[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?"
+        val error = "[A-Z][A-Za-z0-9_$]{0,63}(?:Exception|Error)"
+        val thermal = "(?:none|light|moderate|severe|critical|emergency|shutdown|unknown\\($n\\))"
+        listOf(
+            Regex.escape(REMOVED),
+            // ChangeLog, DebugLog, DebugSync
+            "no change notes in this build",
+            "cannot read the change notes",
+            "cannot write the debug log",
+            "upload failed",
+            "update check failed",
+            // TokenStore
+            "Token key not usable \\($error\\); sealing with a new key",
+            "Old token keys not deleted: $error",
+            "Token keys not listed: $error",
+            "Token (?:encrypt|decrypt) failed: $error",
+            // CrashCatcher, CrashRelay
+            "crash not recorded",
+            "exit records not read",
+            "crash report not sent",
+            "sent $n crash reports",
+            "crash reports not sent at start",
+            // ClipStore
+            "clipboard history not read; trying again next time",
+            "clipboard history not saved",
+            // CorrectorRepository
+            "cannot load corrector for $lang",
+            "corrector $lang: $n words, $n learned, $n removed, context $bool, in $n ms",
+            "cannot save the learned words of $lang",
+            "cannot read what was learned for $lang",
+            "cannot replace the saved model of $lang",
+            "cannot save what was learned",
+            // LlmKeyboardService
+            "emoji list not loaded",
+            "cannot read the phrase list of $lang",
+            "cannot read the emoji list of $lang",
+            // TypegrainLlm
+            "Stopping request $n: thermal status $thermal",
+            "Released the model",
+            "Could not read /proc/cpuinfo",
+            "The on-device model libraries are not available",
+            // LogSharing, KeySounds
+            "log zip not made",
+            "key sound $n did not load \\($n\\)",
+        ).map { Regex(it) }
+    }
 }
 
 /**

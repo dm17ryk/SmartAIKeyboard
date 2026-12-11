@@ -136,9 +136,95 @@ class DumpScrubberTest {
                 "12-11 10:15:30.123  1234  1234 W ClipStore: \tat com.github.dm17ryk.smartaikeyboard.ime.ClipStore.read(ClipStore.kt:40)",
                 "12-11 10:15:30.123  1234  1234 W ClipStore: Caused by: java.lang.IllegalStateException",
                 "12-11 10:15:30.123  1234  1234 W ClipStore: \t... 12 more",
-                "12-11 10:15:31.002  1234  1251 I TypegrainLlm: Loaded model.gguf on GPU with 4 threads in 812 ms",
+                "12-11 10:15:31.002  1234  1251 I TypegrainLlm: ${DumpScrubber.REMOVED}",
             ),
             DumpScrubber.log(log),
+        )
+    }
+
+    @Test
+    fun `a log tail that starts inside a message keeps none of its text`() {
+        val head = "12-11 10:15:30.123  1234  1234 W ClipStore: "
+        val tail = log.drop(3) // from "Margarita.Quokka", the rest of the JSONException's message
+        val out = DumpScrubber.log(tail)
+
+        assertNoWords(out.joinToString("\n"))
+        // its frames do not follow a kept error, so they go too
+        assertEquals(head + DumpScrubber.REMOVED, out.first())
+        assertEquals(listOf("12-11 10:15:31.002  1234  1251 I TypegrainLlm: ${DumpScrubber.REMOVED}"), out.drop(1))
+    }
+
+    @Test
+    fun `a log tail that starts inside a message in Russian, Hebrew or emoji keeps none of it`() {
+        val head = "12-11 10:15:30.500  1234  1234 W ClipStore: "
+        val tail = listOf(
+            "${head}Привет, это mysecret",
+            "${head}שלום Zebrafish",
+            "${head}🦘 pastaword",
+            "$head\tat org.json.JSONTokener.syntaxError(JSONTokener.java:452)",
+            "${head}Caused by: java.lang.IllegalStateException: Margarita",
+        )
+        val out = DumpScrubber.log(tail)
+
+        assertNoWords(out.joinToString("\n"))
+        assertEquals(listOf(head + DumpScrubber.REMOVED), out)
+    }
+
+    @Test
+    fun `an app log line with free text in its message keeps no text`() {
+        val lines = listOf(
+            "12-11 10:15:32.000  1234  1260 I DebugSync: Sent 3 of 4 files: Quokka",
+            "12-11 10:15:32.001  1234  1260 E CorrectorRepository: cannot load corrector for Zebrafish",
+            "12-11 10:15:32.002  1234  1261 W KeySounds: key sounds of Margarita not written",
+            "12-11 10:15:32.002  1234  1261 W KeySounds: java.io.IOException: mysecret",
+            "12-11 10:15:32.002  1234  1261 W KeySounds: \tat java.io.File.write(File.java:10)",
+        )
+        val out = DumpScrubber.log(lines)
+
+        assertNoWords(out.joinToString("\n"))
+        assertEquals(
+            listOf(
+                "12-11 10:15:32.000  1234  1260 I DebugSync: ${DumpScrubber.REMOVED}",
+                "12-11 10:15:32.001  1234  1260 E CorrectorRepository: ${DumpScrubber.REMOVED}",
+                "12-11 10:15:32.002  1234  1261 W KeySounds: ${DumpScrubber.REMOVED}",
+            ),
+            out,
+        )
+    }
+
+    @Test
+    fun `the app's fixed log texts are kept with their numbers`() {
+        val lines = listOf(
+            "12-11 10:15:33.000  1234  1270 I CorrectorRepository: corrector ru: 51234 words, 12 learned, 3 removed, context true, in 85 ms",
+            "12-11 10:15:33.001  1234  1271 I TypegrainLlm: Stopping request 7: thermal status severe",
+            "12-11 10:15:33.002  1234  1272 W TokenStore: Token decrypt failed: AEADBadTagException",
+            "12-11 10:15:33.003  1234  1273 I CrashRelay: sent 2 crash reports",
+        )
+        assertEquals(lines, DumpScrubber.log(lines))
+    }
+
+    @Test
+    fun `frames after a kept error are kept, its message is not`() {
+        val head = "12-11 10:15:34.000  1234  1280 E CrashCatcher: "
+        val lines = listOf(
+            "${head}crash not recorded",
+            "${head}java.lang.IllegalStateException: Quokka",
+            "${head}Zebrafish on a second line",
+            "$head\tat com.github.dm17ryk.smartaikeyboard.feedback.CrashStore.save(CrashStore.kt:12)",
+            "${head}Caused by: java.io.IOException: שלום",
+            "$head\tat java.io.File.write(File.java:10)",
+            "$head\t... 3 more",
+        )
+        assertEquals(
+            listOf(
+                "${head}crash not recorded",
+                "${head}java.lang.IllegalStateException",
+                "$head\tat com.github.dm17ryk.smartaikeyboard.feedback.CrashStore.save(CrashStore.kt:12)",
+                "${head}Caused by: java.io.IOException",
+                "$head\tat java.io.File.write(File.java:10)",
+                "$head\t... 3 more",
+            ),
+            DumpScrubber.log(lines),
         )
     }
 
