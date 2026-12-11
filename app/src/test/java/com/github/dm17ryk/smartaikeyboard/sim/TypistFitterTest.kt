@@ -138,6 +138,12 @@ class TypistFitterTest {
         val none = emptyMap<SlipKind, Int>()
         val contraction = listOf("o'", wordEvent("o"), "m_", event("contraction", "typed" to "o'm", "committed" to "i'm"))
         val merge = listOf("пр_", wordEvent("пр"), "ивет_", event("merge", "parts" to """["пр","ивет"]""", "merged" to "привет"))
+        // A correction of "hllo", and what the learner's check of the finished text says of one such word.
+        val hllo = listOf("hllo_", wordEvent("hllo", "hello", corrected = true))
+        val undo = listOf("<", event("undo", "committed" to "hello ", "restored" to "hllo"))
+        val reverted = event("learn_revert", "typed" to "hllo", "corrected" to "hello")
+        val fixed = event("learn_fix", "typed" to "hllo", "committed" to "hello", "final" to "hlo")
+        val corrected = listOf("пр_", wordEvent("пр", "по", corrected = true))
         val rows = listOf(
             // A doubled letter deleted, nothing typed again.
             Repair("catt<_", mapOf(SlipKind.DOUBLING to 1)),
@@ -173,6 +179,20 @@ class TypistFitterTest {
             // A word typed in two parts is a space in the word, unless Delete undoes the merge.
             Repair(merge, none, spaceInWord = 1),
             Repair(merge + "<" + event("undo", "committed" to "привет ", "restored" to "пр ивет"), none),
+            // The learner's check names each word once: the same correction twice, both put back, one
+            // put back, both edited.
+            Repair(hllo + hllo + reverted + reverted, none),
+            Repair(hllo + hllo + reverted, mapOf(SlipKind.OMISSION to 1), timed = 1),
+            Repair(hllo + hllo + fixed + fixed, mapOf(SlipKind.DOUBLING to 2)),
+            // An undo the journal still has (not kept): the check names that word, not the next one.
+            Repair(hllo + undo + reverted, none),
+            Repair(hllo + undo + hllo + reverted, mapOf(SlipKind.OMISSION to 1), timed = 1),
+            // An undo kept, or its text picked up and retyped, leaves the journal: the check names the next one.
+            Repair(hllo + undo + event("learn_undo", "restored" to "hllo") + hllo + reverted, none),
+            Repair(hllo + undo + """{"e":"pick_up","word":"hllo","undone":true}""" + "_" + hllo + reverted, none),
+            // A check of an earlier message closed its journal; a merge replaced its parts.
+            Repair(hllo + undo + event("learn_word", "word" to "x") + hllo + reverted, none),
+            Repair(corrected + merge.drop(2) + corrected + event("learn_revert", "typed" to "пр", "corrected" to "по"), none, spaceInWord = 1),
         )
         for (r in rows) {
             val log = LogWriter()

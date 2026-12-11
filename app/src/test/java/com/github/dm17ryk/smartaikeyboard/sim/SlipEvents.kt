@@ -13,9 +13,10 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `merge` | CLAIM | two typed parts joined: a space in the word; also takes back the corrections of the earlier parts |
  * | `pick` | CLAIM | a suggestion tapped for the word being typed; the word ends |
  * | `undo` | TAKE_BACK | the latest correction or merge of that word, soon after it |
- * | `pick_up` | TAKE_BACK | as `undo`; the cursor went back into a finished word, so the word being typed is dropped |
- * | `learn_revert` | TAKE_BACK | the typed word put back in the finished text, at any time later |
- * | `learn_fix` | CHANGE | the word edited in the finished text: its claim becomes the final word (or a new claim) |
+ * | `pick_up` | TAKE_BACK | as `undo`; the cursor went back into a finished word, so the word being typed is dropped; with `undone`, the text an undo put back: the undone word leaves the learner's journal |
+ * | `learn_undo` | TAKE_BACK | the learner dropped the word the last undo took back: no finished-text event names that claim |
+ * | `learn_revert` | TAKE_BACK | the typed word put back in the finished text, at any time later; each one names a different claim (see [SlipFit]) |
+ * | `learn_fix` | CHANGE | the word edited in the finished text: its claim becomes the final word (or a new claim); each one names a different claim |
  * | `field`, `text` | RESET | another field, the field's text read when it is hidden, finished or sent |
  * | `log_start` | IGNORED | the first line of every file; which files make one log is [TypistFitter.readLogs]'s call (a file cut at the size limit goes on in the next, even mid-word) |
  * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
@@ -23,10 +24,10 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `emoji_code` | RESET | an emoji tapped for the code being typed (":rose"): the code, colon included, becomes the emoji; codes are never corrected, so it is not a spelling fix |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
  * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
- * | `undo_kept`, `learn_undo` | IGNORED | an undo kept: the `undo` already took its claim back |
+ * | `undo_kept` | IGNORED | an undo kept: the `undo` already took its claim back (`learn_undo` follows when the learner had the word) |
  * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
  * | `colon_unglue` | IGNORED | a letter right after a colon gives back the spaces the colon took ("so :rose"): spaces only, logged after the key of that letter, which stays the first of the word |
- * | `learn_word`, `suggest` | IGNORED | what the keyboard learned or offered, not what was typed |
+ * | `learn_word`, `suggest` | IGNORED | what the keyboard learned or offered, not what was typed (`learn_word` still marks the learner's check, see [SlipFit]) |
  * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter] |
  * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
  * | `picture_art_failed`, `font_download_failed`, `font_read_failed`, `backdrop_work_failed`, `backdrop_photo_failed` | IGNORED | failures outside typing |
@@ -52,14 +53,14 @@ internal object SlipEvents {
     val EVENTS: Map<String, Use> = buildMap {
         put("key", Use.KEY)
         listOf("word", "contraction", "merge", "pick").forEach { put(it, Use.CLAIM) }
-        listOf("undo", "pick_up", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
+        listOf("undo", "pick_up", "learn_undo", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
         put("learn_fix", Use.CHANGE)
         listOf(
             "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "phrase",
             "emoji_after", "keys_back", "translate", "picture_art", "draw_me",
         ).forEach { put(it, Use.RESET) }
         listOf(
-            "log_start", "undo_kept", "learn_undo", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
+            "log_start", "undo_kept", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
             "gap", "slow_key", "stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
             "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
         ).forEach { put(it, Use.IGNORED) }
