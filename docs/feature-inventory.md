@@ -262,7 +262,7 @@ Ours: have / partial / missing. Effort S (<1 day), M (days), L (week+). Value fo
 | 20 | Editing panel (arrows, select, copy/cut/paste, undo/redo) | yes | arrow-keys toggle | missing | M | M |
 | 21 | Long-press letter shortcuts (A/C/X/V/Z/Y) | yes | no | missing | S | M |
 | 22 | Cursor control via space bar | yes | yes | have | - | H |
-| 23 | Quick delete (slide from backspace selects words) / Shift+Del forward | Shift+Del | slide-delete | missing | S | M |
+| 23 | Quick delete (slide from backspace selects words) / Shift+Del forward | Shift+Del | slide-delete | have | - | M |
 | 24 | Gesture (swipe) typing | yes (off by default) | Flow | missing | L | H |
 | 25 | Gestures (swipe left = delete word, down = hide) | no | yes | missing | S | L |
 | 26 | Voice typing key (on-device) | yes | yes (+multi-modal) | missing | M | M |

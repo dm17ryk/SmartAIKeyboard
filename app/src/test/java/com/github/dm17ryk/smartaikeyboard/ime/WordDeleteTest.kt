@@ -37,4 +37,25 @@ class WordDeleteTest {
         assertEquals("", left("   "))
         assertEquals("", left(""))
     }
+
+    private fun leftAfter(before: String, words: Int) =
+        before.dropLast(LlmKeyboardService.wordsDeleteLength(before, words))
+
+    @Test
+    fun `a slide selects one more word for each step`() {
+        assertEquals("one two three ", leftAfter("one two three four", 1))
+        assertEquals("one two ", leftAfter("one two three four", 2))
+        assertEquals("one ", leftAfter("one two, three", 3))
+    }
+
+    @Test
+    fun `a slide of no steps selects nothing`() {
+        assertEquals(0, LlmKeyboardService.wordsDeleteLength("one two", 0))
+    }
+
+    @Test
+    fun `a slide past the first word selects the whole text`() {
+        assertEquals("", leftAfter("one two", 5))
+        assertEquals("", leftAfter("", 3))
+    }
 }
