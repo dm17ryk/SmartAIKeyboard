@@ -67,10 +67,40 @@ class CrashStore(private val dir: File) {
         return file.renameTo(sent)
     }
 
-    /** Deletes the crash with [id], sent or not; true when a file was there. */
+    /**
+     * What the crash relay (#248) made of the crash with [id], or null when it was never sent
+     * there. Kept apart from the ".txt.sent" mark, which is the debug repository's: a crash can go
+     * to either, both or neither.
+     */
+    fun relayMark(id: String): RelayMark? = try {
+        RelayMark.parse(File(dir, id + RELAY).readText(Charsets.UTF_8))
+    } catch (e: IOException) {
+        null
+    }
+
+    /**
+     * Notes that the relay took (or refused for good) the crash with [id], so it is never sent
+     * twice. False when the crash is gone or the note could not be written.
+     */
+    fun markRelayed(id: String, mark: RelayMark): Boolean = try {
+        if (!File(dir, id + NEW).exists() && !File(dir, id + NEW + SENT_MARK).exists()) {
+            false
+        } else {
+            val tmp = File(dir, "$id$RELAY.tmp")
+            tmp.writeText(mark.serialize(), Charsets.UTF_8)
+            val file = File(dir, id + RELAY)
+            file.delete()
+            tmp.renameTo(file)
+        }
+    } catch (e: IOException) {
+        false
+    }
+
+    /** Deletes the crash with [id], sent or not, and its relay mark; true when a crash file was there. */
     fun delete(id: String): Boolean {
         val unsentGone = File(dir, id + NEW).delete()
         val sentGone = File(dir, id + NEW + SENT_MARK).delete()
+        File(dir, id + RELAY).delete()
         return unsentGone || sentGone
     }
 
@@ -99,6 +129,9 @@ class CrashStore(private val dir: File) {
         val stale = System.currentTimeMillis() - STALE_TMP_MS
         dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") && it.lastModified() < stale }.forEach { it.delete() }
         dropOldest(files())
+        // A relay mark whose crash is gone (dismissed while it was being sent) goes too.
+        val ids = files().map { idOf(it) }.toSet()
+        dir.listFiles().orEmpty().filter { it.name.endsWith(RELAY) && it.name.removeSuffix(RELAY) !in ids }.forEach { it.delete() }
     }
 
     /**
@@ -117,6 +150,42 @@ class CrashStore(private val dir: File) {
         const val MAX_KEPT = 3
         private const val NEW = ".txt"
         private const val SENT_MARK = ".sent"
+        /** The crash relay's mark, beside the crash: `<id>.relay`. */
+        private const val RELAY = ".relay"
         private const val STALE_TMP_MS = 60_000L
+    }
+}
+
+/** What the crash relay made of one crash (#248): [SENT], or [REJECTED] for good. */
+data class RelayMark(val outcome: Outcome, val signature: String = "", val issue: Int? = null, val reason: String = "") {
+    enum class Outcome { SENT, REJECTED }
+
+    /** `key: value` lines, as the crash files are written. */
+    fun serialize(): String = buildString {
+        append("outcome: ").append(outcome.name).append('\n')
+        if (signature.isNotEmpty()) append("signature: ").append(signature).append('\n')
+        if (issue != null) append("issue: ").append(issue).append('\n')
+        if (reason.isNotEmpty()) append("reason: ").append(reason.replace(NEWLINES, " ")).append('\n')
+    }
+
+    companion object {
+        private val NEWLINES = Regex("[\\r\\n]+")
+
+        /** The mark for what the relay answered; null when the crash is to be tried again later. */
+        fun of(result: SendResult): RelayMark? = when (result) {
+            is SendResult.Sent -> RelayMark(Outcome.SENT, result.signature, result.issue)
+            is SendResult.Rejected -> RelayMark(Outcome.REJECTED, reason = result.reason)
+            is SendResult.RateLimited, is SendResult.Failed -> null
+        }
+
+        /** Reads what [serialize] wrote; null when it is not a mark. */
+        fun parse(text: String): RelayMark? {
+            val fields = text.lines().mapNotNull { line ->
+                val colon = line.indexOf(": ")
+                if (colon <= 0) null else line.substring(0, colon) to line.substring(colon + 2)
+            }.toMap()
+            val outcome = Outcome.entries.firstOrNull { it.name == fields["outcome"] } ?: return null
+            return RelayMark(outcome, fields["signature"].orEmpty(), fields["issue"]?.toIntOrNull(), fields["reason"].orEmpty())
+        }
     }
 }

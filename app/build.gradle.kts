@@ -35,6 +35,14 @@ val gitBranch = listOf("GITHUB_HEAD_REF", "GITHUB_REF_NAME")
 // Uncommitted changes to tracked files: a local build of work in progress.
 val gitDirty = git("status", "--porcelain", "--untracked-files=no").isNotEmpty()
 
+// The crash relay's address (#248), from -PcrashRelayUrl. Only an https address with no quotes,
+// backslashes or spaces is taken, so it is safe inside the generated Java string.
+val crashRelayUrl = ((findProperty("crashRelayUrl") as String?) ?: "").trim().also { url ->
+    if (url.isNotEmpty() && !Regex("https://[^\\s\"\\\\]+").matches(url)) {
+        throw GradleException("crashRelayUrl must be an https:// address without spaces or quotes, got: $url")
+    }
+}
+
 android {
     namespace = "com.github.dm17ryk.smartaikeyboard"
     compileSdk = 36
@@ -54,6 +62,9 @@ android {
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\\", "/").replace("\"", "")}\"")
         buildConfigField("boolean", "GIT_DIRTY", "$gitDirty")
+        // The crash relay (#248): -PcrashRelayUrl=https://.../v1/crash. Empty by default: the app then
+        // offers only GitHub's form, and no relay choice shows anywhere.
+        buildConfigField("String", "CRASH_RELAY_URL", "\"$crashRelayUrl\"")
     }
 
     signingConfigs {

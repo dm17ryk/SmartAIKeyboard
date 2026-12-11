@@ -1,19 +1,29 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.app.Activity
+import android.graphics.Paint
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashReport
+import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayMark
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPayload
 import com.github.dm17ryk.smartaikeyboard.feedback.SavedCrash
+import com.github.dm17ryk.smartaikeyboard.feedback.SendResult
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executors
@@ -21,18 +31,20 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The card offering to report the newest kept crash (#171); hidden when there is none or crash
- * offers are off. Nothing is sent from the phone: Report opens GitHub's form already filled in,
- * and the user posts it from their own account. Only Dismiss deletes the crash: after Report the
- * card stays, because the page may not have opened or the user may not post it.
+ * offers are off. Without a crash relay in the build, nothing is sent from the phone: Report opens
+ * GitHub's form already filled in, and the user posts it from their own account. With one (#248),
+ * Report sends it through the relay after a one-time consent, and Open on GitHub stays as the other
+ * choice. Only Dismiss deletes the crash: after Report the card stays, because the page may not
+ * have opened or the user may not post it, and a relay report then shows its issue.
  */
 internal fun crashCard(host: SettingsHost): View {
     val ctx = host.activity
     val box = ctx.column().apply { visibility = View.GONE }
-    fun render(pending: List<SavedCrash>) {
+    fun render(pending: List<SavedCrash>, mark: RelayMark?) {
         box.removeAllViews()
         box.visibility = if (pending.isEmpty()) View.GONE else View.VISIBLE
         val crash = pending.firstOrNull() ?: return
-        box.addView(ctx.crashCardBody(crash, pending.size) { box.refreshCrashCard() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        box.addView(ctx.crashCardBody(crash, pending.size, mark) { box.refreshCrashCard() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = ctx.dp(8)
             bottomMargin = ctx.dp(8)
         })
@@ -47,8 +59,11 @@ internal fun crashCard(host: SettingsHost): View {
             queued.set(false) // a request from now on needs a new look
             if (ctx.isDestroyed) return@execute
             CrashCatcher.collectExits(ctx)
-            val pending = if (CrashPrefs(ctx).offer) CrashCatcher.store(ctx).pending() else emptyList()
-            ctx.runOnUiThread { if (!ctx.isDestroyed) render(pending) }
+            val store = CrashCatcher.store(ctx)
+            val pending = if (CrashPrefs(ctx).offer) store.pending() else emptyList()
+            // What the crash relay made of the newest one (#248): "Reported as #N" instead of Report.
+            val mark = if (CrashRelay.available) pending.firstOrNull()?.let { store.relayMark(it.id) } else null
+            ctx.runOnUiThread { if (!ctx.isDestroyed) render(pending, mark) }
         }
     }
     box.refreshCrashCard()
@@ -61,7 +76,13 @@ internal fun crashCard(host: SettingsHost): View {
  */
 internal fun View.refreshCrashCard() = (tag as? Runnable)?.run()
 
-private fun Activity.crashCardBody(crash: SavedCrash, count: Int, changed: () -> Unit): View = column {
+/**
+ * The card for [crash], the newest of [count]. In a build with a crash relay (#248), a crash or an
+ * engine crash gets Report (through the relay, after a one-time consent) and Open on GitHub; once
+ * the relay took it ([mark]), the card says "Reported as #N" instead. Freezes, and every crash in a
+ * build without a relay, get GitHub's form only, as before.
+ */
+private fun Activity.crashCardBody(crash: SavedCrash, count: Int, mark: RelayMark?, changed: () -> Unit): View = column {
     val info = crash.info
     val store = CrashCatcher.store(context)
     background = outline()
@@ -77,8 +98,25 @@ private fun Activity.crashCardBody(crash: SavedCrash, count: Int, changed: () ->
         "The report holds the build, the phone model and the lines of code where it failed, never anything you typed."
     ))
     if (info.dump.isNotEmpty()) addView(note(if (info.kind == CrashKind.JAVA) DUMP_NOTE else EXIT_DUMP_NOTE))
+    // The relay takes crashes and engine crashes only (RelayPayload.relayKind): a freeze stays on GitHub's form.
+    if (CrashRelay.available && RelayPayload.relayKind(info.kind) != null) {
+        relayActions(crash, mark, changed)
+    } else {
+        if (CrashRelay.available) addView(note(getString(R.string.crash_relay_anr_note)))
+        githubActions(info)
+    }
+    addView(row(
+        button("Copy") { copyText("Crash report", CrashReport.text(info)) },
+        // By id: the debug sync may have renamed the file since the card was drawn.
+        button("Dismiss") { store.delete(crash.id); changed() },
+    ))
+}
+
+/** Report on GitHub: the form in the browser, filled in, as in builds without a relay (#171, #241). */
+private fun LinearLayout.githubActions(info: CrashInfo) {
+    val ctx = context as Activity
     // Opening the page already hands the report to GitHub (it is in the link); posting makes it public.
-    addView(note(
+    addView(ctx.note(
         "Report opens GitHub in your browser with this report filled in, without the dump. GitHub receives it when " +
             "the page opens; it becomes public only if you post it. Copy shares it, with the dump, without opening " +
             "GitHub. The report stays here until you dismiss it."
@@ -86,15 +124,119 @@ private fun Activity.crashCardBody(crash: SavedCrash, count: Int, changed: () ->
     // Opening the page does not delete the crash: the user may cancel, the page may not load, or
     // the user may want Copy for frames a shortened link left out. The report goes on the clipboard
     // too, without the dump (the form is public), in case the form still comes up empty (#241).
-    addView(button("Report on GitHub") {
-        copyText("Crash report", CrashReport.text(info, withDump = false), note = REPORT_COPIED)
-        openForm(CrashReport.issueUrl(info))
-    }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    addView(row(
-        button("Copy") { copyText("Crash report", CrashReport.text(info)) },
-        // By id: the debug sync may have renamed the file since the card was drawn.
-        button("Dismiss") { store.delete(crash.id); changed() },
-    ))
+    addView(ctx.button("Report on GitHub") { ctx.reportOnGithub(info) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+}
+
+/** Opens GitHub's crash form filled in, and copies the report without the dump in case it opens empty. */
+private fun Activity.reportOnGithub(info: CrashInfo) {
+    copyText("Crash report", CrashReport.text(info, withDump = false), note = REPORT_COPIED)
+    openForm(CrashReport.issueUrl(info))
+}
+
+/**
+ * Report through the crash relay and Open on GitHub (#248). After the relay took the crash
+ * ([mark] SENT), only what became of it: "Reported as #N" (a link to the issue) or "Sent". A crash
+ * it refused for good keeps Open on GitHub only.
+ */
+private fun LinearLayout.relayActions(crash: SavedCrash, mark: RelayMark?, changed: () -> Unit) {
+    val ctx = context as Activity
+    val full = { LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }
+    when (mark?.outcome) {
+        RelayMark.Outcome.SENT -> {
+            addView(ctx.relayStatus(mark.issue))
+            return
+        }
+        RelayMark.Outcome.REJECTED -> addView(ctx.note(ctx.getString(R.string.crash_relay_rejected, mark.reason)))
+        null -> {
+            addView(ctx.note(ctx.getString(R.string.crash_relay_card_note)))
+            val report = ctx.button(ctx.getString(R.string.crash_relay_report)) {}
+            report.setOnClickListener { ctx.confirmRelay(R.string.crash_relay_consent_title, R.string.crash_relay_consent_send) { ctx.sendThroughRelay(crash, report, changed) } }
+            addView(report, full())
+        }
+    }
+    addView(ctx.button(ctx.getString(R.string.crash_relay_open_github)) { ctx.reportOnGithub(crash.info) }, full())
+}
+
+/** "Reported as #N", a link to the issue; or "Sent" when the relay did not know the issue yet. */
+private fun Activity.relayStatus(issue: Int?): View {
+    if (issue == null) return note(getString(R.string.crash_relay_sent))
+    return TextView(this).apply {
+        text = getString(R.string.crash_relay_reported_as, issue)
+        contentDescription = getString(R.string.crash_relay_reported_as_desc, issue)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+        setPadding(0, dp(4), 0, dp(8))
+        setOnClickListener { openInTab(GithubLinks.issue(issue)) }
+    }
+}
+
+/**
+ * Sends [crash] through the relay, with [button] showing it is under way, then redraws the card
+ * ([changed]) or says why it did not go. A rate limit or a failure leaves Report for another try.
+ */
+private fun Activity.sendThroughRelay(crash: SavedCrash, button: MaterialButton, changed: () -> Unit) {
+    button.isEnabled = false
+    button.text = getString(R.string.crash_relay_sending)
+    CrashRelay.send(this, crash) { result ->
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            button.isEnabled = true
+            button.text = getString(R.string.crash_relay_report)
+            val problem = when (result) {
+                is SendResult.Sent -> null
+                is SendResult.Rejected -> getString(R.string.crash_relay_rejected, result.reason)
+                is SendResult.RateLimited -> getString(R.string.crash_relay_rate_limited)
+                is SendResult.Failed -> getString(R.string.crash_relay_failed, result.reason)
+            }
+            if (problem != null) Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+            changed()
+        }
+    }
+}
+
+/**
+ * Runs [onYes] once the user agreed to what a relay report holds: at once when they already did,
+ * else after the consent dialog ([title], [yes] for its button). [onNo] runs when they decline.
+ */
+private fun Activity.confirmRelay(title: Int, yes: Int, onNo: () -> Unit = {}, onYes: () -> Unit) {
+    val prefs = CrashPrefs(this)
+    if (prefs.relayConsent) {
+        onYes()
+        return
+    }
+    MaterialAlertDialogBuilder(this)
+        .setTitle(title)
+        .setMessage(R.string.crash_relay_consent_text)
+        .setPositiveButton(yes) { _, _ ->
+            prefs.relayConsent = true
+            onYes()
+        }
+        .setNegativeButton(R.string.crash_relay_consent_cancel) { _, _ -> onNo() }
+        .setOnCancelListener { onNo() }
+        .show()
+}
+
+/**
+ * "Send crash reports automatically" (#248), only in a build with a crash relay. Off by default;
+ * turning it on asks for the relay consent first, when it was not given yet. Only crashes from the
+ * moment it is turned on are sent by themselves ([CrashPrefs.autoSendSince]).
+ */
+private fun Activity.autoSendSwitch(): View = column {
+    val prefs = CrashPrefs(context)
+    val switch = switch(getString(R.string.crash_relay_auto_switch), prefs.autoSend && prefs.relayConsent) {}
+    switch.setOnCheckedChangeListener { _, on ->
+        if (!on) {
+            prefs.autoSend = false
+            return@setOnCheckedChangeListener
+        }
+        if (prefs.autoSend && prefs.relayConsent) return@setOnCheckedChangeListener
+        confirmRelay(R.string.crash_relay_auto_consent_title, R.string.crash_relay_consent_turn_on, onNo = { switch.isChecked = false }) {
+            prefs.autoSendSince = System.currentTimeMillis()
+            prefs.autoSend = true
+        }
+    }
+    addView(switch)
+    addView(note(getString(R.string.crash_relay_auto_note)))
 }
 
 /** The crash report setting, with what a report holds. [changed] runs after the switch moves. */
@@ -130,6 +272,7 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
                 ctx.runOnUiThread { if (!ctx.isDestroyed) changed() }
             }
         })
+        if (CrashRelay.available) addView(ctx.autoSendSwitch())
     }
 }
 

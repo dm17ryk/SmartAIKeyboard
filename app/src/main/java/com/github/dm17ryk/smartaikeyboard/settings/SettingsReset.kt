@@ -91,7 +91,9 @@ object SettingsReset {
         ChangeLog.FILE to Keep("when each change note arrived and which were marked Done in the test guide"),
         FeatureUse.FILE to Keep("how often each feature was used, for the test guide"),
         InstallId.FILE to Keep("the random id that groups this phone's debug logs, made when Debug mode is first turned on"),
-        CrashPrefs.FILE to Keep("whether crashes are offered (a privacy choice) and which were already handled"),
+        CrashPrefs.FILE to Keep(
+            "whether crashes are offered and sent automatically, and the crash relay consent (privacy choices), and which were already handled"
+        ),
     )
 
     /** Puts every setting back to its default and keeps everything else (see [files]). */
