@@ -1,6 +1,16 @@
 FIGlet fonts (ASCII-art banners)
 ================================
 
+Credits (the app's Open source page shows this block; every file here must be in one):
+
+Name: FIGlet fonts
+Files: standard.flf small.flf big.flf slant.flf block.flf shadow.flf
+By: Glenn Chappell and Ian Chai, with additions by John Cowan, Bruce Jakeway, Paul Burton and Patrick Gillespie
+License: BSD-3-Clause
+License link: https://opensource.org/license/bsd-3-clause
+Link: http://www.figlet.org/
+Note: Standard, Small, Big, Slant, Block and Shadow from FIGlet 2.2.5, unchanged. Copyright (C) 1991, 1993, 1994 Glenn Chappell and Ian Chai; (C) 1996-2001 John Cowan; (C) 2002 Christiaan Keet; (C) 2011 Claudio Matsuoka.
+
 The files standard.flf, small.flf, big.flf, slant.flf, block.flf and
 shadow.flf in this folder are the FIGlet fonts of the same names from the
 FIGlet 2.2.5 distribution (http://www.figlet.org/,
