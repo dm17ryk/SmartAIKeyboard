@@ -1,0 +1,274 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Counts typing slips in Debug-mode logs by comparing what was typed with what was kept:
+ * - a run of Delete presses and the letters typed after it (the typist fixed a slip by hand);
+ * - `word` events that the keyboard corrected and the typist kept (no `undo` or `pick_up` after);
+ * - `pick` (a suggestion tapped instead of the typed word) and `learn_fix` (typed and final word);
+ * - `merge` (a word typed in two parts).
+ *
+ * Only counts and times leave this class; the words themselves are compared and dropped.
+ */
+internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
+
+    private val layoutOf: Map<Char, String> = layouts.flatMap { (id, kb) -> kb.letters.map { it to id } }.toMap()
+
+    /** A slip: its kind, where in the typed word, and the letters typed and meant there. */
+    data class Edit(val kind: SlipKind, val pos: Int, val typed: Char? = null, val intended: Char? = null)
+
+    class Result(
+        val letters: Int,
+        val spaces: Int,
+        val words: Int,
+        val slips: Map<SlipKind, Int>,
+        /** Slips that were not one simple edit (two or more changes). */
+        val otherChanges: Int,
+        val directions: Map<String, Int>,
+        /** Times between registered letter presses within words (ms). */
+        val intervals: List<Long>,
+        /** For each lost press with known times: half the time between the presses around it (ms). */
+        val lostAt: List<Long>,
+        val gapRatios: List<Double>,
+        val letterForSpace: Int,
+        val spaceForLetter: Int,
+        val missedSpace: Int,
+    )
+
+    private class Key(val ch: Char, val t: Long)
+
+    private class Pending(val typed: String, val kept: String, val keys: List<Key>?, val at: Int)
+
+    private val slips = HashMap<SlipKind, Int>()
+    private val directions = HashMap<String, Int>()
+    private val intervals = ArrayList<Long>()
+    private val lostAt = ArrayList<Long>()
+    private val gapRatios = ArrayList<Double>()
+    private var letters = 0; private var spaces = 0; private var words = 0; private var otherChanges = 0
+    private var letterForSpace = 0; private var spaceForLetter = 0; private var missedSpace = 0
+
+    fun fit(files: List<List<Map<String, Any?>>>): Result {
+        files.forEach(::walk)
+        return Result(
+            letters, spaces, words, slips.toMap(), otherChanges, directions.toMap(), intervals.toList(), lostAt.toList(),
+            gapRatios.toList(), letterForSpace, spaceForLetter, missedSpace,
+        )
+    }
+
+    /** The state of one log file's walk: the word being typed and a Delete run being watched. */
+    private inner class Walk {
+        val word = ArrayList<Key>()
+        var lastWord: List<Key>? = null
+        var beforeDelete: List<Key>? = null
+        var shortest = 0
+        var deleting = false
+        val pending = ArrayList<Pending>()
+
+        fun key(k: String, mode: String?, t: Long) {
+            val c = k.singleOrNull()?.lowercaseChar()
+            when {
+                mode != "ALPHA" -> boundary()
+                c != null && c.isLetter() -> letter(c, t)
+                k == "DELETE" -> delete()
+                else -> { if (k == "SPACE") spaces++; boundary() }
+            }
+        }
+
+        private fun letter(c: Char, t: Long) {
+            letters++
+            val prev = word.lastOrNull()
+            if (prev != null && !deleting && t - prev.t in 1..MAX_INTERVAL_MS) intervals += t - prev.t
+            deleting = false
+            word += Key(c, t)
+        }
+
+        private fun delete() {
+            if (!deleting) { closeDeletion(); beforeDelete = word.toList(); shortest = word.size; deleting = true }
+            if (word.isEmpty()) beforeDelete = null // deleting text typed earlier: no longer followed
+            else { word.removeAt(word.lastIndex); shortest = min(shortest, word.size) }
+        }
+
+        fun boundary() {
+            closeDeletion()
+            lastWord = word.toList()
+            word.clear()
+            deleting = false
+        }
+
+        /** The letters typed after a Delete run, against the ones deleted. */
+        fun closeDeletion() {
+            val before = beforeDelete ?: return
+            beforeDelete = null
+            val deleted = before.size - shortest
+            if (word.size <= shortest || deleted !in 1..MAX_DELETED) return
+            val typed = before.text()
+            for (m in listOf(before.size, before.size + 1, before.size - 1)) {
+                if (m < shortest || m > word.size) continue
+                val edit = classify(typed, word.subList(0, m).text()) ?: continue
+                record(edit, before)
+                return
+            }
+        }
+
+        fun wordEvent(ev: Map<String, Any?>, at: Int) {
+            val typed = ev.str("typed") ?: return
+            val committed = ev.str("committed") ?: return
+            words++
+            val keys = lastWord?.takeIf { it.text() == typed.lowercase() }
+            lastWord = null
+            if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) pending += Pending(typed, committed, keys, at)
+        }
+
+        fun pair(typed: String?, kept: String?) {
+            if (typed == null || kept == null) return
+            val keys = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }
+            compare(typed, kept, keys)
+        }
+
+        /** A correction that was taken back is not a slip the typist made. */
+        fun dropPending(committed: String?) { pending.removeAll { it.kept == committed } }
+
+        fun settle(now: Int) {
+            val due = pending.filter { now - it.at > SETTLE_EVENTS }
+            pending.removeAll(due)
+            due.forEach { compare(it.typed, it.kept, it.keys) }
+        }
+    }
+
+    private fun walk(events: List<Map<String, Any?>>) {
+        val w = Walk()
+        events.forEachIndexed { i, ev ->
+            when (ev.str("e")) {
+                "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
+                "word" -> w.wordEvent(ev, i)
+                "pick" -> w.pair(ev.str("typed"), ev.str("picked"))
+                "learn_fix" -> w.pair(ev.str("typed"), ev.str("final"))
+                "undo" -> w.dropPending(ev.str("committed"))
+                "pick_up" -> w.dropPending(ev.str("word"))
+                "merge" -> merge(ev)
+            }
+            w.settle(i)
+        }
+        w.boundary()
+        w.settle(Int.MAX_VALUE)
+    }
+
+    /** Two parts typed for one word: a space inside it, instead of a letter or as an extra. */
+    private fun merge(ev: Map<String, Any?>) {
+        val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
+        val merged = ev.str("merged") ?: return
+        if (parts.size == 2 && merged.length in parts.sumOf { it.length }..parts.sumOf { it.length } + 1) spaceForLetter++
+    }
+
+    private fun compare(typedRaw: String, keptRaw: String, keys: List<Key>?) {
+        val typed = typedRaw.lowercase()
+        val kept = keptRaw.lowercase()
+        if (' ' in kept && ' ' !in typed) {
+            when {
+                kept.length == typed.length && kept.indices.count { kept[it] != typed[it] } == 1 -> letterForSpace++
+                kept.length == typed.length + 1 && kept.replaceFirst(" ", "") == typed -> missedSpace++
+                else -> otherChanges++
+            }
+            return
+        }
+        val edit = classify(typed, kept)
+        if (edit == null) { if (typed != kept) otherChanges++; return }
+        record(edit, keys)
+    }
+
+    private fun record(edit: Edit, keys: List<Key>?) {
+        slips.merge(edit.kind, 1, Int::plus)
+        if (edit.typed != null && edit.intended != null) direction(edit.intended, edit.typed)?.let { directions.merge(it, 1, Int::plus) }
+        if (edit.kind == SlipKind.OMISSION && keys != null && edit.pos in 1 until keys.size) {
+            val span = keys[edit.pos].t - keys[edit.pos - 1].t
+            if (span in 1..2 * MAX_INTERVAL_MS) {
+                lostAt += span / 2
+                val others = (1 until keys.size).filter { it != edit.pos }.map { keys[it].t - keys[it - 1].t }.filter { it > 0 }
+                if (others.size >= 2) gapRatios += span.toDouble() / others.sorted()[others.size / 2]
+            }
+        }
+    }
+
+    private fun direction(from: Char, to: Char): String? {
+        val layout = layoutOf[from] ?: return null
+        if (layoutOf[to] != layout) return null
+        val kb = layouts.getValue(layout)
+        val (x0, y0) = kb.center(from)!!
+        val (x1, y1) = kb.center(to)!!
+        return Moves.sector(x1 - x0, y1 - y0)
+    }
+
+    /** One simple edit that turns [intended] into [typed], or null (no change, or more than one). */
+    fun classify(typed: String, intended: String): Edit? {
+        if (typed == intended) return null
+        val i = typed.indices.firstOrNull { it >= intended.length || typed[it] != intended[it] } ?: typed.length
+        return when (typed.length - intended.length) {
+            0 -> sameLength(typed, intended, i)
+            -1 -> if (typed == intended.removeRange(i, i + 1)) Edit(SlipKind.OMISSION, i, intended = intended[i]) else null
+            1 -> if (typed.removeRange(i, i + 1) == intended) {
+                val doubled = typed[i] == typed.getOrNull(i - 1) || typed[i] == typed.getOrNull(i + 1)
+                Edit(if (doubled) SlipKind.DOUBLING else SlipKind.INSERTION, i)
+            } else {
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun sameLength(typed: String, intended: String, i: Int): Edit? {
+        val diffs = typed.indices.filter { typed[it] != intended[it] }
+        return when {
+            diffs.size == 1 -> {
+                val neighbour = isNeighbour(intended[i], typed[i])
+                Edit(if (neighbour) SlipKind.NEIGHBOUR else SlipKind.OTHER_SUBSTITUTION, i, typed[i], intended[i])
+            }
+            diffs.size == 2 && diffs[1] == i + 1 && typed[i] == intended[i + 1] && typed[i + 1] == intended[i] ->
+                Edit(SlipKind.TRANSPOSITION, i)
+            else -> null
+        }
+    }
+
+    private fun isNeighbour(a: Char, b: Char): Boolean {
+        val layout = layoutOf[a] ?: return false
+        return layoutOf[b] == layout && b in layouts.getValue(layout).neighbours(a)
+    }
+
+    private fun List<Key>.text() = joinToString("") { it.ch.toString() }
+
+    companion object {
+        /** Letters further apart than this are not one burst of typing. */
+        const val MAX_INTERVAL_MS = 1500L
+        /** Longer Delete runs rewrite rather than fix one slip. */
+        const val MAX_DELETED = 3
+        /** Events after a correction within which an undo or pick-up takes it back. */
+        const val SETTLE_EVENTS = 30
+
+        /** Lost-press table edges (ms since the previous press). */
+        val LOST_EDGES = listOf(0, 80, 120, 180, 300)
+        /** Pseudo-presses that pull a thin bin towards the overall rate. */
+        const val LOST_SMOOTHING = 200.0
+
+        /**
+         * The lost-press table: the shape of the chance over time from the omissions with times, and
+         * its level from all omissions ([omissionRate], per letter press).
+         */
+        fun lostBins(result: Result, omissionRate: Double): List<LostBin> {
+            fun bin(ms: Long) = LOST_EDGES.indexOfLast { ms >= it }
+            val presses = IntArray(LOST_EDGES.size).also { a -> result.intervals.forEach { a[bin(it)]++ } }
+            val lost = IntArray(LOST_EDGES.size).also { a -> result.lostAt.forEach { a[bin(it)]++ } }
+            val total = presses.sum() + lost.sum()
+            val overall = if (total == 0) 0.0 else lost.sum().toDouble() / total
+            val raw = DoubleArray(LOST_EDGES.size) { (lost[it] + LOST_SMOOTHING * overall) / (presses[it] + lost[it] + LOST_SMOOTHING) }
+            val mean = if (total == 0) 0.0 else raw.indices.sumOf { raw[it] * (presses[it] + lost[it]) } / total
+            val scale = if (mean > 0) omissionRate / mean else 0.0
+            return LOST_EDGES.indices.map { b ->
+                val p = if (mean > 0) min(MAX_LOST, raw[b] * scale) else omissionRate
+                LostBin(LOST_EDGES[b], LOST_EDGES.getOrNull(b + 1), presses[b], lost[b], max(0.0, p))
+            }
+        }
+
+        private const val MAX_LOST = 0.5
+    }
+}

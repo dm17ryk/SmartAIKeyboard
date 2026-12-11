@@ -1,0 +1,168 @@
+package com.github.dm17ryk.smartaikeyboard.sim
+
+import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.round
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The typist fit of #250 on small synthetic Debug-mode logs (never real ones). */
+class TypistFitterTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val layouts = SimTools.phoneLayouts()
+
+    /** Writes Debug-mode log lines the way the app does: one JSON object per line. */
+    private class LogWriter {
+        val lines = ArrayList<String>()
+        var t = 1_796_000_000_000L
+        var letters = 0
+
+        fun key(k: String, dx: Double = 0.0, dy: Double = 0.0, after: Long = 200) {
+            t += after
+            if (k.length == 1) letters++
+            lines += if (k.length == 1) {
+                String.format(Locale.ROOT, """{"e":"key","k":"%s","mode":"ALPHA","dx":%.2f,"dy":%.2f,"hold":80,"t":%d}""", k, dx, dy, t)
+            } else {
+                """{"e":"key","k":"$k","mode":"ALPHA","t":$t}"""
+            }
+        }
+
+        fun event(json: String) { t += 5; lines += json.replace("}", ""","t":$t}""") }
+
+        fun word(typed: String, committed: String = typed, corrected: Boolean = false) =
+            event("""{"e":"word","typed":"$typed","committed":"$committed","corrected":$corrected,"lang":"en"}""")
+    }
+
+    /**
+     * A synthetic typist: lands 0.2 key widths right of and 0.1 below the centre (spreads 0.15 and
+     * 0.2), types random words, and makes four known slips, one of them taken back.
+     */
+    private fun syntheticLogs(): Pair<File, LogWriter> {
+        val log = LogWriter()
+        val rnd = Random(7)
+        val letters = "qwertyuiopasdfghjkl"
+        fun gauss() = java.util.Random(rnd.nextLong()).nextGaussian()
+        repeat(150) {
+            val w = String(CharArray(4) { letters[rnd.nextInt(letters.length)] })
+            for (c in w) {
+                val dx = 0.2 + 0.15 * gauss()
+                log.key(c.toString(), dx - round(dx), (0.1 + 0.2 * gauss()).coerceIn(-0.67, 0.67), after = 150L + rnd.nextInt(150))
+            }
+            log.key("SPACE")
+            log.word(w)
+        }
+        // A neighbour hit and fixed by hand: "s" for "a", deleted, then "at".
+        listOf("c", "s", "DELETE", "a", "t", "SPACE").forEach { log.key(it) }
+        log.word("cat")
+        // A lost press the keyboard put back, with a long time where it was lost.
+        log.key("h"); log.key("l", after = 400); log.key("l", after = 150); log.key("o", after = 150); log.key("SPACE")
+        log.word("hllo", "hello", corrected = true)
+        // Two letters swapped, fixed by tapping a suggestion.
+        listOf("t", "e", "h").forEach { log.key(it) }
+        log.event("""{"e":"pick","typed":"teh","picked":"the","lang":"en"}""")
+        log.key("SPACE")
+        // A correction the typist took back: not a slip.
+        listOf("a", "b", "c", "SPACE").forEach { log.key(it) }
+        log.word("abc", "abd", corrected = true)
+        log.event("""{"e":"undo","committed":"abd","restored":"abc","lang":"en"}""")
+        val dir = tmp.newFolder("logs", "2026-12-10")
+        File(dir, "a.jsonl").writeText(log.lines.joinToString("\n") + "\n", Charsets.UTF_8)
+        return tmp.root.resolve("logs") to log
+    }
+
+    @Test
+    fun `the fit finds the synthetic typist's offsets, slips and lost-press gap`() {
+        val (dir, log) = syntheticLogs()
+        val model = TypistFitter(layouts).fit(TypistFitter.readLogs(dir))
+        assertEquals(0.2, model.global.mx, 0.04)
+        assertEquals(0.1, model.global.my, 0.04)
+        assertEquals(0.15, model.global.sx, 0.04)
+        assertEquals(0.2, model.global.sy, 0.05)
+        assertEquals(log.letters, model.source["letterPresses"])
+        assertEquals(1, model.slips.getValue(SlipKind.NEIGHBOUR).count)
+        assertEquals(1, model.slips.getValue(SlipKind.OMISSION).count)
+        assertEquals(1, model.slips.getValue(SlipKind.TRANSPOSITION).count)
+        for (k in listOf(SlipKind.OTHER_SUBSTITUTION, SlipKind.DOUBLING, SlipKind.INSERTION)) assertEquals(k.json, 0, model.slips.getValue(k).count)
+        assertEquals(400.0 / 150, model.lostGapRatio!!, 0.01)
+        assertEquals(1, model.lost.sumOf { it.lost })
+        assertEquals(mapOf("E" to 1), model.substitutionDirections)
+        assertTrue(model.interval.getValue("all").p50 in 150.0..300.0)
+    }
+
+    @Test
+    fun `the fit is statistics only and reads back the same`() {
+        val (dir, _) = syntheticLogs()
+        val json = Json.write(TypistFitter(layouts).fit(TypistFitter.readLogs(dir)).toJson())
+        assertEquals(emptyList<String>(), FitPrivacy.problems(Json.parse(json)))
+        for (word in listOf("hllo", "hello", "teh", "abd", "cat")) assertFalse(word, json.contains("\"$word\""))
+        @Suppress("UNCHECKED_CAST")
+        val again = Json.write(TypistModel.fromJson(Json.parse(json) as Map<String, Any?>).toJson())
+        assertEquals(json, again)
+    }
+
+    @Test
+    fun `the privacy guard catches text in a fit`() {
+        assertEquals(1, FitPrivacy.problems(mapOf("touch" to mapOf("n" to 3, "word" to "hello"))).size)
+        assertEquals(1, FitPrivacy.problems(mapOf("two words" to 1)).size)
+        assertEquals(1, FitPrivacy.problems(mapOf("ru:слово" to 1)).size)
+        assertEquals(emptyList<String>(), FitPrivacy.problems(mapOf("ru:ф" to mapOf("p10" to 1.0), "from" to "2026-12-10")))
+    }
+
+    @Test
+    fun `the committed fit is statistics only and has real data behind it`() {
+        val file = File(TestData.resourceDir, TypistModel.RESOURCE)
+        assertEquals(emptyList<String>(), FitPrivacy.problems(Json.parse(file.readText(Charsets.UTF_8))))
+        val model = TypistModel.read(file)
+        assertTrue((model.source["touchPoints"] as Number).toInt() >= 1000)
+        assertTrue(model.keyHeight > 1.0)
+        assertTrue(model.global.sx in 0.05..0.5 && model.global.sy in 0.05..0.5)
+    }
+
+    @Test
+    fun `a key's offsets come back from touches logged on whatever key they landed on`() {
+        val rnd = java.util.Random(3)
+        // Aimed 0.25 right of the centre, spread 0.2: about one touch in ten lands on the next key.
+        val logged = DoubleArray(5000) { val x = 0.25 + 0.2 * rnd.nextGaussian(); x - round(x) }
+        val fit = KeyNormal.fit(logged, 1.0)
+        assertEquals(0.25, fit.mean, 0.02)
+        assertEquals(0.2, fit.sd, 0.02)
+        // The plain mean is pulled left by the neighbours' touches near this key's left edge.
+        assertTrue(abs(logged.average() - 0.25) > 0.05)
+    }
+
+    @Test
+    fun `slips are told apart by one edit`() {
+        val fit = SlipFit(layouts)
+        assertEquals(SlipKind.NEIGHBOUR, fit.classify("cst", "cat")!!.kind)
+        assertEquals(SlipKind.OTHER_SUBSTITUTION, fit.classify("cpt", "cat")!!.kind)
+        assertEquals(SlipKind.OMISSION, fit.classify("ct", "cat")!!.kind)
+        assertEquals(SlipKind.DOUBLING, fit.classify("caat", "cat")!!.kind)
+        assertEquals(SlipKind.INSERTION, fit.classify("caxt", "cat")!!.kind)
+        assertEquals(SlipKind.TRANSPOSITION, fit.classify("cta", "cat")!!.kind)
+        assertNull(fit.classify("cat", "cat"))
+        assertNull(fit.classify("dog", "cat"))
+    }
+
+    @Test
+    fun `json reads back what it writes`() {
+        val value = linkedMapOf("a" to listOf(1, 2.5, -0.125), "s" to "q\"\\\n\u0001ф", "n" to null, "b" to true, "m" to emptyMap<String, Any>())
+        @Suppress("UNCHECKED_CAST")
+        val back = Json.parse(Json.write(value)) as Map<String, Any?>
+        assertEquals(listOf(1.0, 2.5, -0.125), back["a"])
+        assertEquals("q\"\\\n\u0001ф", back["s"])
+        assertEquals(null, back["n"])
+        assertEquals(true, back["b"])
+        assertEquals(emptyMap<String, Any>(), back["m"])
+    }
+}

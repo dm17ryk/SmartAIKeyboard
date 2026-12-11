@@ -7,8 +7,8 @@ import kotlin.random.Random
 /**
  * How one kind of typist misses keys. All distances are in key widths.
  *
- * The numbers are first guesses from touch-typing studies; calibrating them from the dx/dy/hold
- * records of Debug mode is the next step of #98.
+ * The numbers are first guesses from touch-typing studies. [FittedTypist] is calibrated from the
+ * dx/dy/hold records of Debug mode (#250); these profiles stay for comparison.
  */
 internal data class TypistProfile(
     val name: String,
@@ -37,13 +37,31 @@ internal data class TypistProfile(
     }
 }
 
-/** Turns aimed presses into touch points for one [profile], reproducibly from [rnd]. */
-internal class Typist(private val keyboard: SimKeyboard, private val profile: TypistProfile, private val rnd: Random) {
+/** A simulated person: turns the keys they aim at into touch points on a [SimKeyboard]. */
+internal interface SimTypist {
+    val name: String
+
+    /** Touch points for a press of the key of [ch]: none (lost), one, or more (registered twice, or an extra key). */
+    fun pressKey(ch: Char): List<Pair<Double, Double>>
+
+    /** Touch points for a press of the space bar. */
+    fun pressSpace(): List<Pair<Double, Double>>
+
+    /** The letters of [run] (letters next to each other on the layout) in the order the fingers press them. */
+    fun order(run: String): String = run
+}
+
+/**
+ * The guessed typist of #98: turns aimed presses into touch points for one [profile], reproducibly
+ * from [rnd]. [FittedTypist] is the one fitted to real typing; this one stays for comparison.
+ */
+internal class Typist(private val keyboard: SimKeyboard, private val profile: TypistProfile, private val rnd: Random) : SimTypist {
+
+    override val name: String get() = profile.name
 
     private val previous = arrayOfNulls<Pair<Double, Double>>(2)
 
-    /** Touch points for a press of the key of [ch]: none (lost), one, or two (registered twice). */
-    fun pressKey(ch: Char): List<Pair<Double, Double>> {
+    override fun pressKey(ch: Char): List<Pair<Double, Double>> {
         val (x, y) = keyboard.center(ch) ?: error("'$ch' is not on the layout")
         return press(x, y)
     }
@@ -52,7 +70,7 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
      * Touch points for a press of the space bar, aimed somewhere around its middle. It is never
      * registered twice: the app turns two quick spaces into ". ", which is not a typing slip.
      */
-    fun pressSpace(): List<Pair<Double, Double>> {
+    override fun pressSpace(): List<Pair<Double, Double>> {
         val (x, y) = keyboard.space
         return press(x + (rnd.nextDouble() * 2 - 1) * SPACE_AIM, y, canDouble = false)
     }
