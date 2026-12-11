@@ -12,6 +12,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.Toast
+import com.github.dm17ryk.smartaikeyboard.about.ChangeLog
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
@@ -31,6 +32,7 @@ import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashState
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
@@ -64,6 +66,10 @@ class LlmKeyboardService : InputMethodService() {
     private lateinit var dyn: DynamicKeyboardView
     private lateinit var languages: List<KeyboardLanguage>
     private var currentLangIndex: Int = 0
+        set(value) {
+            field = value
+            if (::languages.isInitialized) CrashState.language = currentLangCode() // for a crash dump (#241)
+        }
 
     private var inputRoot: View? = null
 
@@ -195,6 +201,8 @@ class LlmKeyboardService : InputMethodService() {
                 emptyList()
             }
             mainHandler.post { emojiGroups = groups; emojiPanel?.setGroups(groups) }
+            // The change notes new in this build arrive now, before anything is tried (#223).
+            ChangeLog.register(this)
         }
         // Copies that expired while the keyboard was not running; the file is read off the main thread.
         ClipStore.preload(this) { if (!destroyed) pruneClipStore() }
@@ -1436,7 +1444,10 @@ class LlmKeyboardService : InputMethodService() {
      * tool row closes too (#160), except for a switch (Incognito): the row stays, so its new state shows.
      */
     private fun useTool(tool: Tool) {
+        CrashState.lastTool = tool.name // for a crash dump (#241)
         if (tool != Tool.INCOGNITO) toolbar?.collapse()
+        // One event name per tool: the test guide (#223) counts names only, so each tool needs its own.
+        DebugLog.event("tool_${tool.name.lowercase()}")
         when (tool) {
             Tool.STYLE -> if (styleOpen || styleSearching) closeStyle() else openStyle()
             Tool.TRANSLATE -> if (translateOpen || translateTyping) closeTranslate() else openTranslate()

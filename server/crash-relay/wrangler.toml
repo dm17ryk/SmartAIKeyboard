@@ -1,0 +1,49 @@
+# The crash relay Worker (#248). Setup and deployment: README.md in this folder.
+# No ids or secrets of a real account are in this file except the D1 id you paste below.
+name = "crash-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Workers Logs would keep each request's details at Cloudflare. Off: the relay keeps no client
+# address anywhere. `npx wrangler tail` still shows the Worker's own log lines live.
+[observability]
+enabled = false
+
+# Where issues and dumps go. Secrets are not set here but with `npx wrangler secret put <NAME>`:
+#   GITHUB_TOKEN  fine-grained token: Issues read/write on dm17ryk/SmartAIKeyboard (required)
+#   DUMP_TOKEN    fine-grained token: Contents read/write on dm17ryk/SmartAIKeyboard-debug
+#                 (optional; without it dumps use GITHUB_TOKEN, which then needs that access too)
+[vars]
+ISSUE_REPO = "dm17ryk/SmartAIKeyboard"
+DUMP_REPO = "dm17ryk/SmartAIKeyboard-debug"
+
+# The D1 database (schema.sql). Paste the database_id that `npx wrangler d1 create crash-relay` prints.
+[[d1_databases]]
+binding = "DB"
+database_name = "crash-relay"
+database_id = "PASTE-THE-DATABASE-ID-HERE"
+
+# Rate limits, counted per Cloudflare location. period is 10 or 60 seconds.
+# namespace_id: any integer unique in the Cloudflare account.
+# Per install (or "anon" for reports without an install id): stops one phone from flooding.
+[[ratelimits]]
+name = "INSTALL_LIMITER"
+namespace_id = "2481"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+# For everyone together: keeps D1 under the free plan's 100,000 rows written a day
+# (a report writes about 6 rows with its indexes; 10 a minute is 14,400 reports a day).
+[[ratelimits]]
+name = "GLOBAL_LIMITER"
+namespace_id = "2482"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Daily at 03:17 UTC: deletes reports older than 90 days (signatures stay).
+[triggers]
+crons = ["17 3 * * *"]

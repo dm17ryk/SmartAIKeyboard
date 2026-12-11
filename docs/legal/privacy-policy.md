@@ -39,7 +39,7 @@ All of this is kept in the app's private storage on your phone. Other apps canno
 | **The language you last used in each app** (the app's name and a language code) | So the keyboard opens in the right language | Uninstall the app or clear its storage. |
 | **Clipboard history**: texts you copy, with the time | So you can paste them again from the Clipboard tool | Unpinned copies are deleted automatically after 1 hour (you can choose 15 minutes or 6 hours). Pinned copies stay until you remove them. Delete or Clear in the Clipboard panel. Turning **Keep a clipboard history** off erases everything. Copies marked as sensitive (for example by a password manager), copies made while a password field is open, and very long copies are never kept. |
 | **Your background photo**, if you choose one | Your keyboard background | **Remove photo** in the backgrounds gallery. The app keeps a smaller copy without the photo's details, such as where it was taken. It never sees your other photos. |
-| **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. (In a test build with Debug mode on, see [Test builds with Debug mode](#test-builds-with-debug-mode).) |
+| **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. Each one also keeps a small dump: free memory, the phone's temperature level, how long the app ran, the keyboard language, the last tool used, and whether Debug mode and incognito were on. Only in Debug mode does the dump also hold the last debug events and the app's own log lines (see [Test builds with Debug mode](#test-builds-with-debug-mode)). | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. (In a test build with Debug mode on, see [Test builds with Debug mode](#test-builds-with-debug-mode).) |
 | **Downloaded files**: the AI model, translation packs, fonts | So these features work offline | Settings > On-device AI: delete the model and each translation pack. |
 | **Settings** and recent emoji | Your choices | Change them in Settings. |
 
@@ -84,9 +84,9 @@ If the app crashed, Settings can show a crash card with the report. The app make
 - **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
 - **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
 
-The crash card says this before you tap. It also offers **Copy**, which copies the report without opening GitHub. Tapping **Report** does not delete the report from your phone: the card stays until you tap **Dismiss**.
+The crash card says this before you tap. **Report** opens the page in your web browser, not in another app that opens github.com links, so the form comes up filled in. It also copies the report (without the dump) to your phone's clipboard, in case the form still comes up empty. **Copy** copies the report with its dump, under a clear heading, without opening GitHub, so you can read the dump before you share it. Tapping **Report** does not delete the report from your phone: the card stays until you tap **Dismiss**.
 
-The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
+The report holds what went wrong in the app's code, the app version, and your phone's maker, model and Android version. It never holds what you typed. The dump kept with it (see the table above) is never put in the web address, so **Report** never sends it to GitHub. GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub receives.
 
 ### 5. Links
 
@@ -156,6 +156,8 @@ Debug mode is **off** by default.
 Nothing is recorded in password, e-mail, web address or private (incognito) fields, in fields that ask not to be learned from, or while **learning from typing** is turned off.
 
 The logs waiting on the phone take at most 10 MB together. When a new log file starts and they would take more, the oldest are deleted first.
+
+**Crash dumps.** A crash report kept in Debug mode carries a dump, which goes with it when it is uploaded or shared. It holds the last 200 debug events before the crash (the same kind of events as the log, so they can include field text) and the app's own last log lines. Neither is kept from password or private fields, or while incognito is on. The dump is never put in the link that opens GitHub's crash form.
 
 **The install id.** The first time you turn Debug mode on, the app makes a random install id. It is a random number, not made from anything about you or your phone. Uploads go to a folder named after it, and it is written in the short text that comes with a shared zip, so the developer can tell one tester's logs from another's without knowing who you are. It is kept out of backups, so a restored or new phone gets its own. **New install id** on the Debug page replaces it: later uploads then go to a new folder.
 

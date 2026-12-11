@@ -1,0 +1,9 @@
+{
+  "name": "crash-relay",
+  "private": true,
+  "description": "Cloudflare Worker that turns crash reports from Typegrain into GitHub issues (#248). No dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

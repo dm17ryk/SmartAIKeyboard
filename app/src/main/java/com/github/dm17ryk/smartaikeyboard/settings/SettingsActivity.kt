@@ -184,6 +184,9 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun show(target: SettingsPage?) {
         if (page == null) homeScrollY = scroll.scrollY
         page = target
+        // Which page opened, by name only: the test guide (#223) counts it as that feature tried, also
+        // while the keyboard's last field (a password or private one) keeps DebugLog paused.
+        if (target != null) DebugLog.textFreeEvent("settings_${target.name.lowercase()}")
         val built = if (target == null) homePage(this) { show(it) } else buildPage(target, this)
         content = built
         scroll.removeAllViews()
