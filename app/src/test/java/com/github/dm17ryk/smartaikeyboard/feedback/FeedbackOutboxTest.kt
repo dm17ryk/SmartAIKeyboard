@@ -98,6 +98,65 @@ class FeedbackOutboxTest {
     }
 
     @Test
+    fun `a message is kept 30 days from the first Send, then deleted unsent and counted once`() {
+        val start = now
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.BUG, "Crash", 1)
+        val kept = box.pending().single()
+        assertTrue(kept.firstTry in start..start + 1)
+        assertEquals(FeedbackOutbox.EXPIRY_DAYS, FeedbackOutbox.daysLeft(kept, kept.firstTry))
+
+        // A moment before the 30 days: still kept, and a retry still goes.
+        now = kept.firstTry + FeedbackOutbox.EXPIRY_MS - 1_000
+        assertEquals(1, FeedbackOutbox.daysLeft(box.pending().single(), now))
+        val before = FakeSender(offline)
+        outbox(before).flush()
+        assertEquals(listOf(body(1)), before.sent)
+        assertEquals(0, box.takeExpired())
+
+        // At 30 days: never sent again, gone from the phone, and the form is told once.
+        now = kept.firstTry + FeedbackOutbox.EXPIRY_MS
+        val after = FakeSender(FeedbackResult.Sent)
+        assertEquals(0, outbox(after).flush())
+        assertTrue(after.sent.isEmpty())
+        assertTrue(box.pending().isEmpty())
+        assertFalse(box.hasWaiting())
+        assertEquals(1, box.takeExpired())
+        assertEquals(0, box.takeExpired())
+    }
+
+    @Test
+    fun `expiry counts from the first Send, not from a later retry or refusal`() {
+        val box = outbox(FakeSender(offline))
+        box.submit(FeedbackKind.IDEA, "a", 1)
+        val first = box.pending().single().firstTry
+        now = first + 10 * FeedbackOutbox.DAY_MS
+        outbox(FakeSender(refused)).flush()
+        val marked = box.pending().single()
+        assertEquals("title is too long", marked.refused)
+        assertEquals(first, marked.firstTry)
+        // A message refused for good expires too: nothing waits on the phone for ever.
+        now = first + FeedbackOutbox.EXPIRY_MS
+        assertTrue(box.pending().isEmpty())
+        assertEquals(1, box.takeExpired())
+    }
+
+    @Test
+    fun `messages that expire while the form is closed are reported as a count, without their text`() {
+        val box = outbox(FakeSender(offline))
+        (1..2).forEach { box.submit(FeedbackKind.QUESTION, "secret $it", it) }
+        now += FeedbackOutbox.EXPIRY_MS + 1
+        // The app's start: no send, the two go.
+        assertFalse(outbox(FakeSender(FeedbackResult.Sent)).hasWaiting())
+        val left = dir.listFiles().orEmpty().filter { it.isFile }
+        assertEquals(listOf("expired.count"), left.map { it.name })
+        assertEquals("2", left.single().readText())
+        // The form opens later: told once.
+        assertEquals(2, box.takeExpired())
+        assertTrue(dir.listFiles().orEmpty().none { it.isFile })
+    }
+
+    @Test
     fun `a rate limit keeps the message too, with the limit for the form to show`() {
         assertEquals(FeedbackOutbox.Outcome.Queued(limited), outbox(FakeSender(limited)).submit(FeedbackKind.QUESTION, "q", 1))
         assertEquals(1, outbox(FakeSender(limited)).pending().size)
@@ -179,9 +238,12 @@ class FeedbackOutboxTest {
 
     @Test
     fun `the kept file reads back what was written, a title on one line`() {
-        val text = FeedbackOutbox.serialize("bug", "two\nlines", "no\r\nway", "{\"text\":\"a\\n---\\nb\"}", mid(5))
+        val text = FeedbackOutbox.serialize("bug", "two\nlines", "no\r\nway", "{\"text\":\"a\\n---\\nb\"}", mid(5), 1234L)
         val item = FeedbackOutbox.parse("fb-1", text)!!
-        assertEquals(QueuedFeedback("fb-1", FeedbackKind.BUG, "two lines", "{\"text\":\"a\\n---\\nb\"}", "no way", mid(5)), item)
+        assertEquals(QueuedFeedback("fb-1", FeedbackKind.BUG, "two lines", "{\"text\":\"a\\n---\\nb\"}", "no way", mid(5), 1234L), item)
+        // Without a first try, the time in the file's name stands in.
+        val old = FeedbackOutbox.parse("fb-001765454400000-abcd1234", FeedbackOutbox.serialize("idea", "t", null, "{}"))!!
+        assertEquals(1_765_454_400_000L, old.firstTry)
         assertNull(FeedbackOutbox.parse("fb-2", "garbage"))
         assertNull(FeedbackOutbox.parse("fb-3", "kind: bug\n---\nnot json"))
     }

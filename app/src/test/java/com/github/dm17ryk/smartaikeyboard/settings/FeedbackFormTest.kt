@@ -32,6 +32,21 @@ class FeedbackFormTest {
     }
 
     @Test
+    fun `the expired notice is a count that stays through rebuilds until the form is opened again`() {
+        FeedbackDraft.startWith(FeedbackKind.BUG)
+        assertEquals(0, FeedbackDraft.expired)
+        FeedbackDraft.addExpired(1)
+        FeedbackDraft.addExpired(0)
+        assertEquals(1, FeedbackDraft.expired)
+        // The phone turns: the page is rebuilt from the draft, and the notice is still there.
+        FeedbackDraft.addExpired(2)
+        assertEquals(3, FeedbackDraft.expired)
+        // Opened again from a feedback row: said once, so it goes.
+        FeedbackDraft.startWith(FeedbackKind.IDEA)
+        assertEquals(0, FeedbackDraft.expired)
+    }
+
+    @Test
     fun `while a send is under way no second send starts`() {
         typeMessage()
         assertTrue(FeedbackDraft.beginSend())

@@ -8,7 +8,8 @@ import java.util.UUID
 /**
  * A feedback message kept on the phone until the relay takes it. [refused] is set when it never will.
  * [messageId] is the id in [json] (FeedbackPayload.fields): every retry sends that same body, so the
- * relay files the message once even when it stored it but its answer never arrived.
+ * relay files the message once even when it stored it but its answer never arrived. [firstTry] is
+ * when the user tapped Send (ms): the message expires [FeedbackOutbox.EXPIRY_DAYS] after it.
  */
 data class QueuedFeedback(
     val id: String,
@@ -17,6 +18,7 @@ data class QueuedFeedback(
     val json: String,
     val refused: String?,
     val messageId: String? = null,
+    val firstTry: Long = 0L,
 )
 
 /**
@@ -28,6 +30,11 @@ data class QueuedFeedback(
  * Waiting messages go at the next start of the app or the keyboard and when the form opens
  * ([flush]); the form lists them, and the user can delete one. A message the relay refuses for good
  * stays, marked, until the user deletes it. Pure java.io, tested on the JVM with a fake sender.
+ *
+ * A message not sent within [EXPIRY_DAYS] of the user's Send is deleted, never sent again: every
+ * retry then reaches the relay well inside the 90 days it remembers message ids, so none is filed
+ * twice, and nothing waits on the phone for ever. How many went that way is kept (a count, no text)
+ * until the form says so ([takeExpired]).
  */
 class FeedbackOutbox(
     private val dir: File,
@@ -55,12 +62,13 @@ class FeedbackOutbox(
      * id and all, when a later try may work.
      */
     fun submit(kind: FeedbackKind, title: String, messageId: String, json: String): Outcome = synchronized(LOCK) {
+        val firstTry = clock()
         when (val result = sender.send(json)) {
             FeedbackResult.Sent -> Outcome.Sent
             is FeedbackResult.Rejected -> Outcome.Rejected(result)
             is FeedbackResult.RateLimited, is FeedbackResult.Failed -> when {
                 waiting().size >= MAX_QUEUED -> Outcome.NotQueued(result, queueFull = true)
-                save(kind, title, messageId, json) -> Outcome.Queued(result)
+                save(kind, title, messageId, json, firstTry) -> Outcome.Queued(result)
                 else -> Outcome.NotQueued(result, queueFull = false)
             }
         }
@@ -95,20 +103,54 @@ class FeedbackOutbox(
     /** Deletes the kept message [id]; true when it was there. */
     fun delete(id: String): Boolean = synchronized(LOCK) { fileOf(id).delete() }
 
+    /**
+     * How many messages expired ([EXPIRY_DAYS]) since the last call, and forgets the count: the form
+     * says it once. Nothing else about them is kept.
+     */
+    fun takeExpired(): Int = synchronized(LOCK) {
+        all() // deletes and counts those that expired just now
+        val file = File(dir, EXPIRED_FILE)
+        val count = try {
+            file.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.toIntOrNull() ?: 0
+        } catch (e: IOException) {
+            0
+        }
+        file.delete()
+        count
+    }
+
     private fun waiting(): List<QueuedFeedback> = all().filter { it.refused == null }
 
-    private fun all(): List<QueuedFeedback> =
-        dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
+    /** The kept messages, oldest first; those past [EXPIRY_DAYS] are deleted here and counted instead. */
+    private fun all(): List<QueuedFeedback> {
+        val now = clock()
+        val (expired, kept) = dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
             .sortedBy { it.name }
             .mapNotNull { read(it) }
+            .partition { now - it.firstTry >= EXPIRY_MS }
+        val gone = expired.count { fileOf(it.id).delete() }
+        if (gone > 0) countExpired(gone)
+        return kept
+    }
+
+    /** Adds [n] to the count of expired messages the form has not reported yet. */
+    private fun countExpired(n: Int) {
+        val file = File(dir, EXPIRED_FILE)
+        try {
+            val before = file.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.toIntOrNull() ?: 0
+            file.writeText((before + n).toString(), Charsets.UTF_8)
+        } catch (e: IOException) {
+            // The messages are gone either way; only the notice is lost.
+        }
+    }
 
     private fun fileOf(id: String) = File(dir, "$id$SUFFIX")
 
-    private fun save(kind: FeedbackKind, title: String, messageId: String, json: String): Boolean = try {
+    private fun save(kind: FeedbackKind, title: String, messageId: String, json: String, firstTry: Long): Boolean = try {
         dir.mkdirs()
         // Zero-padded, in ASCII digits whatever the phone's language: the names sort by time.
         val id = "$PREFIX${String.format(Locale.ROOT, "%015d", clock())}-${UUID.randomUUID().toString().take(8)}"
-        write(id, serialize(kind.wire, title, null, json, messageId))
+        write(id, serialize(kind.wire, title, null, json, messageId, firstTry))
     } catch (e: IOException) {
         false
     } catch (e: SecurityException) {
@@ -117,7 +159,7 @@ class FeedbackOutbox(
 
     private fun markRefused(item: QueuedFeedback, reason: String) {
         try {
-            write(item.id, serialize(item.kind?.wire.orEmpty(), item.title, reason.ifBlank { "refused" }, item.json, item.messageId))
+            write(item.id, serialize(item.kind?.wire.orEmpty(), item.title, reason.ifBlank { "refused" }, item.json, item.messageId, item.firstTry))
         } catch (e: IOException) {
             // Unmarked, it is tried again next time and refused again: still not lost.
         }
@@ -147,16 +189,30 @@ class FeedbackOutbox(
         const val DIR = "feedback_outbox"
         /** A small queue: more than this many waiting means something is wrong; the form then says so. */
         const val MAX_QUEUED = 10
+        /** A message not sent within this many days of the user's Send is deleted, never sent. */
+        const val EXPIRY_DAYS = 30
+        const val DAY_MS = 24L * 3600 * 1000
+        const val EXPIRY_MS = EXPIRY_DAYS * DAY_MS
         private const val PREFIX = "fb-"
         private const val SUFFIX = ".txt"
+        /** The count of expired messages not reported yet: a number, nothing else. */
+        private const val EXPIRED_FILE = "expired.count"
         private const val SEPARATOR = "---"
         private val LOCK = Any()
         private val NEWLINES = Regex("[\\r\\n]+")
+        private val NAME_TIME = Regex("^$PREFIX(\\d{15})-")
 
-        /** `key: value` lines (kind, message id, title, refused), a `---` line, then the body. */
-        internal fun serialize(kind: String, title: String, refused: String?, json: String, messageId: String? = null): String = buildString {
+        /** Whole days [item] has left before it expires at [now]; at least 1 while it is kept. */
+        fun daysLeft(item: QueuedFeedback, now: Long): Int =
+            ((item.firstTry + EXPIRY_MS - now + DAY_MS - 1) / DAY_MS).toInt().coerceIn(1, EXPIRY_DAYS)
+
+        /** `key: value` lines (kind, message id, first try, title, refused), a `---` line, then the body. */
+        internal fun serialize(
+            kind: String, title: String, refused: String?, json: String, messageId: String? = null, firstTry: Long? = null,
+        ): String = buildString {
             append("kind: ").append(kind).append('\n')
             if (messageId != null) append("message: ").append(messageId.replace(NEWLINES, "")).append('\n')
+            if (firstTry != null) append("first: ").append(firstTry).append('\n')
             append("title: ").append(title.replace(NEWLINES, " ")).append('\n')
             if (refused != null) append("refused: ").append(refused.replace(NEWLINES, " ")).append('\n')
             append(SEPARATOR).append('\n')
@@ -173,7 +229,9 @@ class FeedbackOutbox(
             }.toMap()
             val json = text.substring(split + SEPARATOR.length + 2)
             if (!json.startsWith("{")) return null
-            return QueuedFeedback(id, FeedbackKind.byWire(head["kind"]), head["title"].orEmpty(), json, head["refused"], head["message"])
+            // Without a first try written down, the time in the file's name (when it was kept) stands in.
+            val firstTry = head["first"]?.toLongOrNull() ?: NAME_TIME.find(id)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            return QueuedFeedback(id, FeedbackKind.byWire(head["kind"]), head["title"].orEmpty(), json, head["refused"], head["message"], firstTry)
         }
     }
 }

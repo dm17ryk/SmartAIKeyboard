@@ -167,7 +167,15 @@
     <string name="feedback_done">Done</string>
     <string name="feedback_send_another">Send another</string>
     <string name="feedback_waiting_section">Waiting to be sent</string>
-    <string name="feedback_waiting_note">These go by themselves once the inbox can be reached. Delete removes one from the phone.</string>
+    <string name="feedback_waiting_note">These go by themselves once the inbox can be reached. Delete removes one from the phone. Messages that can\'t be sent within 30 days are deleted.</string>
+    <plurals name="feedback_waiting_days_left">
+        <item quantity="one">Deleted unsent in %d day</item>
+        <item quantity="other">Deleted unsent in %d days</item>
+    </plurals>
+    <plurals name="feedback_expired_notice">
+        <item quantity="one">%d message could not be sent within 30 days and was deleted from this phone.</item>
+        <item quantity="other">%d messages could not be sent within 30 days and were deleted from this phone.</item>
+    </plurals>
     <string name="feedback_waiting_refused">Not taken: %1$s</string>
     <string name="feedback_waiting_try">Try now</string>
     <string name="feedback_waiting_delete">Delete</string>

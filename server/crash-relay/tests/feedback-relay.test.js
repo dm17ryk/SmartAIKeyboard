@@ -284,20 +284,24 @@ test('a replay of a message still waiting for its issue is not filed twice', asy
   assert.equal(rows()[0].issue_number, 300);
 });
 
-test('the message id outlives the row: a late replay after the cleanup is still known', async () => {
+test('the message id is kept 90 days from arrival, like its row, then both go', async () => {
+  assert.equal(FEEDBACK_SEEN_DAYS, 90);
+  assert.equal(FEEDBACK_SEEN_DAYS, FEEDBACK_DAYS);
   const { send, cron, rows, clock, github, env } = setup();
   const message = feedbackMessage();
   await send(message);
-  clock.now = NOW + FEEDBACK_DAYS * DAY_MS + 1;
+  // A late retry inside the period (the app gives up after 30 days) is still known.
+  clock.now = NOW + (FEEDBACK_SEEN_DAYS - 1) * DAY_MS;
   await cron();
-  assert.equal(rows().length, 0);
   const late = await send(message);
   assert.equal(late.status, 202);
-  assert.equal(rows().length, 0);
+  assert.equal(rows().length, 1);
   assert.equal(github.of('issue').length, 1);
-  // The id marks go too, after FEEDBACK_SEEN_DAYS.
+  assert.equal(env.DB.query('SELECT * FROM feedback_seen').length, 1);
+  // After 90 days the row and the id go together: nothing about the message is left.
   clock.now = NOW + FEEDBACK_SEEN_DAYS * DAY_MS + 1;
   await cron();
+  assert.equal(rows().length, 0);
   assert.equal(env.DB.query('SELECT * FROM feedback_seen').length, 0);
 });
 

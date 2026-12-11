@@ -21,8 +21,8 @@ CREATE INDEX IF NOT EXISTS feedback_received ON feedback (received);
 CREATE INDEX IF NOT EXISTS feedback_install ON feedback (install_id, received);
 
 -- The message ids the relay has stored, so a retry of one (the phone never got the 202) is answered
--- 202 again without a second row, issue or place in the limits. Only the id and the time: the marks
--- outlive the rows (FEEDBACK_SEEN_DAYS, 365) because a phone may keep a message for a long time.
+-- 202 again without a second row, issue or place in the limits. Only the id and the time, kept
+-- FEEDBACK_SEEN_DAYS (90) days from arrival like the rows; the app gives up on a message after 30.
 CREATE TABLE IF NOT EXISTS feedback_seen (
   id       TEXT PRIMARY KEY,                 -- the messageId
   received INTEGER NOT NULL

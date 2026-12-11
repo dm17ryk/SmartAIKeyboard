@@ -86,7 +86,19 @@
     <string name="feedback_done">סיום</string>
     <string name="feedback_send_another">שליחת הודעה נוספת</string>
     <string name="feedback_waiting_section">ממתינות לשליחה</string>
-    <string name="feedback_waiting_note">הן יישלחו מעצמן ברגע שאפשר להגיע לתיבה. ״מחיקה״ מסירה הודעה מהטלפון.</string>
+    <string name="feedback_waiting_note">הן יישלחו מעצמן ברגע שאפשר להגיע לתיבה. ״מחיקה״ מסירה הודעה מהטלפון. הודעות שלא נשלחו תוך 30 יום נמחקות.</string>
+    <plurals name="feedback_waiting_days_left">
+        <item quantity="one">תימחק בלי להישלח בעוד יום אחד</item>
+        <item quantity="two">תימחק בלי להישלח בעוד יומיים</item>
+        <item quantity="many">תימחק בלי להישלח בעוד %d ימים</item>
+        <item quantity="other">תימחק בלי להישלח בעוד %d ימים</item>
+    </plurals>
+    <plurals name="feedback_expired_notice">
+        <item quantity="one">הודעה אחת לא נשלחה תוך 30 יום ונמחקה מהטלפון.</item>
+        <item quantity="two">שתי הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+        <item quantity="many">%d הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+        <item quantity="other">%d הודעות לא נשלחו תוך 30 יום ונמחקו מהטלפון.</item>
+    </plurals>
     <string name="feedback_waiting_refused">לא התקבלה: %1$s</string>
     <string name="feedback_waiting_try">ניסיון עכשיו</string>
     <string name="feedback_waiting_delete">מחיקה</string>

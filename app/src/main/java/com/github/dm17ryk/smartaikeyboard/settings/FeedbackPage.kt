@@ -57,6 +57,13 @@ internal object FeedbackDraft {
     var status: String? = null
         private set
 
+    /**
+     * How many kept messages expired unsent (FeedbackOutbox.EXPIRY_DAYS) that the form says now: only
+     * the number, never their text. Kept across page rebuilds; a new opening of the form clears it.
+     */
+    var expired = 0
+        private set
+
     /** The form page on screen now, told when a send ends; the page built last replaces the one before. */
     private var observer: (() -> Unit)? = null
 
@@ -66,6 +73,12 @@ internal object FeedbackDraft {
         this.kind = kind
         result = null
         status = null
+        expired = 0
+    }
+
+    /** [n] more kept messages expired while the form was closed; the form says so. */
+    fun addExpired(n: Int) {
+        if (n > 0) expired += n
     }
 
     /**
@@ -168,8 +181,17 @@ fun feedbackPage(host: SettingsHost): PageContent {
 
     val statusText = if (draft.sending) ctx.getString(R.string.feedback_sending) else draft.status
     val status = ctx.note(statusText.orEmpty()).apply { visibility = if (statusText == null) View.GONE else View.VISIBLE }
+    // Messages that expired unsent while the form was closed: how many, never what they said.
+    val expiredNote = ctx.note("")
+    fun showExpired() {
+        val n = draft.expired
+        expiredNote.visibility = if (n > 0) View.VISIBLE else View.GONE
+        if (n > 0) expiredNote.text = ctx.resources.getQuantityString(R.plurals.feedback_expired_notice, n, n)
+    }
+    showExpired()
     val root = ctx.column {
         addView(ctx.note(ctx.getString(R.string.feedback_form_intro)))
+        addView(expiredNote)
         addView(ctx.subheading(ctx.getString(R.string.feedback_form_kind)))
         val kinds = FeedbackKind.entries
         val kindRow = ctx.choiceRow(kinds.map { kindLabel(ctx, it) }, kinds.indexOf(draft.kind)) { i ->
@@ -234,6 +256,14 @@ fun feedbackPage(host: SettingsHost): PageContent {
     draft.observe { if (!ctx.isDestroyed && root.isAttachedToWindow) host.open(SettingsPage.FEEDBACK) }
     // Opening the form tries the messages still waiting, then lists what is left.
     FeedbackRelay.flush(ctx, showWaiting)
+    FeedbackRelay.takeExpired(ctx) { n ->
+        if (n > 0) {
+            Handler(Looper.getMainLooper()).post {
+                draft.addExpired(n)
+                if (!ctx.isDestroyed) showExpired()
+            }
+        }
+    }
     return PageContent(root, onStart = { FeedbackRelay.pending(ctx, showWaiting) })
 }
 
@@ -374,6 +404,8 @@ private fun fillWaiting(ctx: Activity, box: LinearLayout, list: List<QueuedFeedb
             addView(ctx.column {
                 addView(TextView(ctx).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f) })
                 item.refused?.let { addView(ctx.note(ctx.getString(R.string.feedback_waiting_refused, it))) }
+                val days = FeedbackOutbox.daysLeft(item, System.currentTimeMillis())
+                addView(ctx.note(ctx.resources.getQuantityString(R.plurals.feedback_waiting_days_left, days, days)))
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(MaterialButton(ctx, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = ctx.getString(R.string.feedback_waiting_delete)

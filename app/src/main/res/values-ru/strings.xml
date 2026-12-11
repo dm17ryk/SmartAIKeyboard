@@ -85,7 +85,19 @@
     <string name="feedback_done">Готово</string>
     <string name="feedback_send_another">Написать ещё</string>
     <string name="feedback_waiting_section">Ждут отправки</string>
-    <string name="feedback_waiting_note">Они уйдут сами, как только ящик станет доступен. «Удалить» убирает сообщение с телефона.</string>
+    <string name="feedback_waiting_note">Они уйдут сами, как только ящик станет доступен. «Удалить» убирает сообщение с телефона. Сообщения, которые не удалось отправить за 30 дней, удаляются.</string>
+    <plurals name="feedback_waiting_days_left">
+        <item quantity="one">Удалится неотправленным через %d день</item>
+        <item quantity="few">Удалится неотправленным через %d дня</item>
+        <item quantity="many">Удалится неотправленным через %d дней</item>
+        <item quantity="other">Удалится неотправленным через %d дня</item>
+    </plurals>
+    <plurals name="feedback_expired_notice">
+        <item quantity="one">%d сообщение не удалось отправить за 30 дней, и оно удалено с телефона.</item>
+        <item quantity="few">%d сообщения не удалось отправить за 30 дней, и они удалены с телефона.</item>
+        <item quantity="many">%d сообщений не удалось отправить за 30 дней, и они удалены с телефона.</item>
+        <item quantity="other">%d сообщения не удалось отправить за 30 дней, и они удалены с телефона.</item>
+    </plurals>
     <string name="feedback_waiting_refused">Не принято: %1$s</string>
     <string name="feedback_waiting_try">Попробовать сейчас</string>
     <string name="feedback_waiting_delete">Удалить</string>

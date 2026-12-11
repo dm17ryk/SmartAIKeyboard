@@ -27,10 +27,11 @@ export const REPORT_DAYS = 90;
 /** Feedback rows are kept as long as reports; the message itself goes as soon as it is filed. */
 export const FEEDBACK_DAYS = REPORT_DAYS;
 /**
- * The message ids outlive the rows, so a message kept on a phone for months and retried late is still
- * known and not filed twice. Only the id and the time are kept.
+ * The message ids are kept as long as the rows, counted from arrival: one retention period. The app
+ * gives up on a message 30 days after its first try (FeedbackOutbox.EXPIRY_DAYS), so every retry
+ * arrives well inside it and is never filed twice. Only the id and the time are kept.
  */
-export const FEEDBACK_SEEN_DAYS = 365;
+export const FEEDBACK_SEEN_DAYS = FEEDBACK_DAYS;
 /** Messages still waiting for their issue that one cron run files, oldest first. */
 export const FEEDBACK_RETRIES_PER_RUN = 20;
 export { MAX_NEW_ISSUES_PER_DAY, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY };

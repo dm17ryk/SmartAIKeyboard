@@ -30,7 +30,7 @@ export async function saveFeedback(db, { id, installId, received, kind, payload 
     .bind(id, installId, received, kind, JSON.stringify(payload), id, installId, since, MAX_FEEDBACK_PER_INSTALL_PER_DAY, since, MAX_FEEDBACK_PER_DAY)
     .run();
   if (inserted.meta.changes === 1) {
-    // Outlives the row, which the cleanup deletes after FEEDBACK_DAYS: a late retry is still known.
+    // Kept as long as the row (FEEDBACK_SEEN_DAYS, counted from arrival): a retry in that time is known.
     await db.prepare('INSERT OR IGNORE INTO feedback_seen (id, received) VALUES (?, ?)').bind(id, received).run();
     return { saved: true };
   }
@@ -44,7 +44,7 @@ export async function saveFeedback(db, { id, installId, received, kind, payload 
   return { saved: false, limit: 'global', retryAfterMs: waitFor(all.oldest, received) };
 }
 
-/** Whether message [id] was stored before: its row is there, or its seen mark (the row may be gone). */
+/** Whether message [id] was stored before: its row is there, or its seen mark. */
 async function feedbackSeen(db, id) {
   const row = await db
     .prepare('SELECT 1 AS seen FROM feedback WHERE id = ? UNION ALL SELECT 1 FROM feedback_seen WHERE id = ? LIMIT 1')
