@@ -92,31 +92,31 @@ fun whatsNewPage(host: SettingsHost): PageContent {
  */
 fun testGuidePage(host: SettingsHost): PageContent {
     val ctx = host.activity
-    val entries = ChangeLog.guide(ctx)
-    val (untried, tried) = entries.partition { !it.tried }
-    val updaters = mutableMapOf<String, (GuideEntry) -> Unit>()
-    fun addCards(column: LinearLayout, list: List<GuideEntry>) = list.forEach { entry ->
-        val (card, update) = ctx.guideCard(entry)
-        updaters[entry.note.id] = update
-        column.addView(card, navRowParams(ctx))
-    }
-    val root = ctx.column {
-        addView(ctx.note(
-            "A change counts as tried when the keyboard sees its feature used after the build with it came to this phone. " +
-                "It counts feature names only, never what you type, and nothing in password or private fields. " +
-                "Changes with nothing to count: switch on Done once you have tested them."
-        ))
-        addView(ctx.section("To test (${untried.size})"))
-        if (untried.isEmpty()) addView(ctx.note("Everything in this build was tried."))
-        addCards(this, untried)
+    val intro = ctx.note(
+        "A change counts as tried when the keyboard sees its feature used after the build with it came to this phone. " +
+            "It counts feature names only, never what you type, and nothing in password or private fields. " +
+            "Changes with nothing to count: switch on Done once you have tested them."
+    )
+    val root = ctx.column {}
+    // Rebuilt whenever what was tried may have changed (back from another app, Done switched), so each
+    // change moves to its group and the counts stay right.
+    fun fill() {
+        val (untried, tried) = ChangeLog.guide(ctx).partition { !it.tried }
+        fun addCards(list: List<GuideEntry>) = list.forEach { entry ->
+            root.addView(ctx.guideCard(entry) { root.post { fill() } }, navRowParams(ctx))
+        }
+        root.removeAllViews()
+        root.addView(intro)
+        root.addView(ctx.section("To test (${untried.size})"))
+        if (untried.isEmpty()) root.addView(ctx.note("Everything in this build was tried."))
+        addCards(untried)
         if (tried.isNotEmpty()) {
-            addView(ctx.section("Tried (${tried.size})"))
-            addCards(this, tried)
+            root.addView(ctx.section("Tried (${tried.size})"))
+            addCards(tried)
         }
     }
-    return PageContent(root, onStart = {
-        ChangeLog.guide(ctx).forEach { entry -> updaters[entry.note.id]?.invoke(entry) }
-    })
+    fill()
+    return PageContent(root, onStart = { fill() })
 }
 
 /** A What's new row: title, New mark, issue and PR, and what changed. */
@@ -131,16 +131,14 @@ private fun Context.changeRow(note: ChangeNote, isNew: Boolean): View = column {
     addView(small(note.summary).apply { alpha = 0.85f })
 }
 
-/** A test guide card and how to show a newer state of its entry (tries, Done). */
-private fun Context.guideCard(first: GuideEntry): Pair<View, (GuideEntry) -> Unit> {
-    var entry = first
+/** A test guide card; [changed] runs after Done is switched, so the page can regroup. */
+private fun Context.guideCard(first: GuideEntry, changed: () -> Unit): View {
     val note = first.note
     val status = TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setPadding(0, dp(4), 0, dp(4))
     }
     fun show(e: GuideEntry) {
-        entry = e
         status.text = statusText(e, System.currentTimeMillis())
         status.setTypeface(null, if (TestGuide.overdue(e, System.currentTimeMillis())) Typeface.BOLD else Typeface.NORMAL)
     }
@@ -166,11 +164,11 @@ private fun Context.guideCard(first: GuideEntry): Pair<View, (GuideEntry) -> Uni
         ))
         addView(switch("Done", first.done) { done ->
             ChangeLog.setDone(context, note.id, done)
-            show(entry.copy(done = done))
+            changed()
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
     show(first)
-    return card to ::show
+    return card
 }
 
 /** "Tried 3× · last …", "Marked done", "Tested on … (before this guide)" or "Not tried yet", with a reminder when overdue. */
