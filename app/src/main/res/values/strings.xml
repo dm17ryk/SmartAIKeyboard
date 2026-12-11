@@ -130,7 +130,6 @@
     <string name="help_us_already_on">Crash reports are on. Thank you!</string>
     <string name="help_us_feedback_section">Tell us what you think</string>
     <string name="help_us_feedback_note">Report a bug, ask for a feature, share an idea or ask a question. These open GitHub and need a GitHub account.</string>
-    <string name="help_us_feedback_no_account">Crash reports do not need one.</string>
 
     <!-- Help & feedback's links (#172), shared with the first-run step (#260) -->
     <string name="feedback_bug">Report a bug</string>
@@ -142,6 +141,70 @@
     <string name="feedback_question">Ask a question</string>
     <string name="feedback_question_desc">Start a discussion in Q&amp;A</string>
 
+    <!-- The feedback form (#278), in builds with the crash relay: no GitHub account needed; values-ru and values-iw have it too -->
+    <string name="feedback_rows_note_form">Report a bug, ask for a feature, share an idea or ask a question. No GitHub account needed: your message goes privately to the developer.</string>
+    <string name="feedback_bug_desc_form">Something works wrong: tell the developer, privately</string>
+    <string name="feedback_idea_desc_form">An idea for Typegrain, sent privately</string>
+    <string name="feedback_question_desc_form">Ask the developer, privately</string>
+    <string name="feedback_form_title">Send feedback</string>
+    <string name="feedback_form_intro">No GitHub account needed. Your message goes privately to the developer: nothing is posted in public.</string>
+    <string name="feedback_form_kind">What is it about?</string>
+    <string name="feedback_kind_bug">Bug</string>
+    <string name="feedback_kind_feature">Feature</string>
+    <string name="feedback_kind_idea">Idea</string>
+    <string name="feedback_kind_question">Question</string>
+    <string name="feedback_form_title_hint">Title</string>
+    <string name="feedback_form_text_hint">Your message</string>
+    <string name="feedback_form_contact_hint">Contact (optional)</string>
+    <string name="feedback_form_contact_help">A GitHub name or an email, only if you want a reply.</string>
+    <string name="feedback_form_device_switch">Add the build, phone model and Android version</string>
+    <string name="feedback_form_device_adds">Adds exactly: build %1$s · %2$s · Android %3$s</string>
+    <string name="feedback_form_device_none">Nothing about the phone is added.</string>
+    <string name="feedback_form_privacy">Only what you write here is sent, and the phone details if you add them: no logs, nothing you typed in other apps. The keyboard does not learn from these fields, and Debug mode does not log them.</string>
+    <string name="feedback_form_preview">Preview</string>
+    <string name="feedback_form_incomplete">Write a title and a message first.</string>
+    <string name="feedback_form_unavailable">This build has no private inbox for feedback. Open on GitHub works with a GitHub account.</string>
+    <string name="feedback_form_open_github">Open on GitHub instead</string>
+    <string name="feedback_form_open_github_desc">Post it yourself from a GitHub account, to follow it in public</string>
+    <string name="feedback_preview_title">This is what will be sent</string>
+    <string name="feedback_preview_private">It goes privately to the developer, as an issue in a private repository only the developer can see. Nothing is public. A useful bug or idea may later be copied to the public project by hand, never with your contact.</string>
+    <string name="feedback_preview_kind">Kind: %1$s</string>
+    <string name="feedback_preview_title_line">Title: %1$s</string>
+    <string name="feedback_preview_text">Message:</string>
+    <string name="feedback_preview_contact">Contact: %1$s</string>
+    <string name="feedback_preview_no_contact">Contact: none</string>
+    <string name="feedback_preview_device">Build: %1$s\nPhone: %2$s\nAndroid: %3$s</string>
+    <string name="feedback_preview_no_device">Phone details: none</string>
+    <string name="feedback_preview_id">With it goes a random id of this app, %1$s. It only limits how many messages one phone can send in a day, and it is not posted with your message.</string>
+    <string name="feedback_preview_send">Send</string>
+    <string name="feedback_preview_edit">Edit</string>
+    <string name="feedback_sending">Sending…</string>
+    <string name="feedback_thanks_title">Thank you!</string>
+    <string name="feedback_thanks_text">Your message reached the developer privately.</string>
+    <string name="feedback_kept_title">Kept on this phone</string>
+    <string name="feedback_queued_offline">Not sent yet: the developer\'s inbox cannot be reached right now. Your message is kept on this phone and goes by itself the next time the app or the keyboard starts.</string>
+    <string name="feedback_queued_install_limit">You have sent the most messages for one day. Your message is kept on this phone and goes by itself after %1$s.</string>
+    <string name="feedback_queued_daily_cap">The developer\'s inbox takes no more messages today. Your message is kept on this phone and goes by itself after %1$s.</string>
+    <string name="feedback_queued_later">a while</string>
+    <string name="feedback_not_queued_full">Not sent: the inbox cannot be reached, and %1$d messages are already waiting on this phone. Your message is still in the form. Delete a waiting one, or try again later.</string>
+    <string name="feedback_not_queued">Not sent, and it could not be kept on the phone (%1$s). Your message is still in the form; try again later.</string>
+    <string name="feedback_rejected">The inbox could not take this message (%1$s). It is still in the form: change it and try again, or use Open on GitHub.</string>
+    <string name="feedback_done">Done</string>
+    <string name="feedback_send_another">Send another</string>
+    <string name="feedback_waiting_section">Waiting to be sent</string>
+    <string name="feedback_waiting_note">These go by themselves once the inbox can be reached. Delete removes one from the phone. Messages that can\'t be sent within 30 days are deleted.</string>
+    <plurals name="feedback_waiting_days_left">
+        <item quantity="one">Deleted unsent in %d day</item>
+        <item quantity="other">Deleted unsent in %d days</item>
+    </plurals>
+    <plurals name="feedback_expired_notice">
+        <item quantity="one">%d message could not be sent within 30 days and was deleted from this phone.</item>
+        <item quantity="other">%d messages could not be sent within 30 days and were deleted from this phone.</item>
+    </plurals>
+    <string name="feedback_waiting_refused">Not taken: %1$s</string>
+    <string name="feedback_waiting_try">Try now</string>
+    <string name="feedback_waiting_delete">Delete</string>
+    <string name="feedback_waiting_delete_desc">Delete the waiting message “%1$s”</string>
     <!-- Emoticons and emoji offer each other (#288); values-ru and values-iw have it too -->
     <string name="emoticons_title">Emoticons ↔ emoji</string>
     <string name="emoticons_row_desc">Type :) to get 🙂, or put in 🙂 to get :)</string>

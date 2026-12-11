@@ -3,7 +3,7 @@
 > **Draft, to be reviewed by a lawyer before release.**
 > Text in `[square brackets]` is a decision still open for the developer. Each statement here is backed by the code; see the [data inventory](data-inventory.md).
 
-**Version 0.3 (draft) · 11 December 2026**
+**Version 0.4 (draft) · 11 December 2026**
 
 ## Typegrain in one paragraph
 
@@ -15,8 +15,8 @@ This policy covers the Typegrain app as published on Google Play by `[developer 
 
 ## The short version
 
-- **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else.
-- We have **no accounts**, **no ads** and **no analytics of our own**. Our only server is a small **crash relay**, and it gets a crash report only when you send one, or after you turn on automatic crash reports (see [Sending a crash report to us](#5-sending-a-crash-report-to-us-the-crash-relay)). We never sell data.
+- **What you type stays on your phone.** The keyboard does not send your typing, your words or your messages to us or to anyone else. The one exception is a message you write to us yourself in the app's **feedback form** and send after seeing a preview (see [Sending feedback to us](#6-sending-feedback-to-us-the-feedback-form)).
+- We have **no accounts**, **no ads** and **no analytics of our own**. Our only server is a small **crash relay**, and it gets a crash report only when you send one, or after you turn on automatic crash reports (see [Sending a crash report to us](#5-sending-a-crash-report-to-us-the-crash-relay)), and a feedback message only when you send one. We never sell data.
 - What the keyboard learns from your typing is saved only on your phone, is left out of backups, and can be erased with one button.
 - The app goes online only to **download things you ask for**: the AI model, translation packs and fonts. One library, Google ML Kit, also sends Google technical usage data once you have opened Translate or downloaded a translation pack in Settings. After that, opening Settings > On-device AI starts it too. Details are below.
 
@@ -28,6 +28,7 @@ A keyboard sees everything you type, including passwords and private messages. Y
 - In **password fields** and in fields that ask for privacy (for example a browser's incognito mode), the keyboard does not learn and does not store anything. The AI features are switched off there.
 - The **on-device AI** (styles and AI translation) runs on your phone. Text you give it stays in the phone's memory while it works and is not saved.
 - **Translate with Google ML Kit** also translates on your phone. Google says ML Kit does not send the text or the translation to Google.
+- The **feedback form** (Settings > Help & feedback) is the only place where text you write is sent, and only the message you write there, only when you tap **Send** after the preview. The keyboard does not learn from the form's fields, and Debug mode does not record them.
 
 ## What is kept on your phone
 
@@ -40,10 +41,12 @@ All of this is kept in the app's private storage on your phone. Other apps canno
 | **Clipboard history**: texts you copy, with the time | So you can paste them again from the Clipboard tool | Unpinned copies are deleted automatically after 1 hour (you can choose 15 minutes or 6 hours). Pinned copies stay until you remove them. Delete or Clear in the Clipboard panel. Turning **Keep a clipboard history** off erases everything. Copies marked as sensitive (for example by a password manager), copies made while a password field is open, and very long copies are never kept. |
 | **Your background photo**, if you choose one | Your keyboard background | **Remove photo** in the backgrounds gallery. The app keeps a smaller copy without the photo's details, such as where it was taken. It never sees your other photos. |
 | **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. Each one also keeps a small dump: free memory, the phone's temperature level, how long the app ran, the keyboard language, the last tool used, and whether Debug mode and incognito were on. Only in Debug mode does the dump also hold the last debug events and the app's own log lines (see [Test builds with Debug mode](#test-builds-with-debug-mode)). | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. (In a test build with Debug mode on, see [Test builds with Debug mode](#test-builds-with-debug-mode).) |
+| **Feedback messages waiting to be sent**: a message from the feedback form that could not go yet (no connection, or the daily limit reached), exactly as its preview showed it; at most 10 | So it goes later by itself instead of being lost | It is deleted once it is sent, or 30 days after you first tapped **Send** if it could not go by then; the form then says that a message was deleted, without showing it. The form lists the waiting messages, each with **Delete**. |
+| **The feedback form's random id**: a random number made the first time you preview a message | The relay's limit on messages per phone per day | Uninstall the app or clear its storage. |
 | **Downloaded files**: the AI model, translation packs, fonts | So these features work offline | Settings > On-device AI: delete the model and each translation pack. |
 | **Settings** and recent emoji | Your choices | Change them in Settings. |
 
-**Backups.** If you turned on Android backup to your Google account, Android may back up your Typegrain **settings and recent emoji** there. Your learned words, per-app languages, clipboard history, photo, crash reports and downloads are **never** included. Google stores that backup for you, and we cannot see it.
+**Backups.** If you turned on Android backup to your Google account, Android may back up your Typegrain **settings and recent emoji** there. Your learned words, per-app languages, clipboard history, photo, crash reports, waiting feedback messages, the feedback form's id and downloads are **never** included. Google stores that backup for you, and we cannot see it.
 
 ## When the app uses the internet
 
@@ -106,11 +109,34 @@ So that you can report a crash without a GitHub account, the app can send it to 
 
 All of this goes over HTTPS. Cloudflare's [Privacy Policy](https://www.cloudflare.com/privacypolicy/) and GitHub's [Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) cover their own processing.
 
-### 6. Links
+### 6. Sending feedback to us: the feedback form
 
-Links to help pages, the source code and these documents open in your browser, some in a browser tab shown over the app. The app sends nothing with them, with one exception: **Report a bug** on the Help & feedback page opens GitHub's bug form with the app version and your phone's maker, model and Android version filled in, and nothing else. As with a crash report, these are part of the web address, so GitHub receives them as soon as the page opens; they become public only if you post the issue.
+`[RELEASE CONDITION: like section 5, this applies only to builds made with a crash relay address. Without one, the feedback rows open GitHub as described in section 7, and the app has no form.]`
 
-### 7. No Debug mode on Google Play
+So that you can report a bug, ask for a feature, share an idea or ask a question without a GitHub account, the four feedback rows in Settings > Help & feedback (and on the first-run help step) open a form in the app. The message goes to the same crash relay as in section 5, and from there **privately** to the developer.
+
+- **When:** only when you tap **Send** in the preview, which shows the whole message exactly as it will go. Nothing is sent while you write. If the message cannot go at that moment (no connection, the relay out of reach, or a daily limit reached), the app says so and keeps it on the phone (see the table above). It then goes by itself the next time the app or the keyboard starts, or when you open the form again, on any network. You can delete a waiting message on the form. A message that still could not go **30 days** after you first tapped Send is deleted from the phone and never sent; the next time you open the form, it says that a message was deleted.
+- **What is sent:**
+  - the kind you chose (bug, feature request, idea or question), the title and the text you wrote;
+  - the contact you wrote (a GitHub name or an e-mail address), only if you wrote one;
+  - for a bug, and only while the switch **Add the build, phone model and Android version** is on (it is on by default): the app version, your phone's maker and model, and its Android version. The form shows exactly what they are;
+  - the feedback form's random id. It is a random number, not made from anything about you or your phone, and not Debug mode's install id. The relay uses it only to limit how many messages one phone can send in a day;
+  - a random id for the message itself, made when you tap **Send**. It is not made from anything about you, your phone or the message. If the app sends the message again because the relay's answer never arrived, the relay uses it to see that it already has the message and does not file it twice.
+- **What is never sent:** logs, crash dumps, what you typed anywhere else, your settings, contacts, accounts or files.
+- **What happens to it:**
+  - The relay accepts at most 5 messages a day from one phone and 100 a day from everyone together. It stores each message in its database at Cloudflare (D1) and files it as an issue in the developer's **private** GitHub repository, which only the developer can read. Nothing is posted publicly. The issue holds the kind, when it arrived, the title, the text, and the contact and phone details if you added them, and the message's random id on a hidden line, so that a message GitHub took without answering is found again and not filed twice. It never holds the form's id.
+  - Once the issue exists, the relay deletes the message from its database. It keeps only a short record (the message's id, the form's id, the time, the kind, when it was sent to GitHub and the issue number) for the daily limit and so that a message sent again is not filed twice, and **deletes that 90 days after the message arrived**. A message GitHub did not take at once is tried again, and is deleted after 90 days in any case.
+  - The developer may later copy a useful bug or idea to the public project by hand, without your contact. `[DECISION: how long feedback issues are kept in the private repository.]`
+  - **No IP address is stored.** As in section 5, Cloudflare's network sees it while it delivers the request; the relay does not read, store or log it.
+- **Your controls:** you see the whole message before it goes, and you can leave out the contact and, for a bug, the phone details. To have a message you sent deleted, ask the developer through the contact channel below, quoting its title and the day you sent it.
+
+All of this goes over HTTPS. The keyboard does not learn from the form's fields, and Debug mode does not record what you type there. **Open on GitHub** on the form stays as the other way: it opens GitHub's own form or a new discussion, as in section 7, for you to post yourself from your account.
+
+### 7. Links
+
+Links to help pages, the source code and these documents open in your browser, some in a browser tab shown over the app. The app sends nothing with them, with one exception: **Report a bug** on the Help & feedback page (in a build without the feedback form of section 6), and **Open on GitHub** on the form for a bug, open GitHub's bug form with the app version and your phone's maker, model and Android version filled in, and nothing else. As with a crash report, these are part of the web address, so GitHub receives them as soon as the page opens; they become public only if you post the issue.
+
+### 8. No Debug mode on Google Play
 
 The Google Play version has no Debug mode and does not update itself. It sends no typing logs anywhere. Test builds are different; see [Test builds with Debug mode](#test-builds-with-debug-mode).
 
@@ -128,7 +154,7 @@ The Google Play version has no Debug mode and does not update itself. It sends n
 | Permission | What it is for |
 |---|---|
 | Vibration | Key vibration |
-| Internet | The downloads, the ML Kit traffic and the crash relay described above |
+| Internet | The downloads, the ML Kit traffic, the crash relay and the feedback form described above |
 
 `[Check the merged manifest of the Play build: ML Kit and Play services can add permissions, for example network state. The two install permissions must not be in it (issue #180).]`
 
@@ -147,7 +173,11 @@ Typegrain is a general keyboard. It is not made for children, and we do not know
 
 ## Your choices and rights
 
-We hold no personal data about you on any server of ours. Crash reports you send through the crash relay (section 5) hold no name, account, IP address or anything you typed, and outside Debug mode no identifier at all, so nothing links a report to you and we could not find yours if you asked. Instead they are deleted automatically: the relay's records after 90 days, the dumps once they are processed and in any case after 30 days. The public GitHub issue a report opens stays, but it holds no personal data. Reports sent while Debug mode was on carry its install id; see [Test builds with Debug mode](#test-builds-with-debug-mode) for having those deleted. Everything else the app keeps is on your phone and under your control, as described above. For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
+Apart from feedback you choose to send through the form (below), we hold no personal data about you on any server of ours. Crash reports you send through the crash relay (section 5) hold no name, account, IP address or anything you typed, and outside Debug mode no identifier at all, so nothing links a report to you and we could not find yours if you asked. Instead they are deleted automatically: the relay's records after 90 days, the dumps once they are processed and in any case after 30 days. The public GitHub issue a report opens stays, but it holds no personal data. Reports sent while Debug mode was on carry its install id; see [Test builds with Debug mode](#test-builds-with-debug-mode) for having those deleted. Everything else the app keeps is on your phone and under your control, as described above.
+
+**Feedback you sent through the form** (section 6) is different: it is your own words, and may hold your contact. The relay drops its copy once the message is filed and deletes its short record after 90 days; the message itself stays in the developer's private repository. You can ask the developer to delete it, or to tell you what it holds, through the contact channel below.
+
+For data that Google handles (ML Kit, Google Play services, Android backup) or that GitHub handles (a crash report that reached GitHub), use their privacy tools.
 
 **Crash reports you posted on GitHub.** You can edit the text of an issue or comment you posted, from your own GitHub account. You cannot delete the issue yourself: on GitHub, only the owner of the repository can delete an issue. To have an issue deleted, ask the repository owner, by commenting on the issue or through the contact channel below. A report that reached GitHub only because you opened the page, without posting, never reaches us; GitHub handles it under its Privacy Statement.
 

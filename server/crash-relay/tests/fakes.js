@@ -2,20 +2,28 @@
 // GitHub's API. No dependencies: the D1 fake runs the real schema.sql on Node's built-in SQLite.
 
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const SCHEMA = new URL('../schema.sql', import.meta.url);
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+
+/** schema.sql, then each migration in name order (0001_..., 0002_...), as they are applied for real. */
+function allSql() {
+  const migrations = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+  return [readFileSync(SCHEMA, 'utf8'), ...migrations.map((name) => readFileSync(new URL(name, MIGRATIONS), 'utf8'))];
+}
 
 /** Runs a bound statement synchronously, for batch. */
 const RUN = Symbol('run');
 
 /**
- * An in-memory D1 database with schema.sql applied. Implements the part of the D1 API the Worker
- * uses: prepare, bind, first, all, run and batch (one transaction), with D1's result shapes.
+ * An in-memory D1 database with schema.sql and the migrations applied. Implements the part of the
+ * D1 API the Worker uses: prepare, bind, first, all, run and batch (one transaction), with D1's
+ * result shapes.
  */
 export function fakeD1() {
   const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync(SCHEMA, 'utf8'));
+  for (const sql of allSql()) sqlite.exec(sql);
   const runResult = (sql, params) => {
     const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...params);
     return { success: true, results: [], meta: { changes: Number(changes), last_row_id: Number(lastInsertRowid) } };
@@ -55,6 +63,32 @@ export function fakeD1() {
   };
 }
 
+/**
+ * [db] whose writes matching [match] fail, [times] times (all, by default) until heal(): a D1 that
+ * drops one kind of write.
+ */
+export function flakyD1(db, match, times = Infinity) {
+  let left = times;
+  const wrap = (stmt, sql) => ({
+    ...stmt,
+    bind: (...args) => wrap(stmt.bind(...args), sql),
+    async run() {
+      if (match.test(sql) && left > 0) {
+        left--;
+        throw new Error('D1 write failed');
+      }
+      return stmt.run();
+    },
+  });
+  return {
+    ...db,
+    prepare: (sql) => wrap(db.prepare(sql), sql),
+    heal() {
+      left = 0;
+    },
+  };
+}
+
 /** A D1 database that fails every call, like an outage. */
 export function brokenD1() {
   const fail = async () => { throw new Error('D1 is down'); };
@@ -86,13 +120,17 @@ export function fakeContext() {
 }
 
 /**
- * GitHub's REST API, for the calls the relay makes: create an issue, comment on one, put a file.
- * [failing] names the calls that answer 500 ("issue", "comment", "file"). Records every request.
+ * GitHub's REST API, for the calls the relay makes: create an issue, list issues, comment on one,
+ * put a file. [failing] names the calls that answer 500 ("issue", "list", "comment", "file"); [lost]
+ * those that take effect but whose answer never arrives (the fetch throws). Records every request,
+ * and keeps the issues made.
  */
-export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
+export function fakeGithub({ failing = [], lost = [], firstIssue = 300 } = {}) {
   const calls = [];
+  const issues = [];
   let nextIssue = firstIssue;
   const fail = new Set(failing);
+  const lose = new Set(lost);
   const held = new Set();
   let openGate = () => {};
   let gate = Promise.resolve();
@@ -100,22 +138,38 @@ export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
   async function fetch(input, init = {}) {
     const url = new URL(typeof input === 'string' ? input : input.url);
     const body = init.body ? JSON.parse(init.body) : null;
-    const call = { method: init.method ?? 'GET', path: url.pathname, headers: new Headers(init.headers), body };
+    const call = { method: init.method ?? 'GET', path: url.pathname, query: url.searchParams, headers: new Headers(init.headers), body };
     calls.push(call);
     const kind = callKind(call);
     if (kind === null) return answer(404, { message: 'Not Found' });
     if (held.has(kind)) await gate;
     if (fail.has(kind)) return answer(500, { message: 'Server Error' });
-    if (kind === 'issue') return answer(201, { number: nextIssue++ });
-    return answer(201, {});
+    let response = answer(201, {});
+    if (kind === 'issue') {
+      const issue = { number: nextIssue++, title: body.title, body: body.body, labels: body.labels };
+      issues.push(issue);
+      response = answer(201, { number: issue.number });
+    } else if (kind === 'list') {
+      const perPage = Number(url.searchParams.get('per_page') ?? 30);
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const newestFirst = [...issues].reverse();
+      response = answer(200, newestFirst.slice((page - 1) * perPage, page * perPage));
+    }
+    if (lose.has(kind)) throw new TypeError('network connection lost');
+    return response;
   }
   return {
     fetch,
     calls,
-    /** The recorded calls of one kind: "issue", "comment" or "file". */
+    /** The issues made, oldest first. */
+    issues,
+    /** The recorded calls of one kind: "issue", "list", "comment" or "file". */
     of: (kind) => calls.filter((call) => callKind(call) === kind),
-    /** Lets calls of [kind] succeed from now on. */
-    heal: (kind) => fail.delete(kind),
+    /** Lets calls of [kind] succeed, and their answers arrive, from now on. */
+    heal: (kind) => {
+      fail.delete(kind);
+      lose.delete(kind);
+    },
     /** Makes calls of [kind] wait until release(): for races between requests. */
     hold(kind) {
       held.add(kind);
@@ -131,6 +185,7 @@ export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
 
 function callKind({ method, path }) {
   if (method === 'POST' && /^\/repos\/[^/]+\/[^/]+\/issues$/.test(path)) return 'issue';
+  if (method === 'GET' && /^\/repos\/[^/]+\/[^/]+\/issues$/.test(path)) return 'list';
   if (method === 'POST' && /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(path)) return 'comment';
   if (method === 'PUT' && /^\/repos\/[^/]+\/[^/]+\/contents\/.+$/.test(path)) return 'file';
   return null;
