@@ -1,23 +1,24 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
-import android.widget.TextView
+import com.github.dm17ryk.smartaikeyboard.engine.LearnedWords
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-// "Dictionary & learning": the learning switch, the saved words per language, forget everything.
+// "Dictionary & learning": the learning switch, the way to the learned words, forget everything.
 
 fun dictionaryPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val prefs = TypingPrefs(ctx)
-    val lists = ctx.column()
+    val words = ctx.column()
     fun render() {
-        lists.removeAllViews()
-        UserWords.languages(ctx.filesDir).forEach { lang -> lists.addView(ctx.wordList(lang) { render() }) }
+        words.removeAllViews()
+        words.addView(
+            ctx.navRow(SettingsPage.LEARNED_WORDS.glyph, SettingsPage.LEARNED_WORDS.title, learnedSummary(ctx)) {
+                host.open(SettingsPage.LEARNED_WORDS)
+            },
+            navRowParams(ctx),
+        )
     }
     render()
     val root = ctx.column {
@@ -30,50 +31,22 @@ fun dictionaryPage(host: SettingsHost): PageContent {
         ))
 
         addView(ctx.section("Saved words"))
-        addView(ctx.note("Words the keyboard learned from you. Remove one to stop it being suggested or kept."))
-        addView(lists)
+        addView(ctx.note("Words the keyboard learned from you. See where each came from, edit or delete it, or add your own."))
+        addView(words, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         addView(ctx.section("Start over"))
         addView(ctx.button("Forget everything learned") { confirmForget(ctx) { render() } })
         addView(ctx.note("Deletes your saved words and everything learned from your typing, in every language."))
     }
-    return PageContent(root)
+    // Back from the learned words, or from typing: the counts may have changed.
+    return PageContent(root, onStart = { render() })
 }
 
-private val LANG_NAMES = mapOf("en" to "English", "ru" to "Russian", "he" to "Hebrew")
-
-/** The saved words of one language, each with a remove button. */
-private fun Context.wordList(lang: String, onChanged: () -> Unit): View {
-    val words = UserWords.read(filesDir, lang)
-    return column {
-        addView(subheading("${LANG_NAMES[lang] ?: lang} (${words.size})"))
-        if (words.isEmpty()) addView(note("No saved words yet."))
-        words.forEach { word ->
-            addView(wordRow(word) {
-                changeSavedWords(this@wordList) { UserWords.remove(filesDir, lang, word) }
-                onChanged()
-            })
-        }
-    }
-}
-
-private fun Context.wordRow(word: String, onRemove: () -> Unit) = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL
-    gravity = Gravity.CENTER_VERTICAL
-    addView(TextView(context).apply {
-        text = word
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        setPadding(dp(4), 0, 0, 0)
-    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-    addView(TextView(context).apply {
-        text = "✕"
-        gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        contentDescription = "Remove $word"
-        val ripple = TypedValue().also { context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
-        setBackgroundResource(ripple.resourceId)
-        setOnClickListener { onRemove() }
-    }, LinearLayout.LayoutParams(dp(48), dp(44)))
+/** "English 12 · Russian 40": the learned words per language, for the link to their page. */
+private fun learnedSummary(ctx: Context): String {
+    val counts = UserWords.languages(ctx.filesDir).map { lang -> lang to UserWords.load(ctx.filesDir, lang) { null }.size }
+    if (counts.all { it.second == 0 }) return "No learned words yet. Add your own."
+    return counts.filter { it.second > 0 }.joinToString(" · ") { (lang, n) -> "${languageName(lang)} $n" }
 }
 
 private fun confirmForget(ctx: Context, onDone: () -> Unit) {
@@ -90,9 +63,21 @@ private fun confirmForget(ctx: Context, onDone: () -> Unit) {
 
 /**
  * Changes the saved files so that no keyboard write queued before can bring the old data back:
- * the change is stamped first, under the lock the keyboard's writes take (see UserWords.writeIfUnchanged).
+ * the change is made and stamped under the lock the keyboard's writes take (see
+ * UserWords.writeIfUnchanged), so every write queued before it is dropped. The stamp comes after the
+ * change: the keyboard reloads as soon as it sees it, and must find the new files.
  */
 private fun changeSavedWords(ctx: Context, change: () -> Unit) = synchronized(UserWords.LOCK) {
-    TypingPrefs(ctx).markDictionaryChanged()
     change()
+    TypingPrefs(ctx).markDictionaryChanged()
 }
+
+/**
+ * Applies [change] to the learned words of [lang] and saves them when it returns true, stamped as
+ * in [changeSavedWords]: read, changed and written under the keyboard's write lock, so no word the
+ * keyboard saved meanwhile is lost, and no write it queued before can undo the change.
+ */
+internal fun editLearnedWords(ctx: Context, lang: String, change: (LearnedWords) -> Boolean): Boolean =
+    synchronized(UserWords.LOCK) {
+        UserWords.edit(ctx.filesDir, lang, change).also { changed -> if (changed) TypingPrefs(ctx).markDictionaryChanged() }
+    }

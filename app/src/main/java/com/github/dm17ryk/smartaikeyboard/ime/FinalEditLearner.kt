@@ -4,6 +4,7 @@ import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
+import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 
 /** A word the keyboard put into the editor. */
 data class CommittedWord(
@@ -21,6 +22,8 @@ data class CommittedWord(
     val replaces: Int = 0,
     /** [typed] joined the user's words when an undo restored it: forgotten again if the user replaces it. */
     val undoLearned: Boolean = false,
+    /** This pick of the typed word added it to the user's words: that counted as its first use. */
+    val pickLearned: Boolean = false,
 )
 
 /**
@@ -102,6 +105,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         fun previousOf(fi: Int): String? = finalWithContext[fi].second
 
         val matches = align(typedTokens.map { it.first }, finalTokens)
+        countCompounds(finalText, typedTokens, matches)
         for ((ti, fi) in matches) {
             val entry = typedTokens[ti].second
             val model = entry.model
@@ -141,13 +145,51 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
      */
     private fun dictionaryOf(entry: Entry): Corrector? = corrector()?.takeIf { it.personal === entry.model }
 
+    /**
+     * Counts a use of a learned word of a language that is not the one loaded now (the user switched
+     * languages before the message was finished): (language, word). Set by the keyboard.
+     */
+    var usedElsewhere: (lang: String, word: String) -> Unit = { _, _ -> }
+
+    /**
+     * Hyphenated words and contractions ("кто-то", "don't"): the tokens are only their parts, so a learned compound in the final
+     * text is counted on its own. Only an occurrence whose every part lines up ([matches]) with a word
+     * typed in this message counts, so text that was already in the field or pasted adds nothing. An
+     * occurrence learned as it was put in (a strip pick, an undo) had that use counted then.
+     */
+    private fun countCompounds(finalText: String, typed: List<Pair<String, Entry>>, matches: List<Pair<Int, Int>>) {
+        val words = WORD.findAll(finalText).toList().takeLast(MAX_FINAL_TOKENS)
+        if (words.isEmpty()) return
+        val tokenAt = words.withIndex().associate { it.value.range.first to it.index }
+        val typedOf = matches.associate { (ti, fi) -> fi to ti }
+        COMPOUND.findAll(finalText).forEach { m ->
+            val first = tokenAt[m.range.first] ?: return@forEach
+            val compound = m.value.lowercase()
+            val entries = (first until first + tokens(compound).size).map { fi ->
+                typed[typedOf[fi] ?: return@forEach].second
+            }
+            val learnedNow = entries.any { e ->
+                (e.word.pickLearned || e.word.undoLearned) && e.word.committed.lowercase() == compound
+            }
+            if (!learnedNow) noteUsed(entries.first(), compound)
+        }
+    }
+
+    /** A use of [word], typed as [entry]: counted in the learned words of the entry's own language. */
+    private fun noteUsed(entry: Entry, word: String) {
+        val c = dictionaryOf(entry)
+        if (c != null) c.noteUsed(word) else usedElsewhere(entry.model.lang, word)
+    }
+
     /** A word the user kept. */
     private fun keep(entry: Entry, word: String, previous: String?, model: PersonalModel) {
         val w = entry.word
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
-        if (w.corrected || w.picked || typed != word) return
-        val c = dictionaryOf(entry) ?: return
+        val c = dictionaryOf(entry)
+        // A word learned as it was committed (an undo, the pick that added it) started at one use.
+        if (!w.undoLearned && !w.pickLearned) noteUsed(entry, word)
+        if (w.corrected || w.picked || typed != word || c == null) return
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
             val touches = w.touches
@@ -155,7 +197,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
                 word.forEachIndexed { i, ch -> touches[i]?.let { model.learnTouch(ch, it) } }
             }
         } else if (model.wordCount(word) >= AUTO_LEARN_COUNT) {
-            c.addUserWord(word)
+            c.addUserWord(word, WordSource.TYPED)
             trace("learn_word", listOf("word" to word, "count" to model.wordCount(word)))
         }
     }
@@ -170,11 +212,14 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         val typed = w.typed.lowercase()
         if (!isClose(typed, final) && !isClose(token, final)) return false // rewritten, not fixed
         val c = dictionaryOf(entry)
-        if (learnPair) model.learnWord(previous, final)
+        if (learnPair) {
+            model.learnWord(previous, final)
+            noteUsed(entry, final)
+        }
         if (w.corrected && final == typed) {
             // Reverted the keyboard's correction: the typed word was right.
             model.learnRejectedCorrection(typed, token)
-            c?.addUserWord(final)
+            c?.addUserWord(final, WordSource.UNDO)
             trace("learn_revert", listOf("typed" to typed, "corrected" to token))
         } else {
             model.learnFix(typed, final)
@@ -182,7 +227,7 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
             if (!w.corrected && !w.picked) model.learnMissedCorrection()
             // The undo that saved the typo was a mistake: the user fixed the word after all.
             val forgotten = w.undoLearned && c?.removeUserWord(typed) == true
-            if (c != null && !c.isKnown(final)) c.addUserWord(final)
+            if (c != null && !c.isKnown(final)) c.addUserWord(final, WordSource.EDITED)
             trace("learn_fix", listOf("typed" to typed, "committed" to token, "final" to final, "corrected" to w.corrected, "forgotten" to forgotten))
         }
         return true
@@ -202,6 +247,10 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
          * words, as it does while typing ("it's" = "it" + "s").
          */
         private val WORD = Regex("[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+")
+        /** A word of several parts joined by hyphens or apostrophes ("кто-то", "don't"). */
+        private val COMPOUND = Regex(
+            "[\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+(?:[-'’][\\p{L}\\p{M}${AutocorrectSession.HEBREW_MARKS}]+)+",
+        )
 
         internal fun tokens(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
 

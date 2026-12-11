@@ -1,11 +1,14 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import com.github.dm17ryk.smartaikeyboard.engine.LearnedWords
+import com.github.dm17ryk.smartaikeyboard.engine.PersonalModel
 import java.io.File
+import java.io.IOException
 
 /**
- * What the keyboard learned, as files under the app's files dir: the saved words in
- * userdict/<lang>.txt (one word per line, written by CorrectorRepository) and the rest of the
- * personal model in personal/. Plain file work, so it is tested without Android.
+ * What the keyboard learned, as files under the app's files dir: the learned words in
+ * userdict/<lang>.txt (a [LearnedWords] list, written by CorrectorRepository and the dictionary
+ * page) and the rest of the personal model in personal/. Plain file work, so it is tested without Android.
  */
 object UserWords {
     const val DICT_DIR = "userdict"
@@ -41,24 +44,41 @@ object UserWords {
         return (KNOWN_LANGS + saved).distinct()
     }
 
-    /** The saved words of [lang], without blanks or repeats, in the order they were learned. */
-    fun read(filesDir: File, lang: String): List<String> {
+    /**
+     * The learned words of [lang]. A file of the old format (one word per line) is read with the
+     * use counts of the personal model; [personalCount] gives them (read from personal/ by default).
+     * A missing or unreadable file gives an empty list.
+     */
+    fun load(filesDir: File, lang: String, personalCount: ((String) -> Double?)? = null): LearnedWords {
         val file = file(filesDir, lang)
-        if (!file.isFile) return emptyList()
-        return file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (!file.isFile) return LearnedWords()
+        val text = try {
+            file.readText(Charsets.UTF_8)
+        } catch (e: IOException) {
+            return LearnedWords()
+        }
+        val counts = personalCount ?: lazyPersonalCounts(filesDir, lang)
+        return LearnedWords.parse(text, counts)
     }
 
-    /** Rewrites the file of [lang] without [word] (every copy of it). */
-    fun remove(filesDir: File, lang: String, word: String) {
+    /** Writes [words] as the learned words of [lang]; a half-written file never replaces the saved one. */
+    fun save(filesDir: File, lang: String, words: LearnedWords) {
         val file = file(filesDir, lang)
-        if (!file.isFile) return
-        val kept = file.readLines(Charsets.UTF_8).filter { it.trim().isNotEmpty() && it.trim() != word }
+        file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(kept.joinToString("") { "$it\n" }, Charsets.UTF_8)
+        tmp.bufferedWriter(Charsets.UTF_8).use { words.save(it) }
         if (!tmp.renameTo(file)) {
             file.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
             tmp.delete()
         }
+    }
+
+    /** Loads the words of [lang], applies [change] and saves them when it returns true. */
+    fun edit(filesDir: File, lang: String, change: (LearnedWords) -> Boolean): Boolean {
+        val words = load(filesDir, lang)
+        if (!change(words)) return false
+        save(filesDir, lang, words)
+        return true
     }
 
     /** Deletes everything in userdict/ and personal/ (the folders themselves stay). */
@@ -66,6 +86,19 @@ object UserWords {
         listOf(DICT_DIR, PERSONAL_DIR).forEach { name ->
             File(filesDir, name).listFiles().orEmpty().forEach { it.deleteRecursively() }
         }
+    }
+
+    /** The personal model's word counts, read only if asked for (an old-format file). */
+    private fun lazyPersonalCounts(filesDir: File, lang: String): (String) -> Double? {
+        val model by lazy {
+            val file = File(File(filesDir, PERSONAL_DIR), "$lang.txt")
+            try {
+                if (file.isFile) file.bufferedReader(Charsets.UTF_8).use { PersonalModel.load(lang, it) } else null
+            } catch (e: IOException) {
+                null
+            }
+        }
+        return { word -> model?.wordCount(word)?.takeIf { it > 0.0 } }
     }
 
     private fun file(filesDir: File, lang: String) = File(File(filesDir, DICT_DIR), "$lang.txt")

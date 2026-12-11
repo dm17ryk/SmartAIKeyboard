@@ -8,6 +8,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
  * The settings categories, in the order the home list shows them. [preview] says whether the live
  * keyboard stays pinned to the page (pages that change how the keyboard looks or feels);
  * [previewOnTop] pins it above the page instead of under it (#161), where small details show best.
+ * A page with a [parent] is opened from that page, not from the home list, and Back returns to it.
  */
 enum class SettingsPage(
     val glyph: String,
@@ -15,6 +16,7 @@ enum class SettingsPage(
     val description: String,
     val preview: Boolean,
     val previewOnTop: Boolean = false,
+    val parent: SettingsPage? = null,
 ) {
     THEMES("🎨", "Themes", "Color themes, in collections", true),
     BACKGROUND("🖼️", "Background", "Wood, metal, moods or your own photo behind the keys", true),
@@ -27,10 +29,14 @@ enum class SettingsPage(
     AI("🧠", "On-device AI", "Language model on the phone: download it, try styles and translation", false),
     HELP("💬", "Help & feedback", "Report a bug, ask for a feature, share an idea, read the help", false),
     DEBUG("🐞", "Debug", "Debug mode, logs and development updates", false),
-    ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false);
+    ABOUT("ℹ️", "About", "Version, licenses, privacy policy", false),
+    LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY);
 
     companion object {
         fun byName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
+
+        /** The categories of the home list. */
+        val home: List<SettingsPage> get() = entries.filter { it.parent == null }
     }
 }
 
@@ -42,6 +48,8 @@ interface SettingsHost {
     fun update(newStyle: KeyboardStyle)
     /** Opens the system photo picker; a picked photo becomes the background (see BackdropPhoto). */
     fun pickPhoto()
+    /** Opens [page] (a page of this one, see [SettingsPage.parent]). */
+    fun open(page: SettingsPage)
 }
 
 /**
@@ -64,4 +72,5 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.HELP -> helpPage(host)
     SettingsPage.DEBUG -> debugPage(host)
     SettingsPage.ABOUT -> aboutPage(host)
+    SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
 }
