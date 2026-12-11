@@ -1,0 +1,105 @@
+// Test doubles for the Worker's bindings (#248): D1, the rate limiters, the waitUntil context and
+// GitHub's API. No dependencies: the D1 fake runs the real schema.sql on Node's built-in SQLite.
+
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+
+const SCHEMA = new URL('../schema.sql', import.meta.url);
+
+/**
+ * An in-memory D1 database with schema.sql applied. Implements the part of the D1 API the Worker
+ * uses: prepare, bind, first, all and run, with D1's result shapes.
+ */
+export function fakeD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(SCHEMA, 'utf8'));
+  const statement = (sql, params) => ({
+    bind: (...args) => statement(sql, args),
+    async first(column) {
+      const row = sqlite.prepare(sql).get(...params);
+      if (row === undefined) return null;
+      const plain = { ...row };
+      return column === undefined ? plain : plain[column];
+    },
+    async all() {
+      const results = sqlite.prepare(sql).all(...params).map((row) => ({ ...row }));
+      return { success: true, results, meta: {} };
+    },
+    async run() {
+      const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...params);
+      return { success: true, results: [], meta: { changes: Number(changes), last_row_id: Number(lastInsertRowid) } };
+    },
+  });
+  return {
+    prepare: (sql) => statement(sql, []),
+    /** Direct SQL for checks in tests. */
+    query: (sql, ...params) => sqlite.prepare(sql).all(...params).map((row) => ({ ...row })),
+  };
+}
+
+/** A D1 database that fails every call, like an outage. */
+export function brokenD1() {
+  const fail = async () => { throw new Error('D1 is down'); };
+  const statement = { bind: () => statement, first: fail, all: fail, run: fail };
+  return { prepare: () => statement };
+}
+
+/** A rate limiter that lets [allowed] calls through per key, then refuses. Records each key. */
+export function fakeLimiter(allowed = Infinity) {
+  const counts = new Map();
+  return {
+    keys: [],
+    async limit({ key }) {
+      this.keys.push(key);
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return { success: count <= allowed };
+    },
+  };
+}
+
+/** The `ctx` of a fetch: keeps the waitUntil promises so a test can wait for them. */
+export function fakeContext() {
+  const pending = [];
+  return {
+    waitUntil: (promise) => { pending.push(promise); },
+    settle: () => Promise.all(pending),
+  };
+}
+
+/**
+ * GitHub's REST API, for the calls the relay makes: create an issue, comment on one, put a file.
+ * [failing] names the calls that answer 500 ("issue", "comment", "file"). Records every request.
+ */
+export function fakeGithub({ failing = [], firstIssue = 300 } = {}) {
+  const calls = [];
+  let nextIssue = firstIssue;
+  const fail = new Set(failing);
+  const answer = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  async function fetch(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    const call = { method: init.method ?? 'GET', path: url.pathname, headers: new Headers(init.headers), body };
+    calls.push(call);
+    const kind = callKind(call);
+    if (kind === null) return answer(404, { message: 'Not Found' });
+    if (fail.has(kind)) return answer(500, { message: 'Server Error' });
+    if (kind === 'issue') return answer(201, { number: nextIssue++ });
+    return answer(201, {});
+  }
+  return {
+    fetch,
+    calls,
+    /** The recorded calls of one kind: "issue", "comment" or "file". */
+    of: (kind) => calls.filter((call) => callKind(call) === kind),
+    /** Lets calls of [kind] succeed from now on. */
+    heal: (kind) => fail.delete(kind),
+  };
+}
+
+function callKind({ method, path }) {
+  if (method === 'POST' && /^\/repos\/[^/]+\/[^/]+\/issues$/.test(path)) return 'issue';
+  if (method === 'POST' && /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(path)) return 'comment';
+  if (method === 'PUT' && /^\/repos\/[^/]+\/[^/]+\/contents\/.+$/.test(path)) return 'file';
+  return null;
+}
