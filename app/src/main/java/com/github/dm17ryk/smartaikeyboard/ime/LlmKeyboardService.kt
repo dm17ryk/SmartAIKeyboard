@@ -278,6 +278,8 @@ class LlmKeyboardService : InputMethodService() {
         aiAllowed = !noAi
         if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
         if (!restarting || noAi) { closeStyle(); closeTranslate() }
+        // Draw me reads the field and may ask the model: it closes too, and its request is cancelled.
+        if (noAi && artTool == Tool.DRAW_ME) closeArt()
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
         if (toolsOpen) refreshToolsPanel()
