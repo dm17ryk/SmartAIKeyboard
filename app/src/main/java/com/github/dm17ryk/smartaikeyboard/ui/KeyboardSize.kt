@@ -3,6 +3,8 @@ package com.github.dm17ryk.smartaikeyboard.ui
 import com.github.dm17ryk.smartaikeyboard.ime.OneHanded
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * The size of the keys and of the area behind them, from the style, as [DynamicKeyboardView] lays
@@ -18,15 +20,77 @@ object KeyboardSize {
     /** The gap above a row of keys. */
     fun rowGapPx(style: KeyboardStyle, density: Float): Int = px(style.gapDp + 2, density)
 
-    /** A row of digit or letter keys. */
-    fun keyRowPx(style: KeyboardStyle, density: Float): Int = px(48 * style.heightPct / 100, density)
+    /** A row of digit or letter keys at its own height, before a short window shortens it ([windowFit]). */
+    private const val KEY_ROW_DP = 48
 
     /** The bottom row (space bar), a little taller. */
-    fun bottomRowPx(style: KeyboardStyle, density: Float): Int = px(50 * style.heightPct / 100, density)
+    private const val BOTTOM_ROW_DP = 50
 
-    /** A page of keys: a digit row, three letter rows and the bottom row, with a gap above all but the first. */
-    fun pageHeightPx(style: KeyboardStyle, density: Float): Int =
-        4 * keyRowPx(style, density) + bottomRowPx(style, density) + 4 * rowGapPx(style, density)
+    /**
+     * A row of digit or letter keys; [fit] is the share of its height a short window leaves it
+     * ([windowFit]), 1 = all of it.
+     */
+    fun keyRowPx(style: KeyboardStyle, density: Float, fit: Float = 1f): Int = rowPx(KEY_ROW_DP, style, density, fit)
+
+    /** The bottom row (space bar), a little taller; [fit] as for [keyRowPx]. */
+    fun bottomRowPx(style: KeyboardStyle, density: Float, fit: Float = 1f): Int = rowPx(BOTTOM_ROW_DP, style, density, fit)
+
+    /** A row [baseDp] high at 100%, at the style's key height, then shortened by [fit]. */
+    private fun rowPx(baseDp: Int, style: KeyboardStyle, density: Float, fit: Float): Int {
+        val own = px(baseDp * style.heightPct / 100, density)
+        return if (fit >= 1f) own else (own * fit).roundToInt()
+    }
+
+    /**
+     * A page of keys: a digit row, three letter rows and the bottom row, with a gap above all but the
+     * first; [fit] as for [keyRowPx] (the gaps keep their size).
+     */
+    fun pageHeightPx(style: KeyboardStyle, density: Float, fit: Float = 1f): Int =
+        4 * keyRowPx(style, density, fit) + bottomRowPx(style, density, fit) + 4 * rowGapPx(style, density)
+
+    /** The share of a window's height the whole keyboard (toolbar row and keys) takes at most when it can (#263). */
+    const val WINDOW_SHARE = 0.5f
+
+    /**
+     * A short window never makes a key's touch area (the key and its share of the gaps) shorter than
+     * this: the screenshot layout checks' minimum (#261).
+     */
+    const val MIN_KEY_TOUCH_DP = 40
+
+    /**
+     * The shortest row of keys a short window may leave: with half the gap below it, the digit row's
+     * touch area is still [MIN_KEY_TOUCH_DP] high (the other rows have more of the gaps).
+     */
+    fun minFittedRowPx(style: KeyboardStyle, density: Float): Int =
+        ceil(MIN_KEY_TOUCH_DP * density - FLOAT_SLACK).toInt() - rowGapPx(style, density) / 2
+
+    /**
+     * The share of their own height the rows of keys keep in a window [windowPx] high (#263): 1 in a tall
+     * window, less in a short one (a phone turned sideways, split screen), so that the whole keyboard,
+     * the page and [aroundPx] (what it takes besides the page: the paddings, the toolbar row, the case
+     * frame), takes at most [WINDOW_SHARE] of the window.
+     *
+     * The fit is worked out for keys at 100% and the user's key height scales it, as it scales the keys
+     * in a tall window. Only the rows get shorter: the gaps, the toolbar and the paddings keep their size.
+     * The rows never get shorter than [minFittedRowPx], unless the user's own rows are already shorter:
+     * those stay as they are.
+     */
+    fun windowFit(style: KeyboardStyle, density: Float, windowPx: Int, aroundPx: Int): Float {
+        val own = keyRowPx(style, density)
+        val floor = minFittedRowPx(style, density)
+        if (windowPx <= 0 || own <= floor) return 1f
+        val base = style.copy(heightPct = 100)
+        val gaps = 4 * rowGapPx(style, density)
+        val baseRows = pageHeightPx(base, density) - gaps
+        val room = windowPx * WINDOW_SHARE - aroundPx - gaps
+        // The fit of a keyboard at 100%, never under the floor; the user's height then scales the rows.
+        val fitted = maxOf(room / baseRows, floor.toFloat() / keyRowPx(base, density))
+        // A user's height under 100% would take the fitted rows under the floor: they stop there.
+        return maxOf(fitted, floor.toFloat() / own).coerceAtMost(1f)
+    }
+
+    /** Float rounding: 40dp at a density of 2.625 is 105 px, not 106. */
+    private const val FLOAT_SLACK = 0.001f
 
     /** The side padding in px, rounded as Android rounds a layout's dp padding. */
     private fun sidePaddingPx(density: Float) = (SIDE_PADDING_DP * density + 0.5f).toInt()

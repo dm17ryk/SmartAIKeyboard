@@ -900,6 +900,7 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     private fun renderCurrentLayout(container: LinearLayout) {
+        fitRowsToWindow()
         when (mode) {
             Mode.ALPHA -> {
                 if (languages.isEmpty()) return
@@ -940,6 +941,23 @@ class LlmKeyboardService : InputMethodService() {
             }
             Mode.PAD -> dyn.buildPadInto(container, KeyboardLoader.load(this, (padKind ?: PadKind.NUMBER).layout))
         }
+    }
+
+    /**
+     * Fits the rows of keys to the window's height (#263, [KeyboardSize.windowFit]): in a short window
+     * (a phone turned sideways, split screen) they get shorter, so the keyboard leaves the app about
+     * half of it. Worked out again at every build from the current configuration: a turn of the screen
+     * or a new window size makes the system build the input view again (onCreateInputView).
+     *
+     * Around the keys: the paddings, the toolbar row and the case frame. The navigation bar's room is
+     * left out: it is known only once the view is laid out, and the keys must not change height then.
+     */
+    private fun fitRowsToWindow() {
+        val root = inputRoot ?: return
+        val strip = root.findViewById<View>(R.id.suggestion_strip)?.layoutParams?.height?.coerceAtLeast(0) ?: 0
+        val around = root.paddingTop + root.paddingBottom + strip + 2 * dyn.caseFramePx()
+        val metrics = resources.displayMetrics
+        dyn.rowFit = KeyboardSize.windowFit(dyn.style, metrics.density, metrics.heightPixels, around)
     }
 
     private fun handleKeyEvent(ev: DynamicKeyboardView.KeyEvent) {
