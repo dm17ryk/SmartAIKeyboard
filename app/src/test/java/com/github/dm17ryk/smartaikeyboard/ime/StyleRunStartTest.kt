@@ -1,0 +1,168 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import android.content.Context
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.InputConnection
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
+import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.Style
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
+import com.github.dm17ryk.smartaikeyboard.screenshots.descendants
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * A run that ends before it starts (#289 review): when the model process cannot be reached, the
+ * runner reports the error inside its start, before it returns. The one-tap tool and the Fix & style
+ * panel must then end not running, with the error shown, and never be marked running again.
+ */
+@RunWith(RobolectricTestRunner::class)
+class StyleRunStartTest {
+
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun toolEndsWhenTheRunFailsInsideItsStart() {
+        val host = ToolHost(TEXT)
+        val tools = QuickFixController(context, host, FakeEngine(fail = ERROR))
+
+        tools.tap(Tool.FIX_ERRORS, "en")
+
+        assertNull("the tool still runs", tools.running)
+        assertNull("the button is still highlighted", host.runningLog.last())
+        assertEquals(ERROR, host.notice)
+    }
+
+    @Test
+    fun toolEndsWhenThePhoneIsTooHotToStart() {
+        val host = ToolHost(TEXT)
+        val tools = QuickFixController(context, host, FakeEngine(hot = true))
+
+        tools.tap(Tool.PUNCTUATION, "en")
+
+        assertNull("the tool still runs", tools.running)
+        assertNull("the button is still highlighted", host.runningLog.last())
+        assertEquals(ThermalPolicy.HOT_MESSAGE, host.notice)
+    }
+
+    @Test
+    fun panelEndsWhenTheRunFailsInsideItsStart() {
+        val panel = StylePanelController(context, PanelHost(TEXT), FakeEngine(fail = ERROR))
+        panel.open(listOf("en"))
+
+        panel.view.onAction()
+
+        assertFalse("the panel still runs", panel.running)
+        val texts = descendants(panel.view).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        assertTrue("the error is not shown: $texts", ERROR in texts)
+        assertFalse("the main button still says Stop: $texts", "Stop" in texts)
+    }
+
+    @Test
+    fun panelEndsWhenThePhoneIsTooHotToStart() {
+        val panel = StylePanelController(context, PanelHost(TEXT), FakeEngine(hot = true))
+        panel.open(listOf("en"))
+
+        panel.view.onAction()
+
+        assertFalse("the panel still runs", panel.running)
+        val texts = descendants(panel.view).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        assertTrue("the heat note is not shown: $texts", ThermalPolicy.HOT_MESSAGE in texts)
+        assertTrue("the text is not shown again: $texts", TEXT in texts)
+    }
+
+    /** TalkBack reads the "too long" notice with its number, not "%1\$d". */
+    @Test
+    fun tooLongNoticeIsReadWithItsLimit() {
+        val host = ToolHost("a".repeat(RewriteEdit.MAX_CHARS + 10))
+        val tools = QuickFixController(context, host, FakeEngine())
+
+        tools.tap(Tool.FIX_ERRORS, "en")
+
+        val expected = context.getString(R.string.quick_fix_too_long, RewriteEdit.MAX_CHARS)
+        assertEquals(expected, host.notice)
+        assertEquals(expected, host.description)
+        assertTrue(host.description.orEmpty().contains(RewriteEdit.MAX_CHARS.toString()))
+        assertFalse(host.description.orEmpty().contains("%"))
+    }
+
+    /** A model run that fails inside [start] ([fail]), or that a hot phone refuses ([hot]). */
+    private class FakeEngine(private val fail: String? = null, private val hot: Boolean = false) : StyleEngine {
+        override val model = LlmModel.GEMMA4_E4B
+        override val modelReady = true
+        private var generation = 0
+
+        override fun isCurrent(run: Int) = run == generation
+
+        override fun start(style: Style, into: String?, text: String, listener: LlmClient.Listener, tool: String?): Int? {
+            val run = ++generation
+            if (hot) return null
+            // As LlmClient does when the model process died before the request reached it.
+            fail?.let { listener.onError(it) }
+            return run
+        }
+
+        override fun stop() {
+            generation++
+        }
+
+        override fun status(callback: (LlmClient.Status) -> Unit) = Unit
+        override fun keyboardHidden() = Unit
+        override fun destroy() = Unit
+    }
+
+    /** A field holding [text], with the cursor at its end. */
+    private class Field(context: Context, private val text: String) : BaseInputConnection(View(context), false) {
+        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = text.takeLast(n)
+        override fun getSelectedText(flags: Int): CharSequence? = null
+        override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
+    }
+
+    private inner class ToolHost(text: String) : QuickFixController.Host {
+        override val inputConnection: InputConnection = Field(context, text)
+        override val selStart = text.length
+        override val selEnd = text.length
+        val runningLog = mutableListOf<Tool?>()
+        var notice: String? = null
+        var description: String? = null
+
+        override fun finishWord() = Unit
+        override fun openAiSettings() = Unit
+
+        override fun showNotice(text: String?, description: String?) {
+            notice = text
+            this.description = description
+        }
+
+        override fun runningChanged(tool: Tool?) {
+            runningLog += tool
+        }
+    }
+
+    private inner class PanelHost(text: String) : StylePanelController.Host {
+        override val inputConnection: InputConnection = Field(context, text)
+        override val selStart = text.length
+        override val selEnd = text.length
+
+        override fun finishWord() = Unit
+        override fun openAiSettings() = Unit
+        override fun feedback(v: View) = Unit
+        override fun close() = Unit
+        override fun startTyping() = Unit
+        override fun stopTyping() = Unit
+    }
+
+    private companion object {
+        const val TEXT = "Ths is a tset"
+        const val ERROR = "The model process stopped"
+    }
+}

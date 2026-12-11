@@ -22,7 +22,12 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * A hot phone (#148, ThermalPolicy) slows the model down or pauses it. The answer language and the style
  * are chosen in two drop-down menus (#207, [StylePanelMenus]).
  */
-class StylePanelController(private val context: Context, private val host: Host) {
+class StylePanelController(
+    private val context: Context,
+    private val host: Host,
+    /** The model runs, shared in code with the one-tap tools (#289). */
+    private val runner: StyleEngine = StyleRunner(context),
+) {
 
     /** What the panel needs from the keyboard service. */
     interface Host {
@@ -44,8 +49,6 @@ class StylePanelController(private val context: Context, private val host: Host)
 
     private class Applied(val edit: Edit, val original: String, val scopeBefore: Scope)
 
-    /** The model runs, shared in code with the one-tap tools (#289). */
-    private val runner = StyleRunner(context)
     private val model = runner.model
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -54,7 +57,9 @@ class StylePanelController(private val context: Context, private val host: Host)
     private var style = Style.DEFAULT
     private var scope: Scope? = null
     private var answer = ""
-    private var running = false
+    /** The model writes an answer now; the main button shows Stop. */
+    var running = false
+        private set
     private var applied: Applied? = null
 
     val view = StylePanelView(context).also { v ->
@@ -213,6 +218,14 @@ class StylePanelController(private val context: Context, private val host: Host)
         }
         if (running) stop(null)
         val into = promptTarget(text)
+        // Running before the start: when the model process cannot be reached, the runner ends the run
+        // (onError) before start returns, and nothing after it may show the panel running again.
+        val previous = answer
+        answer = ""
+        running = true
+        view.showAnswer("")
+        view.showStatus("Starting…")
+        refresh()
         // The runner sees only the latest run's callbacks: a stopped one is never shown here.
         var run = 0
         val started = runner.start(chosen, into, text, object : LlmClient.Listener {
@@ -251,18 +264,16 @@ class StylePanelController(private val context: Context, private val host: Host)
             }
         })
         if (started == null) {
-            // Too hot to start; a new target or style must still show its own button label.
+            // Too hot to start: nothing runs, and the listener hears nothing. The panel shows what it
+            // showed before, and a new target or style must still show its own button label.
+            running = false
+            answer = previous
+            if (previous.isEmpty()) view.showAnswer(text, hint = true) else view.showAnswer(model.format.clean(previous))
             view.showStatus(ThermalPolicy.HOT_MESSAGE)
             refresh()
             return
         }
-        run = started
-        answer = ""
-        running = true
-        view.showAnswer("")
-        view.showStatus("Starting…")
-        refresh()
-    }
+        run = started    }
 
     /** Stops the running style; [note] replaces the status line when given. */
     private fun stop(note: String?) {

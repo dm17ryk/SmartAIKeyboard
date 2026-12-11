@@ -19,7 +19,11 @@ import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
  * few seconds, and the editor's own undo takes it back too. A second tap on the tool, or on its
  * notice, stops it. What a tap does is decided in [QuickFix].
  */
-class QuickFixController(context: Context, private val host: Host) {
+class QuickFixController(
+    context: Context,
+    private val host: Host,
+    private val runner: StyleEngine = StyleRunner(context),
+) {
 
     /** What the tools need from the keyboard service. */
     interface Host {
@@ -40,7 +44,6 @@ class QuickFixController(context: Context, private val host: Host) {
     private class Applied(val edit: Edit, val original: String)
 
     private val context = context.applicationContext
-    private val runner = StyleRunner(context)
     private val main = Handler(Looper.getMainLooper())
     private val hideNotice = Runnable { clearNotice() }
 
@@ -104,6 +107,12 @@ class QuickFixController(context: Context, private val host: Host) {
 
     private fun start(req: QuickFix.Request) {
         answer = ""
+        // Running before the start: when the model process cannot be reached, the runner ends the run
+        // (onError) before start returns, and nothing after it may mark the tool running again.
+        request = req
+        running = req.tool
+        host.runningChanged(req.tool)
+        show(req.tool, Outcome.RUNNING)
         val started = runner.start(req.style, req.targetLanguage, req.scope.text, object : LlmClient.Listener {
             override fun onPiece(text: String) {
                 answer += text
@@ -115,15 +124,8 @@ class QuickFixController(context: Context, private val host: Host) {
 
             override fun onHot() = end(req.tool, req.language, Outcome.HOT, ThermalPolicy.HOT_MESSAGE)
         }, tool = req.tool.name.lowercase())
-        if (started == null) {
-            end(req.tool, req.language, Outcome.HOT, ThermalPolicy.HOT_MESSAGE)
-            return
-        }
-        request = req
-        running = req.tool
-        host.runningChanged(req.tool)
-        show(req.tool, Outcome.RUNNING)
-    }
+        // Too hot to start: nothing runs, and the listener hears nothing.
+        if (started == null) end(req.tool, req.language, Outcome.HOT, ThermalPolicy.HOT_MESSAGE)    }
 
     /** The answer came: it replaces the text it was made from, if the field still holds that text. */
     private fun apply(req: QuickFix.Request) {
@@ -195,7 +197,8 @@ class QuickFixController(context: Context, private val host: Host) {
     private fun show(tool: Tool?, outcome: Outcome, message: String? = null) {
         val notice = QuickFix.notice(tool ?: Tool.FIX_ERRORS, outcome)
         val text = if (notice.text != 0) context.getString(notice.text, RewriteEdit.MAX_CHARS) else message.orEmpty()
-        val description = if (notice.description != 0) context.getString(notice.description) else text
+        // The same argument: "Too long: select up to 1500 characters" is read out with its number too.
+        val description = if (notice.description != 0) context.getString(notice.description, RewriteEdit.MAX_CHARS) else text
         main.removeCallbacks(hideNotice)
         noticeAction = notice.action
         host.showNotice(text, description)
