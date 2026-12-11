@@ -126,9 +126,9 @@ is at most 32 KB.
 
 Answers: `202 {"id": "<messageId>"}` when stored. A retry of a message the relay already has (the
 phone never got the first answer) gets the same `202` and changes nothing: no second row, no second
-issue, no place in the limits. The relay keeps each message id (table `feedback_seen`) for 90 days
-from its arrival, like the message's row. The app deletes a message it could not send within 30
-days of the first try, so every retry arrives well inside that time. Every error is
+issue, no place in the limits. The message id is the row's id, and the row is kept 90 days from its
+arrival. The app deletes a message it could not send within 30 days of the first try, so every
+retry arrives while the row is still there. Every error is
 `{"error": "...", "code": "..."}`; the
 app shows its own message for the code:
 

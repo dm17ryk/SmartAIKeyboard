@@ -5,7 +5,9 @@
 
 -- One row per message, kept FEEDBACK_DAYS (90) days; the scheduled() cleanup deletes older ones.
 -- The message itself (payload) is dropped as soon as its issue is in the private repo; the row
--- stays for the per-install and daily limits until the cleanup.
+-- stays for the per-install and daily limits until the cleanup. Its id is the app's messageId, so it
+-- is also what makes a retry known (answered 202, nothing new stored): the app gives up on a message
+-- 30 days after the first Send, well inside the 90 days, so no other record of ids is needed.
 CREATE TABLE IF NOT EXISTS feedback (
   id           TEXT PRIMARY KEY,             -- the app's messageId: a random UUID per message, the same on every retry
   install_id   TEXT NOT NULL,                -- the form's random id: the per-install limit's key, never posted
@@ -19,12 +21,3 @@ CREATE TABLE IF NOT EXISTS feedback (
 -- The limits count the last 24 hours, in all and per install; the cleanup reads by time too.
 CREATE INDEX IF NOT EXISTS feedback_received ON feedback (received);
 CREATE INDEX IF NOT EXISTS feedback_install ON feedback (install_id, received);
-
--- The message ids the relay has stored, so a retry of one (the phone never got the 202) is answered
--- 202 again without a second row, issue or place in the limits. Only the id and the time, kept
--- FEEDBACK_SEEN_DAYS (90) days from arrival like the rows; the app gives up on a message after 30.
-CREATE TABLE IF NOT EXISTS feedback_seen (
-  id       TEXT PRIMARY KEY,                 -- the messageId
-  received INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS feedback_seen_received ON feedback_seen (received);

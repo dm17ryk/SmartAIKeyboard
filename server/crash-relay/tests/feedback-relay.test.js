@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createRelay, FEEDBACK_DAYS, FEEDBACK_RETRIES_PER_RUN, FEEDBACK_SEEN_DAYS, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY,
+  createRelay, FEEDBACK_DAYS, FEEDBACK_RETRIES_PER_RUN, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY,
 } from '../src/relay.js';
 import { FEEDBACK_KINDS, FEEDBACK_LIMITS } from '../src/feedback.js';
 import { fakeD1, brokenD1, fakeLimiter, fakeContext, fakeGithub } from './fakes.js';
@@ -239,7 +239,7 @@ test('the cron trigger deletes feedback older than the kept days, filed or not',
 });
 
 test('a replayed message (the phone never got the 202) is one row, one issue and one place in the limits', async () => {
-  const { send, github, rows, env } = setup();
+  const { send, github, rows } = setup();
   const message = feedbackMessage();
   const first = await send(message);
   // The connection drops before the phone reads the answer: the outbox sends the same body again.
@@ -251,7 +251,6 @@ test('a replayed message (the phone never got the 202) is one row, one issue and
   }
   assert.equal(rows().length, 1);
   assert.equal(github.of('issue').length, 1);
-  assert.equal(env.DB.query('SELECT * FROM feedback_seen').length, 1);
   // The retries took no place: the install still has all but one of its messages for the day.
   for (let i = 1; i < MAX_FEEDBACK_PER_INSTALL_PER_DAY; i++) assert.equal((await send(feedbackMessage())).status, 202);
   assert.equal((await send(feedbackMessage())).json.code, 'install_limit');
@@ -284,25 +283,19 @@ test('a replay of a message still waiting for its issue is not filed twice', asy
   assert.equal(rows()[0].issue_number, 300);
 });
 
-test('the message id is kept 90 days from arrival, like its row, then both go', async () => {
-  assert.equal(FEEDBACK_SEEN_DAYS, 90);
-  assert.equal(FEEDBACK_SEEN_DAYS, FEEDBACK_DAYS);
-  const { send, cron, rows, clock, github, env } = setup();
+test('a late replay on day 89 is still known by its row, after the daily cleanup', async () => {
+  assert.equal(FEEDBACK_DAYS, 90);
+  const { send, cron, rows, clock, github } = setup();
   const message = feedbackMessage();
   await send(message);
-  // A late retry inside the period (the app gives up after 30 days) is still known.
-  clock.now = NOW + (FEEDBACK_SEEN_DAYS - 1) * DAY_MS;
+  // The app gives up after 30 days, so a retry comes well before this; the row is still there.
+  clock.now = NOW + (FEEDBACK_DAYS - 1) * DAY_MS;
   await cron();
   const late = await send(message);
   assert.equal(late.status, 202);
+  assert.equal(late.json.id, message.messageId);
   assert.equal(rows().length, 1);
   assert.equal(github.of('issue').length, 1);
-  assert.equal(env.DB.query('SELECT * FROM feedback_seen').length, 1);
-  // After 90 days the row and the id go together: nothing about the message is left.
-  clock.now = NOW + FEEDBACK_SEEN_DAYS * DAY_MS + 1;
-  await cron();
-  assert.equal(rows().length, 0);
-  assert.equal(env.DB.query('SELECT * FROM feedback_seen').length, 0);
 });
 
 test('a message id is the same message whatever its case', async () => {

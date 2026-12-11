@@ -16,7 +16,7 @@ import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment
 import { githubClient } from './github-api.js';
 import { FEEDBACK_LIMITS, feedbackBody, feedbackLabels, feedbackTitle, validateFeedback } from './feedback.js';
 import {
-  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, deleteSeenFeedbackBefore, releaseFeedbackClaim, saveFeedback,
+  MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY, claimFeedback, deleteFeedbackBefore, releaseFeedbackClaim, saveFeedback,
   setFeedbackIssue, unfiledFeedback,
 } from './feedback-store.js';
 
@@ -24,14 +24,13 @@ export const CRASH_PATH = '/v1/crash';
 export const FEEDBACK_PATH = '/v1/feedback';
 /** Reports are kept this many days; signatures stay. */
 export const REPORT_DAYS = 90;
-/** Feedback rows are kept as long as reports; the message itself goes as soon as it is filed. */
-export const FEEDBACK_DAYS = REPORT_DAYS;
 /**
- * The message ids are kept as long as the rows, counted from arrival: one retention period. The app
- * gives up on a message 30 days after its first try (FeedbackOutbox.EXPIRY_DAYS), so every retry
- * arrives well inside it and is never filed twice. Only the id and the time are kept.
+ * Feedback rows are kept as long as reports, counted from arrival; the message itself goes as soon as
+ * it is filed. The row's id is the app's messageId, so the row is also what makes a retry known: no
+ * separate table of seen ids is needed, because the app deletes a message it could not send 30 days
+ * after the first Send (FeedbackOutbox.EXPIRY_DAYS), well before the row goes.
  */
-export const FEEDBACK_SEEN_DAYS = FEEDBACK_DAYS;
+export const FEEDBACK_DAYS = REPORT_DAYS;
 /** Messages still waiting for their issue that one cron run files, oldest first. */
 export const FEEDBACK_RETRIES_PER_RUN = 20;
 export { MAX_NEW_ISSUES_PER_DAY, MAX_FEEDBACK_PER_DAY, MAX_FEEDBACK_PER_INSTALL_PER_DAY };
@@ -260,8 +259,7 @@ async function feedbackCron(env, deps) {
   await retryFeedback(env, deps).catch((e) => deps.log.warn(`crash-relay: feedback retry failed: ${e?.message ?? e}`));
   try {
     const count = await deleteFeedbackBefore(env.DB, deps.now() - FEEDBACK_DAYS * DAY_MS);
-    const marks = await deleteSeenFeedbackBefore(env.DB, deps.now() - FEEDBACK_SEEN_DAYS * DAY_MS);
-    deps.log.info(`crash-relay: deleted ${count} old feedback rows and ${marks} old message ids`);
+    deps.log.info(`crash-relay: deleted ${count} old feedback rows`);
   } catch (e) {
     deps.log.warn(`crash-relay: feedback cleanup failed: ${e?.message ?? e}`);
   }

@@ -13,6 +13,10 @@ const DAY_MS = 24 * 3600 * 1000;
  * requests at once cannot both take the last place. [id] is the app's messageId: a retry of a message
  * the relay already has (the phone never got the 202) is a duplicate, stored, filed and counted once.
  * [payload] is the validated message without its install id and message id.
+ *
+ * The row itself is the dedup record; no separate table of seen ids is needed. The row stays
+ * FEEDBACK_DAYS (90) from arrival, and the app deletes a message it could not send 30 days after the
+ * first Send (FeedbackOutbox.EXPIRY_DAYS), so every retry arrives while the row is still there.
  * @param {D1Database} db
  * @param {{id: string, installId: string, received: number, kind: string, payload: object}} entry
  * @returns {Promise<{saved: true, duplicate?: true} | {saved: false, limit: 'install' | 'global', retryAfterMs: number}>}
@@ -23,18 +27,14 @@ export async function saveFeedback(db, { id, installId, received, kind, payload 
     .prepare(
       `INSERT OR IGNORE INTO feedback (id, install_id, received, kind, payload)
        SELECT ?, ?, ?, ?, ?
-       WHERE NOT EXISTS (SELECT 1 FROM feedback_seen WHERE id = ?)
+       WHERE NOT EXISTS (SELECT 1 FROM feedback WHERE id = ?)
          AND (SELECT count(*) FROM feedback WHERE install_id = ? AND received > ?) < ?
          AND (SELECT count(*) FROM feedback WHERE received > ?) < ?`,
     )
     .bind(id, installId, received, kind, JSON.stringify(payload), id, installId, since, MAX_FEEDBACK_PER_INSTALL_PER_DAY, since, MAX_FEEDBACK_PER_DAY)
     .run();
-  if (inserted.meta.changes === 1) {
-    // Kept as long as the row (FEEDBACK_SEEN_DAYS, counted from arrival): a retry in that time is known.
-    await db.prepare('INSERT OR IGNORE INTO feedback_seen (id, received) VALUES (?, ?)').bind(id, received).run();
-    return { saved: true };
-  }
-  if (await feedbackSeen(db, id)) return { saved: true, duplicate: true };
+  if (inserted.meta.changes === 1) return { saved: true };
+  if (await feedbackStored(db, id)) return { saved: true, duplicate: true };
   const mine = await db
     .prepare('SELECT count(*) AS n, min(received) AS oldest FROM feedback WHERE install_id = ? AND received > ?')
     .bind(installId, since)
@@ -44,12 +44,9 @@ export async function saveFeedback(db, { id, installId, received, kind, payload 
   return { saved: false, limit: 'global', retryAfterMs: waitFor(all.oldest, received) };
 }
 
-/** Whether message [id] was stored before: its row is there, or its seen mark. */
-async function feedbackSeen(db, id) {
-  const row = await db
-    .prepare('SELECT 1 AS seen FROM feedback WHERE id = ? UNION ALL SELECT 1 FROM feedback_seen WHERE id = ? LIMIT 1')
-    .bind(id, id)
-    .first();
+/** Whether message [id] was stored before: its row is there. */
+async function feedbackStored(db, id) {
+  const row = await db.prepare('SELECT 1 AS stored FROM feedback WHERE id = ?').bind(id).first();
   return row !== null && row !== undefined;
 }
 
@@ -104,8 +101,3 @@ export async function deleteFeedbackBefore(db, before) {
   return deleted.meta.changes;
 }
 
-/** Deletes the seen marks of messages received before [before] (ms); returns how many. */
-export async function deleteSeenFeedbackBefore(db, before) {
-  const deleted = await db.prepare('DELETE FROM feedback_seen WHERE received < ?').bind(before).run();
-  return deleted.meta.changes;
-}
