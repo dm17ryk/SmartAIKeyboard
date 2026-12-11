@@ -20,10 +20,12 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `log_start` | IGNORED | the first line of every file; which files make one log is [TypistFitter.readLogs]'s call (a file cut at the size limit goes on in the next, even mid-word) |
  * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
  * | `emoji`, `phrase` | RESET | the word being typed replaced by an emoji or finished as a phrase: not a spelling fix |
+ * | `emoji_code` | RESET | an emoji tapped for the code being typed (":rose"): the code, colon included, becomes the emoji; codes are never corrected, so it is not a spelling fix |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
  * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
  * | `undo_kept`, `learn_undo` | IGNORED | an undo kept: the `undo` already took its claim back |
  * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
+ * | `colon_unglue` | IGNORED | a letter right after a colon gives back the spaces the colon took ("so :rose"): spaces only, logged after the key of that letter, which stays the first of the word |
  * | `learn_word`, `suggest` | IGNORED | what the keyboard learned or offered, not what was typed |
  * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter] |
  * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
@@ -53,11 +55,11 @@ internal object SlipEvents {
         listOf("undo", "pick_up", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
         put("learn_fix", Use.CHANGE)
         listOf(
-            "field", "text", "clip_paste", "clip_history_paste", "emoji", "phrase",
+            "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "phrase",
             "emoji_after", "keys_back", "translate", "picture_art", "draw_me",
         ).forEach { put(it, Use.RESET) }
         listOf(
-            "log_start", "undo_kept", "learn_undo", "space_after_punct", "punct_glue", "dash_join", "learn_word", "suggest",
+            "log_start", "undo_kept", "learn_undo", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
             "gap", "slow_key", "stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
             "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
         ).forEach { put(it, Use.IGNORED) }

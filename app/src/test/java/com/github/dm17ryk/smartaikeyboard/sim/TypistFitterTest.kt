@@ -166,6 +166,10 @@ class TypistFitterTest {
             Repair(contraction, mapOf(SlipKind.NEIGHBOUR to 1)),
             Repair(contraction + "<" + event("undo", "committed" to "i'm ", "restored" to "o'm"), none),
             Repair(contraction + event("learn_revert", "typed" to "o", "corrected" to "i"), none),
+            // An emoji tapped for the code being typed replaces it: a repair in the code is not judged.
+            Repair(listOf(":cst<<at", event("emoji_code", "typed" to "cat", "emoji" to "*")), none),
+            // Spaces given back before a colon, after the key of the letter that follows it: the word goes on.
+            Repair(listOf("so :c", event("colon_unglue", "spaces" to "1"), "st<<at_"), mapOf(SlipKind.NEIGHBOUR to 1)),
             // A word typed in two parts is a space in the word, unless Delete undoes the merge.
             Repair(merge, none, spaceInWord = 1),
             Repair(merge + "<" + event("undo", "committed" to "привет ", "restored" to "пр ивет"), none),
