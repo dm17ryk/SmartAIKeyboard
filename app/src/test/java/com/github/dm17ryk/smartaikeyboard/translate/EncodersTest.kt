@@ -113,13 +113,106 @@ class EncodersTest {
         assertEquals("H3ll0 W0rld", Leet.encode("Hello World"))
     }
 
+    // ------------------------------------------------------------------ ASCII codes and Base64 (#215)
+
+    @Test
+    fun `ASCII codes give each character its decimal code, and code points beyond ASCII`() {
+        assertEquals("72 105 33", AsciiCodes.encode("Hi!"))
+        assertEquals("97 32 98", AsciiCodes.encode("a b"))
+        assertEquals("1103", AsciiCodes.encode("я"))
+        assertEquals("128512", AsciiCodes.encode("😀"))
+        assertEquals("", AsciiCodes.encode(""))
+    }
+
+    @Test
+    fun `ASCII codes read back exactly, and a token that is no code stays`() {
+        for (text in listOf("Hi!", "a b", "привет, мир", "שלום", "h😀i 👍🏽", "tab\tnew\nline")) {
+            assertEquals(text, AsciiCodes.decode(AsciiCodes.encode(text)))
+        }
+        assertEquals("H#i", AsciiCodes.decode(" 72  #\n105 "))
+        assertEquals("9999999", AsciiCodes.decode("9999999"))
+    }
+
+    @Test
+    fun `Base64 matches the RFC 4648 test vectors`() {
+        val vectors = listOf("" to "", "f" to "Zg==", "fo" to "Zm8=", "foo" to "Zm9v", "foob" to "Zm9vYg==",
+            "fooba" to "Zm9vYmE=", "foobar" to "Zm9vYmFy")
+        for ((text, base64) in vectors) {
+            assertEquals(text, base64, Base64Text.encode(text))
+            assertEquals(base64, text, Base64Text.decode(base64))
+        }
+    }
+
+    @Test
+    fun `Base64 encodes the UTF-8 bytes of any text and reads it back`() {
+        assertEquals("SGkh", Base64Text.encode("Hi!"))
+        assertEquals("0L/RgNC40LLQtdGC", Base64Text.encode("привет"))
+        assertEquals("8J+YgA==", Base64Text.encode("😀"))
+        for (text in listOf("Hi!", "привет, мир", "שלום", "h😀i 👍🏽", "tab\tnew\nline", "a".repeat(1000))) {
+            assertEquals(text, Base64Text.decode(Base64Text.encode(text)))
+        }
+    }
+
+    @Test
+    fun `binary and hex give the UTF-8 bytes, a byte apart`() {
+        assertEquals("01001000 01101001", ByteCodes.BINARY.encode("Hi"))
+        assertEquals("00100000", ByteCodes.BINARY.encode(" "))
+        assertEquals("48 69 21", ByteCodes.HEX.encode("Hi!"))
+        assertEquals("D1 8F", ByteCodes.HEX.encode("я"))
+        assertEquals("D0 BF D1 80 D0 B8 D0 B2 D0 B5 D1 82", ByteCodes.HEX.encode("привет"))
+        assertEquals("F0 9F 98 80", ByteCodes.HEX.encode("😀"))
+        assertEquals("", ByteCodes.HEX.encode(""))
+        assertEquals("", ByteCodes.BINARY.encode(""))
+    }
+
+    @Test
+    fun `binary and hex read back, with or without spaces and in any case`() {
+        for (codes in listOf(ByteCodes.BINARY, ByteCodes.HEX)) {
+            for (text in listOf("Hi!", "привет, мир", "שלום", "h😀i 👍🏽", "tab\tnew\nline")) {
+                assertEquals(text, codes.decode(codes.encode(text)))
+            }
+        }
+        assertEquals("Hi!", ByteCodes.HEX.decode("486921"))
+        assertEquals("Hi!", ByteCodes.HEX.decode("48 69\n21"))
+        assertEquals("я", ByteCodes.HEX.decode("d1 8f"))
+        assertEquals("Hi", ByteCodes.BINARY.decode("0100100001101001"))
+    }
+
+    @Test
+    fun `binary and hex refuse what is not whole bytes of text`() {
+        assertNull(ByteCodes.HEX.decode("486"))
+        assertNull(ByteCodes.HEX.decode("4G"))
+        assertNull(ByteCodes.HEX.decode("-1"))
+        assertNull(ByteCodes.BINARY.decode("0100100"))
+        assertNull(ByteCodes.BINARY.decode("01001002"))
+        // Half of я, and a lone continuation byte.
+        assertNull(ByteCodes.HEX.decode("D1"))
+        assertNull(ByteCodes.BINARY.decode("10000000"))
+    }
+
+    @Test
+    fun `Base64 skips spaces and missing padding, and refuses what is not Base64 of text`() {
+        assertEquals("foo", Base64Text.decode(" Zm 9v\n"))
+        assertEquals("f", Base64Text.decode("Zg"))
+        assertNull(Base64Text.decode("Z"))
+        assertNull(Base64Text.decode("Zm9v!"))
+        assertNull(Base64Text.decode("Zg==="))
+        assertNull(Base64Text.decode("Zm=9v"))
+        // 0xFF is no UTF-8.
+        assertNull(Base64Text.decode("/w=="))
+    }
+
     // ------------------------------------------------------------------ the table
 
     @Test
-    fun `only Morse, Braille and upside-down text can be read back`() {
+    fun `Morse, Braille, upside-down text, ASCII codes and Base64 can be read back`() {
         assertEquals("sos", Encoder.MORSE.decode(Encoder.MORSE.encode("SOS")))
         assertEquals("Hi", Encoder.BRAILLE.decode(Encoder.BRAILLE.encode("Hi")))
         assertEquals("Hi", Encoder.UPSIDE_DOWN.decode(Encoder.UPSIDE_DOWN.encode("Hi")))
+        assertEquals("Hi", Encoder.ASCII.decode(Encoder.ASCII.encode("Hi")))
+        assertEquals("Hi", Encoder.BINARY.decode(Encoder.BINARY.encode("Hi")))
+        assertEquals("Hi", Encoder.HEX.decode(Encoder.HEX.encode("Hi")))
+        assertEquals("Hi", Encoder.BASE64.decode(Encoder.BASE64.encode("Hi")))
         assertNull(Encoder.RUNES.decode("ᚦᛟᚱ"))
         assertNull(Encoder.LEET.decode("l337"))
     }

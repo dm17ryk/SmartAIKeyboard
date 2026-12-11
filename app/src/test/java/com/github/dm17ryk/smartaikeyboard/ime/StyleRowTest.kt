@@ -12,7 +12,7 @@ import org.junit.Test
 /** The style menu (#207): its groups, the playful styles and slangs (#150), and how a slang sets the language. */
 class StyleRowTest {
     private val russianSlangs = listOf(Style.FENYA, Style.ODESSA, Style.PADONKI)
-    private val englishSlangs = listOf(Style.COCKNEY, Style.SCOTS, Style.AUSSIE, Style.JAZZ)
+    private val englishSlangs = listOf(Style.COCKNEY, Style.THIEVES_CANT, Style.POLARI, Style.SCOTS, Style.AUSSIE, Style.JAZZ)
     private val hebrewSlangs = listOf(Style.ARMY, Style.YIDDISH)
     private val playful = listOf(Style.YODA, Style.PIRATE, Style.SHAKESPEARE)
 
