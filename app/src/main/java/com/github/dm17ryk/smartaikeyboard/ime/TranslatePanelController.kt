@@ -276,6 +276,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         DebugLog.event("translate", "engine" to engineName, "from" to (from ?: "unknown"), "to" to pair.to, "chars" to src.text.length)
         // A fan language is the AI model's guess (#150): the status line says so next to the answer.
         val forFun = FunTargets.isFan(pair.to)
+        // Incognito when the request began counts too: switching it off mid-run keeps the request private.
+        val mayRemember = host.remembers
         running = true
         active = translator
         view.showAnswer("", hint = false)
@@ -299,7 +301,7 @@ class TranslatePanelController(private val context: Context, private val host: H
                 this@TranslatePanelController.answer = answer
                 view.showAnswer(answer)
                 view.showStatus(if (forFun) "${context.getString(R.string.fun_note)} · $note" else note)
-                if (host.remembers) {
+                if (mayRemember && host.remembers) {
                     recent = TranslateLogic.remember(recent, pair)
                     prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
                 }
