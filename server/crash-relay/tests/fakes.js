@@ -6,14 +6,22 @@ import { readFileSync } from 'node:fs';
 
 const SCHEMA = new URL('../schema.sql', import.meta.url);
 
+/** Runs a bound statement synchronously, for batch. */
+const RUN = Symbol('run');
+
 /**
  * An in-memory D1 database with schema.sql applied. Implements the part of the D1 API the Worker
- * uses: prepare, bind, first, all and run, with D1's result shapes.
+ * uses: prepare, bind, first, all, run and batch (one transaction), with D1's result shapes.
  */
 export function fakeD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(readFileSync(SCHEMA, 'utf8'));
+  const runResult = (sql, params) => {
+    const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...params);
+    return { success: true, results: [], meta: { changes: Number(changes), last_row_id: Number(lastInsertRowid) } };
+  };
   const statement = (sql, params) => ({
+    [RUN]: () => runResult(sql, params),
     bind: (...args) => statement(sql, args),
     async first(column) {
       const row = sqlite.prepare(sql).get(...params);
@@ -26,12 +34,22 @@ export function fakeD1() {
       return { success: true, results, meta: {} };
     },
     async run() {
-      const { changes, lastInsertRowid } = sqlite.prepare(sql).run(...params);
-      return { success: true, results: [], meta: { changes: Number(changes), last_row_id: Number(lastInsertRowid) } };
+      return runResult(sql, params);
     },
   });
   return {
     prepare: (sql) => statement(sql, []),
+    async batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map((s) => s[RUN]());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (e) {
+        sqlite.exec('ROLLBACK');
+        throw e;
+      }
+    },
     /** Direct SQL for checks in tests. */
     query: (sql, ...params) => sqlite.prepare(sql).all(...params).map((row) => ({ ...row })),
   };
@@ -41,7 +59,7 @@ export function fakeD1() {
 export function brokenD1() {
   const fail = async () => { throw new Error('D1 is down'); };
   const statement = { bind: () => statement, first: fail, all: fail, run: fail };
-  return { prepare: () => statement };
+  return { prepare: () => statement, batch: fail };
 }
 
 /** A rate limiter that lets [allowed] calls through per key, then refuses. Records each key. */

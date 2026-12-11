@@ -19,8 +19,7 @@ const SIGNALS = { 4: 'SIGILL', 5: 'SIGTRAP', 6: 'SIGABRT', 7: 'SIGBUS', 8: 'SIGF
  */
 export function issueTitle(report) {
   const title = report.kind === 'native' ? nativeTitle(report) : javaTitle(report);
-  const plain = title.replaceAll('@', '(at)');
-  return plain.length <= MAX_TITLE ? plain : `${plain.slice(0, MAX_TITLE - 3)}...`;
+  return title.length <= MAX_TITLE ? title : `${title.slice(0, MAX_TITLE - 3)}...`;
 }
 
 /**
@@ -81,20 +80,28 @@ export function dumpFile(report, signature, reportId, received) {
 }
 
 function javaTitle(report) {
-  const exception = lastPart(exceptionClass(report.stack));
+  const exception = nameOnly(lastPart(exceptionClass(report.stack)));
   const top = topAppFrame(report.stack);
-  return top ? `Crash: ${exception} in ${top.split('.').slice(-2).join('.')}` : `Crash: ${exception}`;
+  return top ? `Crash: ${exception} in ${nameOnly(top.split('.').slice(-2).join('.'))}` : `Crash: ${exception}`;
 }
 
 function nativeTitle(report) {
   const signal = signalOf(report);
   const name = signal === null ? 'unknown signal' : `signal ${signal}${SIGNALS[signal] ? ` (${SIGNALS[signal]})` : ''}`;
   const top = topNativeFrame(report.stack);
-  return top ? `Engine crash: ${name} in ${lastPart(top, '/')}` : `Engine crash: ${name}`;
+  return top ? `Engine crash: ${name} in ${nameOnly(top)}` : `Engine crash: ${name}`;
 }
 
-function lastPart(name, separator = '.') {
-  return name.slice(name.lastIndexOf(separator) + 1);
+function lastPart(name) {
+  return name.slice(name.lastIndexOf('.') + 1);
+}
+
+/**
+ * Report text for a title, with only the characters of class, method and library names: no
+ * "#12" link, @name or Markdown from a crafted report.
+ */
+function nameOnly(text) {
+  return text.replace(/[^\w$.\-/ ()]/g, '_');
 }
 
 /** Inline code: GitHub does not ping @names inside it. Backticks would end it, so they become quotes. */

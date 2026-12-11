@@ -42,6 +42,11 @@ const INSTALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** Control characters; line fields may not hold any, multi-line fields keep \n and \t. */
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+/**
+ * Characters that hide text or reorder it on screen (zero-width, bidi controls): a public issue
+ * must read as it is. The dump may hold them (typed Hebrew or Arabic); it is never public.
+ */
+const INVISIBLE = /[​-‏‪-‮⁦-⁩﻿]/;
 
 class Invalid extends Error {}
 
@@ -96,14 +101,14 @@ function time(value, now) {
 function line(name, value) {
   if (typeof value !== 'string' || value.trim() === '') throw new Invalid(`${name} must be a non-empty string`);
   if (value.length > LIMITS.maxFieldChars) throw new Invalid(`${name} is longer than ${LIMITS.maxFieldChars} characters`);
-  if (CONTROL.test(value)) throw new Invalid(`${name} must be one line without control characters`);
+  if (CONTROL.test(value) || INVISIBLE.test(value)) throw new Invalid(`${name} must be one line without control or invisible characters`);
   return value.trim();
 }
 
 function stack(value) {
   if (typeof value !== 'string' || value.trim() === '') throw new Invalid('stack must be a non-empty string');
   if (value.length > LIMITS.maxStackChars) throw new Invalid(`stack is longer than ${LIMITS.maxStackChars} characters`);
-  if (CONTROL_BUT_LINES.test(value.replaceAll('\r\n', '\n'))) throw new Invalid('stack holds control characters');
+  if (CONTROL_BUT_LINES.test(value.replaceAll('\r\n', '\n')) || INVISIBLE.test(value)) throw new Invalid('stack holds control or invisible characters');
   const lines = value.replaceAll('\r\n', '\n').split('\n');
   if (lines.length > LIMITS.maxStackLines) throw new Invalid(`stack has more than ${LIMITS.maxStackLines} lines`);
   if (lines.some((l) => l.length > LIMITS.maxStackLineChars)) throw new Invalid(`a stack line is longer than ${LIMITS.maxStackLineChars} characters`);

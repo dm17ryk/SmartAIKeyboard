@@ -5,13 +5,18 @@
 import { error, json, mediaType, readBodyCapped } from './http.js';
 import { LIMITS, validateReport } from './validate.js';
 import { signatureOf } from './signature.js';
-import { claimIssue, deleteReportsBefore, releaseIssueClaim, saveReport, setIssue } from './store.js';
+import { claimIssue, deleteReportsBefore, dropStoredDump, issuesOpenedSince, releaseIssueClaim, saveReport, setIssue } from './store.js';
 import { ISSUE_LABELS, dumpFile, dumpPath, issueBody, issueTitle, versionComment } from './github.js';
 import { githubClient } from './github-api.js';
 
 export const CRASH_PATH = '/v1/crash';
 /** Reports are kept this many days; signatures stay. */
 export const REPORT_DAYS = 90;
+/**
+ * New public issues a day at most, so crafted reports cannot flood the repo. Over the cap the
+ * report is stored, and a later report of its signature opens the issue.
+ */
+export const MAX_NEW_ISSUES_PER_DAY = 20;
 const DAY_MS = 24 * 3600 * 1000;
 /** Rate-limit key for reports without an install id. */
 const ANON_KEY = 'anon';
@@ -39,11 +44,24 @@ export function createRelay({ fetch, now = Date.now, newId = () => crypto.random
   };
 }
 
+/** Any unexpected failure answers 500; its message goes to the log only. */
 async function handle(request, env, ctx, deps) {
+  try {
+    return await handleCrash(request, env, ctx, deps);
+  } catch (e) {
+    deps.log.warn(`crash-relay: request failed: ${e?.message ?? e}`);
+    return error(500, 'internal error, try later', RETRY_AFTER);
+  }
+}
+
+/**
+ * Checks before limits: only well-formed reports use up the rate limits, so junk requests cannot
+ * block real reports.
+ */
+async function handleCrash(request, env, ctx, deps) {
   if (new URL(request.url).pathname !== CRASH_PATH) return error(404, 'not found');
   if (request.method !== 'POST') return error(405, 'use POST', { allow: 'POST' });
   if (mediaType(request) !== 'application/json') return error(415, 'content type must be application/json');
-  if (!(await allowed(env.GLOBAL_LIMITER, GLOBAL_KEY))) return error(429, 'too many reports, try later', RETRY_AFTER);
 
   const body = await readBodyCapped(request, LIMITS.maxBodyBytes);
   if (body.tooLarge) return error(413, `body is larger than ${LIMITS.maxBodyBytes} bytes`);
@@ -58,6 +76,7 @@ async function handle(request, env, ctx, deps) {
   if (!checked.ok) return error(400, checked.reason);
   const report = checked.report;
   if (!(await allowed(env.INSTALL_LIMITER, report.installId ?? ANON_KEY))) return error(429, 'too many reports from this install, try later', RETRY_AFTER);
+  if (!(await allowed(env.GLOBAL_LIMITER, GLOBAL_KEY))) return error(429, 'too many reports, try later', RETRY_AFTER);
 
   const signature = await signatureOf(report);
   const job = { report, signature, id: deps.newId(), received: deps.now() };
@@ -90,7 +109,10 @@ async function followUp(env, deps, job) {
   }
 }
 
-/** Creates the signature's issue when it has none (one request only), or comments on a new version. */
+/**
+ * Creates the signature's issue when it has none (one request only, at most MAX_NEW_ISSUES_PER_DAY
+ * a day), or comments on a new version.
+ */
 async function issueWork(env, deps, job) {
   if (!env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is not set; the report is kept in D1 only');
   const github = githubClient({ fetch: deps.fetch, token: env.GITHUB_TOKEN });
@@ -100,23 +122,33 @@ async function issueWork(env, deps, job) {
     if (saved.newVersion) await github.addComment(repo, saved.issueNumber, versionComment(report));
     return;
   }
+  if ((await issuesOpenedSince(env.DB, deps.now() - DAY_MS)) >= MAX_NEW_ISSUES_PER_DAY) {
+    deps.log.warn(`crash-relay: ${signature.slice(0, 12)}: ${MAX_NEW_ISSUES_PER_DAY} new issues today; this one waits for a later report`);
+    return;
+  }
   if (!(await claimIssue(env.DB, signature, deps.now()))) return;
+  let number;
   try {
-    const number = await github.createIssue(repo, { title: issueTitle(report), body: issueBody(report, signature, job.received), labels: [...ISSUE_LABELS] });
-    await setIssue(env.DB, signature, number);
+    number = await github.createIssue(repo, { title: issueTitle(report), body: issueBody(report, signature, job.received), labels: [...ISSUE_LABELS] });
   } catch (e) {
     await releaseIssueClaim(env.DB, signature).catch(() => {});
     throw e;
   }
+  // The issue exists now: if this fails, the claim lapses after CLAIM_TIMEOUT_MS instead of at once.
+  await setIssue(env.DB, signature, number);
 }
 
-/** Puts the dump, if the phone sent one, in the private repo. */
+/**
+ * Puts the dump in the private repo, if the phone sent one and it was kept (the first dumps of a
+ * signature), then drops it from D1. A failed upload leaves it in D1.
+ */
 async function dumpWork(env, deps, job) {
-  if (job.report.dump === undefined) return;
+  if (!job.saved.dumpKept) return;
   const token = env.DUMP_TOKEN || env.GITHUB_TOKEN;
   if (!token) throw new Error('no DUMP_TOKEN or GITHUB_TOKEN; the dump is kept in D1 only');
   const github = githubClient({ fetch: deps.fetch, token });
   const repo = env.DUMP_REPO || DEFAULT_DUMP_REPO;
   const text = dumpFile(job.report, job.signature, job.id, job.received);
   await github.putFile(repo, dumpPath(job.signature, job.id), text, `crash relay: dump ${job.id} (${job.signature.slice(0, 12)})`);
+  await dropStoredDump(env.DB, job.id);
 }

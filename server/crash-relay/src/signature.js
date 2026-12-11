@@ -62,8 +62,9 @@ export function normaliseJavaFrame(name) {
 }
 
 /**
- * One native frame ("#00 pc 0004f2a8  /lib/libc.so (abort+164) (BuildId: ...)") without its
- * number, address, offset and build id: "/lib/libc.so (abort)".
+ * One native frame ("#00 pc 0004f2a8  /apex/.../libc.so (abort+164) (BuildId: ...)") without its
+ * number, address, offset and build id, and with the library's name only: "libc.so (abort)".
+ * The folder an app is installed in has random parts (/data/app/~~Xy==/...), so it is left out.
  */
 export function normaliseNativeFrame(line) {
   return line
@@ -73,6 +74,7 @@ export function normaliseNativeFrame(line) {
     .replace(/\s*\(BuildId: [0-9a-fA-F]+\)/g, '')
     .replace(/\+(0x)?[0-9a-fA-F]+\)/g, ')')
     .replace(/0x[0-9a-fA-F]+/g, '')
+    .replace(/\S*\/([^/\s]+)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }

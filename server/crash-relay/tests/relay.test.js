@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRelay, REPORT_DAYS } from '../src/relay.js';
+import { createRelay, REPORT_DAYS, MAX_NEW_ISSUES_PER_DAY } from '../src/relay.js';
+import { MAX_DUMPS_PER_SIGNATURE } from '../src/store.js';
 import { LIMITS } from '../src/validate.js';
 import { fakeD1, brokenD1, fakeLimiter, fakeContext, fakeGithub } from './fakes.js';
 import { NOW, javaReport, nativeReport } from './samples.js';
@@ -201,6 +202,45 @@ test('the global limit answers 429', async () => {
   const { send } = setup({ env: { GLOBAL_LIMITER: fakeLimiter(1) } });
   assert.equal((await send(javaReport())).status, 202);
   assert.equal((await send(javaReport({ installId: 'other-install-0001' }))).status, 429);
+});
+
+test('invalid requests do not use up the global limit', async () => {
+  const { send } = setup({ env: { GLOBAL_LIMITER: fakeLimiter(1) } });
+  assert.equal((await send(javaReport({ kind: 'other' }))).status, 400);
+  assert.equal((await send('not json')).status, 400);
+  assert.equal((await send(javaReport())).status, 202);
+});
+
+test('new issues stop at the daily cap; the reports are still stored', async () => {
+  const { send, github, env } = setup();
+  const stack = (i) => `java.lang.IllegalStateException\n    at com.github.dm17ryk.smartaikeyboard.Bug${i}.run(Bug${i}.kt:1)`;
+  for (let i = 0; i <= MAX_NEW_ISSUES_PER_DAY; i++) assert.equal((await send(javaReport({ stack: stack(i) }))).status, 202);
+  assert.equal(github.of('issue').length, MAX_NEW_ISSUES_PER_DAY);
+  assert.equal(env.DB.query('SELECT * FROM reports').length, MAX_NEW_ISSUES_PER_DAY + 1);
+});
+
+test('an uploaded dump is dropped from D1; a failed one is kept there', async () => {
+  const uploaded = setup();
+  await uploaded.send(javaReport({ dump: 'State' }));
+  assert.equal('dump' in JSON.parse(uploaded.env.DB.query('SELECT payload FROM reports')[0].payload), false);
+  const failed = setup({ github: fakeGithub({ failing: ['file'] }) });
+  await failed.send(javaReport({ dump: 'State' }));
+  assert.equal(JSON.parse(failed.env.DB.query('SELECT payload FROM reports')[0].payload).dump, 'State');
+});
+
+test('only the first dumps of a signature are uploaded', async () => {
+  const { send, github } = setup();
+  for (let i = 0; i <= MAX_DUMPS_PER_SIGNATURE; i++) await send(javaReport({ dump: 'State' }));
+  assert.equal(github.of('file').length, MAX_DUMPS_PER_SIGNATURE);
+});
+
+test('an unexpected failure answers 500 without details', async () => {
+  const throwing = { limit: async () => { throw new Error('limiter exploded'); } };
+  const { send, logs } = setup({ env: { INSTALL_LIMITER: throwing } });
+  const { status, json } = await send(javaReport());
+  assert.equal(status, 500);
+  assert.doesNotMatch(json.error, /exploded/);
+  assert.match(logs.join('\n'), /limiter exploded/);
 });
 
 test('the client address is never read, stored or logged', async () => {

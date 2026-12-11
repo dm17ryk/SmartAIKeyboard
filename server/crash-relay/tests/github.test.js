@@ -21,6 +21,12 @@ test('a native issue title names the signal', () => {
   assert.equal(issueTitle(nativeReport({ signal: 42 })), 'Engine crash: signal 42');
 });
 
+test('titles keep only name characters from the report, so they cannot link or format', () => {
+  const title = issueTitle(javaReport({ stack: 'java.lang.Bad#12<b>*x*Exception\n    at com.github.dm17ryk.smartaikeyboard.A.b[c](A.kt:1)' }));
+  assert.doesNotMatch(title, /[#<>*[\]]/);
+  assert.match(title, /^Crash: /);
+});
+
 test('titles are capped', () => {
   const stack = `java.lang.${'Long'.repeat(100)}Exception`;
   assert.ok(issueTitle(javaReport({ stack })).length <= 200);

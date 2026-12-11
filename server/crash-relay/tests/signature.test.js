@@ -76,8 +76,14 @@ test('native frames lose their addresses, offsets and build ids', () => {
   const a = '    #00 pc 000000000004f2a8  /apex/com.android.runtime/lib64/bionic/libc.so (abort+164) (BuildId: 0123abcd)';
   const b = '    #00 pc 00000000000511c0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+180) (BuildId: 4567ef01)';
   assert.equal(normaliseNativeFrame(a), normaliseNativeFrame(b));
-  assert.equal(normaliseNativeFrame(a), '/apex/com.android.runtime/lib64/bionic/libc.so (abort)');
-  assert.equal(normaliseNativeFrame('  native: #01 pc 0x7f12 /data/app/lib/arm64/libllama.so'), '/data/app/lib/arm64/libllama.so');
+  assert.equal(normaliseNativeFrame(a), 'libc.so (abort)');
+  assert.equal(normaliseNativeFrame('  native: #01 pc 0x7f12 /data/app/lib/arm64/libllama.so'), 'libllama.so');
+});
+
+test('native frames keep only the library name, so random install folders do not split a signature', () => {
+  const frame = (folder) => `    #03 pc 0000000000012345  /data/app/~~${folder}==/com.github.dm17ryk.smartaikeyboard-${folder}==/lib/arm64/libllama.so (ggml_compute+12)`;
+  assert.equal(normaliseNativeFrame(frame('Ab3dE')), normaliseNativeFrame(frame('Zx9qW')));
+  assert.equal(normaliseNativeFrame(frame('Ab3dE')), 'libllama.so (ggml_compute)');
 });
 
 test('native crashes with the same signal and frames share a signature despite addresses', async () => {

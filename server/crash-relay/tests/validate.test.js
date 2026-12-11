@@ -93,6 +93,12 @@ test('the stack may not hold control characters other than line breaks', () => {
   rejects(javaReport({ stack: 'java.lang.Error\u0000' }), /stack/);
 });
 
+test('text that reorders or hides characters (bidi controls, zero-width) is refused', () => {
+  rejects(javaReport({ stack: 'java.lang.Error‮' }), /stack/);
+  rejects(javaReport({ model: 'Pixel​9' }), /model/);
+  rejects(javaReport({ maker: '⁦samsung' }), /maker/);
+});
+
 test('the dump is optional, a string and hard-capped', () => {
   assert.equal(validateReport(javaReport({ dump: 'State\nbattery: 80%' }), NOW).ok, true);
   rejects(javaReport({ dump: 12 }), /dump/);

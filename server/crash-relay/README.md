@@ -11,7 +11,8 @@ D1 database, no R2 (#103).
 - **Signature:** reports of the same bug share a signature: a SHA-256 of the kind, the exception
   class and the top 5 app frames (`com.github.dm17ryk.smartaikeyboard`), without line numbers and
   with lambda and `$1` numbers removed. For native crashes: the signal and the top 5 frames,
-  without addresses, offsets and build ids.
+  without addresses, offsets and build ids, and with the library's file name only (the install
+  folder has random parts).
 - **GitHub:**
   - The first report of a signature opens an issue in `dm17ryk/SmartAIKeyboard`, labelled
     `type: bug` and `area: release`. It holds the device line, the app version and the stack.
@@ -21,8 +22,12 @@ D1 database, no R2 (#103).
 - **Order:** the report is stored first, then the Worker answers, then it calls GitHub in the
   background. If GitHub fails, nothing is lost: the report stays in D1, and a missing issue is
   created on the next report of that signature.
-- **Cleanup:** a daily cron trigger deletes reports older than 90 days. Signatures (counts,
-  versions, issue numbers) stay.
+- **Caps against flooding** (the endpoint is open to anyone):
+  - at most 20 new issues a day; a signature over the cap gets its issue from a later report;
+  - at most 20 app versions listed (and commented on) per signature;
+  - only the first 10 reports of a signature keep their dump.
+- **Cleanup:** once a dump is in the private repo, it is dropped from D1. A daily cron trigger
+  deletes reports older than 90 days. Signatures (counts, versions, issue numbers) stay.
 
 ## Privacy
 
@@ -31,7 +36,11 @@ D1 database, no R2 (#103).
   kept in the Worker's logs at Cloudflare either.
 - **No dump in public.** The issue holds the stack (class names and frames, no exception messages,
   as the app builds it) and the device line. The dump can hold debug events, so it goes only to the
-  private debug repo.
+  private debug repo. Dumps stay there until they are deleted by hand; the 90-day cleanup covers
+  D1 only.
+- **Public text is plain.** Issue titles keep only the characters of class, method and library
+  names; other values sit in code spans (no `@` pings), and text with hidden or reordering
+  characters (zero-width, bidi controls) is refused.
 - **Install id:** random, made on the phone, not derived from the device. It is only a rate-limit
   key and is stored with the report as given. It is never posted on GitHub.
 - **Unknown fields are dropped** before anything is stored.
@@ -49,7 +58,7 @@ D1 database, no R2 (#103).
 | `maker`, `model` | string | e.g. `"samsung"`, `"SM-S938B"` |
 | `android` | string | e.g. `"16 (API 36)"` |
 | `process` | string | `"app"` or `"llm"` |
-| `stack` | string | class names and frames only, lines joined by `\n` (`CrashReport.traceOf`) |
+| `stack` | string | class names and frames only, lines joined by `\n` (`CrashReport.traceOf`); no zero-width or bidi control characters |
 | `signal` | number | optional, native crashes: the signal (read from the stack when missing) |
 | `dump` | string | optional, the crash dump (#241) |
 | `installId` | string | optional, 8 to 64 of `A-Z a-z 0-9 _ -` |
@@ -68,7 +77,8 @@ Answers:
 | `405` | another method than POST |
 | `413` | the body is larger than 512 KB (by `Content-Length` or by what arrives) |
 | `415` | the content type is not `application/json` |
-| `429` | too many reports: 5 a minute per install id, 10 a minute in all; `Retry-After: 60` |
+| `429` | too many reports: 5 a minute per install id, 10 a minute in all (counted only for valid reports); `Retry-After: 60` |
+| `500` | an unexpected error; try again later |
 | `503` | D1 is unavailable; try again later |
 
 ## Setup (Dmitry, once)
