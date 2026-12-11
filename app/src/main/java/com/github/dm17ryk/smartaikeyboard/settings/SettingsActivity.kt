@@ -64,6 +64,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun open(page: SettingsPage) = show(page)
 
+    override fun reload() {
+        style = StylePrefs.load(this)
+        renderPreview()
+        show(page)
+    }
+
     /** The system photo picker (#163): no gallery permission, the user hands over one picture. */
     private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) importPhoto(uri)
