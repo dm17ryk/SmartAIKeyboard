@@ -4,9 +4,16 @@ import kotlin.math.roundToInt
 
 /**
  * A grayscale picture for [PictureArt] (#217): [values] row by row, 0 black to 1 white, and [alpha] row by
- * row, 0 transparent to 1 opaque (null: the whole picture is opaque).
+ * row, 0 transparent to 1 opaque (null: the whole picture is opaque). [fixedLevels]: the levels are set
+ * already (a drawn emoji, see DrawMe.emojiPicture), so PictureArt does not stretch them.
  */
-class Luma(val width: Int, val height: Int, val values: FloatArray, val alpha: FloatArray? = null) {
+class Luma(
+    val width: Int,
+    val height: Int,
+    val values: FloatArray,
+    val alpha: FloatArray? = null,
+    val fixedLevels: Boolean = false,
+) {
     init {
         require(width > 0 && height > 0) { "empty picture: ${width}x$height" }
         require(values.size == width * height) { "${values.size} values for ${width}x$height" }
@@ -187,7 +194,10 @@ object PictureArt {
     private fun shade(chars: String, ink: Float): Char =
         chars[(ink.coerceIn(0f, 1f) * (chars.length - 1)).roundToInt()]
 
-    /** How much ink each pixel takes: the levels stretched, the contrast applied, transparent parts none. */
+    /**
+     * How much ink each pixel takes: the levels stretched (unless the picture's are fixed), the contrast
+     * applied, transparent parts none.
+     */
     private fun ink(image: Luma, contrast: Float, invert: Boolean): FloatArray {
         val values = image.values
         val alpha = image.alpha
@@ -198,7 +208,7 @@ object PictureArt {
             lo = minOf(lo, values[i])
             hi = maxOf(hi, values[i])
         }
-        val stretch = hi - lo > FLAT
+        val stretch = !image.fixedLevels && hi - lo > FLAT
         return FloatArray(values.size) { i ->
             var v = values[i]
             if (stretch) v = (v - lo) / (hi - lo)
