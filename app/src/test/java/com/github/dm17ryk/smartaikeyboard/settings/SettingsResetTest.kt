@@ -93,7 +93,7 @@ class SettingsResetTest {
         val saved = HashMap<String, String>()
         val before = artChoices(saved)
         before.rememberForApp("com.chat", ArtChoices.PerApp(60, codeBlock = true))
-        before.rememberLook(ArtChoices.Look(PictureArt.Mode.entries.last(), invert = true, contrast = PictureArt.CONTRASTS.last()))
+        before.rememberLook(ArtChoices.Look(PictureArt.Mode.entries.last(), invert = true, contrast = PictureArt.CONTRASTS.last(), taller = true))
 
         val after = artChoices(HashMap(restored(ArtChoices.FILE, saved)))
         assertEquals(ArtChoices.PerApp(60, codeBlock = true), after.forApp("com.chat"))

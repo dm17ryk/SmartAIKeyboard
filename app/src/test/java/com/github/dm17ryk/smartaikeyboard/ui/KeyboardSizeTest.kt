@@ -48,6 +48,21 @@ class KeyboardSizeTest {
     }
 
     @Test
+    fun `the taller art panel makes the whole keyboard 70 percent of the screen (#236)`() {
+        // A 2400 px screen: the keyboard may take 1680 px; the toolbar and paddings take 200 of them.
+        assertEquals(1480, KeyboardSize.tallerAreaPx(normalPx = 700, screenPx = 2400, aroundPx = 200))
+        assertEquals(0.7f, KeyboardSize.TALLER_SCREEN_SHARE)
+    }
+
+    @Test
+    fun `the taller art panel is never lower than the keys (#236)`() {
+        // Landscape: 70 percent of a short screen is less than the keys already take.
+        assertEquals(700, KeyboardSize.tallerAreaPx(normalPx = 700, screenPx = 1080, aroundPx = 200))
+        assertEquals(700, KeyboardSize.tallerAreaPx(normalPx = 700, screenPx = 0, aroundPx = 0))
+        assertEquals(700, KeyboardSize.tallerAreaPx(normalPx = 700, screenPx = 1000, aroundPx = 0))
+    }
+
+    @Test
     fun `taller keys, wider gaps and a navigation bar make the frame less wide for its height`() {
         val s = KeyboardStyle(heightPct = 100, gapDp = 4)
         val base = KeyboardSize.backdropAspect(s, 1080, 2.625f, 0)

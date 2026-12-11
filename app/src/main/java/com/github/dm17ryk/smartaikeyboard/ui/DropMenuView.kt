@@ -17,7 +17,8 @@ import com.github.dm17ryk.smartaikeyboard.R
  * A drop-down list for a panel (#207): a header with the title, an optional search field and Close, and
  * a scrolling list of lines, some of them group headings. It opens over the middle of the panel, like the
  * Translate panel's language menu (#165, #198). Lines start at the start side, so the list reads right in
- * a right-to-left layout too. It only shows things; the panel's controller decides.
+ * a right-to-left layout too. It only shows things; the panel's controller decides. It is also the list
+ * of the shared drop-down control ([DropDown], #236).
  */
 class DropMenuView(context: Context) : LinearLayout(context) {
 
@@ -187,8 +188,9 @@ class DropMenuView(context: Context) : LinearLayout(context) {
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
 
     private companion object {
-        const val HEADER_DP = 40
-        const val ROW_DP = 44
+        /** The header and the lines are at least as high as a finger needs (#236). */
+        const val HEADER_DP = 48
+        const val ROW_DP = 48
         const val HEADING_DP = 32
         const val START_DP = 16
         const val INDENT_DP = 32

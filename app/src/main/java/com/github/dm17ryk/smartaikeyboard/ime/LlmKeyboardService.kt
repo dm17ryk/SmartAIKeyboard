@@ -24,6 +24,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
 import com.github.dm17ryk.smartaikeyboard.ui.ClipboardPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EditPanelView
 import com.github.dm17ryk.smartaikeyboard.ui.EmojiPanelView
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsPanelView
 import com.github.dm17ryk.smartaikeyboard.emoji.Emoji
@@ -102,8 +103,8 @@ class LlmKeyboardService : InputMethodService() {
     private var translateTyping = false
     /** The Fix & style panel's language search (#207): the keys are shown, and type the search, not the field. */
     private var styleSearching = false
-    /** Back went down while the Fix & style panel had a menu or search to close: its up closes it. */
-    private var backClosesStyleMenu = false
+    /** Back went down while a panel had a menu or search to close: its up closes it. Null: Back works as usual. */
+    private var backCloses: BackCloses? = null
     /** Every tool as a tile (#24); made the first time it opens. */
     private var toolsPanel: ToolsPanelView? = null
     private var toolsOpen = false
@@ -874,6 +875,11 @@ class LlmKeyboardService : InputMethodService() {
         artPanel?.let { it.close(); it.destroy() }
         artPanel = null
         artOpen = false
+        // The new area has the keys' height until a panel asks for more (#236).
+        keysAreaPx = 0
+        areaTaller = false
+        artTallerApplied = false
+        watchKeysArea(container)
         // Also after the phone's dark mode switches while the keyboard is shown: the input method
         // service rebuilds its view for the new configuration, so the System mode (#46) follows at once.
         applyStyle(StylePrefs.loadShown(this))
@@ -1379,15 +1385,74 @@ class LlmKeyboardService : InputMethodService() {
         showSuggestions(session.currentWord)
     }
 
-    /** Puts [panel] where the keys are, at their height. */
+    /**
+     * Puts [panel] where the keys are, at their height. While the area is (or is about to be) taller for
+     * the art panel (#236), its height is not the keys' height: the keys' height measured before is used.
+     */
     private fun showInPlaceOfKeys(panel: View) {
         val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
-        val height = container.height - container.paddingTop - container.paddingBottom
+        val measured = container.height - container.paddingTop - container.paddingBottom
+        val height = if (areaTaller && keysAreaPx > 0) keysAreaPx else measured
         (panel.parent as? android.view.ViewGroup)?.removeView(panel)
         dyn.finishEntrance() // the keys leave now: no snaps or switch plate left behind the panel
         container.removeAllViews()
         val fallback = (EMOJI_PANEL_DP * resources.displayMetrics.density).toInt()
-        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) height else fallback))
+        panelAreaPx = if (height > 0) height else fallback
+        artTallerApplied = false
+        container.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, panelAreaPx))
+    }
+
+    // ------------------------------------------------------------------ taller art panel (#236)
+
+    /** The height of the area under the toolbar as the keys take it, as last laid out; 0 before that. */
+    private var keysAreaPx = 0
+    /** The height the open panel was given in place of the keys ([showInPlaceOfKeys]). */
+    private var panelAreaPx = 0
+    /** The art panel is set taller than the keys. */
+    private var artTallerApplied = false
+    /**
+     * The area is taller than the keys, or will be at the next layout: its height is not the keys'
+     * height until then, so [keysAreaPx] stands for it.
+     */
+    private var areaTaller = false
+
+    /** Notes the keys' height each time the area is laid out without the taller art panel in it. */
+    private fun watchKeysArea(container: LinearLayout) {
+        container.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            val artView = artPanel?.view
+            if (artTallerApplied && artView != null && artView.parent === v) return@addOnLayoutChangeListener
+            areaTaller = false
+            val height = bottom - top - v.paddingTop - v.paddingBottom
+            if (height > 0) keysAreaPx = height
+        }
+    }
+
+    /**
+     * Makes the art panel taller, so the whole keyboard takes about 70% of the screen
+     * ([KeyboardSize.tallerAreaPx]), or gives it the keys' height again. The keys come back at their own
+     * height when the panel closes, as they replace it.
+     */
+    private fun sizeArtPanel(taller: Boolean) {
+        val panel = artPanel?.view ?: return
+        val container = panel.parent as? LinearLayout ?: return
+        val root = inputRoot ?: return
+        val lp = panel.layoutParams ?: return
+        val height = if (taller) {
+            KeyboardSize.tallerAreaPx(panelAreaPx, resources.displayMetrics.heightPixels, aroundAreaPx(root, container))
+        } else {
+            panelAreaPx
+        }
+        artTallerApplied = height > panelAreaPx
+        if (artTallerApplied) areaTaller = true
+        if (lp.height == height) return
+        lp.height = height
+        panel.layoutParams = lp
+    }
+
+    /** What the keyboard takes besides the area under the toolbar: its paddings and the toolbar's row. */
+    private fun aroundAreaPx(root: View, container: View): Int {
+        val strip = root.findViewById<View>(R.id.suggestion_strip)?.layoutParams?.height?.coerceAtLeast(0) ?: 0
+        return root.paddingTop + root.paddingBottom + strip + container.paddingTop + container.paddingBottom
     }
 
     /**
@@ -1624,6 +1689,7 @@ class LlmKeyboardService : InputMethodService() {
         override fun pickPicture() = this@LlmKeyboardService.pickPicture()
         override fun emojiHint(word: String) = emojiHintsFor(currentLangCode()).lookup(word).firstOrNull()
         override fun feedback(v: View) = tapFeedback(v)
+        override fun setTaller(on: Boolean) = sizeArtPanel(on)
         override fun close() = dismissArt()
     }
 
@@ -1875,28 +1941,41 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     /**
-     * Back closes the Fix & style panel's open menu, or ends its search, instead of hiding the keyboard
-     * (#207). The down is taken and tracked; the up does the closing, as Android's own Back does.
+     * Back closes the Fix & style panel's open menu, or ends its search (#207), or closes the art panel's
+     * open drop-down list (#236), instead of hiding the keyboard. The down is taken and tracked; the up
+     * does the closing, as Android's own Back does.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0 && (styleOpen || styleSearching) &&
-            stylePanel?.canGoBack == true
-        ) {
-            backClosesStyleMenu = true
-            event.startTracking()
-            return true
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) {
+            val menu = when {
+                (styleOpen || styleSearching) && stylePanel?.canGoBack == true -> BackCloses.STYLE_MENU
+                artOpen && artPanel?.canGoBack == true -> BackCloses.ART_MENU
+                else -> null
+            }
+            if (menu != null) {
+                backCloses = menu
+                event.startTracking()
+                return true
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && backClosesStyleMenu) {
-            backClosesStyleMenu = false
-            if (!event.isCanceled) stylePanel?.back()
+        val menu = backCloses
+        if (keyCode == KeyEvent.KEYCODE_BACK && menu != null) {
+            backCloses = null
+            if (!event.isCanceled) when (menu) {
+                BackCloses.STYLE_MENU -> stylePanel?.back()
+                BackCloses.ART_MENU -> artPanel?.back()
+            }
             return true
         }
         return super.onKeyUp(keyCode, event)
     }
+
+    /** What the Back key's up closes, after its down was taken. */
+    private enum class BackCloses { STYLE_MENU, ART_MENU }
 
     private inner class StyleHost : StylePanelController.Host {
         override val inputConnection get() = connection
