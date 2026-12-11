@@ -15,6 +15,7 @@ import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
+import com.github.dm17ryk.smartaikeyboard.engine.ScriptNormalizer
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.SuggestionStripView
@@ -179,6 +180,8 @@ class LlmKeyboardService : InputMethodService() {
         correctors = CorrectorRepository(this) { typingPrefs.dictionaryChangedAt }
         correctors.onLoaded = { lang, _ -> if (lang == currentLangCode()) showSuggestions(session.currentWord) }
         session = AutocorrectSession(EditorTarget()) { currentCorrector() }
+        // Right after a language switch its dictionary is still loading: the log says so (#245).
+        session.whyNoCorrector = { if (correctors.isLoading(currentLangCode())) "loading" else "noDictionary" }
         session.onWordChanged = { showSuggestions(it) }
         DebugLog.init(this)
         session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
@@ -1058,6 +1061,8 @@ class LlmKeyboardService : InputMethodService() {
         val spec = KeyboardLoader.load(this, lang.resId)
         val letterRows = spec.rows.drop(1).map { row -> row.keys.map { it.label } } // row 0 = digits
         val code = currentLangCode()
+        // A word in another alphabet is not picked up into this one (#245).
+        session.script = ScriptNormalizer.mainScript(letterRows.flatten())
         correctors.request(code, letterRows)
         // So the main thread never reads the files.
         suggestionWorker.execute { emojiHintsFor(code); phrasesFor(code) }
@@ -1203,9 +1208,11 @@ class LlmKeyboardService : InputMethodService() {
                 // The same touches Space will use, so the middle suggestion is what Space commits.
                 val touches = session.currentTouches()
                 val lang = currentLangCode()
+                // What Space checks: "shооt" typed across a language switch as "shoot" (#245).
+                val checked = session.unmixed(word)
                 suggestionWorker.execute {
                     if (suggestionGeneration.get() != generation) return@execute
-                    val result = corrector.correct(word, context, touches)
+                    val result = corrector.correct(checked, context, touches)
                     val emoji = emojiFor(lang, word)
                     val phrase = wordsBefore?.let { phrasesFor(lang).complete(it, word) }
                     mainHandler.post {
@@ -1223,7 +1230,8 @@ class LlmKeyboardService : InputMethodService() {
     private fun renderSuggestions(word: String, result: Corrector.Result, emoji: String?, phrase: String?) {
         strip?.showEmoji(emoji)
         val auto = result.autoCorrection?.takeIf { session.autoCorrectEnabled }
-        val onSpace = auto ?: word
+        // Space commits the word in one alphabet when it was typed in two (#245).
+        val onSpace = auto ?: result.typed
         val others = result.suggestions.map { it.text }.filter { it != onSpace && it != word }
         val empty = SuggestionStripView.Item("", "")
         val left = if (auto != null) {
