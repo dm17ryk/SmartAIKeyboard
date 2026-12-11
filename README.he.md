@@ -125,7 +125,9 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) מריץ את בדיקות היחידה ובונה APK מסוג debug לכל pull request ולכל push ל-`master`, ומצרף להרצה את ה-APK ואת דוחות הבדיקות. Dependabot דואג שה-actions והתלויות של Gradle יישארו מעודכנים.
+**בדיקות צילומי מסך.** המקלדת וההגדרות מצוירות על ה-JVM בטלפונים ובטאבלטים, לאורך ולרוחב, במסך מפוצל, בערכת נושא בהירה וכהה, מימין לשמאל ובגופן גדול, ומושוות לתמונות ייחוס ב-`app/src/test/screenshots`. הפקודה `./gradlew :app:verifyRoborazziDebug` משווה, והפקודה `./gradlew :app:recordRoborazziDebug` מעדכנת את התמונות אחרי שינוי במראה של מסך. איך מקליטים, בודקים ומוסיפים מסכים: [`docs/screenshot-tests.md`](docs/screenshot-tests.md).
+
+**CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) מריץ את בדיקות היחידה, בונה APK מסוג debug ומשווה צילומי מסך לכל pull request ולכל push ל-`master`, ומצרף להרצה את ה-APK ואת דוחות הבדיקות (ואת ההבדלים בתמונות כשצילום מסך השתנה). Dependabot דואג שה-actions והתלויות של Gradle יישארו מעודכנים.
 
 **גרסאות (Releases).** דחיפה של תג גרסה מפרסמת APK חתום בדף ה-[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
 
