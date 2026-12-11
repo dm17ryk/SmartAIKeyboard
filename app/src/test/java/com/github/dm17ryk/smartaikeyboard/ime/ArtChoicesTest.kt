@@ -32,6 +32,24 @@ class ArtChoicesTest {
     }
 
     @Test
+    fun `telegram and its clients start narrower, and a chosen width still wins (#232)`() {
+        for (app in listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "tw.nekomimi.nekogram")) {
+            assertEquals(app, PerApp(24, codeBlock = false), choices.forApp(app))
+        }
+        assertEquals(30, choices.forApp("org.telegramx.fake").width) // not a prefix match of "org.telegram."
+        choices.rememberForApp("org.telegram.messenger", PerApp(30, codeBlock = false))
+        assertEquals(30, choices.forApp("org.telegram.messenger").width)
+        saved["width:org.telegram.messenger.web"] = "25" // no longer offered: back to the app's own default
+        assertEquals(24, choices.forApp("org.telegram.messenger.web").width)
+    }
+
+    @Test
+    fun `every default width is one the panel offers`() {
+        assertTrue(ArtChoices.NARROW_WIDTH in PictureArt.WIDTHS)
+        assertTrue(PictureArt.DEFAULT_WIDTH in PictureArt.WIDTHS)
+    }
+
+    @Test
     fun `nothing is kept for an unknown app`() {
         choices.rememberForApp(null, PerApp(60, codeBlock = true))
         choices.rememberForApp("", PerApp(60, codeBlock = true))
