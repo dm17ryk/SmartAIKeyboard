@@ -112,11 +112,23 @@ class CrashStore(private val dir: File) {
 
     /**
      * Deletes every kept crash from no later than [upTo] (by default, all of them); a later one stays.
-     * With [keepUnsent], those not yet sent to the debug repository stay for it. Each goes under both
+     * With [keepUnsent], those not yet sent to the debug repository stay for it; with [relaySince],
+     * those automatic reporting has yet to send stay for it ([awaitsRelay]). Each goes under both
      * its names, so a crash the debug sync renames to ".txt.sent" meanwhile does not stay behind.
      */
-    fun deleteAll(keepUnsent: Boolean = false, upTo: Long = Long.MAX_VALUE) =
-        files().filter { timeOf(it) <= upTo && (!keepUnsent || !it.name.endsWith(NEW)) }.forEach { delete(it) }
+    fun deleteAll(keepUnsent: Boolean = false, upTo: Long = Long.MAX_VALUE, relaySince: Long? = null) =
+        files().filter { timeOf(it) <= upTo && (!keepUnsent || !it.name.endsWith(NEW)) && !awaitsRelay(it, relaySince) }
+            .forEach { delete(it) }
+
+    /**
+     * Whether automatic reporting (#248), on since [relaySince] (null: off), still has to send the
+     * crash in [file]: one from then on, of a kind the relay takes, that the relay has not marked.
+     */
+    fun awaitsRelay(file: File, relaySince: Long?): Boolean {
+        if (relaySince == null || timeOf(file) < relaySince || relayMark(idOf(file)) != null) return false
+        val kind = read(file)?.info?.kind ?: return false
+        return RelayPayload.relayKind(kind) != null
+    }
 
     private fun files(): List<File> =
         dir.listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(NEW) || it.name.endsWith(NEW + SENT_MARK)) }

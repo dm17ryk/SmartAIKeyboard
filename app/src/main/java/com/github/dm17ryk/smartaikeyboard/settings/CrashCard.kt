@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.R
-import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
@@ -228,6 +227,9 @@ private fun Activity.autoSendSwitch(): View = column {
     switch.setOnCheckedChangeListener { _, on ->
         if (!on) {
             prefs.autoSend = false
+            // With offers off, crashes kept only to be sent automatically are not wanted any more.
+            val app = applicationContext
+            crashWork.execute { CrashCatcher.forgetUnoffered(app) }
             return@setOnCheckedChangeListener
         }
         if (prefs.autoSend && prefs.consent) return@setOnCheckedChangeListener
@@ -251,10 +253,12 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
                 "the next time it opens. A report holds the build, the phone model and the lines of code that failed, " +
                 "never what you typed. It also keeps a small dump on the phone: memory, temperature, how long the app " +
                 "ran, the keyboard language, the last tool used, and whether Debug mode and incognito were on. In Debug " +
-                "mode it adds the last debug events and the app's own log lines. The dump is never put in the GitHub " +
-                "link; Copy shows it. Nothing is sent by itself: GitHub receives a report only when you tap Report. " +
-                "The one exception is Debug mode, for testers: while it is on and a token is saved, kept reports are " +
-                "also sent with the debug logs to the developer's private repository, even with this switch off."
+                "mode it adds the last debug events and the app's own log lines, with every word taken out. The dump " +
+                "is never put in the GitHub link; Copy shows it. Nothing is sent by itself: a report goes out only " +
+                "when you tap Report. One exception is Debug mode, for testers: while it is on and a token is " +
+                "saved, kept reports are also sent with the debug logs to the developer's private repository, even " +
+                "with this switch off." + (if (CrashRelay.available) " The other is Send crash reports automatically " +
+                "below, once you turn it on; it works with this switch off too." else "")
         ))
         addView(ctx.switch("Offer to report crashes", prefs.offer) { on ->
             // When the switch moved, not when the job below runs: an earlier look may still be
@@ -264,12 +268,12 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
             // them. Saved before the choice, so a look that sees the new choice sees this too.
             CrashCatcher.stopOffersUntil(ctx, changedAt)
             prefs.offer = on
-            val debug = DebugPrefs(ctx).enabled
             crashWork.execute {
-                // Off: forget the kept crashes, except those a tester's debug log still has to take.
-                // Only those up to the moment the switch moved: if offers were turned on again
-                // before this job ran, a crash saved since then belongs to the new choice.
-                if (!on) CrashCatcher.store(ctx).deleteAll(keepUnsent = debug, upTo = changedAt)
+                // Off: forget the kept crashes, except those a tester's debug log or automatic
+                // reporting (#248) still has to take. Only those up to the moment the switch moved:
+                // if offers were turned on again before this job ran, a crash saved since then
+                // belongs to the new choice.
+                if (!on) CrashCatcher.forgetUnneeded(ctx, upTo = changedAt)
                 ctx.runOnUiThread { if (!ctx.isDestroyed) changed() }
             }
         })

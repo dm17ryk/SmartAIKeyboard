@@ -96,10 +96,12 @@ jobs:
         if: steps.fresh.outputs.go == 'true'
         env:
           DEV_KEYSTORE_FILE: ${{ runner.temp }}/dev.keystore
+        # The crash relay's address (#248) comes from tools/crash-relay-url.txt, shared with the release.
         run: >
           ./gradlew --console=plain :app:assembleDebug
           -PversionCode=${{ steps.version.outputs.code }}
           -PversionName=${{ steps.version.outputs.name }}
+          -PcrashRelayUrl="$(< tools/crash-relay-url.txt)"
 
       - name: Publish
         if: steps.fresh.outputs.go == 'true'

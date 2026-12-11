@@ -62,6 +62,16 @@ object CrashRelay {
     fun queue(context: Context) = RelayQueue(CrashCatcher.store(context), RelayCrashSender(url))
 
     /**
+     * Since when automatic reporting is on, or null when it is not: a build without a relay, the
+     * switch off, or no consent. Crash recording and keeping count it like the offer switch.
+     */
+    fun autoSendSince(context: Context): Long? {
+        if (!available) return null
+        val prefs = RelayPrefs(context)
+        return if (prefs.autoSend && prefs.consent) prefs.autoSendSince else null
+    }
+
+    /**
      * The install id (#231), only while Debug mode is on: it exists only after the user agreed to
      * Debug mode's consent, which names it. It is never made here; without it, reports go without one.
      */
@@ -96,11 +106,12 @@ object CrashRelay {
         work.execute {
             try {
                 if (!CrashCatcher.isMainProcess(app)) return@execute
-                val prefs = RelayPrefs(app)
-                if (!prefs.autoSend || !prefs.consent) return@execute
+                val since = autoSendSince(app) ?: return@execute
                 CrashCatcher.collectExits(app)
-                val sent = queue(app).sendNew(prefs.autoSendSince, installId(app))
+                val sent = queue(app).sendNew(since, installId(app))
                 if (sent > 0) Log.i(TAG, "sent $sent crash reports")
+                // With offers off, a crash kept only to be sent here is not shown anywhere: it goes once sent.
+                CrashCatcher.forgetUnoffered(app)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "crash reports not sent at start", e)
             }

@@ -80,5 +80,5 @@
     <string name="crash_relay_rate_limited">Too many reports right now. Try again in a minute, or use Open on GitHub.</string>
     <string name="crash_relay_failed">Could not send the report: %1$s. Try again later, or use Open on GitHub.</string>
     <string name="crash_relay_auto_switch">Send crash reports automatically</string>
-    <string name="crash_relay_auto_note">Sends each new crash once through the developer\'s crash relay, at the next start of the app or the keyboard, on any network. Off by default. It sends what Report sends. Freezes (\"not responding\") are not sent: they stay on the card for GitHub.</string>
+    <string name="crash_relay_auto_note">Sends each new crash once through the developer\'s crash relay, at the next start of the app or the keyboard, on any network. Off by default. It sends what Report sends. Freezes (\"not responding\") are not sent: they stay on the card for GitHub. It works with Offer to report crashes off too: crashes are then kept only until they are sent.</string>
 </resources>
