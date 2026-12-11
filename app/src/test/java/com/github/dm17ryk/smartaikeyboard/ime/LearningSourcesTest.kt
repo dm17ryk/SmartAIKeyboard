@@ -32,8 +32,13 @@ class LearningSourcesTest {
         ru.mayForget = { w -> store.get(w)?.kept != true }
     }
 
-    private fun commit(typed: String, committed: String = typed, corrected: Boolean = false, picked: Boolean = false) =
-        learner.onCommitted(CommittedWord(typed, committed, corrected, touches = null, picked = picked))
+    private fun commit(
+        typed: String,
+        committed: String = typed,
+        corrected: Boolean = false,
+        picked: Boolean = false,
+        pickLearned: Boolean = false,
+    ) = learner.onCommitted(CommittedWord(typed, committed, corrected, touches = null, picked = picked, pickLearned = pickLearned))
 
     @Test
     fun `a word typed often is learned as typed often`() {
@@ -90,7 +95,7 @@ class LearningSourcesTest {
     @Test
     fun `every later use of a learned word counts, once per use`() {
         ru.addUserWord("зюзяка", WordSource.PICKED)
-        commit("зюзяка", picked = true) // the pick that learned it: its first use
+        commit("зюзяка", picked = true, pickLearned = true) // the pick that learned it: its first use
         learner.finish("зюзяка")
         assertEquals(1, store.get("зюзяка")!!.count)
         repeat(2) {
@@ -101,6 +106,19 @@ class LearningSourcesTest {
         commit("зюзякв", "зюзяка", corrected = true) // corrected into the learned word: a use too
         learner.finish("зюзяка")
         assertEquals(4, store.get("зюзяка")!!.count)
+    }
+
+    @Test
+    fun `a later pick of a word already learned counts as a use`() {
+        ru.addUserWord("зюзяка", WordSource.PICKED)
+        commit("зюзяка", picked = true, pickLearned = true)
+        learner.finish("зюзяка")
+        repeat(2) {
+            // Picking the typed word again adds nothing, so it is an ordinary use.
+            commit("зюзяка", picked = true)
+            learner.finish("Вот зюзяка!")
+        }
+        assertEquals(3, store.get("зюзяка")!!.count)
     }
 
     @Test

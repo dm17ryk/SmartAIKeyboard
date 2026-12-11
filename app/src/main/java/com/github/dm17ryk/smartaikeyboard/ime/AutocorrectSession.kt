@@ -295,8 +295,11 @@ class AutocorrectSession(
         return true
     }
 
-    /** The user tapped a suggestion: it replaces the word being typed. */
-    fun pick(suggestion: String) {
+    /**
+     * The user tapped a suggestion: it replaces the word being typed. [learned]: this pick added the
+     * typed word to the user's words, which counts as its first use.
+     */
+    fun pick(suggestion: String, learned: Boolean = false) {
         keepRestored()
         val typed = currentWord
         val touched = touches.toList()
@@ -308,7 +311,7 @@ class AutocorrectSession(
         head = null
         onWordChanged("")
         if (correctionEnabled && typed.isNotEmpty()) {
-            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true, replaces = takeReplaces()))
+            onCommitted(CommittedWord(typed, suggestion, corrected = false, touches = touched, picked = true, replaces = takeReplaces(), pickLearned = learned))
         }
     }
 

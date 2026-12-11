@@ -22,6 +22,8 @@ data class CommittedWord(
     val replaces: Int = 0,
     /** [typed] joined the user's words when an undo restored it: forgotten again if the user replaces it. */
     val undoLearned: Boolean = false,
+    /** This pick of the typed word added it to the user's words: that counted as its first use. */
+    val pickLearned: Boolean = false,
 )
 
 /**
@@ -148,8 +150,8 @@ class FinalEditLearner(private val corrector: () -> Corrector?) {
         model.learnWord(previous, word)
         val typed = w.typed.lowercase()
         val c = dictionaryOf(entry)
-        // A word learned as it was committed (an undo, a pick of the typed word) started at one use.
-        if (!w.undoLearned && !(w.picked && typed == word)) c?.noteUsed(word)
+        // A word learned as it was committed (an undo, the pick that added it) started at one use.
+        if (!w.undoLearned && !w.pickLearned) c?.noteUsed(word)
         if (w.corrected || w.picked || typed != word || c == null) return
         if (c.isKnown(word)) {
             // The letters landed where the user meant them: learn their touch points.
