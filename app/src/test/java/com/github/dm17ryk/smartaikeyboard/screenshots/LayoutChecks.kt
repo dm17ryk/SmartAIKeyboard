@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.ui.GapFrame
+import com.github.dm17ryk.smartaikeyboard.ui.ToolsGrid
+import com.github.dm17ryk.smartaikeyboard.ui.ToolsGridView
 
 /**
  * Checks of the layout besides the pictures (#261): a view cut off by its parent, a label wider or
@@ -89,6 +91,64 @@ object LayoutChecks {
         return problems
     }
 
+    /**
+     * The tools panel under [root] (#267): a tile for each of [labels], every tile at least
+     * [MIN_TILE_DP] each way, inside the grid's width, and whole on screen or whole once the grid is
+     * scrolled (never left under the panel's bottom bar).
+     */
+    fun toolTiles(root: View, labels: List<String>, density: Float): List<String> {
+        val grid = descendants(root).filterIsInstance<ToolsGridView>().firstOrNull() ?: return listOf("no tools grid")
+        val scroll = grid.parent as? ScrollView ?: return listOf("the tools grid does not scroll")
+        val tiles = (0 until grid.childCount).map { grid.getChildAt(it) }
+        val problems = labels
+            .filter { label -> tiles.none { it.contentDescription?.toString()?.startsWith(label) == true } }
+            .map { "no tile for \"$it\"" }
+            .toMutableList()
+        val maxScroll = (grid.bottom - scroll.height).coerceAtLeast(0)
+        // Past the end (not Int.MAX_VALUE: ScrollView's clamp would overflow): the scroll stops at the end.
+        scroll.scrollTo(0, grid.bottom)
+        val reached = scroll.scrollY
+        scroll.scrollTo(0, 0)
+        if (reached < maxScroll - SLACK_PX) problems += "the tools scroll to ${reached}px of ${maxScroll}px"
+        // Scrolling is for a panel too short for the rows: there the rows shrink first, to what the
+        // tallest tile needs (two lines of label, a large font) or the grid's smallest row.
+        val rowNeeds = maxOf(ToolsGrid.MIN_TILE_HEIGHT_DP * density, (tiles.maxOfOrNull { needs(it) } ?: 0).toFloat())
+        if (maxScroll > SLACK_PX) {
+            tiles.filter { it.height > rowNeeds + SLACK_PX }.forEach {
+                problems += "${describe(it)} is ${dp(it.height, density)}dp tall in a grid that scrolls: " +
+                    "the rows could be lower and fit"
+            }
+        }
+        tiles.forEach { tile ->
+            val name = describe(tile)
+            val top = grid.top + tile.top
+            val bottom = grid.top + tile.bottom
+            if (tile.height < MIN_TILE_DP * density - SLACK_PX || tile.width < MIN_TILE_DP * density - SLACK_PX) {
+                problems += "$name: ${dp(tile.width, density)}x${dp(tile.height, density)}dp, less than $MIN_TILE_DP"
+            }
+            if (tile.left < -SLACK_PX || tile.right > grid.width + SLACK_PX) {
+                problems += "$name at ${tile.left}-${tile.right}px is outside the grid ${grid.width}px wide"
+            }
+            val whole = bottom <= scroll.height + SLACK_PX
+            val wholeScrolled = tile.height <= scroll.height && top >= -SLACK_PX && bottom <= reached + scroll.height + SLACK_PX
+            if (!whole && !wholeScrolled) {
+                problems += "$name at ${top}-${bottom}px cannot be shown whole: the grid shows ${scroll.height}px " +
+                    "and scrolls ${reached}px"
+            }
+        }
+        return problems
+    }
+
+    /** The height [tile]'s padding and its children (icon, label) take, one under the other. */
+    private fun needs(tile: View): Int {
+        val group = tile as? ViewGroup ?: return tile.height
+        return tile.paddingTop + tile.paddingBottom +
+            (0 until group.childCount).map { group.getChildAt(it) }.filter { it.visibility != View.GONE }.sumOf { child ->
+                val margins = child.layoutParams as? ViewGroup.MarginLayoutParams
+                child.measuredHeight + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
+            }
+    }
+
     /** Views under [root] that stick out of their parent; what scrolls is left alone. */
     fun clipped(root: View): List<String> {
         if (root !is ViewGroup || root.visibility != View.VISIBLE || scrolls(root)) return emptyList()
@@ -144,6 +204,9 @@ object LayoutChecks {
     }
 
     private fun dp(px: Int, density: Float) = (px / density).toInt()
+
+    /** A tool tile's touch area is at least this big each way. */
+    const val MIN_TILE_DP = 48
 
     /** A page of Settings keeps at least this much of the window, even in a short one. */
     private const val MIN_PAGE_DP = 120
