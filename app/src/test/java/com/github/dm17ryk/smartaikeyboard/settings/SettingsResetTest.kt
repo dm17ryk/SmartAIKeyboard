@@ -64,6 +64,7 @@ class SettingsResetTest {
             TypingPrefs.KEY_AUTOCORRECT to AutocorrectStrength.STRONG.name,
             TypingPrefs.KEY_PERSONAL to "false",
             TypingPrefs.KEY_EMOJI to "false",
+            TypingPrefs.KEY_EMOTICONS to "false",
             TypingPrefs.KEY_GROUP_TOOLS to "false",
             TypingPrefs.KEY_ONE_HANDED to "left",
             TypingPrefs.KEY_ONE_HANDED_SIDE to "left",

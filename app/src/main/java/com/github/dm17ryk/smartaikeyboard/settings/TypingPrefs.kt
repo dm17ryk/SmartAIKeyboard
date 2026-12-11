@@ -47,6 +47,11 @@ class TypingPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_EMOJI, true)
         set(v) = prefs.edit().putBoolean(KEY_EMOJI, v).apply()
 
+    /** Typed emoticons offer their emoji, and an emoji put in offers its emoticon (#288). */
+    var emoticons: Boolean
+        get() = prefs.getBoolean(KEY_EMOTICONS, true)
+        set(v) = prefs.edit().putBoolean(KEY_EMOTICONS, v).apply()
+
     /** The language the keyboard opens in (#147). */
     var startLanguage: StartLanguage
         get() = StartLanguage.byName(prefs.getString(KEY_START_LANGUAGE, null))
@@ -121,6 +126,7 @@ class TypingPrefs(context: Context) {
         const val KEY_LEARN = "learn_from_typing"
         const val KEY_PERSONAL = "personal_suggestions"
         const val KEY_EMOJI = "emoji_suggestions"
+        const val KEY_EMOTICONS = "emoticons"
         const val KEY_DICTIONARY_CHANGED_AT = "dictionary_changed_at"
         const val KEY_START_LANGUAGE = "start_language"
         const val KEY_FIXED_LANGUAGE = "fixed_language"
