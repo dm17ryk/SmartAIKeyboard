@@ -1,0 +1,272 @@
+package com.github.dm17ryk.smartaikeyboard.engine
+
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Where a learned word came from. [code] is what the file keeps: never change one. */
+enum class WordSource(val code: String, val label: String) {
+    /** An unknown word the user kept as typed several times. */
+    TYPED("typed", "Typed often"),
+    /** The user edited a word into it by hand. */
+    EDITED("edited", "You edited a word to it"),
+    /** The user undid (or reverted) the keyboard's correction of it. */
+    UNDO("undo", "You undid a correction"),
+    /** The user picked exactly what they typed in the suggestions. */
+    PICKED("picked", "You picked it in the suggestions"),
+    /** Added on the dictionary page. */
+    HAND("hand", "Added by you"),
+    /** Added by the dictionary review (#91). */
+    AI("ai", "Added by the AI review"),
+    /** Learned before the keyboard kept where words came from. */
+    UNKNOWN("unknown", "Learned earlier");
+
+    companion object {
+        fun byCode(code: String?): WordSource = entries.firstOrNull { it.code == code } ?: UNKNOWN
+    }
+}
+
+/** Why a word left the learned words. [code] is what the file keeps: never change one. */
+enum class RemovedReason(val code: String, val label: String) {
+    DELETED("deleted", "Deleted by you"),
+    /** Renamed on the dictionary page: the old spelling. */
+    EDITED("edited", "Changed by you"),
+    /** Learned from an undo, then the user corrected the word after all. */
+    FIXED("fixed", "You corrected it later"),
+    /** A clean-up of words that do not look like words (#89). */
+    CLEANUP("cleanup", "Clean-up"),
+    /** The dictionary review (#91). */
+    REVIEW("review", "Dictionary review");
+
+    companion object {
+        fun byCode(code: String?): RemovedReason = entries.firstOrNull { it.code == code } ?: DELETED
+    }
+}
+
+/**
+ * One learned word. [added] and [lastUsed] are epoch ms, 0 when not known (words learned before
+ * this was kept). [kept]: the user checked it, so clean-ups and reviews leave it alone.
+ */
+data class LearnedWord(
+    val word: String,
+    val source: WordSource,
+    val count: Int,
+    val added: Long,
+    val lastUsed: Long,
+    val kept: Boolean = false,
+)
+
+/** A word taken out of the learned words, kept so it can be restored. [note]: the new spelling of an edit. */
+data class RemovedWord(val entry: LearnedWord, val removedAt: Long, val reason: RemovedReason, val note: String? = null) {
+    val word: String get() = entry.word
+}
+
+enum class WordSort { NEWEST, MOST_USED }
+
+/**
+ * The words the keyboard learned in one language, with where each came from, how often it was used
+ * and when, plus the words removed from it (so they can be restored, and are not learned back on
+ * their own). Words are kept lowercase, as the corrector keeps them.
+ *
+ * Saved as text: a header line, then one tab-separated line per word ("w") and per removed word
+ * ("r"). The file of older versions, one word per line, is read as words of unknown source.
+ * Changed on the main thread and saved on a worker: every method is synchronized.
+ */
+class LearnedWords {
+    private val words = LinkedHashMap<String, LearnedWord>()
+    private val removed = LinkedHashMap<String, RemovedWord>()
+
+    /** Read from the old one-word-per-line file: saving it writes the new format. */
+    var migrated: Boolean = false
+        private set
+
+    @get:Synchronized val size: Int get() = words.size
+    @get:Synchronized val removedSize: Int get() = removed.size
+
+    @Synchronized fun get(word: String): LearnedWord? = words[normalize(word)]
+
+    @Synchronized operator fun contains(word: String): Boolean = normalize(word) in words
+
+    /** True for a word removed from the list: it is not learned back on its own. */
+    @Synchronized fun isRemoved(word: String): Boolean = normalize(word) in removed
+
+    /**
+     * Adds a new word. A removed word comes back only when added by hand ([WordSource.HAND]); the
+     * keyboard's own learning leaves it out. Returns false when nothing was added.
+     */
+    @Synchronized fun add(word: String, source: WordSource, now: Long, count: Int = 1): Boolean {
+        val w = normalize(word)
+        if (!isValid(w) || w in words) return false
+        if (w in removed) {
+            if (source != WordSource.HAND) return false
+            removed.remove(w)
+        }
+        words[w] = LearnedWord(w, source, max(1, count), now, now)
+        return true
+    }
+
+    /** The word was used once more. Returns false when it is not a learned word. */
+    @Synchronized fun bump(word: String, now: Long): Boolean {
+        val w = normalize(word)
+        val e = words[w] ?: return false
+        words[w] = e.copy(count = e.count + 1, lastUsed = now)
+        return true
+    }
+
+    /** Moves the word to the removed list. Returns false when it is not a learned word. */
+    @Synchronized fun remove(word: String, reason: RemovedReason, now: Long, note: String? = null): Boolean {
+        val w = normalize(word)
+        val e = words.remove(w) ?: return false
+        removed.remove(w) // re-inserted last: the newest removal
+        removed[w] = RemovedWord(e, now, reason, note?.let(::normalize)?.takeIf(::isValid))
+        while (removed.size > MAX_REMOVED) removed.remove(removed.keys.first())
+        return true
+    }
+
+    /** Brings a removed word back as it was. Returns false when it is not in the removed list. */
+    @Synchronized fun restore(word: String): Boolean {
+        val w = normalize(word)
+        val r = removed.remove(w) ?: return false
+        if (w !in words) words[w] = r.entry
+        return true
+    }
+
+    /** Forgets a removed word for good (the keyboard may then learn it again). */
+    @Synchronized fun dropRemoved(word: String): Boolean = removed.remove(normalize(word)) != null
+
+    /**
+     * Renames [old] to [new]: the word keeps its source, count, dates and kept mark. When [new] is
+     * already learned the two are merged (counts added). The old spelling goes to the removed list,
+     * so the keyboard does not learn it back. Returns false when nothing changed.
+     */
+    @Synchronized fun rename(old: String, new: String, now: Long): Boolean {
+        val from = normalize(old)
+        val to = normalize(new)
+        val e = words[from] ?: return false
+        if (!isValid(to) || to == from) return false
+        val merged = words[to]?.let { t ->
+            t.copy(
+                count = t.count + e.count,
+                added = listOf(t.added, e.added).filter { it > 0 }.minOrNull() ?: 0L,
+                lastUsed = max(t.lastUsed, e.lastUsed),
+                kept = t.kept || e.kept,
+            )
+        } ?: e.copy(word = to)
+        remove(from, RemovedReason.EDITED, now, note = to)
+        removed.remove(to)
+        words[to] = merged
+        return true
+    }
+
+    /** Marks the word checked (or not). Returns false when it is not a learned word or already so. */
+    @Synchronized fun setKept(word: String, kept: Boolean): Boolean {
+        val w = normalize(word)
+        val e = words[w] ?: return false
+        if (e.kept == kept) return false
+        words[w] = e.copy(kept = kept)
+        return true
+    }
+
+    /** The learned words containing [query] (any case), in [sort] order. */
+    @Synchronized fun list(query: String = "", sort: WordSort = WordSort.NEWEST): List<LearnedWord> {
+        val q = normalize(query)
+        val indexed = words.values.withIndex().filter { q.isEmpty() || q in it.value.word }
+        // Ties (words learned before dates were kept) fall back to the order they were learned in.
+        val newest = compareByDescending<IndexedValue<LearnedWord>> { it.value.added }.thenByDescending { it.index }
+        val order = when (sort) {
+            WordSort.NEWEST -> newest
+            WordSort.MOST_USED -> compareByDescending<IndexedValue<LearnedWord>> { it.value.count }.then(newest)
+        }
+        return indexed.sortedWith(order).map { it.value }
+    }
+
+    /** The removed words containing [query], the newest removal first. */
+    @Synchronized fun removedList(query: String = ""): List<RemovedWord> {
+        val q = normalize(query)
+        return removed.values.filter { q.isEmpty() || q in it.word }.reversed()
+    }
+
+    @Synchronized fun save(out: Appendable) {
+        out.append(HEADER).append('\n')
+        words.values.forEach { e -> out.appendEntry("w", e).append('\n') }
+        removed.values.forEach { r ->
+            out.appendEntry("r", r.entry).append('\t').append(r.removedAt.toString()).append('\t')
+                .append(r.reason.code).append('\t').append(r.note.orEmpty()).append('\n')
+        }
+    }
+
+    fun toText(): String = StringBuilder().also(::save).toString()
+
+    private fun Appendable.appendEntry(kind: String, e: LearnedWord): Appendable =
+        append(kind).append('\t').append(e.word).append('\t').append(e.source.code).append('\t')
+            .append(e.count.toString()).append('\t').append(e.added.toString()).append('\t')
+            .append(e.lastUsed.toString()).append('\t').append(if (e.kept) "1" else "0")
+
+    companion object {
+        const val HEADER = "learned-words v1"
+        private const val HEADER_PREFIX = "learned-words "
+        /** The oldest removals are forgotten beyond this. */
+        const val MAX_REMOVED = 500
+        /** Longer "words" are not words. */
+        const val MAX_WORD_LENGTH = 64
+
+        fun normalize(word: String): String = word.trim().lowercase()
+
+        /** One word: not blank, not too long, no tabs, line breaks or other control characters. */
+        fun isValid(normalized: String): Boolean =
+            normalized.isNotEmpty() && normalized.length <= MAX_WORD_LENGTH &&
+                normalized.none { it.isISOControl() || it.isWhitespace() }
+
+        /**
+         * Reads what [save] wrote, or the old file (one word per line), whose words get the source
+         * [WordSource.UNKNOWN] and the use count [countOf] knows (the personal model's), at least 1.
+         * Broken lines are skipped; an empty or unreadable text gives an empty list.
+         */
+        fun parse(text: String, countOf: (String) -> Double? = { null }): LearnedWords {
+            val store = LearnedWords()
+            val lines = text.lineSequence().map { it.removeSuffix("\r") }.iterator()
+            if (!lines.hasNext()) return store
+            val first = lines.next()
+            if (first.startsWith(HEADER_PREFIX)) {
+                lines.forEach { store.readLine(it) }
+            } else {
+                store.migrated = true
+                (sequenceOf(first) + lines.asSequence()).forEach { line ->
+                    val w = normalize(line)
+                    if (!isValid(w) || w in store.words) return@forEach
+                    val count = countOf(w)?.takeIf { it.isFinite() }?.roundToInt() ?: 1
+                    store.words[w] = LearnedWord(w, WordSource.UNKNOWN, max(1, count), 0L, 0L)
+                }
+            }
+            return store
+        }
+
+        private fun LearnedWords.readLine(line: String) {
+            val f = line.split('\t')
+            when (f.firstOrNull()) {
+                "w" -> {
+                    val e = entryOf(f) ?: return
+                    removed.remove(e.word)
+                    words[e.word] = e
+                }
+                "r" -> {
+                    val e = entryOf(f) ?: return
+                    if (f.size < 9 || e.word in words) return
+                    val at = f[7].toLongOrNull() ?: return
+                    val note = f.getOrNull(9)?.let(::normalize)?.takeIf(::isValid)
+                    removed[e.word] = RemovedWord(e, at, RemovedReason.byCode(f[8]), note)
+                    while (removed.size > MAX_REMOVED) removed.remove(removed.keys.first())
+                }
+            }
+        }
+
+        private fun entryOf(f: List<String>): LearnedWord? {
+            if (f.size < 7) return null
+            val w = normalize(f[1])
+            if (!isValid(w)) return null
+            val count = f[3].toIntOrNull() ?: return null
+            val added = f[4].toLongOrNull() ?: return null
+            val lastUsed = f[5].toLongOrNull() ?: return null
+            return LearnedWord(w, WordSource.byCode(f[2]), max(1, count), added, lastUsed, kept = f[6] == "1")
+        }
+    }
+}
