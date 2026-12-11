@@ -53,8 +53,8 @@ class SlipEventsTest {
         assertEquals(emptyList<String>(), logged.problems)
         // The scan finds the events it must: it is not reading the wrong place.
         assertTrue(logged.names.containsAll(listOf("key", "word", "field", "pick", "undo", "learn_fix", "log_start")))
-        assertEquals("events with no use in SlipEvents", emptySet<String>(), logged.names.filter { SlipEvents.use(it) == null }.toSet())
-        assertEquals("name starts with no use", emptySet<String>(), logged.prefixes - SlipEvents.PREFIXES.keys)
+        assertEquals("events with no use in SlipEvents: $HOW_TO_ADD", emptySet<String>(), logged.names.filter { SlipEvents.use(it) == null }.toSet())
+        assertEquals("name starts with no use in SlipEvents.PREFIXES: $HOW_TO_ADD", emptySet<String>(), logged.prefixes - SlipEvents.PREFIXES.keys)
         assertEquals("uses of events the app no longer logs", emptySet<String>(), SlipEvents.EVENTS.keys - logged.names)
     }
 
@@ -72,6 +72,11 @@ class SlipEventsTest {
     }
 
     private companion object {
+        /** What the author of a new event does: the failure names the events, this says where they go. */
+        const val HOW_TO_ADD = "add each to EVENTS and the table in app/src/test/.../sim/SlipEvents.kt: " +
+            "IGNORED when it never changes the text being typed (settings, panel looks, timing, app health), " +
+            "RESET when it puts text in, replaces or moves away from the word being typed; a new kind of " +
+            "correction or take-back also needs its case in SlipFit's walk"
         /** A call that logs an event; `trace` is the session's and the learner's hook to DebugLog. */
         val CALL = Regex("""DebugLog\.event\(|DebugLog\.textFreeEvent\(|(?<![.\w])trace\(""")
         /** An event name: a whole string ("word"), or the start of one made at run time ("settings_${...}"). */
