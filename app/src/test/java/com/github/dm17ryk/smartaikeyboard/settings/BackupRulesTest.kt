@@ -4,6 +4,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashStore
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
@@ -39,6 +40,8 @@ class BackupRulesTest {
         "file:${BackdropPhoto.DIR}",
         // Crash reports waiting to be offered (#171): stay on the phone until reported or dismissed.
         "file:${CrashStore.DIR}",
+        // The crash relay's consent and automatic sending (#248): a restored or new phone asks again.
+        "sharedpref:${RelayPrefs.FILE}.xml",
         // Copied texts (#22).
         "file:${ClipStore.DIR}",
     )

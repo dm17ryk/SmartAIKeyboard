@@ -8,6 +8,37 @@ import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import java.util.concurrent.Executors
 
 /**
+ * The crash relay's choices (#248). Kept out of Android backup and device transfer: a restored or
+ * new phone asks for the consent again and starts with automatic sending off.
+ */
+class RelayPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** The user agreed, once, to what a report sent through the crash relay holds. */
+    var consent: Boolean
+        get() = prefs.getBoolean(KEY_CONSENT, false)
+        set(v) = prefs.edit().putBoolean(KEY_CONSENT, v).apply()
+
+    /** Send new crashes through the relay at the next start, without asking. Off by default. */
+    var autoSend: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SEND, false)
+        set(v) = prefs.edit().putBoolean(KEY_AUTO_SEND, v).apply()
+
+    /** When [autoSend] was last turned on: only crashes from then on are sent by themselves. */
+    var autoSendSince: Long
+        get() = prefs.getLong(KEY_AUTO_SEND_SINCE, Long.MAX_VALUE)
+        set(v) = prefs.edit().putLong(KEY_AUTO_SEND_SINCE, v).apply()
+
+    companion object {
+        /** Shared-preferences file; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
+        const val FILE = "crash_relay"
+        private const val KEY_CONSENT = "consent"
+        private const val KEY_AUTO_SEND = "auto_send"
+        private const val KEY_AUTO_SEND_SINCE = "auto_send_since"
+    }
+}
+
+/**
  * Crash reports without a GitHub account (#248): the crash card's Report, and the automatic send
  * at a start, go to the developer's crash relay (server/crash-relay). Its address comes from the
  * build (-PcrashRelayUrl); without one, [available] is false and nothing here runs: the card offers
@@ -65,8 +96,8 @@ object CrashRelay {
         work.execute {
             try {
                 if (!CrashCatcher.isMainProcess(app)) return@execute
-                val prefs = CrashPrefs(app)
-                if (!prefs.autoSend || !prefs.relayConsent) return@execute
+                val prefs = RelayPrefs(app)
+                if (!prefs.autoSend || !prefs.consent) return@execute
                 CrashCatcher.collectExits(app)
                 val sent = queue(app).sendNew(prefs.autoSendSince, installId(app))
                 if (sent > 0) Log.i(TAG, "sent $sent crash reports")

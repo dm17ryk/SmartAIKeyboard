@@ -20,6 +20,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.CrashReport
 import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayMark
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayPayload
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.github.dm17ryk.smartaikeyboard.feedback.SavedCrash
 import com.github.dm17ryk.smartaikeyboard.feedback.SendResult
 import com.google.android.material.button.MaterialButton
@@ -199,8 +200,8 @@ private fun Activity.sendThroughRelay(crash: SavedCrash, button: MaterialButton,
  * else after the consent dialog ([title], [yes] for its button). [onNo] runs when they decline.
  */
 private fun Activity.confirmRelay(title: Int, yes: Int, onNo: () -> Unit = {}, onYes: () -> Unit) {
-    val prefs = CrashPrefs(this)
-    if (prefs.relayConsent) {
+    val prefs = RelayPrefs(this)
+    if (prefs.consent) {
         onYes()
         return
     }
@@ -208,7 +209,7 @@ private fun Activity.confirmRelay(title: Int, yes: Int, onNo: () -> Unit = {}, o
         .setTitle(title)
         .setMessage(R.string.crash_relay_consent_text)
         .setPositiveButton(yes) { _, _ ->
-            prefs.relayConsent = true
+            prefs.consent = true
             onYes()
         }
         .setNegativeButton(R.string.crash_relay_consent_cancel) { _, _ -> onNo() }
@@ -219,17 +220,17 @@ private fun Activity.confirmRelay(title: Int, yes: Int, onNo: () -> Unit = {}, o
 /**
  * "Send crash reports automatically" (#248), only in a build with a crash relay. Off by default;
  * turning it on asks for the relay consent first, when it was not given yet. Only crashes from the
- * moment it is turned on are sent by themselves ([CrashPrefs.autoSendSince]).
+ * moment it is turned on are sent by themselves ([RelayPrefs.autoSendSince]).
  */
 private fun Activity.autoSendSwitch(): View = column {
-    val prefs = CrashPrefs(context)
-    val switch = switch(getString(R.string.crash_relay_auto_switch), prefs.autoSend && prefs.relayConsent) {}
+    val prefs = RelayPrefs(context)
+    val switch = switch(getString(R.string.crash_relay_auto_switch), prefs.autoSend && prefs.consent) {}
     switch.setOnCheckedChangeListener { _, on ->
         if (!on) {
             prefs.autoSend = false
             return@setOnCheckedChangeListener
         }
-        if (prefs.autoSend && prefs.relayConsent) return@setOnCheckedChangeListener
+        if (prefs.autoSend && prefs.consent) return@setOnCheckedChangeListener
         confirmRelay(R.string.crash_relay_auto_consent_title, R.string.crash_relay_consent_turn_on, onNo = { switch.isChecked = false }) {
             prefs.autoSendSince = System.currentTimeMillis()
             prefs.autoSend = true

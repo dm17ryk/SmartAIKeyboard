@@ -32,26 +32,8 @@ class CrashPrefs(context: Context) {
         get() = prefs.getLong(KEY_OFFERED_AFTER, 0L)
         set(v) = prefs.edit().putLong(KEY_OFFERED_AFTER, v).apply()
 
-    /** The user agreed, once, to what a report sent through the crash relay holds (#248). */
-    var relayConsent: Boolean
-        get() = prefs.getBoolean(KEY_RELAY_CONSENT, false)
-        set(v) = prefs.edit().putBoolean(KEY_RELAY_CONSENT, v).apply()
-
-    /** Send new crashes through the relay at the next start, without asking. Off by default. */
-    var autoSend: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_SEND, false)
-        set(v) = prefs.edit().putBoolean(KEY_AUTO_SEND, v).apply()
-
-    /** When [autoSend] was last turned on: only crashes from then on are sent by themselves. */
-    var autoSendSince: Long
-        get() = prefs.getLong(KEY_AUTO_SEND_SINCE, Long.MAX_VALUE)
-        set(v) = prefs.edit().putLong(KEY_AUTO_SEND_SINCE, v).apply()
-
     companion object {
         const val FILE = "crash"
-        private const val KEY_RELAY_CONSENT = "relay_consent"
-        private const val KEY_AUTO_SEND = "auto_send"
-        private const val KEY_AUTO_SEND_SINCE = "auto_send_since"
         private const val KEY_OFFER = "offer"
         private const val KEY_EXITS_MARK = "exits_mark"
         private const val KEY_OFFERED_AFTER = "offered_after"
