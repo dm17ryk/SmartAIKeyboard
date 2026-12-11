@@ -110,6 +110,11 @@ class AutocorrectSession(
      * it gives them back: "итак :rose" is an emoji code (#42), not "итак:rose".
      */
     private var colonTook = 0
+    /**
+     * The word being typed is an emoji code, as seen the last time it changed with the cursor still
+     * after it. [reset] runs after the cursor has moved, when the editor can no longer tell.
+     */
+    private var typingCode = false
 
     val currentWord: String get() = word.toString()
 
@@ -181,6 +186,7 @@ class AutocorrectSession(
         word.append(text)
         repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
         if (picked > 0) target.composeBefore(picked, word) else target.setComposing(word)
+        typingCode = emojiCodeAt() != null
         onWordChanged(currentWord)
     }
 
@@ -294,6 +300,7 @@ class AutocorrectSession(
             word.setLength(word.length - 1)
             if (touches.isNotEmpty()) touches.removeAt(touches.lastIndex)
             target.setComposing(word)
+            typingCode = emojiCodeAt() != null
             onWordChanged(currentWord)
             return
         }
@@ -324,6 +331,7 @@ class AutocorrectSession(
         word.setLength(word.length - 1)
         touches.removeAt(touches.lastIndex)
         target.composeBefore(picked, word)
+        typingCode = emojiCodeAt() != null
         onWordChanged(currentWord)
         return true
     }
@@ -398,7 +406,8 @@ class AutocorrectSession(
         spaceDue = false
         colonTook = 0
         if (word.isNotEmpty()) {
-            val code = emojiCodeAt() != null
+            // The cursor has usually moved already: use what was seen while typing.
+            val code = typingCode
             target.finishComposing()
             val typed = currentWord
             if (correctionEnabled && !attached && typed.none(::isMark) && !code) {

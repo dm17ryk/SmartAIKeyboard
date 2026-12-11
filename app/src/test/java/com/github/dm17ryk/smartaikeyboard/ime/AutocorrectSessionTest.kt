@@ -178,6 +178,17 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `an emoji code left by tapping elsewhere is not learned (#42)`() {
+        val got = ArrayList<CommittedWord>()
+        session.onCommitted = { got += it }
+        type("да :thumbsup")
+        // The editor moves the cursor first (here: to the end of other text), then the keyboard resets.
+        editor.text.append(" и дальше")
+        session.reset()
+        assertEquals(listOf("да"), got.map { it.typed })
+    }
+
+    @Test
     fun `a colon that took a space gives it back when a code follows (#42)`() {
         type("итак :роз")
         assertEquals("итак :роз", editor.toString())
