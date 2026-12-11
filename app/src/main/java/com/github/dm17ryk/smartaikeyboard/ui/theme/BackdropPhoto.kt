@@ -90,12 +90,16 @@ object BackdropPhoto {
         file(ctx).delete()
     }
 
-    private fun decode(ctx: Context, uri: Uri): Bitmap? {
+    /**
+     * The picture at [uri], upright and no larger than [maxSide] on its longest side, in a software bitmap
+     * (its pixels can be read). Slow: call off the main thread. Also used by Picture to art (#217).
+     */
+    fun decode(ctx: Context, uri: Uri, maxSide: Int = MAX_SIDE): Bitmap? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // ImageDecoder turns the picture upright by itself and scales while it decodes.
             val source = ImageDecoder.createSource(ctx.contentResolver, uri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                val (w, h) = PhotoEffects.fitWithin(info.size.width, info.size.height, MAX_SIDE)
+                val (w, h) = PhotoEffects.fitWithin(info.size.width, info.size.height, maxSide)
                 decoder.setTargetSize(w, h)
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
@@ -106,7 +110,7 @@ object BackdropPhoto {
         // options got its size.
         val opened = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true } ?: false
         if (!opened || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val opts = BitmapFactory.Options().apply { inSampleSize = PhotoEffects.sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }
+        val opts = BitmapFactory.Options().apply { inSampleSize = PhotoEffects.sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
         val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
         val exif = resolver.openInputStream(uri)?.use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -120,9 +124,9 @@ object BackdropPhoto {
             }
             Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also { if (it !== raw) raw.recycle() }
         }
-        // The sample size only halves and never goes under MAX_SIDE (a 3199 px photo is read whole):
-        // bring it down to MAX_SIDE as Android 9+ does while decoding.
-        val (w, h) = PhotoEffects.fitWithin(turned.width, turned.height, MAX_SIDE)
+        // The sample size only halves and never goes under maxSide (a 3199 px photo is read whole at 1600):
+        // bring it down to maxSide as Android 9+ does while decoding.
+        val (w, h) = PhotoEffects.fitWithin(turned.width, turned.height, maxSide)
         if (w == turned.width && h == turned.height) return turned
         return Bitmap.createScaledBitmap(turned, w, h, true).also { if (it !== turned) turned.recycle() }
     }
