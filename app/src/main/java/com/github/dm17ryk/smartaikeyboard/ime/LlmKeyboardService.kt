@@ -189,6 +189,8 @@ class LlmKeyboardService : InputMethodService() {
         session.whyNoCorrector = { if (correctors.isLoading(currentLangCode())) "loading" else "noDictionary" }
         session.onWordChanged = { showSuggestions(it) }
         DebugLog.init(this)
+        // An entrance that had to be ended: its first frame never came, or it never finished (#286).
+        dyn.onEntranceStalled = { phase, keys -> DebugLog.event("entrance_stall", "phase" to phase, "keys" to keys) }
         // A keyboard start sends the crashes kept so far, if automatic crash reports are on (#248).
         CrashRelay.sendAtStart(this)
         session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
@@ -246,6 +248,7 @@ class LlmKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(clipExpiry)
         mainHandler.removeCallbacks(clipPanelExpiry)
         mainHandler.removeCallbacks(clipStoreExpiry)
+        mainHandler.removeCallbacks(keysCheck)
         suggestionWorker.shutdownNow()
         correctors.shutdown()
         stylePanel?.destroy()
@@ -260,6 +263,9 @@ class LlmKeyboardService : InputMethodService() {
         // The keycaps snap on each time the keyboard opens (#49). Android calls this on every show, also
         // with a panel open (a tap in the field), and the entrance must never hide a panel's views (#200).
         if (KeysArea.canPlayEntrance(ensureKeysArea())) dyn.playEntrance()
+        // A while later the keys must be there to see (#286).
+        mainHandler.removeCallbacks(keysCheck)
+        mainHandler.postDelayed(keysCheck, KEYS_CHECK_MS)
         MainThreadWatch.update(DebugLog.enabled)
         watchClipboard(true)
         openPictureIfWaiting(currentInputEditorInfo)
@@ -298,6 +304,7 @@ class LlmKeyboardService : InputMethodService() {
         MainThreadWatch.update(false)
         watchClipboard(false)
         mainHandler.removeCallbacks(clipExpiry) // onStartInputView checks again when it comes back
+        mainHandler.removeCallbacks(keysCheck)
         super.onWindowHidden()
     }
 
@@ -384,6 +391,29 @@ class LlmKeyboardService : InputMethodService() {
         editOpen -> editPanel
         artOpen -> artPanel?.view
         else -> null
+    }
+
+    private val keysCheck = Runnable { checkKeysSeen() }
+
+    /**
+     * A while after each show (#286): the keys the area shows must be there to see. An area with no rows,
+     * no height or keys left transparent gets its keys built again, and debug mode logs keys_empty with
+     * what the area had. A panel shown in place of the keys is not checked; a running entrance is waited for.
+     */
+    private fun checkKeysSeen() {
+        val root = inputRoot ?: return
+        if (destroyed || !root.isShown || openPanelView() != null) return
+        if (dyn.entrancePlaying) { mainHandler.postDelayed(keysCheck, KEYS_CHECK_MS); return }
+        val container = root.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+        val keys = dyn.keyViewsIn(container)
+        val hidden = keys.count { it.alpha < 1f || it.visibility != View.VISIBLE }
+        val why = KeysArea.emptyReason(container.childCount, container.height, keys.size, hidden) ?: return
+        DebugLog.event(
+            "keys_empty", "why" to why, "rows" to container.childCount, "height" to container.height,
+            "keys" to keys.size, "hidden" to hidden,
+        )
+        rerender()
+        showSuggestions(session.currentWord)
     }
 
     // ------------------------------------------------------------------ clipboard chip
@@ -2203,6 +2233,8 @@ class LlmKeyboardService : InputMethodService() {
         private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         /** A key handled this slowly holds up the next touch noticeably (debug mode logs it). */
         private const val SLOW_KEY_MS = 50L
+        /** How long after a show the keys are checked (#286): past the entrance and the time it may take to start. */
+        private const val KEYS_CHECK_MS = 2500L
         /** The open clipboard panel checks for expired cards no more often than this. */
         private const val MIN_EXPIRY_DELAY_MS = 1000L
         /** Emoji panel height if the keys have not been measured yet. */
