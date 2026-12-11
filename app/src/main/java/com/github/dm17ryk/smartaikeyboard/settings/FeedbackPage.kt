@@ -45,10 +45,59 @@ internal object FeedbackDraft {
     /** What the page shows in place of the form after a send ([title] and [text]); null for the form. */
     var result: Pair<String, String>? = null
 
+    /**
+     * A send is under way: its outcome is not known yet. The form takes no other send meanwhile, so
+     * a slow connection never makes two issues (or two kept copies) of one message.
+     */
+    var sending = false
+        private set
+
+    /** The status line under the form: why the last send did not go, or null. Kept across page rebuilds. */
+    var status: String? = null
+        private set
+
+    /** The form page on screen now, told when a send ends; the page built last replaces the one before. */
+    private var observer: (() -> Unit)? = null
+
     /** The form for [kind], opened from a feedback row: what was typed stays, an old result goes. */
     fun startWith(kind: FeedbackKind) {
+        if (sending) return // the form shows the send under way; its kind stays as sent
         this.kind = kind
         result = null
+        status = null
+    }
+
+    /**
+     * The page now on screen ([onChange] rebuilds it) follows the send's outcome. A page rebuilt
+     * after the phone turned replaces the old one, so the outcome reaches the screen the user sees.
+     */
+    fun observe(onChange: () -> Unit) {
+        observer = onChange
+    }
+
+    /** Starts a send; false when one is already under way, and then nothing is sent. */
+    fun beginSend(): Boolean {
+        if (sending) return false
+        sending = true
+        status = null
+        return true
+    }
+
+    /**
+     * The send started by [beginSend] ended. With a [result] (the message went, or was kept to go
+     * later) the form is emptied and the result shows in its place; without one the message stays in
+     * the form and [status] says why it did not go. The page on screen is then rebuilt.
+     */
+    fun finishSend(result: Pair<String, String>?, status: String?) {
+        sending = false
+        if (result != null) {
+            clearMessage()
+            this.result = result
+            this.status = null
+        } else {
+            this.status = status
+        }
+        observer?.invoke()
     }
 
     /** After a message went (or was kept to go later): an empty form for the next one. */
@@ -113,15 +162,18 @@ fun feedbackPage(host: SettingsHost): PageContent {
         }
     }
 
-    val status = ctx.note("").apply { visibility = View.GONE }
+    val statusText = if (draft.sending) ctx.getString(R.string.feedback_sending) else draft.status
+    val status = ctx.note(statusText.orEmpty()).apply { visibility = if (statusText == null) View.GONE else View.VISIBLE }
     val root = ctx.column {
         addView(ctx.note(ctx.getString(R.string.feedback_form_intro)))
         addView(ctx.subheading(ctx.getString(R.string.feedback_form_kind)))
         val kinds = FeedbackKind.entries
-        addView(ctx.choiceRow(kinds.map { kindLabel(ctx, it) }, kinds.indexOf(draft.kind)) { i ->
+        val kindRow = ctx.choiceRow(kinds.map { kindLabel(ctx, it) }, kinds.indexOf(draft.kind)) { i ->
             draft.kind = kinds[i]
             updateDevice()
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        addView(kindRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (draft.sending) (0 until kindRow.childCount).forEach { kindRow.getChildAt(it).isEnabled = false }
 
         val title = ctx.formField(
             ctx.getString(R.string.feedback_form_title_hint), draft.title, FeedbackPayload.MAX_TITLE_CHARS,
@@ -149,6 +201,7 @@ fun feedbackPage(host: SettingsHost): PageContent {
         addView(ctx.note(ctx.getString(R.string.feedback_form_privacy)))
         addView(status)
         addView(ctx.button(ctx.getString(R.string.feedback_form_preview)) {
+            if (draft.sending) return@button
             val message = draft.message(device)
             if (!FeedbackPayload.isComplete(message)) {
                 if (FeedbackPayload.clean(message).title.isEmpty()) title.error = ctx.getString(R.string.feedback_form_incomplete)
@@ -157,8 +210,10 @@ fun feedbackPage(host: SettingsHost): PageContent {
             }
             title.error = null
             text.error = null
-            preview(host, message, status)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
+            preview(host, message)
+        }.apply { isEnabled = !draft.sending }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
+        // While a send is under way the message is fixed: what went is what the form shows.
+        if (draft.sending) listOf(title, text, contact, deviceSwitch).forEach { it.isEnabled = false }
 
         addView(ctx.navRow("🐙", ctx.getString(R.string.feedback_form_open_github), ctx.getString(R.string.feedback_form_open_github_desc)) {
             openOnGithub(ctx, draft.kind)
@@ -166,13 +221,16 @@ fun feedbackPage(host: SettingsHost): PageContent {
 
         addView(waiting)
     }
+    // This page, not the one a send started on, shows the outcome: after the phone turns, the new page
+    // is the one on screen. A page no longer shown (the user went elsewhere) leaves it for next time.
+    draft.observe { if (!ctx.isDestroyed && root.isAttachedToWindow) host.open(SettingsPage.FEEDBACK) }
     // Opening the form tries the messages still waiting, then lists what is left.
     FeedbackRelay.flush(ctx, showWaiting)
     return PageContent(root, onStart = { FeedbackRelay.pending(ctx, showWaiting) })
 }
 
 /** The preview: exactly what will be sent, where it goes, then Send or Edit. */
-private fun preview(host: SettingsHost, message: FeedbackMessage, status: TextView) {
+private fun preview(host: SettingsHost, message: FeedbackMessage) {
     val ctx = host.activity
     val id = FeedbackRelay.formId(ctx)
     val json = FeedbackPayload.json(message, id) ?: return
@@ -180,7 +238,7 @@ private fun preview(host: SettingsHost, message: FeedbackMessage, status: TextVi
     MaterialAlertDialogBuilder(ctx)
         .setTitle(R.string.feedback_preview_title)
         .setMessage(previewText(ctx, sent, id))
-        .setPositiveButton(R.string.feedback_preview_send) { _, _ -> send(host, sent, json, status) }
+        .setPositiveButton(R.string.feedback_preview_send) { _, _ -> send(host, sent, json) }
         .setNegativeButton(R.string.feedback_preview_edit, null)
         .show()
 }
@@ -198,37 +256,36 @@ private fun previewText(ctx: Context, sent: FeedbackMessage, id: String): String
     append("\n\n").append(ctx.getString(R.string.feedback_preview_id, id))
 }
 
-/** Sends [json] (the preview's message [sent]) and shows the outcome: a thank-you, kept for later, or why not. */
-private fun send(host: SettingsHost, sent: FeedbackMessage, json: String, status: TextView) {
-    val ctx = host.activity
-    status.visibility = View.VISIBLE
-    status.text = ctx.getString(R.string.feedback_sending)
-    FeedbackRelay.submit(ctx, sent.kind, sent.title, json) { outcome ->
-        // On the main thread even when the screen was rebuilt meanwhile (the phone turned): a message
-        // that went or was kept leaves the draft, so the new screen never offers to send it twice.
+/**
+ * Sends [json] (the preview's message [sent]), at most one at a time ([FeedbackDraft.beginSend]).
+ * The outcome goes into [FeedbackDraft], whose page on screen then shows it: a thank-you, kept for
+ * later, or why not. It never goes through the screen the send started on, which may be gone.
+ */
+private fun send(host: SettingsHost, sent: FeedbackMessage, json: String) {
+    if (!FeedbackDraft.beginSend()) return
+    // The app's context, not the screen's: the screen may be rebuilt before the answer comes.
+    val app = host.activity.applicationContext
+    host.open(SettingsPage.FEEDBACK) // shows "Sending…" with the form locked
+    FeedbackRelay.submit(app, sent.kind, sent.title, json) { outcome ->
         Handler(Looper.getMainLooper()).post {
             when (outcome) {
-                FeedbackOutbox.Outcome.Sent -> showResult(host, R.string.feedback_thanks_title, ctx.getString(R.string.feedback_thanks_text))
-                is FeedbackOutbox.Outcome.Queued -> showResult(host, R.string.feedback_kept_title, queuedText(ctx, outcome.result))
-                is FeedbackOutbox.Outcome.Rejected -> status.text = ctx.getString(R.string.feedback_rejected, outcome.result.reason)
-                is FeedbackOutbox.Outcome.NotQueued -> status.text = if (outcome.queueFull) {
-                    ctx.getString(R.string.feedback_not_queued_full, FeedbackOutbox.MAX_QUEUED)
-                } else {
-                    ctx.getString(R.string.feedback_not_queued, reasonOf(outcome.result))
-                }
+                FeedbackOutbox.Outcome.Sent ->
+                    FeedbackDraft.finishSend(app.getString(R.string.feedback_thanks_title) to app.getString(R.string.feedback_thanks_text), null)
+                is FeedbackOutbox.Outcome.Queued ->
+                    FeedbackDraft.finishSend(app.getString(R.string.feedback_kept_title) to queuedText(app, outcome.result), null)
+                is FeedbackOutbox.Outcome.Rejected ->
+                    FeedbackDraft.finishSend(null, app.getString(R.string.feedback_rejected, outcome.result.reason))
+                is FeedbackOutbox.Outcome.NotQueued -> FeedbackDraft.finishSend(
+                    null,
+                    if (outcome.queueFull) {
+                        app.getString(R.string.feedback_not_queued_full, FeedbackOutbox.MAX_QUEUED)
+                    } else {
+                        app.getString(R.string.feedback_not_queued, reasonOf(outcome.result))
+                    },
+                )
             }
         }
     }
-}
-
-/**
- * The message went or is kept to go later: an empty form next time, and the result in its place.
- * A screen rebuilt meanwhile shows the result the next time the form opens.
- */
-private fun showResult(host: SettingsHost, title: Int, text: String) {
-    FeedbackDraft.clearMessage()
-    FeedbackDraft.result = host.activity.getString(title) to text
-    if (!host.activity.isDestroyed) host.open(SettingsPage.FEEDBACK)
 }
 
 /** Why a message is kept for later: a limit (and when a place frees) or no connection. */

@@ -18,8 +18,89 @@ class FeedbackFormTest {
 
     @After
     fun resetDraft() {
+        FeedbackDraft.observe {}
+        if (FeedbackDraft.sending) FeedbackDraft.finishSend(null, null)
         FeedbackDraft.clearMessage()
         FeedbackDraft.startWith(FeedbackKind.BUG)
+    }
+
+    private fun typeMessage() {
+        FeedbackDraft.startWith(FeedbackKind.IDEA)
+        FeedbackDraft.title = "Dark mode"
+        FeedbackDraft.text = "Please."
+        FeedbackDraft.contact = "@me"
+    }
+
+    @Test
+    fun `while a send is under way no second send starts`() {
+        typeMessage()
+        assertTrue(FeedbackDraft.beginSend())
+        assertTrue(FeedbackDraft.sending)
+        // Preview, then Send again on a slow connection: refused until the first outcome is known.
+        assertFalse(FeedbackDraft.beginSend())
+        assertFalse(FeedbackDraft.beginSend())
+        FeedbackDraft.finishSend("Thank you!" to "sent", null)
+        assertFalse(FeedbackDraft.sending)
+        // The next message can go once the first has its outcome.
+        assertTrue(FeedbackDraft.beginSend())
+    }
+
+    @Test
+    fun `a row tapped during a send does not change the message being sent`() {
+        typeMessage()
+        FeedbackDraft.beginSend()
+        FeedbackDraft.startWith(FeedbackKind.BUG)
+        assertEquals(FeedbackKind.IDEA, FeedbackDraft.kind)
+        assertEquals("Dark mode", FeedbackDraft.title)
+    }
+
+    @Test
+    fun `the outcome reaches the page rebuilt after the phone turned, not the old one`() {
+        typeMessage()
+        val shown = mutableListOf<String>()
+        FeedbackDraft.observe { shown += "old page" } // the page Send was tapped on
+        FeedbackDraft.beginSend()
+        FeedbackDraft.observe { shown += "new page" } // the phone turns: the form is built again
+        // The rebuilt page still sees the message being sent, not an empty form.
+        assertTrue(FeedbackDraft.sending)
+        assertEquals("Dark mode", FeedbackDraft.title)
+
+        FeedbackDraft.finishSend("Thank you!" to "sent", null)
+        assertEquals(listOf("new page"), shown)
+        // What the new page shows when it rebuilds: the thank-you, with the form emptied for next time.
+        assertEquals("Thank you!" to "sent", FeedbackDraft.result)
+        assertEquals("", FeedbackDraft.title)
+        assertEquals("", FeedbackDraft.text)
+        assertEquals("", FeedbackDraft.contact)
+        assertNull(FeedbackDraft.status)
+    }
+
+    @Test
+    fun `a message kept for later also shows its result on the rebuilt page`() {
+        typeMessage()
+        var rebuilt = 0
+        FeedbackDraft.beginSend()
+        FeedbackDraft.observe { rebuilt++ }
+        FeedbackDraft.finishSend("Kept on your phone" to "goes later", null)
+        assertEquals(1, rebuilt)
+        assertEquals("Kept on your phone" to "goes later", FeedbackDraft.result)
+    }
+
+    @Test
+    fun `a refused send keeps the message in the form and says why, on the page on screen`() {
+        typeMessage()
+        var rebuilt = 0
+        FeedbackDraft.beginSend()
+        FeedbackDraft.observe { rebuilt++ }
+        FeedbackDraft.finishSend(null, "refused: title is too long")
+        assertEquals(1, rebuilt)
+        assertNull(FeedbackDraft.result)
+        assertEquals("refused: title is too long", FeedbackDraft.status)
+        assertEquals("Dark mode", FeedbackDraft.title)
+        assertEquals("Please.", FeedbackDraft.text)
+        // Trying again clears the old reason.
+        assertTrue(FeedbackDraft.beginSend())
+        assertNull(FeedbackDraft.status)
     }
 
     @Test
