@@ -1,3 +1,21 @@
+Credits (the app's Open source page shows these blocks; every file here must be in one):
+
+Name: Word lists
+Files: en.txt ru.txt he.txt
+By: Hermit Dave (FrequencyWords), from the OpenSubtitles 2018 corpus
+License: CC BY-SA 4.0
+License link: https://creativecommons.org/licenses/by-sa/4.0/
+Link: https://github.com/hermitdave/FrequencyWords
+Note: Filtered and cleaned for the keyboard. The changed lists are shared under the same license.
+
+Name: Word pairs
+Files: en.bigrams.txt ru.bigrams.txt he.bigrams.txt
+By: Tatoeba contributors
+License: CC BY 2.0 FR
+License link: https://creativecommons.org/licenses/by/2.0/fr/
+Link: https://tatoeba.org/
+Note: Counted from the Tatoeba sentences.
+
 Word frequency dictionaries (en.txt, ru.txt, he.txt)
 
 Source: FrequencyWords by Hermit Dave - https://github.com/hermitdave/FrequencyWords

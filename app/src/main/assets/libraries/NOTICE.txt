@@ -1,0 +1,115 @@
+Libraries in the app
+====================
+
+The app's Open source page shows these blocks. "Artifacts" are the Gradle modules (group:name, "*"
+matches anything) a block covers: OpenSourceNoticesTest fails when a runtime dependency in
+app/build.gradle.kts has no block. The modules those bring with them are listed too
+(found with: gradlew :app:dependencies --configuration releaseRuntimeClasspath).
+
+Name: AndroidX
+Artifacts: androidx.*
+By: The Android Open Source Project
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://developer.android.com/jetpack/androidx
+
+Name: Material Components for Android
+Artifacts: com.google.android.material:material
+By: The Android Open Source Project
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/material-components/material-components-android
+
+Name: Google Fonts provider certificates
+By: The Android Open Source Project
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://developer.android.com/develop/ui/views/text-and-emoji/downloadable-fonts
+Note: From the Android DownloadableFonts sample; they let the app check the fonts it downloads.
+
+Name: ML Kit Translation and Language Identification
+Artifacts: com.google.mlkit:*
+By: Google
+License: ML Kit Terms of Service
+License link: https://developers.google.com/ml-kit/terms
+Link: https://developers.google.com/ml-kit
+Note: THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+Name: Google Play services
+Artifacts: com.google.android.gms:*
+By: Google
+License: Android Software Development Kit License
+License link: https://developer.android.com/studio/terms
+Link: https://developers.google.com/android
+Note: The parts ML Kit uses.
+
+Name: Firebase components and Data Transport
+Artifacts: com.google.firebase:* com.google.android.datatransport:*
+By: Google
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/firebase/firebase-android-sdk
+Note: The parts ML Kit uses.
+
+Name: Kotlin standard library
+Artifacts: org.jetbrains.kotlin:*
+By: JetBrains and the Kotlin contributors
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/JetBrains/kotlin
+
+Name: kotlinx.coroutines
+Artifacts: org.jetbrains.kotlinx:kotlinx-coroutines-*
+By: JetBrains and the Kotlin contributors
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/Kotlin/kotlinx.coroutines
+
+Name: JetBrains Java Annotations
+Artifacts: org.jetbrains:annotations
+By: JetBrains
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/JetBrains/java-annotations
+
+Name: OkHttp and Okio
+Artifacts: com.squareup.okhttp3:* com.squareup.okio:*
+By: Square, Inc.
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://square.github.io/okhttp/
+
+Name: Guava ListenableFuture
+Artifacts: com.google.guava:listenablefuture
+By: The Guava Authors
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/google/guava
+
+Name: Error Prone annotations
+Artifacts: com.google.errorprone:error_prone_annotations
+By: The Error Prone Authors
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/google/error-prone
+
+Name: javax.inject
+Artifacts: javax.inject:javax.inject
+By: The JSR-330 Expert Group
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://github.com/javax-inject/javax-inject
+
+Name: JSpecify
+Artifacts: org.jspecify:jspecify
+By: The JSpecify Authors
+License: Apache License 2.0
+License link: https://www.apache.org/licenses/LICENSE-2.0
+Link: https://jspecify.dev/
+
+Name: llama.cpp and ggml
+By: The ggml authors
+License: MIT License
+License link: https://github.com/ggml-org/llama.cpp/blob/master/LICENSE
+Link: https://github.com/ggml-org/llama.cpp
+Note: The on-device model runtime, built from native/llm with its CPU, GPU (OpenCL) and NPU (Hexagon) parts.
