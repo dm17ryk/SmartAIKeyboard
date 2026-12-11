@@ -18,8 +18,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
 import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
@@ -59,10 +61,47 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         override fun handleOnBackPressed() = goBack()
     }
 
+    /**
+     * The first-run step (#260) was opened by itself from the home list: Back (and its Skip and Done)
+     * go home, not to Help & feedback, where it is opened from later.
+     */
+    private var stepFromHome = false
+
     /** Back from a page to the page it was opened from, or to the home list. */
-    private fun goBack() = show(page?.parent)
+    private fun goBack() = show(if (page == SettingsPage.HELP_US && stepFromHome) null else page?.parent)
 
     override fun open(page: SettingsPage) = show(page)
+
+    /**
+     * Opens [target]'s page, then, once it is laid out, scrolls to its setting, rings it and gives it
+     * the accessibility focus ([spotlight]). The setting is found by its label; a build without it
+     * (no crash relay) just shows the page.
+     */
+    override fun openAt(target: Highlight) {
+        show(target.page)
+        val root = content?.root ?: return
+        val label = getString(target.label)
+        // After show()'s own scroll to the top, which is posted before this.
+        root.doOnLayout {
+            scroll.post {
+                if (content?.root !== root) return@post // another page opened meanwhile
+                root.findLabelled(label)?.let { spotlight(scroll, it) }
+            }
+        }
+    }
+
+    /**
+     * The first-run step (#260) opens by itself, once, when the home list is on screen with the
+     * keyboard turned on and chosen: back from the system's keyboard settings, or after the keyboard
+     * picker closed (it is a dialog over this window, so only the focus tells).
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && page == null && FirstRunHelp.shouldOpen(this)) {
+            show(SettingsPage.HELP_US)
+            stepFromHome = true
+        }
+    }
 
     override fun reload() {
         style = StylePrefs.load(this)
@@ -108,12 +147,20 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         setContentView(buildScreen())
         onBackPressedDispatcher.addCallback(this, backToHome)
         renderPreview()
-        show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE) ?: intent.getStringExtra(EXTRA_PAGE)))
+        val landing = Landing.of(intent.getStringExtra(EXTRA_PAGE), intent.getStringExtra(EXTRA_HIGHLIGHT), CrashRelay.available)
+        val highlight = landing.highlight
+        if (savedInstanceState == null && highlight != null) {
+            openAt(highlight)
+        } else {
+            show(SettingsPage.byName(savedInstanceState?.getString(KEY_PAGE)) ?: landing.page)
+            stepFromHome = savedInstanceState?.getBoolean(KEY_STEP_FROM_HOME) == true && page == SettingsPage.HELP_US
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_PAGE, page?.name)
+        outState.putBoolean(KEY_STEP_FROM_HOME, stepFromHome)
     }
 
     override fun onStart() {
@@ -184,6 +231,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private fun show(target: SettingsPage?) {
         if (page == null) homeScrollY = scroll.scrollY
         page = target
+        stepFromHome = false // set again by the caller that opens the step by itself
         // Which page opened, by name only: the test guide (#223) counts it as that feature tried, also
         // while the keyboard's last field (a password or private one) keeps DebugLog paused.
         if (target != null) DebugLog.textFreeEvent("settings_${target.name.lowercase()}")
@@ -194,7 +242,11 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         scroll.post { scroll.scrollTo(0, if (target == null) homeScrollY else 0) }
 
         back.visibility = if (target == null) View.GONE else View.VISIBLE
-        heading.text = target?.title ?: getString(R.string.app_name)
+        heading.text = when {
+            target == null -> getString(R.string.app_name)
+            target.titleRes != 0 -> getString(target.titleRes)
+            else -> target.title
+        }
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (target == null) 26f else 22f)
         heading.setPadding(if (target == null) dp(12) else 0, 0, 0, 0)
         placePreview(onTop = target?.previewOnTop == true)
@@ -244,7 +296,13 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     companion object {
         /** The page to open on, by [SettingsPage] name (the keyboard's panel opens On-device AI). */
         const val EXTRA_PAGE = "page"
+        /**
+         * A setting to open Settings at and point out, by [Highlight.key] (#260), e.g. "crash_auto_send";
+         * it brings its own page and wins over [EXTRA_PAGE].
+         */
+        const val EXTRA_HIGHLIGHT = "highlight"
         private const val KEY_PAGE = "settings_page"
+        private const val KEY_STEP_FROM_HOME = "help_step_from_home"
         /** The tallest preview (keys at 140%) is about 380dp; this leaves room for the options. */
         private const val MIN_HEIGHT_FOR_PREVIEW_DP = 640
 

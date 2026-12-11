@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Help make Typegrain better" (#260). Overridden by window size: values-land (a phone on its
+     side: short, smaller pictures), values-sw600dp (tablets: larger pictures), values-w600dp (wide
+     windows: the page keeps a readable width, centred). -->
+<resources>
+    <!-- One picture of the crash-report steps. -->
+    <dimen name="help_step_picture">72dp</dimen>
+    <!-- The widest the step's content gets; 0 means the full width of the window. -->
+    <dimen name="help_step_max_width">0dp</dimen>
+</resources>

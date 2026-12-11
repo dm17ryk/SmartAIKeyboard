@@ -94,6 +94,7 @@ object SettingsReset {
         InstallId.FILE to Keep("the random id that groups this phone's debug logs, made when Debug mode is first turned on"),
         CrashPrefs.FILE to Keep("whether crashes are offered (a privacy choice) and which were already handled"),
         RelayPrefs.FILE to Keep("the crash relay consent and whether crashes are sent automatically (privacy choices)"),
+        FirstRunPrefs.FILE to Keep("whether the first-run help step was already shown (#260)"),
     )
 
     /** Puts every setting back to its default and keeps everything else (see [files]). */
