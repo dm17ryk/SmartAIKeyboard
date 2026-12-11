@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiSearch
+import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.engine.ScriptNormalizer
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
@@ -44,6 +45,8 @@ interface TextTarget {
  * - The word before the current one (read from the editor) is passed to the corrector as context.
  * - Letters right after a colon that starts a word (":rose") are an emoji code (#42): they are
  *   searched for emoji instead, and never corrected or learned.
+ * - An emoticon ("xD", ":D", ":)") is never corrected or glued to the word before it, and [swap]
+ *   puts an emoji the user tapped in its place, or a text form in place of an emoji (#288).
  * - A word typed across a language switch is committed in one alphabet when look-alike letters
  *   allow it ("shооt" with Cyrillic "о" -> "shoot", see [ScriptNormalizer], #245).
  */
@@ -87,7 +90,16 @@ class AutocorrectSession(
      */
     var onUndone: (restored: String, learned: String?) -> Unit = { _, _ -> }
 
-    private data class Undo(val committed: String, val original: String, val learnWord: String?)
+    /**
+     * What Backspace right after an edit puts back. [swap]: the edit was an emoticon and its emoji
+     * swapped (#288), not a correction: its undo is logged with these fields and nothing is learned.
+     */
+    private data class Undo(
+        val committed: String,
+        val original: String,
+        val learnWord: String?,
+        val swap: List<Pair<String, Any?>>? = null,
+    )
 
     /** Text an undo put back right before the cursor, waiting to be kept (learned) or edited (not). */
     private data class Restored(val text: String, val learnWord: String?)
@@ -122,15 +134,25 @@ class AutocorrectSession(
     /** A comma (or ; ! ?) was just typed right after a word: a letter now gets a space first. */
     private var spaceDue = false
     /**
-     * Spaces the colon just typed took from before it ("итак :" -> "итак:"). A letter right after
-     * it gives them back: "итак :rose" is an emoji code (#42), not "итак:rose".
+     * Spaces the colon or semicolon just typed ([gluedMark]) took from before it ("итак :" -> "итак:").
+     * A letter right after a colon gives them back: "итак :rose" is an emoji code (#42), not
+     * "итак:rose". So does whatever makes the mark the start of an emoticon (#288): "ok :)", "ok ;-)".
      */
     private var colonTook = 0
+    private var gluedMark = ""
     /**
      * The word being typed is an emoji code, as seen the last time it changed with the cursor still
      * after it. [reset] runs after the cursor has moved, when the editor can no longer tell.
      */
     private var typingCode = false
+    /** Likewise: the word being typed ends an emoticon ("xD", #288), so [reset] does not learn it either. */
+    private var typingSmiley = false
+
+    /** Notes what the word being typed is ([typingCode], [typingSmiley]) while the cursor is still after it. */
+    private fun noteWordKind() {
+        typingCode = emojiCodeAt() != null
+        typingSmiley = correctionEnabled && typingEmoticon()
+    }
 
     val currentWord: String get() = word.toString()
 
@@ -185,11 +207,12 @@ class AutocorrectSession(
 
     fun onLetter(text: String, touch: Touch? = null) {
         undo = null
-        if (colonTook > 0 && word.isEmpty() && target.textBefore(1)?.toString() == ":") {
-            target.deleteBefore(1)
-            target.commit(" ".repeat(colonTook) + ":")
-            trace("colon_unglue", listOf("spaces" to colonTook))
-        }
+        // ";P" is a smiley, ";Peter" after "ok ;" is not: a letter unglues a semicolon only when it makes
+        // a whole emoticon; a nose ("-" of ";-)") when it may start one.
+        val mark = gluedMark + text
+        val ungluing = gluedMark == ":" ||
+            if (text.any { it.isLetter() }) Emoticons.isEmoticon(mark) else Emoticons.startsEmoticon(mark)
+        if (ungluing && unglueMark()) spaceDue = false
         colonTook = 0
         if (spaceDue && word.isEmpty()) {
             target.commit(" ")
@@ -202,7 +225,7 @@ class AutocorrectSession(
         word.append(text)
         repeat(text.length) { touches.add(if (text.length == 1) touch else null) }
         if (picked > 0) target.composeBefore(picked, word) else target.setComposing(word)
-        typingCode = emojiCodeAt() != null
+        noteWordKind()
         onWordChanged(currentWord)
     }
 
@@ -274,9 +297,25 @@ class AutocorrectSession(
         finishWord(" ")
     }
 
+    /**
+     * Gives back the spaces the colon or semicolon right before the cursor took ([colonTook]): "ok:"
+     * becomes "ok :" again. False when it took none or the cursor is no longer right after it.
+     */
+    private fun unglueMark(): Boolean {
+        if (colonTook == 0 || word.isNotEmpty() || target.textBefore(1)?.toString() != gluedMark) return false
+        target.deleteBefore(1)
+        target.commit(" ".repeat(colonTook) + gluedMark)
+        trace("colon_unglue", listOf("spaces" to colonTook))
+        colonTook = 0
+        return true
+    }
+
     /** Punctuation, digits, symbols: finish the word, then insert [text]. */
     fun onSeparator(text: String) {
         keepRestored()
+        // "ok :" + ")": the colon was the start of a smiley, so it gets its space back (#288).
+        if (Emoticons.startsEmoticon(gluedMark + text)) unglueMark()
+        colonTook = 0
         // "ли ." -> "ли.": the space before closing punctuation goes, whoever typed it. A colon or
         // semicolon only takes the space the keyboard added after a word: " :)" stays a smiley.
         // Never in the middle of text: "hello |world" must keep the space between the words.
@@ -287,8 +326,9 @@ class AutocorrectSession(
             target.deleteBefore(spaces)
             trace("punct_glue", listOf("punct" to text, "spaces" to spaces))
         }
-        colonTook = if (text == ":") spaces else 0
-        finishWord("", apostrophe = text.takeIf { it.length == 1 && it[0] in APOSTROPHES })
+        colonTook = if (text in SMILEY_START) spaces else 0
+        gluedMark = if (colonTook > 0) text else ""
+        finishWord("", apostrophe = text.takeIf { it.length == 1 && it[0] in APOSTROPHES }, next = text)
         target.commit(text)
         previousWords = emptyList()
         val before = target.textBefore(2)?.toString()
@@ -331,7 +371,7 @@ class AutocorrectSession(
             word.setLength(word.length - 1)
             if (touches.isNotEmpty()) touches.removeAt(touches.lastIndex)
             target.setComposing(word)
-            typingCode = emojiCodeAt() != null
+            noteWordKind()
             onWordChanged(currentWord)
             return
         }
@@ -342,6 +382,11 @@ class AutocorrectSession(
         if (u != null && target.textBefore(u.committed.length)?.toString() == u.committed) {
             target.deleteBefore(u.committed.length)
             target.commit(u.original)
+            if (u.swap != null) {
+                // An emoticon or emoji put back (#288): no correction was made, so none is taken back.
+                trace("emoticon", u.swap + ("taken" to true) + ("undone" to true))
+                return
+            }
             trace("undo", listOf("committed" to u.committed, "restored" to u.original, "learnsIfKept" to u.learnWord))
             // Learned only once kept: an edit right away means the typo was not meant.
             restored = Restored(u.original, u.learnWord)
@@ -362,7 +407,7 @@ class AutocorrectSession(
         word.setLength(word.length - 1)
         touches.removeAt(touches.lastIndex)
         target.composeBefore(picked, word)
-        typingCode = emojiCodeAt() != null
+        noteWordKind()
         onWordChanged(currentWord)
         return true
     }
@@ -429,6 +474,50 @@ class AutocorrectSession(
     }
 
     /**
+     * The user tapped an emoji offered for the emoticon before the cursor, or a text form offered for
+     * the emoji there (#288): [replacement] takes the place of [original], which ends right before
+     * [trailing] (a space the keyboard added after an emoji, or nothing) and the cursor. The last
+     * letters of an emoticon may be the word being typed (":D", "xD"). Backspace right after puts
+     * [original] back. [event]: the `emoticon` event's fields, logged with `taken`. Nothing is learned.
+     * False, with nothing changed, when the text before the cursor is no longer [original] + [trailing].
+     */
+    fun swap(original: String, replacement: String, trailing: String, event: List<Pair<String, Any?>>): Boolean {
+        val typed = currentWord
+        val replaced = original + trailing
+        if (target.textBefore(replaced.length)?.toString() != replaced) return false
+        if (typed.isNotEmpty() && (trailing.isNotEmpty() || typed.length > original.length || !original.endsWith(typed))) return false
+        keepRestored()
+        spaceDue = false
+        colonTook = 0
+        replacesUndone = false
+        word.setLength(0)
+        touches.clear()
+        if (typed.isNotEmpty()) target.setComposing("")
+        target.deleteBefore(replaced.length - typed.length)
+        target.commit(replacement + trailing)
+        trace("emoticon", event + ("taken" to true))
+        previousWords = emptyList()
+        head = null
+        // The space that was after the emoji is still after it once put back: "❤️ " -> "<3 " -> "❤️ ".
+        undo = Undo(replacement + trailing, original + trailing, learnWord = null, swap = event)
+        onWordChanged("")
+        return true
+    }
+
+    /**
+     * The word being typed ends an emoticon that starts a word ("xD", the "D" of ":D", #288): it is
+     * kept as typed, never corrected or learned.
+     */
+    private fun typingEmoticon(next: String = ""): Boolean {
+        if (word.isEmpty()) return false
+        val before = target.textBefore(Emoticons.LOOKBACK)?.toString() ?: return false
+        val fieldStart = before.length < Emoticons.LOOKBACK
+        // "ok O" + ":" may still become "ok O:)", and "o" + "_" "o_O": its letters stay as typed.
+        return Emoticons.emojiBefore(before, fieldStart) != null ||
+            next.isNotEmpty() && Emoticons.startsEmoticonBefore(before + next, fieldStart)
+    }
+
+    /**
      * The cursor moved or the field changed: forget everything about the current word. The word
      * stays in the editor as typed, so it is reported as committed (for learning) like any other.
      */
@@ -438,7 +527,7 @@ class AutocorrectSession(
         colonTook = 0
         if (word.isNotEmpty()) {
             // The cursor has usually moved already: use what was seen while typing.
-            val code = typingCode
+            val code = typingCode || typingSmiley
             target.finishComposing()
             val typed = currentWord
             if (correctionEnabled && !attached && typed.none(::isMark) && !code) {
@@ -456,9 +545,10 @@ class AutocorrectSession(
 
     /**
      * Finishes the word being typed and commits it with [trailing]. [apostrophe]: the word ends at
-     * this apostrophe, so its correction waits for what follows ([head]).
+     * this apostrophe, so its correction waits for what follows ([head]). [next]: the space or
+     * punctuation that ends the word, which may make it part of an emoticon still being typed.
      */
-    private fun finishWord(trailing: String, apostrophe: String? = null) {
+    private fun finishWord(trailing: String, apostrophe: String? = null, next: String = trailing) {
         val pending = head
         head = null
         if (word.isEmpty()) {
@@ -473,8 +563,9 @@ class AutocorrectSession(
         if (pending != null && attached && finishContraction(pending, asTyped, trailing)) return
         // Acronyms and transliterations ("צה״ל", "צ׳רלי") and letters chosen with a stress mark or
         // dagesh ("за́мок", "בּ") are not in the dictionary: keep them as typed. So is an emoji code
-        // (":rose", #42) left without picking an emoji.
-        val correctable = correctionEnabled && !attached && asTyped.none(::isMark) && emojiCodeAt() == null
+        // (":rose", #42) left without picking an emoji, and an emoticon ending in letters ("xD", #288).
+        val emoticon = correctionEnabled && typingEmoticon(next)
+        val correctable = correctionEnabled && !attached && asTyped.none(::isMark) && emojiCodeAt() == null && !emoticon
         val context = if (correctable) contextWord() else null
         // "shооt" typed across a language switch is checked, and committed, as "shoot" (#245).
         val typed = if (correctable) unmixed(asTyped) else asTyped
@@ -506,7 +597,7 @@ class AutocorrectSession(
             "corrected" to (auto != null),
             // The rule that kept the typed word ("margin", "cost", ...), or why it was not checked
             // ("loading", "fragment", ...): a name, never text (#206, #245).
-            "why" to (result?.kept?.tag ?: if (c == null) whyUnchecked(asTyped) else null),
+            "why" to (result?.kept?.tag ?: if (c == null) whyUnchecked(asTyped, emoticon) else null),
             "checked" to (c != null),
             "known" to result?.typedIsKnown,
             "typedScore" to result?.typedScore,
@@ -521,10 +612,11 @@ class AutocorrectSession(
     }
 
     /** Why a word was committed without the corrector looking at it (the debug log's `why`, #245). */
-    private fun whyUnchecked(typed: String): String = when {
+    private fun whyUnchecked(typed: String, emoticon: Boolean): String = when {
         !correctionEnabled -> "off"
         attached -> "fragment"
         typed.any(::isMark) -> "marks"
+        emoticon -> "emoticon"
         else -> whyNoCorrector()
     }
 

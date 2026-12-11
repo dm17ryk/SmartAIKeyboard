@@ -116,4 +116,13 @@
     <string name="feedback_idea_desc">Start a discussion in Ideas</string>
     <string name="feedback_question">Ask a question</string>
     <string name="feedback_question_desc">Start a discussion in Q&amp;A</string>
+
+    <!-- Emoticons and emoji offer each other (#288); values-ru and values-iw have it too -->
+    <string name="emoticons_title">Emoticons ↔ emoji</string>
+    <string name="emoticons_row_desc">Type :) to get 🙂, or put in 🙂 to get :)</string>
+    <string name="emoticons_switch">Emoticons ↔ emoji</string>
+    <string name="emoticons_switch_note">Type an emoticon such as :) or &lt;3 and the suggestions offer its emoji. Put in an emoji, from the emoji panel, the suggestions or a paste, and they offer its old text form, such as ¯\\_(ツ)_/¯. Nothing changes until you tap one. The full table is in Help &amp; feedback.</string>
+    <string name="emoticons_intro">Type one of these at the start of a word and the suggestions offer its emoji. Put in one of the emoji and they offer its text form. Tap one to swap, press Delete right after to swap back. The switch is in Autocorrect &amp; suggestions.</string>
+    <string name="emoticons_to_emoji">Typed → emoji</string>
+    <string name="emoticons_to_text">Emoji → text</string>
 </resources>

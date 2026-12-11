@@ -23,6 +23,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `clip_paste`, `clip_history_paste` | RESET | text pasted where the word was being typed |
  * | `emoji`, `phrase` | RESET | the word being typed replaced by an emoji or finished as a phrase: not a spelling fix |
  * | `emoji_code` | RESET | an emoji tapped for the code being typed (":rose"): the code, colon included, becomes the emoji; codes are never corrected, so it is not a spelling fix |
+ * | `emoticon` | RESET | an emoticon offered its emoji or an emoji its text form (#288), or one was tapped or undone: emoticons are not words, so the word being typed (the "D" of ":D") is dropped, not judged |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
  * | `keys_empty` | RESET | the keys were shown empty after a show and were built again (#286): what came before was typed blind |
  * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
@@ -60,7 +61,7 @@ internal object SlipEvents {
         listOf("undo", "pick_up", "learn_undo", "learn_revert").forEach { put(it, Use.TAKE_BACK) }
         put("learn_fix", Use.CHANGE)
         listOf(
-            "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "phrase",
+            "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "emoticon", "phrase",
             "emoji_after", "keys_back", "keys_empty", "translate", "picture_art", "draw_me",
         ).forEach { put(it, Use.RESET) }
         listOf(
