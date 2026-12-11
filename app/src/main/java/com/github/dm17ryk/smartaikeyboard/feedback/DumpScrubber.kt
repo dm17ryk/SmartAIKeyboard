@@ -276,14 +276,16 @@ object DumpScrubber {
     /**
      * The app's own fixed log texts, each the whole message, with only numbers, booleans and ids in
      * them; a message is kept only when one matches. A text with anything else in it (a path, a
-     * status sentence, an object) is not listed, so its message becomes [REMOVED].
+     * status sentence, an object) is not listed, so its message becomes [REMOVED]. A test checks
+     * every app log call against this list (`LogTemplatesTest`).
      */
-    private val TEMPLATES: List<Regex> = run {
-        val n = "-?\\d{1,19}"
-        val bool = "(?:true|false)"
-        val lang = "[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?"
-        val error = "[A-Z][A-Za-z0-9_$]{0,63}(?:Exception|Error)"
-        val thermal = "(?:none|light|moderate|severe|critical|emergency|shutdown|unknown\\($n\\))"
+    internal val TEMPLATES: List<Regex> = run {
+        val n = Placeholder.NUMBER.pattern
+        val bool = Placeholder.BOOLEAN.pattern
+        val lang = Placeholder.LANGUAGE.pattern
+        val error = Placeholder.ERROR_CLASS.pattern
+        val thermal = Placeholder.THERMAL.pattern
+        val step = Placeholder.CIPHER_STEP.pattern
         listOf(
             Regex.escape(REMOVED),
             // ChangeLog, DebugLog, DebugSync
@@ -296,7 +298,7 @@ object DumpScrubber {
             "Token key not usable \\($error\\); sealing with a new key",
             "Old token keys not deleted: $error",
             "Token keys not listed: $error",
-            "Token (?:encrypt|decrypt) failed: $error",
+            "Token $step failed: $error",
             // CrashCatcher, CrashRelay
             "crash not recorded",
             "exit records not read",
@@ -326,6 +328,23 @@ object DumpScrubber {
             "log zip not made",
             "key sound $n did not load \\($n\\)",
         ).map { Regex(it) }
+    }
+
+    /**
+     * What may stand in a [TEMPLATES] text for a value the app put there: only numbers, booleans and
+     * ids. [sample] is one value of the kind, for the test that checks the app's log calls.
+     */
+    internal enum class Placeholder(val pattern: String, val sample: String) {
+        NUMBER("-?\\d{1,19}", "12"),
+        BOOLEAN("(?:true|false)", "true"),
+        /** A keyboard language, `en` or `pt-BR`. */
+        LANGUAGE("[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?", "en"),
+        /** An error's simple class name, `IOException`. */
+        ERROR_CLASS("[A-Z][A-Za-z0-9_$]{0,63}(?:Exception|Error)", "IOException"),
+        /** A thermal status as `ThermalPolicy.name` gives it. */
+        THERMAL("(?:none|light|moderate|severe|critical|emergency|shutdown|unknown\\(-?\\d{1,19}\\))", "severe"),
+        /** What the token store was doing. */
+        CIPHER_STEP("(?:encrypt|decrypt)", "encrypt"),
     }
 }
 
