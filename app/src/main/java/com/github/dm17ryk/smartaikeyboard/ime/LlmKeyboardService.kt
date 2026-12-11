@@ -949,6 +949,13 @@ class LlmKeyboardService : InputMethodService() {
      * half of it. Worked out again at every build from the current configuration: a turn of the screen
      * or a new window size makes the system build the input view again (onCreateInputView).
      *
+     * The window is the input method's own, which spans the display area it is attached to: in split
+     * screen that is still the whole display, not the app's half (the system attaches the keyboard to
+     * the app only for a full-screen app, and the service's configuration and window metrics are its
+     * window token's). No API tells the keyboard the app window's bounds. Held upright, split screen
+     * keeps the keys' height and the system's split layout moves the app above the keyboard; on a
+     * turned phone the display itself is short, so the rows get shorter there.
+     *
      * Around the keys: the paddings, the toolbar row and the case frame. The navigation bar's room is
      * left out: it is known only once the view is laid out, and the keys must not change height then.
      */
