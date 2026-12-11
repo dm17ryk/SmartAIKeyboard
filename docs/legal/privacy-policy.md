@@ -3,7 +3,7 @@
 > **Draft, to be reviewed by a lawyer before release.**
 > Text in `[square brackets]` is a decision still open for the developer. Each statement here is backed by the code; see the [data inventory](data-inventory.md).
 
-**Version 0.1 (draft) · 10 December 2026**
+**Version 0.2 (draft) · 11 December 2026**
 
 ## Typegrain in one paragraph
 
@@ -79,7 +79,7 @@ When you pick a key font that is not on your phone yet, the app asks **Google Pl
 
 ### 4. Reporting a crash (only when you choose to)
 
-If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. (The one exception is Debug mode in a test build, which can upload crash reports with its logs; see [Test builds with Debug mode](#test-builds-with-debug-mode).) If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
+If the app crashed, Settings can show a crash card with the report. The app makes no network request with it. (The one exception is Debug mode in a test build, which can upload or share crash reports with its logs; see [Test builds with Debug mode](#test-builds-with-debug-mode).) If you tap **Report**, the app gives the report to your web browser, inside a link to a new issue on the project's GitHub page. Two things happen at two different moments:
 
 - **Opening the page sends the report to GitHub.** The report text is part of the web address that your browser loads, so GitHub receives it as soon as the page opens, even if you then close the page without posting. We do not receive it at that point.
 - **Posting makes it public.** Only when you submit the issue from your own GitHub account does the report appear on the project's public issue list, where we and everyone else can read it.
@@ -139,36 +139,44 @@ Depending on where you live, the law may give you rights over your personal data
 
 This section is only for testers who install a test build from the developer, outside Google Play. The Google Play version has none of this.
 
-In a test build, Debug mode changes the promises above. **While Debug mode is on, what you type is recorded on your phone, and it can be sent to the developer.** "What you type stays on your phone" is then not true.
+In a test build, Debug mode changes the promises above. **While Debug mode is on, what you type is recorded on your phone, and you can send it to the developer.** "What you type stays on your phone" is then not true.
 
-Debug mode is **off** by default. It has two separate gates.
+Debug mode is **off** by default.
 
-**Gate 1: recording on the phone.** Recording starts as soon as you switch Debug mode on, with or without a token. The keyboard then writes a log in the app's private storage. The log holds:
+**Asking first.** Before Debug mode turns on, the app shows a dialog: what it records, what it never records, where the logs go, and that turning it off deletes them. Debug mode turns on only when you tap **Turn on**. **Cancel** leaves it off.
+
+**Recording on the phone.** While Debug mode is on, the keyboard writes a log in the app's private storage, with or without a token. The log holds:
 
 - the keys you press, where you touched each key and for how long;
 - what the keyboard corrected and why, the suggestions shown while you type, and the suggestions, emoji and phrases you picked;
 - the name of the app you type in and the type of the field;
-- **the text of the field**: up to 4,000 characters before the cursor and 1,000 after it, so up to 5,000 characters. It is recorded when the keyboard closes, and when a field you typed in turns empty, which usually means the message was sent.
+- **the text of the field**: up to 4,000 characters before the cursor and 1,000 after it, so up to 5,000 characters. It is recorded when the keyboard closes, and when a field you typed in turns empty, which usually means the message was sent;
+- at the start of each log file: your phone's maker and model, its Android version, and the app version.
 
-Nothing is recorded in password or private fields, or while **learning from typing** is turned off.
+Nothing is recorded in password, e-mail, web address or private (incognito) fields, in fields that ask not to be learned from, or while **learning from typing** is turned off.
 
-**Gate 2: uploading.** Uploading needs a personal GitHub access token, saved on the Debug page. With a token saved:
+The logs waiting on the phone take at most 10 MB together. When a new log file starts and they would take more, the oldest are deleted first.
 
-- the app uploads the logs automatically when the keyboard hides, at most every 2 minutes, but only while Debug mode is on;
-- the **Send logs** button uploads them at once, **even when Debug mode is off**;
-- an upload sends every log on the phone, including logs recorded before the token was saved. While Debug mode is on, it also sends the crash reports kept on the phone, even when **Offer to report crashes** is off: in Debug mode the app keeps crash reports for this upload either way.
+**The install id.** The first time you turn Debug mode on, the app makes a random install id. It is a random number, not made from anything about you or your phone. Uploads go to a folder named after it, and it is written in the short text that comes with a shared zip, so the developer can tell one tester's logs from another's without knowing who you are. It is kept out of backups, so a restored or new phone gets its own. **New install id** on the Debug page replaces it: later uploads then go to a new folder.
 
-Logs go to the developer's private GitHub repository, over HTTPS. The upload's folder name holds your phone's model and the date. A log file is deleted from the phone after GitHub has stored it. `[DECISION: how long logs are kept in the debug repository, and who can read it.]`
+**Sharing logs (no token needed).** **Share logs** on the Debug page puts the waiting logs and the crash reports kept on the phone into one zip file and opens Android's share sheet. The zip goes only to the app you pick (for example e-mail or a chat), and from there to whoever you send it to. That app can read only this zip, nothing else in the app's storage. Sharing deletes nothing: the logs stay on the phone until they are uploaded or you turn Debug mode off. While Debug mode is on, **Report a bug** on the Help page offers to attach the same zip in the same way, with a short report to fill in; GitHub's bug form itself cannot take a file from a link. The zip stays in the app's cache until the next share, until you turn Debug mode off, or until Android clears the cache.
+
+**Uploading (only with a token).** Uploading needs a personal GitHub access token, saved on the Debug page. With a token saved, and only while Debug mode is on:
+
+- the app uploads the logs automatically when the keyboard hides, at most every 2 minutes;
+- the **Send logs** button uploads them at once. With Debug mode off it sends nothing;
+- an upload sends every finished log on the phone, including logs recorded before the token was saved. It also sends the crash reports kept on the phone, even when **Offer to report crashes** is off: in Debug mode the app keeps crash reports for this upload either way.
+
+Logs go to the developer's private GitHub repository, over HTTPS, into a folder named after your install id and the date; crash reports go to a folder named after your install id. A log file is deleted from the phone after GitHub has stored it. `[DECISION: how long logs are kept in the debug repository, and who can read it.]`
 
 **Updates.** With a token saved, the app also checks that repository for new test versions and installs them, even when Debug mode is off. After the first update, later ones can install without asking.
 
 **Your controls:**
 
-- **To stop recording:** turn Debug mode off.
-- **To stop all uploads and updates:** delete the token. Turning Debug mode off stops only the automatic uploads; **Send logs** still works while a token is saved.
-- **To delete logs that are on the phone and were not uploaded:** turning Debug mode off does **not** delete them. There is no delete button. They go only when they are uploaded, when you clear the app's storage in Android's settings, or when you uninstall the app.
-- **To delete crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them. Turn **Offer to report crashes** on: the card then lists them, and you can dismiss them there. An upload made while Debug mode is on also deletes them, but **Send logs** with Debug mode off does not take them. Otherwise up to 3 stay on the phone until you clear the app's storage or uninstall the app.
-- **To delete logs or crash reports that were uploaded:** ask the developer through the contact channel below.
+- **To stop recording and delete the logs on the phone:** turn Debug mode off. The app asks first, then deletes every log waiting on the phone and any zip made to share them. Crash reports are not deleted: they belong to the crash card.
+- **To stop all uploads and updates:** delete the token. Turning Debug mode off stops all log uploads, but updates still come while a token is saved.
+- **To delete crash reports kept for the upload:** with **Offer to report crashes** off, the crash card does not show them. Turn **Offer to report crashes** on: the card then lists them, and you can dismiss them there. With offers off, an upload also deletes them. Otherwise up to 3 stay on the phone until you clear the app's storage or uninstall the app.
+- **To delete logs or crash reports that were uploaded:** ask the developer through the contact channel below. A zip you shared is in the hands of the app you picked and the people you sent it to.
 
 The token is encrypted with a key kept in the phone's secure keystore. A test build also asks Android for two extra permissions, to install updates and to install them without asking.
 

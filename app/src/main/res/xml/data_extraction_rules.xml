@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    Backup and device-transfer rules for Android 12 (API 31) and newer.
-   What the keyboard learns from typing, the debug logs and the debug token never leave the phone.
+   What the keyboard learns from typing, the debug logs, the debug token and the install id never leave the phone.
    The on-device model (gigabytes, far over the backup quota) and its download state stay out too,
    and so do crash reports waiting to be offered.
    So does the user's own background photo: a personal picture stays on the phone.
@@ -14,6 +14,7 @@
         <exclude domain="file" path="personal" />
         <exclude domain="file" path="debug" />
         <exclude domain="sharedpref" path="debug.xml" />
+        <exclude domain="sharedpref" path="install_id.xml" />
         <exclude domain="external" path="models" />
         <exclude domain="file" path="models" />
         <exclude domain="sharedpref" path="llm_models.xml" />
@@ -28,6 +29,7 @@
         <exclude domain="file" path="personal" />
         <exclude domain="file" path="debug" />
         <exclude domain="sharedpref" path="debug.xml" />
+        <exclude domain="sharedpref" path="install_id.xml" />
         <exclude domain="external" path="models" />
         <exclude domain="file" path="models" />
         <exclude domain="sharedpref" path="llm_models.xml" />
