@@ -62,6 +62,74 @@ class RelayQueueTest {
     }
 
     @Test
+    fun `turning automatic reporting off after the first send stops the rest`() {
+        store.save(crash(1_000))
+        store.save(crash(2_000))
+        store.save(crash(3_000))
+        var on = true
+        // The user turns the switch off while the first request is under way.
+        val sender = object : CrashSender {
+            val sent = mutableListOf<Long>()
+            override fun send(info: CrashInfo, installId: String?): SendResult {
+                sent += info.time
+                on = false
+                return ok
+            }
+        }
+        assertEquals(1, RelayQueue(store, sender).sendNew(since = { if (on) 0L else null }, installId = { null }))
+        assertEquals(listOf(1_000L), sender.sent)
+        // The other two stay unsent for the next start with the switch on.
+        assertEquals(2, store.pending().count { store.relayMark(it.id) == null })
+    }
+
+    @Test
+    fun `a crash dismissed or sent while the start runs is skipped`() {
+        store.save(crash(1_000))
+        store.save(crash(2_000))
+        store.save(crash(3_000))
+        val (first, second, third) = store.pending().sortedBy { it.info.time }
+        val sender = object : CrashSender {
+            val sent = mutableListOf<Long>()
+            override fun send(info: CrashInfo, installId: String?): SendResult {
+                sent += info.time
+                // Meanwhile the card dismisses the second and Report sends the third.
+                store.delete(second.id)
+                store.markRelayed(third.id, RelayMark(RelayMark.Outcome.SENT, "other", 9))
+                return ok
+            }
+        }
+        assertEquals(1, RelayQueue(store, sender).sendNew(since = 0, installId = null))
+        assertEquals(listOf(first.info.time), sender.sent)
+    }
+
+    @Test
+    fun `the install id is asked again before each request`() {
+        store.save(crash(1_000))
+        store.save(crash(2_000))
+        val ids = mutableListOf<String?>()
+        var id: String? = "install-1234"
+        val sender = object : CrashSender {
+            override fun send(info: CrashInfo, installId: String?): SendResult {
+                ids += installId
+                id = null // Debug mode turned off after the first request
+                return ok
+            }
+        }
+        RelayQueue(store, sender).sendNew(since = { 0L }, installId = { id })
+        assertEquals(listOf("install-1234", null), ids)
+    }
+
+    @Test
+    fun `Report on a crash dismissed since the card was drawn sends nothing`() {
+        store.save(crash(1_000))
+        val saved = store.pending().single()
+        store.delete(saved.id)
+        val sender = FakeSender(ok)
+        assertEquals(SendResult.Failed(RelayQueue.GONE), RelayQueue(store, sender).send(saved, null))
+        assertTrue(sender.sent.isEmpty())
+    }
+
+    @Test
     fun `a freeze is never sent through the relay`() {
         store.save(crash(1_000, CrashKind.ANR))
         val sender = FakeSender(ok)

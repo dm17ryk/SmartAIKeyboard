@@ -83,7 +83,7 @@ class CrashStore(private val dir: File) {
      * twice. False when the crash is gone or the note could not be written.
      */
     fun markRelayed(id: String, mark: RelayMark): Boolean = try {
-        if (!File(dir, id + NEW).exists() && !File(dir, id + NEW + SENT_MARK).exists()) {
+        if (!has(id)) {
             false
         } else {
             val tmp = File(dir, "$id$RELAY.tmp")
@@ -95,6 +95,9 @@ class CrashStore(private val dir: File) {
     } catch (e: IOException) {
         false
     }
+
+    /** Whether the crash with [id] is still kept, under either of its names (not dismissed or pruned). */
+    fun has(id: String): Boolean = File(dir, id + NEW).exists() || File(dir, id + NEW + SENT_MARK).exists()
 
     /** Deletes the crash with [id], sent or not, and its relay mark; true when a crash file was there. */
     fun delete(id: String): Boolean {

@@ -106,9 +106,10 @@ object CrashRelay {
         work.execute {
             try {
                 if (!CrashCatcher.isMainProcess(app)) return@execute
-                val since = autoSendSince(app) ?: return@execute
+                if (autoSendSince(app) == null) return@execute
                 CrashCatcher.collectExits(app)
-                val sent = queue(app).sendNew(since, installId(app))
+                // Both asked again before each request: the switch or Debug mode may change meanwhile.
+                val sent = queue(app).sendNew({ autoSendSince(app) }, { installId(app) })
                 if (sent > 0) Log.i(TAG, "sent $sent crash reports")
                 // With offers off, a crash kept only to be sent here is not shown anywhere: it goes once sent.
                 CrashCatcher.forgetUnoffered(app)

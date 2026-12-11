@@ -20,6 +20,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.GithubLinks
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayMark
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayPayload
 import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayQueue
 import com.github.dm17ryk.smartaikeyboard.feedback.SavedCrash
 import com.github.dm17ryk.smartaikeyboard.feedback.SendResult
 import com.google.android.material.button.MaterialButton
@@ -182,7 +183,9 @@ private fun Activity.sendThroughRelay(crash: SavedCrash, button: MaterialButton,
             if (isDestroyed) return@runOnUiThread
             button.isEnabled = true
             button.text = getString(R.string.crash_relay_report)
-            val problem = when (result) {
+            // Dismissed meanwhile (another Settings window): nothing went; the redraw shows it gone.
+            val gone = result is SendResult.Failed && result.reason == RelayQueue.GONE
+            val problem = if (gone) null else when (result) {
                 is SendResult.Sent -> null
                 is SendResult.Rejected -> getString(R.string.crash_relay_rejected, result.reason)
                 is SendResult.RateLimited -> getString(R.string.crash_relay_rate_limited)
