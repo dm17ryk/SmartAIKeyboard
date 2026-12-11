@@ -23,6 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * the clipboard or emoji chip, the grid and Hide. The grid turns the row into the tool row (X, the
  * pinned tools, More, Hide). While a word is typed, the suggestion strip and the grid share the row.
  * With the tools not grouped, the pinned tools are always on the bar and the strip takes the whole row.
+ * A one-tap tool's notice (#289) takes the clipboard chip's place, or the tool row's free space.
  */
 class ToolbarView(context: Context) : LinearLayout(context) {
 
@@ -83,6 +84,23 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     /** The emoji chip was tapped. */
     var onEmoji: (String) -> Unit = {}
 
+    /**
+     * A one-tap tool's notice (#289): "Fixing… ✕", "Fixed · Undo", "No errors found". It takes the
+     * clipboard chip's place, or the free space of the tool row; see [showNotice].
+     */
+    private val notice = TextView(context).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(12), 0, dp(12), 0)
+        isFocusable = false
+        setOnClickListener { feedback(it); onNotice() }
+    }
+
+    /** The notice was tapped: stop, undo, open the model page or dismiss, as the notice says. */
+    var onNotice: () -> Unit = {}
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -118,7 +136,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         if (tools == pinned) return
         pinned = tools
         pinButtons.clear()
-        for (tool in tools) pinButtons[tool] = button(tool.icon, tool.label) { onTool(tool) }
+        for (tool in tools) pinButtons[tool] = button(tool.icon, tool.description(context)) { onTool(tool) }
         relayout()
     }
 
@@ -158,6 +176,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         clip.visibility = if (label == null) INVISIBLE else VISIBLE
     }
 
+    /** Shows a one-tap tool's notice [text], read as [description], or takes it away when [text] is null. */
+    fun showNotice(text: String?, description: String?) {
+        notice.text = text.orEmpty()
+        notice.contentDescription = description
+        setState(state.withNotice(text != null))
+    }
+
     private fun tapGrid() {
         if (state.gridOpensPanel) onTools() else setState(state.tapGrid())
     }
@@ -178,6 +203,7 @@ class ToolbarView(context: Context) : LinearLayout(context) {
                 is BarItem.Pin -> pinButtons[item.tool]?.let { addView(it, buttonParams()) }
                 BarItem.More -> addView(more, buttonParams())
                 BarItem.Clip -> addView(clip, flexParams())
+                BarItem.Notice -> addView(notice, flexParams())
                 BarItem.Emoji -> addView(emoji, buttonParams())
                 BarItem.Suggestions -> suggestions?.let { addView(it, flexParams()) }
                 BarItem.Fill -> addView(fill, flexParams())
@@ -189,21 +215,28 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     }
 
     private fun refresh() {
-        clip.setTextColor(iconColor)
-        clip.background = InsetDrawable(
-            GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), accent)
-            },
-            dp(4), dp(7), dp(4), dp(7),
-        )
+        for (chip in listOf(clip, notice)) {
+            chip.setTextColor(iconColor)
+            chip.background = InsetDrawable(
+                GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), accent)
+                },
+                dp(4), dp(7), dp(4), dp(7),
+            )
+        }
         paint(grid, toolsOpen)
         paint(more, toolsOpen)
         paint(close, false)
         paint(hide, false)
         for ((tool, b) in pinButtons) {
             paint(b, tool == active || tool in switchedOn)
-            b.contentDescription = if (tool in switchedOn) "${tool.label}, on" else tool.label
+            b.contentDescription = when {
+                tool in switchedOn -> "${tool.label}, on"
+                // A one-tap tool is highlighted while it runs (#289): a second tap stops it.
+                tool == active && tool.oneTap -> context.getString(R.string.quick_fix_running_button_desc, tool.description(context))
+                else -> tool.description(context)
+            }
         }
     }
 

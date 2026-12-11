@@ -1,11 +1,13 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.text.InputType
+import android.view.inputmethod.InputConnection
 import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
 
 /**
- * What the Translate & style panel rewrites, and how its answer goes back into the field (#133).
- * Pure text logic: every position is absolute in the field, as the editor reports the selection.
+ * What the Translate & style panel and the one-tap fixes (#289) rewrite, and how the answer goes back
+ * into the field (#133). Text logic, apart from [read] and [write]: every position is absolute in the
+ * field, as the editor reports the selection.
  */
 object RewriteEdit {
     /** The longest text the panel rewrites at once; the model's context holds the text and its answer. */
@@ -120,4 +122,26 @@ object RewriteEdit {
 
     /** How much to read on each side of the cursor to see [length] characters ending or starting there. */
     fun windowFor(length: Int) = maxOf(WINDOW, length + 1)
+
+    /**
+     * The field around the selection [selStart]..[selEnd] (absolute, as the editor last reported it),
+     * [window] characters on each side; null when the editor does not give its text.
+     */
+    fun read(ic: InputConnection?, selStart: Int, selEnd: Int, window: Int = WINDOW): Field? {
+        if (ic == null) return null
+        val start = minOf(selStart, selEnd)
+        if (start < 0) return null
+        val before = ic.getTextBeforeCursor(window, 0)?.toString() ?: return null
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(window, 0)?.toString().orEmpty()
+        return Field(before, selected, after, start, start + selected.length)
+    }
+
+    /** Puts [edit] into the field as one batch, so the editor's own undo takes it back in one step. */
+    fun write(ic: InputConnection, edit: Edit) {
+        ic.beginBatchEdit()
+        ic.setSelection(edit.start, edit.end)
+        ic.commitText(edit.replacement, 1)
+        ic.endBatchEdit()
+    }
 }
