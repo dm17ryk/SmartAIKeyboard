@@ -296,8 +296,9 @@ class LlmKeyboardService : InputMethodService() {
         toolbar?.setGrouped(typingPrefs.groupTools)
         toolbar?.setSwitchedOn(switchedOnTools())
         if (toolsOpen) refreshToolsPanel()
-        // The settings screen may have changed the look since the keys were built.
-        val saved = StylePrefs.load(this)
+        // The settings screen may have changed the look since the keys were built, and with the
+        // System mode the phone's dark mode may have switched (#46).
+        val saved = StylePrefs.loadShown(this)
         val action = info?.let { enterActionOf(it) } ?: EditorInfo.IME_ACTION_UNSPECIFIED
         // A new field (not a restart of the same one) opens in its own language (#147).
         val langChanged = !restarting && info != null && applyStartLanguage(info)
@@ -854,7 +855,9 @@ class LlmKeyboardService : InputMethodService() {
         artPanel?.let { it.close(); it.destroy() }
         artPanel = null
         artOpen = false
-        applyStyle(StylePrefs.load(this))
+        // Also after the phone's dark mode switches while the keyboard is shown: the input method
+        // service rebuilds its view for the new configuration, so the System mode (#46) follows at once.
+        applyStyle(StylePrefs.loadShown(this))
         oneHand.attach(view as LinearLayout, view.findViewById(R.id.keyboard_body), dyn.style.theme)
         renderCurrentLayout(container)
         showSuggestions(session.currentWord)
