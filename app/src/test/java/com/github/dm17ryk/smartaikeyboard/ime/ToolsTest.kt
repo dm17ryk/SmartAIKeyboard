@@ -18,7 +18,8 @@ class ToolsTest {
     fun `Translate is on the default bar, and only the AI tools hide in private fields`() {
         assertTrue(Tool.TRANSLATE in Tools.DEFAULT_PINNED)
         assertTrue(Tools.DEFAULT_PINNED.size <= Tools.MAX_PINNED)
-        assertEquals(listOf(Tool.STYLE, Tool.TRANSLATE), Tool.entries.filter { it.ai })
+        // Draw me reads the field's text and may ask the model (#217), so it is hidden in private fields too.
+        assertEquals(listOf(Tool.STYLE, Tool.TRANSLATE, Tool.DRAW_ME), Tool.entries.filter { it.ai })
     }
 
     @Test

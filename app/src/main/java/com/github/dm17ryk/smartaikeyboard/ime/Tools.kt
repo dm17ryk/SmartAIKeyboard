@@ -22,6 +22,11 @@ enum class Tool(val label: String, val icon: Int, val ai: Boolean = false) {
     ONE_HANDED("One-handed", R.drawable.ic_tb_one_hand),
     /** A picture from the photo picker drawn with characters (#217); the picture never leaves the phone. */
     PICTURE_ART("Picture to art", R.drawable.ic_tb_picture),
+    /**
+     * "Draw me a rose" (#217): the word typed before the cursor (or selected) picks an emoji, drawn as art.
+     * It reads the field's text, and the on-device model may pick the emoji, so it is an [ai] tool.
+     */
+    DRAW_ME("Draw me", R.drawable.ic_tb_draw, ai = true),
     /** Incognito (#36): a switch, highlighted while on; nothing typed is learned or kept ([Incognito]). */
     INCOGNITO("Incognito", R.drawable.ic_tb_incognito),
 }
