@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
+import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashStore
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
@@ -24,6 +25,8 @@ class BackupRulesTest {
         "file:${UserWords.PERSONAL_DIR}",
         "file:${DebugLog.DIR}",
         "sharedpref:${DebugPrefs.FILE}.xml",
+        // The debug install id (#231): a restored or new phone gets its own.
+        "sharedpref:${InstallId.FILE}.xml",
         // The on-device model: gigabytes, far over the backup quota.
         "external:${ModelStore.DIR}",
         "file:${ModelStore.DIR}",

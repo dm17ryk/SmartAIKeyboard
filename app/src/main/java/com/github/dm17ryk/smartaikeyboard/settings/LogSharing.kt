@@ -1,0 +1,72 @@
+package com.github.dm17ryk.smartaikeyboard.settings
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.util.Log
+import androidx.core.content.FileProvider
+import com.github.dm17ryk.smartaikeyboard.debug.InstallId
+import com.github.dm17ryk.smartaikeyboard.debug.LogShare
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+
+// Share logs (#231): the zip of the debug logs and kept crash reports, through the share sheet.
+
+private const val TAG = "LogSharing"
+
+/** Zips are made one at a time, off the main thread (it waits for the log's writer). */
+private val shareWork = Executors.newSingleThreadExecutor { r -> Thread(r, "log-share").apply { isDaemon = true } }
+
+/**
+ * Makes the log zip and opens the share sheet with it, [subject] and [text]. [done] gets a short
+ * status for the page ("Nothing to share yet", an error), or null once the share sheet opened.
+ * Sharing deletes nothing.
+ */
+internal fun Activity.shareLogs(subject: String, text: String, done: (String?) -> Unit) {
+    val app = applicationContext
+    shareWork.execute {
+        val result = try {
+            LogShare.build(app)
+        } catch (e: IOException) {
+            Log.w(TAG, "log zip not made", e)
+            runOnUiThread { done("Could not make the zip: ${e.message}") }
+            return@execute
+        }
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            if (result == null) done("Nothing to share yet") else done(openShareSheet(result, subject, text))
+        }
+    }
+}
+
+/**
+ * The short text that goes with a shared zip: [heading], the build, the phone and the install id
+ * (the folder its uploads go to), so the developer can tell whose logs these are. Never typed text.
+ */
+internal fun Activity.logsText(heading: String): String {
+    val id = InstallId.of(this).current() ?: "none"
+    return "$heading\nBuild: ${CrashCatcher.version(this)}\nPhone: ${CrashCatcher.device()}\nInstall id: $id"
+}
+
+/** ACTION_SEND with the zip, readable only by the app picked; null when the sheet opened, else why not. */
+private fun Activity.openShareSheet(zip: File, subject: String, text: String): String? {
+    val uri = FileProvider.getUriForFile(this, packageName + LogShare.AUTHORITY_SUFFIX, zip)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "application/zip"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+        // The chooser passes the clip and the grant on to the app picked.
+        clipData = ClipData.newRawUri(zip.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return try {
+        startActivity(Intent.createChooser(send, "Share logs"))
+        null
+    } catch (e: ActivityNotFoundException) {
+        "No app on this phone can share a file"
+    }
+}
