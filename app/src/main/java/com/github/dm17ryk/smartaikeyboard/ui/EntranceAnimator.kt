@@ -10,6 +10,8 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -41,7 +43,29 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
     /** Set while [finish] jumps to the end: the rows not yet landed make no snap. */
     private var quiet = false
 
-    /** Plays the entrance on the keys in [container] (rows of [GapFrame]s), with stems in [stemColor]. */
+    /**
+     * Told when an entrance did not end by itself in time ([limitMs]) and was ended there: [phase] is
+     * `noFrame` when its first frame never came, `noEnd` when it started but never finished (#286).
+     */
+    var onStalled: ((phase: String, keys: Int) -> Unit)? = null
+
+    private val main = Handler(Looper.getMainLooper())
+    private val watchdog = Runnable {
+        if (host == null) return@Runnable
+        onStalled?.invoke(if (animator == null) "noFrame" else "noEnd", keys.size)
+        finish()
+    }
+
+    /** Whether an entrance is under way: asked to play and not yet ended. */
+    val playing: Boolean get() = host != null
+
+    /**
+     * Plays the entrance on the keys in [container] (rows of [GapFrame]s), with stems in [stemColor].
+     *
+     * The keys stay as they are until the entrance's first frame: they are hidden only then, just before
+     * it is drawn. A first frame that never comes (the keyboard's first show after its process started,
+     * #286) must not leave them hidden, and an entrance that has not ended in time ([limitMs]) is ended there.
+     */
     fun play(container: LinearLayout, stemColor: Int) {
         finish()
         if (!animationsOn(container.context)) return
@@ -50,18 +74,15 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         val gen = ++generation
         host = container
         keys = rows.flatMapIndexed { r, row -> row.map { Key(it, r) } }
-        keys.forEach { it.view.alpha = 0f }
-        val p = SwitchPlate(stemColor)
-        plate = p
-        savedBackground = container.background
-        container.background = LayerDrawable(arrayOf(savedBackground ?: ColorDrawable(0), p))
+        main.postDelayed(watchdog, limitMs(EntranceTiming.totalMs(rows.size), durationScale(container.context)))
         // The keys may not be laid out yet: measure them just before the first frame.
-        container.doOnPreDraw { if (gen == generation) start(container, p, rows.size) }
+        container.doOnPreDraw { if (gen == generation) start(container, stemColor, rows.size) }
     }
 
     /** Ends the entrance at once, with every keycap in place; does nothing when none is playing. */
     fun finish() {
         generation++
+        main.removeCallbacks(watchdog)
         val a = animator
         if (a != null) {
             quiet = true
@@ -71,7 +92,13 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         }
     }
 
-    private fun start(container: LinearLayout, p: SwitchPlate, rowCount: Int) {
+    private fun start(container: LinearLayout, stemColor: Int, rowCount: Int) {
+        // Hidden only now, right before the first frame draws them: bare switches on a rising plate.
+        keys.forEach { it.view.alpha = 0f }
+        val p = SwitchPlate(stemColor)
+        plate = p
+        savedBackground = container.background
+        container.background = LayerDrawable(arrayOf(savedBackground ?: ColorDrawable(0), p))
         val rect = Rect()
         val delays = LongArray(keys.size)
         p.keys = keys.mapIndexed { i, k ->
@@ -114,6 +141,7 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
     }
 
     private fun cleanUp() {
+        main.removeCallbacks(watchdog)
         keys.forEach { k ->
             k.view.alpha = 1f
             k.view.scaleX = 1f
@@ -145,20 +173,32 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
         }
     }
 
-    /**
-     * The key views in [container], row by row: the views inside each row's [GapFrame]s. Anything else
-     * (a panel shown in place of the keys) is not a key, so its views are never hidden (#200).
-     */
-    private fun keyRows(container: LinearLayout): List<List<View>> =
-        (0 until container.childCount).mapNotNull { r ->
-            val row = container.getChildAt(r) as? ViewGroup ?: return@mapNotNull null
-            (0 until row.childCount).mapNotNull { i -> (row.getChildAt(i) as? GapFrame)?.getChildAt(0) }
-                .takeIf { it.isNotEmpty() }
-        }
-
     companion object {
+        /**
+         * The key views in [container], row by row: the views inside each row's [GapFrame]s. Anything else
+         * (a panel shown in place of the keys) is not a key, so its views are never hidden (#200).
+         */
+        fun keyRows(container: ViewGroup): List<List<View>> =
+            (0 until container.childCount).mapNotNull { r ->
+                val row = container.getChildAt(r) as? ViewGroup ?: return@mapNotNull null
+                (0 until row.childCount).mapNotNull { i -> (row.getChildAt(i) as? GapFrame)?.getChildAt(0) }
+                    .takeIf { it.isNotEmpty() }
+            }
+
         /** The snaps are softer than typing: one per row, and five rows in half a second. */
         const val SNAP_GAIN = 0.6f
+
+        /** How long past its own length an entrance may take (its first frame may come late) before it is ended. */
+        const val LIMIT_MARGIN_MS = 1000L
+
+        /**
+         * When an entrance [totalMs] long, played at the system's animator [scale], is ended if it has
+         * not ended by itself: its length at that scale, and [LIMIT_MARGIN_MS] for a late first frame.
+         */
+        fun limitMs(totalMs: Long, scale: Float): Long = (totalMs * scale.coerceAtLeast(1f)).toLong() + LIMIT_MARGIN_MS
+
+        private fun durationScale(context: Context): Float =
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
         /**
          * Whether the system plays animations. "Remove animations" turns the duration scale to 0. On
@@ -167,7 +207,7 @@ class EntranceAnimator(private val sounds: KeySoundPlayer) {
          * end at once, so there is no entrance to play.
          */
         fun animationsOn(context: Context): Boolean =
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&
+            durationScale(context) > 0f &&
                 (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
     }
 }
