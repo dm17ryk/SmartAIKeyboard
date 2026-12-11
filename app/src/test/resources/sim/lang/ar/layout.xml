@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test-only layout for the typing simulator (#250), not shipped: Arabic phone layout (hamza forms such as أ إ آ ئ on long presses). -->
+<keyboard label="Ar" name="العربية">
+    <row>
+        <key l="1"/><key l="2"/><key l="3"/><key l="4"/><key l="5"/><key l="6"/><key l="7"/><key l="8"/><key l="9"/><key l="0"/>
+    </row>
+    <row>
+        <key l="ض"/><key l="ص"/><key l="ث"/><key l="ق"/><key l="ف"/><key l="غ"/><key l="ع"/><key l="ه"/><key l="خ"/><key l="ح"/><key l="ج"/>
+    </row>
+    <row>
+        <key l="ش"/><key l="س"/><key l="ي"/><key l="ب"/><key l="ل"/><key l="ا" lp="أ إ آ"/><key l="ت"/><key l="ن"/><key l="م"/><key l="ك"/><key l="ط"/>
+    </row>
+    <row>
+        <key l="ذ"/><key l="ء" lp="ئ"/><key l="ؤ"/><key l="ر"/><key l="ى"/><key l="ة"/><key l="و"/><key l="ز"/><key l="ظ"/><key l="د"/>
+    </row>
+</keyboard>

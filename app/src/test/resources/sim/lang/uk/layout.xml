@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test-only layout for the typing simulator (#250), not shipped: Ukrainian ЙЦУКЕН (ґ is on a long press of г). -->
+<keyboard label="Uk" name="Українська">
+    <row>
+        <key l="1"/><key l="2"/><key l="3"/><key l="4"/><key l="5"/><key l="6"/><key l="7"/><key l="8"/><key l="9"/><key l="0"/>
+    </row>
+    <row>
+        <key l="й"/><key l="ц"/><key l="у"/><key l="к"/><key l="е"/><key l="н"/><key l="г" lp="ґ"/><key l="ш"/><key l="щ"/><key l="з"/><key l="х"/><key l="ї"/>
+    </row>
+    <row>
+        <key l="ф"/><key l="і"/><key l="в"/><key l="а"/><key l="п"/><key l="р"/><key l="о"/><key l="л"/><key l="д"/><key l="ж"/><key l="є"/>
+    </row>
+    <row>
+        <key l="я"/><key l="ч"/><key l="с"/><key l="м"/><key l="и"/><key l="т"/><key l="ь"/><key l="б"/><key l="ю"/>
+    </row>
+</keyboard>
