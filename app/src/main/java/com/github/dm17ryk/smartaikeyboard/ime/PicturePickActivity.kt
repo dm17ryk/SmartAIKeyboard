@@ -82,19 +82,10 @@ class PicturePickActivity : ComponentActivity() {
                 fail(e)
             } ?: return null
             return try {
-                luma(bitmap)
+                bitmap.toLuma()
             } finally {
                 bitmap.recycle()
             }
-        }
-
-        private fun luma(bitmap: Bitmap): Luma? {
-            val w = bitmap.width
-            val h = bitmap.height
-            if (w <= 0 || h <= 0) return null
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            return Luma.fromArgb(pixels, w, h)
         }
 
         /** Notes the kind of error only, never the picture or where it came from. */

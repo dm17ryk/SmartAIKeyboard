@@ -1,0 +1,130 @@
+package com.github.dm17ryk.smartaikeyboard.ime
+
+import android.content.Context
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
+import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
+import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
+import com.github.dm17ryk.smartaikeyboard.translate.RunEnds
+
+/**
+ * "Draw me ..." when the table has no word for it (#217): the on-device model picks one emoji, which is
+ * used only when it is exactly one emoji (DrawMe.modelAnswer). The model never draws. Only when the model
+ * is downloaded, never in a private field (the caller checks), and with the heat limits of #148, which the
+ * model process applies: a hot phone runs nothing. Callbacks come on the main thread.
+ */
+class DrawMeModel(private val context: Context) {
+
+    /** One request's end: [emoji] is the model's pick, or null when its answer was not one emoji. */
+    interface Listener {
+        fun onStatus(text: String)
+        fun onEmoji(emoji: String?)
+        fun onError(message: String)
+    }
+
+    private val model = LlmModel.GEMMA4_E4B
+    private val store by lazy { ModelStore(context) }
+    private val thermal by lazy { ThermalWatch.create(context) }
+    private var client: LlmClient? = null
+    private var requestId = 0
+    private var generation = 0
+    /** Every llm_run gets one llm_end, as for the style panel and the translator (#200). */
+    private val ends = RunEnds()
+
+    /** Whether the model is downloaded and checked. */
+    fun ready() = store.state(model) == ModelStore.State.Ready
+
+    /** Asks the model for one emoji for [query]; an earlier request is cancelled. */
+    fun ask(query: String, listener: Listener) {
+        cancel()
+        val heat = thermal.status()
+        val limits = ThermalPolicy.limits(heat, DrawMe.MODEL_MAX_TOKENS)
+        // Not the query: only that a run started, and how hard it may run.
+        DebugLog.event(
+            "llm_run", "tool" to "draw_me", "thermal" to ThermalPolicy.name(heat),
+            "threads" to limits.threads, "maxTokens" to limits.maxTokens,
+        )
+        if (!limits.allowed) {
+            logEnd(RunEnds.HOT)
+            listener.onError(ThermalPolicy.HOT_MESSAGE)
+            return
+        }
+        val run = ++generation
+        ends.started(run)
+        val c = client ?: LlmClient(context).also { client = it }
+        var answer = ""
+        listener.onStatus("Starting the AI model…")
+        requestId = c.generate(
+            store.file(model).path, NativeLlm.Device.AUTO, DrawMe.modelPrompt(model.format, query),
+            DrawMe.MODEL_MAX_TOKENS, TEMPERATURE,
+            object : LlmClient.Listener {
+                override fun onLoading() {
+                    if (run == generation) listener.onStatus("Loading the AI model…")
+                }
+
+                override fun onLoaded(device: String, millis: Long) {
+                    if (run == generation) listener.onStatus("The AI model is picking an emoji…")
+                }
+
+                override fun onPiece(text: String) {
+                    if (run == generation) answer += text
+                }
+
+                override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) {
+                    if (ends.end(run)) logEnd(RunEnds.onDone(run, generation), stats)
+                    if (run == generation) listener.onEmoji(DrawMe.modelAnswer(model.format.clean(answer)))
+                }
+
+                override fun onError(message: String) {
+                    if (ends.end(run)) logEnd(RunEnds.FAILED)
+                    if (run == generation) listener.onError(message)
+                }
+
+                override fun onHot() {
+                    if (ends.end(run)) logEnd(RunEnds.HOT)
+                    if (run == generation) listener.onError(ThermalPolicy.HOT_MESSAGE)
+                }
+            },
+        )
+    }
+
+    /** Stops the running request; its answer is dropped. */
+    fun cancel() {
+        client?.cancel(requestId)
+        generation++
+    }
+
+    /** The keyboard hid: on a warm or hot phone the model is unloaded now, as the style panel does. */
+    fun keyboardHidden() {
+        cancel()
+        val c = client ?: return
+        val status = thermal.status()
+        if (!ThermalPolicy.unloadWhenHidden(status)) return
+        DebugLog.event("llm_unload", "thermal" to ThermalPolicy.name(status))
+        c.unload()
+    }
+
+    fun close() {
+        cancel()
+        // A closed client reports nothing more, so the runs still open end here.
+        ends.endAll().forEach { _ -> logEnd(RunEnds.CANCELLED) }
+        client?.close()
+        client = null
+    }
+
+    private fun logEnd(outcome: String, stats: NativeLlm.Stats? = null) {
+        DebugLog.event(
+            "llm_end", "tool" to "draw_me", "outcome" to outcome, "thermal" to ThermalPolicy.name(thermal.status()),
+            "tokens" to stats?.outputTokens, "ms" to stats?.let { it.promptMs + it.outputMs },
+        )
+    }
+
+    private companion object {
+        /** Low: the most likely emoji, not a creative one. */
+        const val TEMPERATURE = 0.2f
+    }
+}
