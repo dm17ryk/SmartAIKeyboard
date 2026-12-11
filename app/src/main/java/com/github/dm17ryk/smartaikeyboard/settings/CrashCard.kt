@@ -281,7 +281,7 @@ internal fun crashSettings(host: SettingsHost, changed: () -> Unit = {}): View {
 private const val DUMP_NOTE =
     "A small dump is kept with it: memory, temperature, how long the app ran, the keyboard language, the last " +
         "tool used, and whether Debug mode and incognito were on. In Debug mode it also has the last debug events " +
-        "and the app's own log lines. Copy shows it, so you can read it before you share it."
+        "and the app's own log lines, with every word taken out. Copy shows it, so you can read it before you share it."
 
 /** The dump of an engine crash or a freeze, read from Android's record at a later start. */
 private const val EXIT_DUMP_NOTE =

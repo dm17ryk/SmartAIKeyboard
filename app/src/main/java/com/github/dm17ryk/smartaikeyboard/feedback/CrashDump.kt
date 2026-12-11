@@ -5,8 +5,9 @@ package com.github.dm17ryk.smartaikeyboard.feedback
  * the app's own log lines. It goes in the crash file, so Copy shows it and the Debug mode upload
  * takes it, but never in the GitHub link. Pure logic, so it is tested on the JVM.
  *
- * It holds no typed text beyond what the debug log already holds: the events are there only in
- * Debug mode, never from private fields or incognito, and the log lines only in Debug mode too.
+ * It never holds typed text, in any mode (#248): the events and log lines are scrubbed
+ * ([DumpScrubber]) before they are kept, and again when a kept dump is read. The events are there
+ * only in Debug mode, never from private fields or incognito, and the log lines only in Debug mode too.
  */
 object CrashDump {
     /** The heading the dump starts with, in the crash file and in Copy. */
@@ -29,10 +30,14 @@ object CrashDump {
         append("State\n")
         state.forEach { (name, value) -> append(name).append(": ").append(oneLine(value)).append('\n') }
         if (events != null) {
-            part("Debug events, oldest first", newest(events, MAX_EVENTS), "none (kept only in Debug mode, never in private fields or incognito)")
+            part(EVENTS_TITLE, newest(events, MAX_EVENTS), "none (kept only in Debug mode, never in private fields or incognito)")
         }
-        if (log != null) part("App log, oldest first", newest(log, MAX_LOG_LINES), "none (read only in Debug mode)")
+        if (log != null) part(LOG_TITLE, newest(log, MAX_LOG_LINES), "none (read only in Debug mode)")
     }.trimEnd()
+
+    /** The headings of the two parts, which [DumpScrubber.dump] looks for. */
+    const val EVENTS_TITLE = "Debug events, oldest first"
+    const val LOG_TITLE = "App log, oldest first"
 
     private fun StringBuilder.part(title: String, lines: List<String>, empty: String) {
         append('\n')
