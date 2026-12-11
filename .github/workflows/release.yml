@@ -15,6 +15,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history: each change note is dated by the commit that merged it (#223).
+          fetch-depth: 0
 
       - name: Version from tag
         id: version
