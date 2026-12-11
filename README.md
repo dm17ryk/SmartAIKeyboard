@@ -35,6 +35,7 @@ The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Go
 - Learns your words, your edits after a correction, and where on each key you tap.
 - Saved words per language, with remove and **Forget everything learned**.
 - Nothing is learned in password or incognito fields.
+- An **Incognito** switch, in the tools panel or Settings > Typing: while it is on, nothing you type is learned or remembered in any field, and new copies stay out of the clipboard history.
 
 **Translate**
 - A Translate panel: From and To pickers with flags, a swap button, Detect for the text's language, and your recent pairs first. A search field finds a language by its own name, its English name or its code. It keeps the last pair.

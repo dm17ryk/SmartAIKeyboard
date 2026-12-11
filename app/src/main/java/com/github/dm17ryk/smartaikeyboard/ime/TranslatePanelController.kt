@@ -58,6 +58,8 @@ class TranslatePanelController(private val context: Context, private val host: H
         fun startTyping()
         /** Puts the panel back in place of the keys, as it was. */
         fun stopTyping()
+        /** False in incognito (#36): the language pairs used are not added to the recent ones. */
+        val remembers: Boolean
     }
 
     /** What the row under the answer does: download packs, or open the AI settings. */
@@ -297,8 +299,10 @@ class TranslatePanelController(private val context: Context, private val host: H
                 this@TranslatePanelController.answer = answer
                 view.showAnswer(answer)
                 view.showStatus(if (forFun) "${context.getString(R.string.fun_note)} · $note" else note)
-                recent = TranslateLogic.remember(recent, pair)
-                prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
+                if (host.remembers) {
+                    recent = TranslateLogic.remember(recent, pair)
+                    prefs.edit().putString(KEY_RECENT, TranslateLogic.formatRecent(recent)).apply()
+                }
                 refresh()
             }
 

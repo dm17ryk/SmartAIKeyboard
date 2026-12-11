@@ -67,6 +67,14 @@ class TypingPrefs(context: Context) {
         get() = ClipKeep.byName(prefs.getString(KEY_CLIPBOARD_KEEP, null))
         set(v) = prefs.edit().putString(KEY_CLIPBOARD_KEEP, v.name).apply()
 
+    /**
+     * Incognito (#36): nothing typed is learned or remembered and new copies are not kept in the
+     * clipboard history, in every field. Off by default; switched from the toolbar or the Typing page.
+     */
+    var incognito: Boolean
+        get() = prefs.getBoolean(KEY_INCOGNITO, false)
+        set(v) = prefs.edit().putBoolean(KEY_INCOGNITO, v).apply()
+
     /** Keep the tools behind the toolbar's grid button (#160); off shows the pinned tools all the time. */
     var groupTools: Boolean
         get() = prefs.getBoolean(KEY_GROUP_TOOLS, true)
@@ -109,5 +117,6 @@ class TypingPrefs(context: Context) {
         const val KEY_CLIPBOARD = "clipboard_history"
         const val KEY_CLIPBOARD_KEEP = "clipboard_keep"
         const val KEY_GROUP_TOOLS = "group_tools"
+        const val KEY_INCOGNITO = "incognito"
     }
 }

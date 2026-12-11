@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiHints
 import com.github.dm17ryk.smartaikeyboard.engine.Phrases
@@ -193,6 +194,7 @@ class LlmKeyboardService : InputMethodService() {
         getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).apply {
             registerOnSharedPreferenceChangeListener(clipPrefsListener)
             registerOnSharedPreferenceChangeListener(dictionaryPrefsListener)
+            registerOnSharedPreferenceChangeListener(incognitoPrefsListener)
         }
     }
 
@@ -213,6 +215,7 @@ class LlmKeyboardService : InputMethodService() {
         getSharedPreferences(TypingPrefs.FILE, MODE_PRIVATE).apply {
             unregisterOnSharedPreferenceChangeListener(clipPrefsListener)
             unregisterOnSharedPreferenceChangeListener(dictionaryPrefsListener)
+            unregisterOnSharedPreferenceChangeListener(incognitoPrefsListener)
         }
         MainThreadWatch.update(false)
         watchClipboard(false)
@@ -283,6 +286,7 @@ class LlmKeyboardService : InputMethodService() {
         if (!restarting || noAi) { closeStyle(); closeTranslate() }
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
+        toolbar?.setSwitchedOn(switchedOnTools())
         if (toolsOpen) refreshToolsPanel()
         // The settings screen may have changed the look since the keys were built.
         val saved = StylePrefs.load(this)
@@ -568,14 +572,54 @@ class LlmKeyboardService : InputMethodService() {
         selEnd = attribute?.initialSelEnd ?: -1
         selectionFresh = selStart >= 0
         session.correctionEnabled = attribute != null && allowsCorrection(attribute)
-        // Never learn from or record what is typed in password and private fields.
         applyTypingPrefs()
-        session.learningEnabled = session.correctionEnabled && typingPrefs.learnFromTyping &&
-            (attribute == null || attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0)
-        DebugLog.paused = !session.learningEnabled
-        learner.enabled = session.learningEnabled
+        applyLearning(attribute)
         fieldText = null
         DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
+    }
+
+    /**
+     * What this field may learn and keep: never in password and private fields, nor anywhere while
+     * incognito is on (#36). Runs for each field, and again when incognito is switched, so a switch
+     * applies to the open field at once.
+     */
+    private fun applyLearning(info: EditorInfo?) {
+        session.learningEnabled = Incognito.learningAllowed(
+            session.correctionEnabled, typingPrefs.learnFromTyping, info?.imeOptions ?: 0, typingPrefs.incognito,
+        )
+        DebugLog.paused = !session.learningEnabled
+        learner.enabled = session.learningEnabled // off also drops the words journaled so far
+        if (!session.learningEnabled) fieldText = null
+        emojiPrefs.keepRecent = rememberAllowed(info)
+    }
+
+    /** Whether the keyboard may remember anything about [info]'s field apart from learning (see [Incognito.rememberAllowed]). */
+    private fun rememberAllowed(info: EditorInfo?): Boolean =
+        Incognito.rememberAllowed(privateField = info != null && isPrivateField(info), incognito = typingPrefs.incognito)
+
+    /** The switch tools that are on, for the toolbar and the tools panel to highlight. */
+    private fun switchedOnTools(): Set<Tool> = if (typingPrefs.incognito) setOf(Tool.INCOGNITO) else emptySet()
+
+    /** The Incognito tool (#36): switches incognito, and says so on the tools panel or in a short toast. */
+    private fun switchIncognito() {
+        val on = !typingPrefs.incognito
+        typingPrefs.incognito = on
+        incognitoChanged() // the listener runs too; applying twice changes nothing
+        if (toolsOpen) toolsPanel?.showNote(Incognito.note(on))
+        else Toast.makeText(this, Incognito.note(on), Toast.LENGTH_SHORT).show()
+    }
+
+    /** Incognito was switched here or on the settings page: the open field follows at once. */
+    private fun incognitoChanged() {
+        applyLearning(currentInputEditorInfo)
+        toolbar?.setSwitchedOn(switchedOnTools())
+        if (toolsOpen) refreshToolsPanel()
+        if (clipOpen) clipPanel?.showNote(clipPanelNote())
+    }
+
+    /** The settings page (same process) switched incognito. */
+    private val incognitoPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == TypingPrefs.KEY_INCOGNITO && !destroyed) incognitoChanged()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -687,6 +731,7 @@ class LlmKeyboardService : InputMethodService() {
             t.setSuggestions(s)
             t.setGrouped(typingPrefs.groupTools)
             t.setPinned(pinnedTools)
+            t.setSwitchedOn(switchedOnTools())
             t.setAiVisible(aiAllowed)
             t.onHide = { requestHideSelf(0) }
             t.onPasteClip = { pasteClip() }
@@ -845,10 +890,10 @@ class LlmKeyboardService : InputMethodService() {
     /** A letter was typed in this field: its language is noted once, so an app typed in without a switch is remembered too. */
     private var languageNoted = false
 
-    /** The language on screen is in use: remember it for this app, except in private fields. */
+    /** The language on screen is in use: remember it for this app, except in private fields and in incognito. */
     private fun rememberLanguage() {
         val info = currentInputEditorInfo ?: return
-        if (isPrivateField(info)) return
+        if (!rememberAllowed(info)) return
         appLanguages.remember(info.packageName, currentLangCode())
     }
 
@@ -1248,10 +1293,10 @@ class LlmKeyboardService : InputMethodService() {
         showSuggestions(session.currentWord)
     }
 
-    /** The tiles: every tool this field allows, with the pinned ones marked. */
+    /** The tiles: every tool this field allows, with the pinned ones and the switches that are on marked. */
     private fun refreshToolsPanel() {
         val tools = Tool.entries.filter { !it.ai || aiAllowed }
-        toolsPanel?.setTools(tools, pinnedTools)
+        toolsPanel?.setTools(tools, pinnedTools, switchedOnTools())
     }
 
     private fun pinTool(tool: Tool) {
@@ -1272,10 +1317,10 @@ class LlmKeyboardService : InputMethodService() {
 
     /**
      * A tool from the bar or the tools panel. A second tap on an open panel's button closes it. The
-     * tool row closes too (#160).
+     * tool row closes too (#160), except for a switch (Incognito): the row stays, so its new state shows.
      */
     private fun useTool(tool: Tool) {
-        toolbar?.collapse()
+        if (tool != Tool.INCOGNITO) toolbar?.collapse()
         when (tool) {
             Tool.STYLE -> if (styleOpen || styleSearching) closeStyle() else openStyle()
             Tool.TRANSLATE -> if (translateOpen || translateTyping) closeTranslate() else openTranslate()
@@ -1295,6 +1340,7 @@ class LlmKeyboardService : InputMethodService() {
                 showSuggestions(session.currentWord)
             }
             Tool.PICTURE_ART -> if (artOpen) closeArt() else pickPicture()
+            Tool.INCOGNITO -> switchIncognito()
         }
     }
 
@@ -1333,8 +1379,8 @@ class LlmKeyboardService : InputMethodService() {
         showInPlaceOfKeys(panel.view)
         artOpen = true
         markActive()
-        // Nothing is remembered for private fields.
-        panel.open(picture, info.packageName.takeUnless { isPrivateField(info) })
+        // Nothing is remembered for private fields, nor in incognito.
+        panel.open(picture, info.packageName.takeIf { rememberAllowed(info) })
         showSuggestions(session.currentWord)
     }
 
@@ -1364,7 +1410,8 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun recordClip(text: CharSequence, copiedAt: Long, eventKey: String?, copied: Boolean, sensitive: Boolean) {
         if (!typingPrefs.clipboardHistory) return
-        val keepable = !sensitive && text.length <= ClipHistory.MAX_CHARS
+        // A copy seen in incognito (#36) is only marked as seen, so it does not join the history later either.
+        val keepable = !sensitive && !typingPrefs.incognito && text.length <= ClipHistory.MAX_CHARS
         when (ClipHistory.action(timed = eventKey != null, copied = copied, keepable = keepable)) {
             ClipAction.NONE -> return
             ClipAction.MARK_SEEN -> {
@@ -1425,7 +1472,7 @@ class LlmKeyboardService : InputMethodService() {
             p.applyTheme(dyn.style.theme)
             clipPanel = p
         }
-        panel.showNote(ClipboardPanelView.HOW_TO)
+        panel.showNote(clipPanelNote())
         showInPlaceOfKeys(panel)
         clipOpen = true
         refreshClipChip() // a copy made while the keyboard was away joins the history now
@@ -1433,6 +1480,10 @@ class LlmKeyboardService : InputMethodService() {
         markActive()
         showSuggestions(session.currentWord)
     }
+
+    /** The clipboard panel's line: how it works, or that new copies are not kept while incognito is on (#36). */
+    private fun clipPanelNote(): String =
+        if (typingPrefs.incognito && typingPrefs.clipboardHistory) Incognito.CLIPBOARD_NOTE else ClipboardPanelView.HOW_TO
 
     /**
      * Back to the keys (ABC, the toolbar button, or the keyboard hiding). [rerender] starts with
@@ -1732,6 +1783,7 @@ class LlmKeyboardService : InputMethodService() {
         override fun openAiSettings() = shared.openAiSettings()
         override fun feedback(v: View) = tapFeedback(v)
         override fun close() = closeTranslate()
+        override val remembers get() = !typingPrefs.incognito
 
         override fun startTyping() {
             // The panel gives way to the keys and keeps its state; the keys type into its line.
