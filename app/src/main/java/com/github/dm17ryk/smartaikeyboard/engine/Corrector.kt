@@ -46,6 +46,19 @@ class Corrector(
         val maxResults: Int = 3,
         /** Minimum score lead of the best correction over the runner-up before auto-replacing. */
         val autoMargin: Double = 0.7,
+        /**
+         * Typing cost by which a word within [autoMargin] of another must be cheaper (a whole
+         * near-key slip, 1.0) to be taken over it: a word that needs a slip more does not make a
+         * close call (#247).
+         */
+        val closeCallSlip: Double = 1.0,
+        /**
+         * Score lead over keeping the typed word that a word needs before [closeCallSlip] may settle
+         * a close call for it. In the evals 4 keeps rare-word harm where it was (en and ru 14.1%,
+         * he 13.6% -> 13.7%) and still fixes 1.0 (en), 0.3 (ru) and 1.3 (he) points more typos;
+         * with no lead ru harm rose to 15.9%. "Каома" -> "Карма" led by 4.6.
+         */
+        val closeCallLead: Double = 4.0,
         val splitCost: Double = 0.6,
         val mergeCost: Double = 1.2,
         val mergeMargin: Double = 1.0,
@@ -485,7 +498,8 @@ class Corrector(
         // A word read with its last letter lost ("норме" for "нлрм") explains the same keys as the
         // same word without that letter ("норм"), plus a press that never registered. Within
         // autoMargin of each other, the word that needs no lost press is the reading (#206).
-        val top = withoutLostLetter(best, pool)?.takeIf { best.score - it.score < config.autoMargin } ?: best
+        val first = withoutLostLetter(best, pool)?.takeIf { best.score - it.score < config.autoMargin } ?: best
+        val top = fewerSlipsReading(first, pool, typedScore) ?: first
         // A fix the user has made by hand more than once is trusted however far it is from the input.
         val habit = (habits?.fixCount(typed, top.text) ?: 0.0) >= TRUSTED_FIX_COUNT
         val topKey = spellingKey(top.text)
@@ -498,11 +512,53 @@ class Corrector(
         if (!habit && typed.length <= 2 && top.cost > 1.2) return Pick(null, Kept.SHORT)
         // Another spelling of the top word ("всё" for "все") or the top word with a lost last letter
         // fixes the typo as well: the runner-up that makes a close call is the next word that is
-        // really different.
-        val runnerUp = pool.firstOrNull { it !== top && spellingKey(it.text) != topKey && withoutLostLetter(it, pool) !== top }
+        // really different, and one that needs a whole slip more than the top word does not make
+        // one ([fewerSlipsReading], #247).
+        val bySlips = decidesBySlips(top, typedScore)
+        val runnerUp = pool.firstOrNull {
+            !isSameWord(it, top, pool) && !(bySlips && slipsOf(it) - slipsOf(top) >= config.closeCallSlip)
+        }
         if (runnerUp != null && top.score - runnerUp.score < config.autoMargin) return Pick(null, Kept.MARGIN)
         return Pick(top.text)
     }
+
+    /**
+     * The reading among those within [Config.autoMargin] of [top] (it included) that needs at least
+     * [Config.closeCallSlip] fewer slips than each of the other words there ([decidesBySlips]);
+     * null when there is none, or when it is [top] itself or another spelling of it.
+     *
+     * "Каома" at the start of a message (#247): "Карма" (one near key, cost 0.29 with the touch)
+     * and "Карта" (that key and one more, about 2.0) scored within autoMargin, "Карта" being far
+     * more common, so the clear one-slip typo stayed. Two words that need about as many slips still
+     * make a close call ("ночь" and "ночи" for "ноч").
+     */
+    private fun fewerSlipsReading(top: Suggestion, pool: List<Suggestion>, typedScore: Double): Suggestion? {
+        val close = pool.filter { top.score - it.score < config.autoMargin }
+        val fewest = close.minByOrNull(::slipsOf) ?: return null
+        if (isSameWord(fewest, top, pool) || !decidesBySlips(fewest, typedScore)) return null
+        return fewest.takeIf {
+            close.all { other -> isSameWord(other, fewest, pool) || slipsOf(other) - slipsOf(fewest) >= config.closeCallSlip }
+        }
+    }
+
+    /**
+     * Whether needing fewer slips may settle a close call for [s]: it leads keeping the typed word
+     * by [Config.closeCallLead], and it is one word. A glued pair's split ("поуютнее" -> "по
+     * уютнее") costs only its space; letting it win this way changed rare words in the evals.
+     */
+    private fun decidesBySlips(s: Suggestion, typedScore: Double): Boolean =
+        s.kind != Kind.SPLIT && s.score - typedScore >= config.closeCallLead
+
+    /**
+     * Typing cost of [s] counting a lost last letter ([Kind.COMPLETION] in a [pickAutoCorrection]
+     * pool) as the missed press it is: a completion's cost covers only the letters typed.
+     */
+    private fun slipsOf(s: Suggestion): Double = s.cost + if (s.kind == Kind.COMPLETION) config.missCost else 0.0
+
+    /** [a] and [b] are one word: the same one, another spelling of it, or it with a lost last letter. */
+    private fun isSameWord(a: Suggestion, b: Suggestion, pool: List<Suggestion>): Boolean =
+        a === b || spellingKey(a.text) == spellingKey(b.text) ||
+            withoutLostLetter(a, pool) === b || withoutLostLetter(b, pool) === a
 
     /**
      * For [s], a word one letter longer than the typed word read with its last letter lost (the

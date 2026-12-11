@@ -233,6 +233,71 @@ class CrashReportTest {
         assertEquals(empty, CrashReport.parse(CrashReport.serialize(empty)))
     }
 
+    private val dump = CrashDump.format(
+        listOf("process" to "com.example", "debug mode" to "on"),
+        listOf("{\"t\":1,\"e\":\"key\"}"),
+        listOf("12-11 10:00:00.000 1 1 I Tag: line"),
+    )
+
+    @Test
+    fun `a crash with a dump reads back as it was written`() {
+        val original = info(CrashReport.traceOf(error(cause = error("Inner")))).copy(dump = dump)
+        assertEquals(original, CrashReport.parse(CrashReport.serialize(original)))
+    }
+
+    @Test
+    fun `a dump after an empty trace still reads back`() {
+        val original = info("").copy(dump = dump)
+        assertEquals(original, CrashReport.parse(CrashReport.serialize(original)))
+    }
+
+    @Test
+    fun `a file kept before there was a dump still reads, with no dump`() {
+        val old = "kind: NATIVE\ntime: 1765000000000\nversion: 1.0 (build 1)\ndevice: X\nprocess: llm\ntitle: signal 11\n\n" +
+            "Native crash in the llm process, signal 11 (SIGSEGV)"
+        val back = CrashReport.parse(old)!!
+        assertEquals("Native crash in the llm process, signal 11 (SIGSEGV)", back.trace)
+        assertEquals("", back.dump)
+    }
+
+    @Test
+    fun `the dump is never in the GitHub link`() {
+        val withDump = info(CrashReport.traceOf(error())).copy(dump = dump)
+        val url = CrashReport.issueUrl(withDump)
+        assertEquals(CrashReport.issueUrl(withDump.copy(dump = "")), url)
+        val sent = params(url).values.joinToString("\n")
+        assertFalse(sent.contains("Dump"))
+        assertFalse(sent.contains("\"e\":\"key\""))
+        assertFalse(sent.contains("Tag: line"))
+    }
+
+    @Test
+    fun `Copy shows the dump under its heading, the Report clipboard leaves it out`() {
+        val withDump = info("x.A\n    at b").copy(dump = dump)
+        val copied = CrashReport.text(withDump)
+        assertTrue(copied.contains("\n    at b\n\n${CrashDump.HEADING}\nState\n"))
+        assertTrue(copied.endsWith("Tag: line"))
+        val forForm = CrashReport.text(withDump, withDump = false)
+        assertTrue(forForm.endsWith("\n\nx.A\n    at b"))
+        assertFalse(forForm.contains(CrashDump.HEADING))
+    }
+
+    @Test
+    fun `only native crashes and freezes are read from the exit records`() {
+        assertEquals(CrashKind.NATIVE, CrashReport.exitKind(CrashReport.EXIT_CRASH_NATIVE))
+        assertEquals(CrashKind.ANR, CrashReport.exitKind(CrashReport.EXIT_ANR))
+        // A Java crash is written by the handler already: not reported twice.
+        assertNull(CrashReport.exitKind(CrashReport.EXIT_CRASH))
+        for (other in listOf(0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14)) assertNull(CrashReport.exitKind(other))
+    }
+
+    @Test
+    fun `the exit reasons match Android's`() {
+        assertEquals(android.app.ApplicationExitInfo.REASON_CRASH, CrashReport.EXIT_CRASH)
+        assertEquals(android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, CrashReport.EXIT_CRASH_NATIVE)
+        assertEquals(android.app.ApplicationExitInfo.REASON_ANR, CrashReport.EXIT_ANR)
+    }
+
     @Test
     fun `the copied text has everything a report needs`() {
         val text = CrashReport.text(info("x.A\n    at b"))

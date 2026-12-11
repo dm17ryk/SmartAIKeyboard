@@ -1,4 +1,6 @@
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeParseException
 
 plugins {
     alias(libs.plugins.android.application)
@@ -11,6 +13,27 @@ val releaseKeystore: String? = System.getenv("SIGNING_KEYSTORE_FILE")
 val devKeystore: String? = System.getenv("DEV_KEYSTORE_FILE")
 
 val llmNativeDir = layout.buildDirectory.dir("llm-native")
+
+// Build info for About (#223): when it was built, where (CI or a local PC; never which PC or who),
+// and from which commit. git runs through providers.exec, so a missing git only gives "unknown".
+fun git(vararg args: String): String = try {
+    providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+} catch (e: Exception) {
+    ""
+}
+fun envSet(name: String) = providers.environmentVariable(name).orNull.let { !it.isNullOrEmpty() && it != "false" }
+val buildOnCi = envSet("CI") || envSet("GITHUB_ACTIONS")
+val gitSha = git("rev-parse", "--short=7", "HEAD").ifEmpty { "unknown" }
+// CI checks out a detached commit: the branch comes from GitHub's variables (a PR's head branch first).
+val gitBranch = listOf("GITHUB_HEAD_REF", "GITHUB_REF_NAME")
+    .firstNotNullOfOrNull { providers.environmentVariable(it).orNull?.takeIf(String::isNotEmpty) }
+    ?: git("rev-parse", "--abbrev-ref", "HEAD").takeIf { it.isNotEmpty() && it != "HEAD" }
+    ?: "unknown"
+// Uncommitted changes to tracked files: a local build of work in progress.
+val gitDirty = git("status", "--porcelain", "--untracked-files=no").isNotEmpty()
 
 android {
     namespace = "com.github.dm17ryk.smartaikeyboard"
@@ -25,6 +48,12 @@ android {
         versionName = (findProperty("versionName") as String?) ?: "0.1.0-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
+        buildConfigField("String", "BUILD_SOURCE", "\"${if (buildOnCi) "CI" else "local"}\"")
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\\", "/").replace("\"", "")}\"")
+        buildConfigField("boolean", "GIT_DIRTY", "$gitDirty")
     }
 
     signingConfigs {
@@ -66,6 +95,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
     packaging {
         // The NPU loads its half of the model engine (libggml-htp-v*.so) by file path, so the
@@ -118,6 +148,102 @@ val fetchLlmNative by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(fetchLlmNative) }
+
+/**
+ * Collects the change notes (changes/ *.md at the repository root, #223) into the asset
+ * changes/changes.json for About's changelog and test guide: each note's text and its time. The time
+ * is the note's own `merged:` header when it has one (notes written after their change was merged),
+ * else the time of the commit that last touched it (its merge: PRs are squashed), else the file's own
+ * time while it is not committed. The app parses the notes (ChangeNotes); a unit test checks every
+ * one. Local git only.
+ */
+abstract class CollectChangeNotes : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val notes: DirectoryProperty
+
+    /** The commit built: a merge dates a note anew without changing its text. */
+    @get:Input
+    abstract val commit: Property<String>
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun collect() {
+        val dir = notes.get().asFile
+        val files = dir.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".md") && it.name != "README.md" }
+            .sortedBy { it.name }
+        val json = files.joinToString(",\n", "{\"notes\": [\n", "\n]}\n") { f ->
+            val text = f.readText()
+            val time = mergedHeader(f.name, text) ?: committedAt(f) ?: f.lastModified()
+            "  {\"id\": ${quote(f.name.removeSuffix(".md"))}, \"time\": $time, \"text\": ${quote(text)}}"
+        }
+        val out = File(output.get().asFile, "changes")
+        out.deleteRecursively()
+        out.mkdirs()
+        File(out, "changes.json").writeText(json)
+    }
+
+    /**
+     * Milliseconds of the note's `merged:` header (a UTC time such as 2026-12-07T20:33:23Z), or null
+     * without one. The header ends at the first `---` line. A malformed time fails the build.
+     */
+    private fun mergedHeader(name: String, text: String): Long? {
+        val value = text.lineSequence().map { it.trim() }.takeWhile { it != "---" }
+            .firstOrNull { it.startsWith("merged:") }?.substringAfter(':')?.trim() ?: return null
+        return try {
+            Instant.parse(value).toEpochMilli()
+        } catch (e: DateTimeParseException) {
+            throw GradleException("changes/$name: merged: '$value' is not a UTC time (YYYY-MM-DDTHH:MM:SSZ)", e)
+        }
+    }
+
+    /** Milliseconds of the last commit that touched [file], or null (not committed, or no git). */
+    private fun committedAt(file: File): Long? = try {
+        val process = ProcessBuilder("git", "log", "-1", "--format=%ct", "--", file.name)
+            .directory(file.parentFile)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val out = process.inputStream.bufferedReader().readText().trim()
+        process.waitFor()
+        out.toLongOrNull()?.times(1000)
+    } catch (e: java.io.IOException) {
+        null
+    }
+
+    private fun quote(s: String): String = buildString {
+        append('"')
+        for (c in s) when {
+            c == '"' -> append("\\\"")
+            c == '\\' -> append("\\\\")
+            c == '\n' -> append("\\n")
+            c == '\r' -> Unit
+            c == '\t' -> append("\\t")
+            c < ' ' -> append("\\u%04x".format(c.code))
+            else -> append(c)
+        }
+        append('"')
+    }
+}
+
+val collectChangeNotes by tasks.registering(CollectChangeNotes::class) {
+    description = "Collects the change notes into an asset for About's changelog and test guide."
+    notes.set(rootProject.layout.projectDirectory.dir("changes"))
+    commit.set(gitSha + if (gitDirty) "-dirty" else "")
+}
+
+// ChangeNotesTest checks every note: a changed note must run the unit tests again.
+tasks.withType<Test>().configureEach {
+    inputs.dir(rootProject.layout.projectDirectory.dir("changes")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(collectChangeNotes, CollectChangeNotes::output)
+    }
+}
 
 dependencies {
 

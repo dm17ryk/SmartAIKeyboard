@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.about.FeatureUse
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,6 +84,8 @@ object DebugLog {
     const val DIR = "debug"
     /** A file is closed and queued for upload once it grows past this size. */
     private const val MAX_FILE_BYTES = 256 * 1024L
+    /** Events kept in memory for a crash report: the last moments before it. */
+    const val RECENT_EVENTS = 200
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-log") }
     @Volatile private var logs: PendingLogs? = null
@@ -103,6 +106,7 @@ object DebugLog {
             "app" to CrashCatcher.version(context),
         )
         enabled = DebugPrefs(context).enabled
+        FeatureUse.init(context)
     }
 
     /** Finds the log directory when nothing in this process has called [init] yet (e.g. Settings alone). */
@@ -119,6 +123,7 @@ object DebugLog {
         ensureInit(context)
         enabled = on
         if (!on) {
+            recent.clear()
             // Queued after the events logged so far, so none of them is written after the delete.
             writer.execute {
                 current = null
@@ -128,12 +133,39 @@ object DebugLog {
         }
     }
 
-    /** Records one event: [type] plus its fields (strings, numbers, booleans, lists, maps). */
+    /**
+     * Records one event: [type] plus its fields (strings, numbers, booleans, lists, maps). The name
+     * alone also counts as a use of that feature for the test guide (#223), even with debug mode off.
+     */
     fun event(type: String, vararg fields: Pair<String, Any?>) {
-        if (!enabled || paused) return
-        val line = line(type, fields.asList())
+        if (paused) return
+        FeatureUse.record(type)
+        write(type, fields.asList())
+    }
+
+    /**
+     * Records a feature used outside any text field, such as a Settings page opened: the name only,
+     * no fields. [paused] belongs to the keyboard's last field (it stays set after a password or
+     * private field closes), so it does not stop the test guide (#223) from counting this use; the log
+     * line itself is still left out while paused, like every other event.
+     */
+    fun textFreeEvent(type: String) {
+        FeatureUse.record(type)
+        if (!paused) write(type, emptyList())
+    }
+
+    private fun write(type: String, fields: List<Pair<String, Any?>>) {
+        if (!enabled) return
+        val line = line(type, fields)
+        recent.add(line)
         writer.execute { append(line) }
     }
+
+    /** The last events logged in this process, oldest first, as their JSON lines; for a crash report (#241). */
+    private val recent = RecentLines(RECENT_EVENTS)
+
+    /** The last events logged, oldest first; empty while Debug mode is off. Kept in memory only. */
+    fun recentEvents(): List<String> = if (enabled) recent.snapshot() else emptyList()
 
     private fun line(type: String, fields: List<Pair<String, Any?>>): String = JSONObject().apply {
         put("t", System.currentTimeMillis())

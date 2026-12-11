@@ -34,6 +34,11 @@ data class CrashInfo(
     /** Short name of what went wrong: the exception class, or the signal. */
     val title: String,
     val trace: String,
+    /**
+     * The phone's state and the last moments before the crash ([CrashDump]); empty in files kept
+     * before #241. In the file and in Copy, never in the GitHub link.
+     */
+    val dump: String = "",
 )
 
 /**
@@ -102,9 +107,28 @@ object CrashReport {
 
     private val BUILD_ID = Regex("\\s*\\(BuildId: [0-9a-fA-F]+\\)")
 
-    /** What is known of a native crash: the signal. The system's tombstone is not read. */
-    fun nativeTrace(signal: Int, process: String): String =
-        "Native crash in the $process process, signal ${signalTitle(signal)}"
+    // The values of ApplicationExitInfo.REASON_* read here.
+    const val EXIT_CRASH = 4
+    const val EXIT_CRASH_NATIVE = 5
+    const val EXIT_ANR = 6
+
+    /**
+     * The report kind for a system exit record's reason: native crashes and "not responding"
+     * closes. Null for the rest, Java crashes ([EXIT_CRASH]) included: the handler already wrote
+     * those down, so they are not reported twice.
+     */
+    fun exitKind(reason: Int): CrashKind? = when (reason) {
+        EXIT_CRASH_NATIVE -> CrashKind.NATIVE
+        EXIT_ANR -> CrashKind.ANR
+        else -> null
+    }
+
+    /**
+     * What is known of a native crash: the signal, then the crashing thread's frames from the
+     * system's tombstone ([Tombstone.trace]) when Android gave one (Android 12+).
+     */
+    fun nativeTrace(signal: Int, process: String, frames: String = ""): String =
+        "Native crash in the $process process, signal ${signalTitle(signal)}" + (if (frames.isEmpty()) "" else "\n$frames")
 
     /** "11 (SIGSEGV)" for the common crash signals, the number alone otherwise. */
     fun signalTitle(signal: Int): String = SIGNALS[signal]?.let { "$signal ($it)" } ?: "$signal"
@@ -196,20 +220,27 @@ object CrashReport {
     private fun traceField(info: CrashInfo, trace: String) =
         "Process: ${info.process}\nTime: ${utc(info.time)}\n\n$trace"
 
-    /** The whole report as plain text, for Copy. */
-    fun text(info: CrashInfo): String = buildString {
+    /**
+     * The whole report as plain text. With [withDump] (Copy), the dump follows under its heading, so
+     * the user sees it before sharing; without it, the text matches what the GitHub form gets.
+     */
+    fun text(info: CrashInfo, withDump: Boolean = true): String = buildString {
         append("Typegrain: ${info.kind.label}: ${info.title}\n")
         append("Build: ${info.version}\n")
         append("Phone: ${info.device}\n")
         append("Process: ${info.process}\n")
         append("Time: ${utc(info.time)}\n\n")
         append(info.trace)
+        if (withDump && info.dump.isNotEmpty()) append(DUMP_START).append(info.dump)
     }
 
     fun utc(time: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(time))
 
-    /** The file format: `key: value` lines, a blank line, then the trace. */
+    /**
+     * The file format: `key: value` lines, a blank line, then the trace; then, when there is one, a
+     * blank line, the [CrashDump.HEADING] line and the dump. A trace never holds that heading.
+     */
     fun serialize(info: CrashInfo): String = buildString {
         fun field(key: String, value: Any) = append(key).append(": ").append(value.toString().replace(NEWLINES, " ")).append('\n')
         field("kind", info.kind.name)
@@ -220,9 +251,13 @@ object CrashReport {
         field("title", info.title)
         append('\n')
         append(info.trace)
+        if (info.dump.isNotEmpty()) append(DUMP_START).append(info.dump)
     }
 
-    /** Reads what [serialize] wrote; null when it is not a crash file. */
+    /** Where the dump starts, after the trace. */
+    private const val DUMP_START = "\n\n${CrashDump.HEADING}\n"
+
+    /** Reads what [serialize] wrote, also files kept before there was a dump; null when it is not a crash file. */
     fun parse(text: String): CrashInfo? {
         // serialize() always writes the blank line, even for an empty trace: without it the file is cut short.
         if (!text.contains("\n\n")) return null
@@ -233,6 +268,8 @@ object CrashReport {
         }.toMap()
         val kind = CrashKind.entries.firstOrNull { it.name == fields["kind"] } ?: return null
         val time = fields["time"]?.toLongOrNull() ?: return null
+        val body = text.substringAfter("\n\n")
+        val dumpAt = body.indexOf(DUMP_START)
         return CrashInfo(
             kind = kind,
             time = time,
@@ -240,7 +277,8 @@ object CrashReport {
             device = fields["device"].orEmpty(),
             process = fields["process"].orEmpty(),
             title = fields["title"].orEmpty(),
-            trace = text.substringAfter("\n\n"),
+            trace = if (dumpAt < 0) body else body.substring(0, dumpAt),
+            dump = if (dumpAt < 0) "" else body.substring(dumpAt + DUMP_START.length),
         )
     }
 

@@ -3,9 +3,11 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.engine.BigramModel
 import com.github.dm17ryk.smartaikeyboard.engine.Corrector
 import com.github.dm17ryk.smartaikeyboard.engine.EmojiSearch
+import com.github.dm17ryk.smartaikeyboard.engine.ScriptNormalizer
 import com.github.dm17ryk.smartaikeyboard.engine.Touch
 import com.github.dm17ryk.smartaikeyboard.engine.WordSource
 import com.github.dm17ryk.smartaikeyboard.layout.Accents
+import java.lang.Character.UnicodeScript
 
 /** The editor the keyboard types into (an InputConnection in the app, a fake in tests). */
 interface TextTarget {
@@ -42,6 +44,8 @@ interface TextTarget {
  * - The word before the current one (read from the editor) is passed to the corrector as context.
  * - Letters right after a colon that starts a word (":rose") are an emoji code (#42): they are
  *   searched for emoji instead, and never corrected or learned.
+ * - A word typed across a language switch is committed in one alphabet when look-alike letters
+ *   allow it ("shооt" with Cyrillic "о" -> "shoot", see [ScriptNormalizer], #245).
  */
 class AutocorrectSession(
     private val target: TextTarget,
@@ -55,6 +59,18 @@ class AutocorrectSession(
 
     /** False when the user turned autocorrect off: words are never replaced, suggestions still show. */
     var autoCorrectEnabled: Boolean = true
+
+    /**
+     * The alphabet of the letters on the keys; null when unknown. A word in another alphabet is not
+     * picked up again, and a tie between two alphabets in one word goes to this one (#245).
+     */
+    var script: UnicodeScript? = null
+
+    /**
+     * Why there is no corrector to check a word with, for the debug log ("loading" while the
+     * language's dictionary loads, #245).
+     */
+    var whyNoCorrector: () -> String = { "noCorrector" }
 
     /** Receives every decision (debug mode): an event name and its fields. */
     var trace: (event: String, fields: List<Pair<String, Any?>>) -> Unit = { _, _ -> }
@@ -194,6 +210,8 @@ class AutocorrectSession(
      * The letters of the word right before the cursor, when that whole word can be typed on: nothing
      * but whitespace or punctuation after the cursor, the word not cut off at the start of what the
      * editor returned, and no apostrophe or digit glued before it ("o'clock" is left to [head]).
+     * A word with no letter of the keys' alphabet ([script]) stays where it is: the first key after a
+     * language switch does not carry it into the new language (#245).
      */
     private fun wordAtCursor(): String? {
         if (!correctionEnabled) return null
@@ -204,8 +222,21 @@ class AutocorrectSession(
         if (letters.isEmpty() || letters.length > MAX_PICKED_UP) return null
         val glued = before.getOrNull(before.length - letters.length - 1)
         if (glued != null && (glued in APOSTROPHES || glued.isDigit())) return null
+        if (!hasLetterOfScript(letters)) return null
         return letters
     }
+
+    /** [text] has a letter of the keys' alphabet, or that alphabet is not known. */
+    private fun hasLetterOfScript(text: String): Boolean {
+        val keys = script ?: return true
+        return text.any { it.isLetter() && UnicodeScript.of(it.code) == keys }
+    }
+
+    /**
+     * [word] as the corrector should see it: in one alphabet when look-alike letters allow it (#245).
+     * A fragment ([continuesText]) is only part of a word, so it is left as it is.
+     */
+    fun unmixed(word: String): String = if (attached) word else ScriptNormalizer.normalize(word, script)
 
     /**
      * Starts the word being typed with the word right before the cursor ([wordAtCursor]); its letters
@@ -438,13 +469,16 @@ class AutocorrectSession(
             undo = null
             return
         }
-        val typed = currentWord
-        if (pending != null && attached && finishContraction(pending, typed, trailing)) return
+        val asTyped = currentWord
+        if (pending != null && attached && finishContraction(pending, asTyped, trailing)) return
         // Acronyms and transliterations ("צה״ל", "צ׳רלי") and letters chosen with a stress mark or
         // dagesh ("за́мок", "בּ") are not in the dictionary: keep them as typed. So is an emoji code
         // (":rose", #42) left without picking an emoji.
-        val correctable = correctionEnabled && !attached && typed.none(::isMark) && emojiCodeAt() == null
+        val correctable = correctionEnabled && !attached && asTyped.none(::isMark) && emojiCodeAt() == null
         val context = if (correctable) contextWord() else null
+        // "shооt" typed across a language switch is checked, and committed, as "shoot" (#245).
+        val typed = if (correctable) unmixed(asTyped) else asTyped
+        val fixedFragment = if (correctionEnabled && attached) unmixFragment(asTyped) else null
         val touched = touches.toList()
         val replaces = takeReplaces()
         word.setLength(0)
@@ -462,14 +496,17 @@ class AutocorrectSession(
         val suggested = result?.autoCorrection?.takeIf { autoCorrectEnabled }
         if (apostrophe != null && suggested != null) head = Head(typed, suggested, apostrophe)
         val auto = suggested?.takeIf { apostrophe == null }
-        val out = auto ?: typed
+        val out = fixedFragment ?: auto ?: typed
         trace("word", listOf(
-            "typed" to typed,
+            "typed" to asTyped,
+            // The word in one alphabet, when it was typed in two (#245).
+            "unmixed" to (fixedFragment ?: typed).takeIf { it != asTyped },
             "context" to context,
             "committed" to out,
             "corrected" to (auto != null),
-            // The rule that kept the typed word ("margin", "cost", ...): a name, never text (#206).
-            "why" to result?.kept?.tag,
+            // The rule that kept the typed word ("margin", "cost", ...), or why it was not checked
+            // ("loading", "fragment", ...): a name, never text (#206, #245).
+            "why" to (result?.kept?.tag ?: if (c == null) whyUnchecked(asTyped) else null),
             "checked" to (c != null),
             "known" to result?.typedIsKnown,
             "typedScore" to result?.typedScore,
@@ -481,6 +518,33 @@ class AutocorrectSession(
         if (correctable) onCommitted(CommittedWord(typed, out, corrected = auto != null, touches = touched, replaces = replaces))
         undo = if (auto != null) Undo(out + trailing, typed, learnWord = typed) else null
         previousWords = if (trailing == " " && correctable) (previousWords + Previous(typed, out)).takeLast(MAX_MERGED - 1) else emptyList()
+    }
+
+    /** Why a word was committed without the corrector looking at it (the debug log's `why`, #245). */
+    private fun whyUnchecked(typed: String): String = when {
+        !correctionEnabled -> "off"
+        attached -> "fragment"
+        typed.any(::isMark) -> "marks"
+        else -> whyNoCorrector()
+    }
+
+    /**
+     * A [fragment] typed onto the letters of a word in another alphabet ("sh" + Russian "о", #245):
+     * when the whole word can be put in one alphabet ([ScriptNormalizer]), its letters before the
+     * fragment are taken out of the editor and the whole word is returned, to be committed in their
+     * place. Null when the text stays as typed.
+     */
+    private fun unmixFragment(fragment: String): String? {
+        // The fragment is still in the editor as composing text, right before the cursor.
+        val before = target.textBefore(MAX_PICKED_UP + 1)?.toString() ?: return null
+        if (!before.endsWith(fragment)) return null
+        val whole = before.takeLastWhile(::isWordChar)
+        if (whole.length > MAX_PICKED_UP) return null // the word may be cut off
+        val fixed = ScriptNormalizer.normalize(whole, script)
+        if (fixed == whole) return null
+        target.setComposing("")
+        target.deleteBefore(whole.length - fragment.length)
+        return fixed
     }
 
     /**
