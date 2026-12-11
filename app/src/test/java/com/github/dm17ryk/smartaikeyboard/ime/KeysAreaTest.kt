@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import com.github.dm17ryk.smartaikeyboard.ime.KeysArea.Shows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +39,20 @@ class KeysAreaTest {
         assertFalse(KeysArea.canPlayEntrance(Shows.OPEN_PANEL))
         assertFalse(KeysArea.canPlayEntrance(Shows.OTHER_PANEL))
         assertFalse(KeysArea.canPlayEntrance(Shows.NOTHING))
+    }
+
+    @Test
+    fun `keys there to see are not empty`() {
+        assertNull(KeysArea.emptyReason(rows = 5, heightPx = 700, keys = 44, hiddenKeys = 0))
+    }
+
+    @Test
+    fun `an area that shows nothing says why`() {
+        assertEquals("noRows", KeysArea.emptyReason(rows = 0, heightPx = 700, keys = 0, hiddenKeys = 0))
+        assertEquals("noHeight", KeysArea.emptyReason(rows = 5, heightPx = 0, keys = 44, hiddenKeys = 0))
+        assertEquals("noKeys", KeysArea.emptyReason(rows = 5, heightPx = 700, keys = 0, hiddenKeys = 0))
+        // Keys left transparent (#286): all of them, or only some.
+        assertEquals("hidden", KeysArea.emptyReason(rows = 5, heightPx = 700, keys = 44, hiddenKeys = 44))
+        assertEquals("hidden", KeysArea.emptyReason(rows = 5, heightPx = 700, keys = 44, hiddenKeys = 1))
     }
 }

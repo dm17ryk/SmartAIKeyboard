@@ -126,6 +126,17 @@ class DynamicKeyboardView(
     /** Ends a running entrance at once (the keyboard is hidden). */
     fun finishEntrance() = entrance.finish()
 
+    /** Whether the entrance is under way. */
+    val entrancePlaying: Boolean get() = entrance.playing
+
+    /** The key views in [container] (the keys of its rows, not a panel's views). */
+    fun keyViewsIn(container: LinearLayout): List<View> = EntranceAnimator.keyRows(container).flatten()
+
+    /** Told when an entrance had to be ended because it did not end by itself (#286); see [EntranceAnimator.onStalled]. */
+    var onEntranceStalled: ((phase: String, keys: Int) -> Unit)?
+        get() = entrance.onStalled
+        set(value) { entrance.onStalled = value }
+
     /** The padding each container had before a case added its frame. */
     private val basePadding = java.util.WeakHashMap<View, IntArray>()
 
