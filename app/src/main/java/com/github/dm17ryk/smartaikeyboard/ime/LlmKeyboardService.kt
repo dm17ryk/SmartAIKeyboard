@@ -30,6 +30,7 @@ import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashState
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
@@ -63,6 +64,10 @@ class LlmKeyboardService : InputMethodService() {
     private lateinit var dyn: DynamicKeyboardView
     private lateinit var languages: List<KeyboardLanguage>
     private var currentLangIndex: Int = 0
+        set(value) {
+            field = value
+            if (::languages.isInitialized) CrashState.language = currentLangCode() // for a crash dump (#241)
+        }
 
     private var inputRoot: View? = null
 
@@ -1428,6 +1433,7 @@ class LlmKeyboardService : InputMethodService() {
      * tool row closes too (#160), except for a switch (Incognito): the row stays, so its new state shows.
      */
     private fun useTool(tool: Tool) {
+        CrashState.lastTool = tool.name // for a crash dump (#241)
         if (tool != Tool.INCOGNITO) toolbar?.collapse()
         when (tool) {
             Tool.STYLE -> if (styleOpen || styleSearching) closeStyle() else openStyle()

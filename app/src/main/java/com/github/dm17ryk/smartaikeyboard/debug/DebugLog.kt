@@ -76,6 +76,8 @@ object DebugLog {
     const val DIR = "debug"
     /** A file is closed and queued for upload once it grows past this size. */
     private const val MAX_FILE_BYTES = 256 * 1024
+    /** Events kept in memory for a crash report: the last moments before it. */
+    const val RECENT_EVENTS = 200
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-log") }
     @Volatile private var dir: File? = null
@@ -99,6 +101,7 @@ object DebugLog {
         DebugPrefs(context).enabled = on
         if (dir == null) init(context)
         enabled = on
+        if (!on) recent.clear()
     }
 
     /** Records one event: [type] plus its fields (strings, numbers, booleans, lists, maps). */
@@ -109,8 +112,15 @@ object DebugLog {
             put("e", type)
             fields.forEach { (k, v) -> put(k, toJson(v)) }
         }.toString()
+        recent.add(line)
         writer.execute { append(line) }
     }
+
+    /** The last events logged in this process, oldest first, as their JSON lines; for a crash report (#241). */
+    private val recent = RecentLines(RECENT_EVENTS)
+
+    /** The last events logged, oldest first; empty while Debug mode is off. Kept in memory only. */
+    fun recentEvents(): List<String> = if (enabled) recent.snapshot() else emptyList()
 
     private fun append(line: String) {
         val d = dir ?: return
