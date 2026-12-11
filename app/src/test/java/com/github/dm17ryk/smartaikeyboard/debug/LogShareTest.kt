@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.debug
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -62,6 +63,13 @@ class LogShareTest {
     fun `the zip is named after when it was made`() {
         val time = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 11, 15, 30) }.time
         assertEquals("typegrain-logs-20261211-1530.zip", LogShare.zipName(time))
+        // Two zips made in the same minute get different paths, so an earlier grant never opens a later zip.
+        val root = File("shared_logs")
+        val first = LogShare.zipFile(root, time)
+        val second = LogShare.zipFile(root, time)
+        assertEquals(first.name, second.name)
+        assertNotEquals(first.parentFile, second.parentFile)
+        assertEquals(root, first.parentFile?.parentFile)
     }
 
     @Test

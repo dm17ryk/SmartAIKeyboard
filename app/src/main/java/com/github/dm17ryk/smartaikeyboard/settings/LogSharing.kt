@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.InstallId
 import com.github.dm17ryk.smartaikeyboard.debug.LogShare
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
@@ -37,7 +38,15 @@ internal fun Activity.shareLogs(subject: String, text: String, done: (String?) -
         }
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
-            if (result == null) done("Nothing to share yet") else done(openShareSheet(result, subject, text))
+            when {
+                // Turned off while the zip was made: it is deleted, never offered.
+                !DebugPrefs(app).enabled -> {
+                    LogShare.clear(app)
+                    done("Debug mode was turned off, so nothing was shared")
+                }
+                result == null || !result.isFile -> done("Nothing to share yet")
+                else -> done(openShareSheet(result, subject, text))
+            }
         }
     }
 }
