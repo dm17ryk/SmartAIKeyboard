@@ -93,18 +93,26 @@ internal object TypingSimulator {
         return starts
     }
 
+    /**
+     * Registers the [touches] of a press aimed at [aimed], in their order, and its slips: the primary
+     * touch is judged against [aimed] (lost, or on another key); every extra touch, before or after
+     * it, is one slip of its own: doubled when it hits the primary touch's key again, else extra.
+     */
     private fun press(
-        points: List<Pair<Double, Double>>, aimed: Char, word: Int, keyboard: SimKeyboard,
+        touches: Touches, aimed: Char, word: Int, keyboard: SimKeyboard,
         strokes: MutableList<Stroke>, slips: MutableList<Slip>,
     ) {
-        val space = aimed == ' '
-        if (points.isEmpty()) slips += Slip(word, if (space) Slip.Kind.MISSED_SPACE else Slip.Kind.LOST, aimed, "")
-        val hits = points.map { (x, y) -> keyboard.hit(x, y) }
-        hits.forEach { hit -> stroke(hit, aimed.isUpperCase())?.let(strokes::add) }
-        hits.firstOrNull()?.let { slipOf(it, aimed, word) }?.let(slips::add)
-        if (hits.size > 1) {
-            val kind = if (hits.distinct().size == 1) Slip.Kind.DOUBLED else Slip.Kind.EXTRA
-            slips += Slip(word, kind, aimed, hits.joinToString("") { got(it) })
+        touches.points.forEach { (x, y) -> stroke(keyboard.hit(x, y), aimed.isUpperCase())?.let(strokes::add) }
+        val primary = touches.primary?.let { (x, y) -> keyboard.hit(x, y) }
+        if (primary == null) {
+            slips += Slip(word, if (aimed == ' ') Slip.Kind.MISSED_SPACE else Slip.Kind.LOST, aimed, "")
+        } else {
+            slipOf(primary, aimed, word)?.let(slips::add)
+        }
+        for ((x, y) in touches.extras) {
+            val got = got(keyboard.hit(x, y))
+            val kind = if (primary != null && got == got(primary)) Slip.Kind.DOUBLED else Slip.Kind.EXTRA
+            slips += Slip(word, kind, aimed, got)
         }
     }
 

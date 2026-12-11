@@ -117,17 +117,43 @@ class TypistFitterTest {
         assertEquals(json, again)
     }
 
+    /**
+     * A typed key sequence ('<' Delete, '_' Space), then a suggestion [pick] if any: the [slips] it
+     * shows and how many lost presses keep their key times ([timed]).
+     */
+    private class Repair(val keys: String, val slips: Map<SlipKind, Int>, val timed: Int = 0, val pick: String? = null)
+
     @Test
-    fun `a repair finished at the word's end is classified as the whole word`() {
-        // "ct", the "t" deleted, then "at" and Space: a lost "a" (the "t" came 400 ms after the "c"), not "t" for "a".
-        val log = LogWriter()
-        log.key("c"); log.key("t", after = 400); log.key("DELETE"); log.key("a"); log.key("t"); log.key("SPACE")
-        log.word("cat")
-        val result = SlipFit(layouts).fit(listOf(log.lines.mapNotNull(TypistFitter::parseLine)))
-        assertEquals(mapOf(SlipKind.OMISSION to 1), result.slips)
-        assertEquals(listOf(200L), result.lostAt)
-        val bins = SlipFit.lostBins(result, 0.01)
-        assertEquals(1, bins.single { it.fromMs == 180 }.lost)
+    fun `hand repairs and picks give the slips they show`() {
+        val none = emptyMap<SlipKind, Int>()
+        val rows = listOf(
+            // A doubled letter deleted, nothing typed again.
+            Repair("catt<_", mapOf(SlipKind.DOUBLING to 1)),
+            // A letter deleted and typed again; a repair that changes nothing, then the word goes on.
+            Repair("cat<t_", none),
+            Repair("ca<at_", none),
+            // A lost letter typed back in: the whole repaired word, not its first letters.
+            Repair("ct<at_", mapOf(SlipKind.OMISSION to 1), timed = 1),
+            // A lost letter fixed by a suggestion: its key times are kept for the lost-press table.
+            Repair("hllo", mapOf(SlipKind.OMISSION to 1), timed = 1, pick = "hello"),
+            Repair("cst<<at_", mapOf(SlipKind.NEIGHBOUR to 1)),
+            // An extra letter in the middle, fixed by deleting back to it.
+            Repair("caxt<<t_", mapOf(SlipKind.INSERTION to 1)),
+            // A repair judged mid-word, as a second one starts; and a word that goes on after its repair.
+            Repair("cs<at<t_", mapOf(SlipKind.NEIGHBOUR to 1)),
+            Repair("cs<ats_", mapOf(SlipKind.NEIGHBOUR to 1)),
+            // The whole word deleted and another typed: not one slip.
+            Repair("cat<<<dog_", none),
+        )
+        for (r in rows) {
+            val log = LogWriter()
+            for (k in r.keys) log.key(when (k) { '<' -> "DELETE"; '_' -> "SPACE"; else -> k.toString() })
+            r.pick?.let { log.event("""{"e":"pick","typed":"${r.keys}","picked":"$it","lang":"en"}""") }
+            val result = slipsOf(log)
+            val name = r.keys + (r.pick?.let { " + pick $it" } ?: "")
+            assertEquals(name, r.slips, result.slips)
+            assertEquals(name, r.timed, result.lostAt.size)
+        }
     }
 
     private fun slipsOf(log: LogWriter) = SlipFit(layouts).fit(listOf(log.lines.mapNotNull(TypistFitter::parseLine)))

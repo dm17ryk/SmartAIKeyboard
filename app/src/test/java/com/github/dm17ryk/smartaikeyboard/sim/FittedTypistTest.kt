@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.sim
 
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import com.github.dm17ryk.smartaikeyboard.sim.TypingSimulator.Slip.Kind
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,15 +59,45 @@ class FittedTypistTest {
         assertEquals(lang.sentences.take(3).sumOf { s -> s.count { it == ' ' || en.center(it) != null } }, t.presses)
     }
 
+    /** A typist that presses as told: [touches] for some aimed keys (others at their centre), [swaps] of runs. */
+    private class Scripted(val kb: SimKeyboard, val touches: Map<Char, Touches>, val swaps: Map<String, String>) : SimTypist {
+        override val name = "scripted"
+        override fun pressKey(ch: Char) = touches[ch] ?: Touches(kb.center(ch))
+        override fun pressSpace() = Touches(kb.space)
+        override fun order(run: String) = swaps[run] ?: run
+    }
+
+    /** [text] typed with [touches] and [swaps] registers as [typed], with [slips]. */
+    private class Press(
+        val text: String, val typed: String, val slips: List<TypingSimulator.Slip.Kind>,
+        val touches: Map<Char, Touches> = emptyMap(), val swaps: Map<String, String> = emptyMap(),
+    )
+
     @Test
-    fun `a swap of two letters is one transposition`() {
-        val exact = FittedTypist(en, model(0.0, 0.0, 0.001), Random(1), "en")
-        for ((word, swapped) in listOf("all" to "lal", "hello" to "hlelo")) {
-            val typist = object : SimTypist by exact {
-                override fun order(run: String) = if (run == word) swapped else run
-            }
-            val slips = TypingSimulator.type(word, en, typist).slips
-            assertEquals(word, listOf(TypingSimulator.Slip.Kind.TRANSPOSED), slips.map { it.kind })
+    fun `each press gives the slips its touches show`() {
+        fun at(c: Char) = en.center(c)!!
+        val rows = listOf(
+            // An extra neighbour touch before or after the aimed one: one extra press, no substitution.
+            Press("a", "sa", listOf(Kind.EXTRA), mapOf('a' to Touches(at('a'), before = listOf(at('s'))))),
+            Press("a", "as", listOf(Kind.EXTRA), mapOf('a' to Touches(at('a'), after = listOf(at('s'))))),
+            Press("a", "s", listOf(Kind.SUBSTITUTED), mapOf('a' to Touches(at('s')))),
+            Press("a", "aa", listOf(Kind.DOUBLED), mapOf('a' to Touches(at('a'), after = listOf(at('a'))))),
+            Press("ab", "b", listOf(Kind.LOST), mapOf('a' to Touches.LOST)),
+            // A swap of two letters is one transposition, at its first letter.
+            Press("all", "lal", listOf(Kind.TRANSPOSED), swaps = mapOf("all" to "lal")),
+            Press("hello", "hlelo", listOf(Kind.TRANSPOSED), swaps = mapOf("hello" to "hlelo")),
+        )
+        for (r in rows) {
+            val typed = TypingSimulator.type(r.text, en, Scripted(en, r.touches, r.swaps))
+            val text = typed.strokes.joinToString("") {
+                when (it) {
+                    is Stroke.Letter -> it.text
+                    Stroke.Space -> " "
+                    is Stroke.Mark -> it.text
+                }
+            }.trim()
+            assertEquals(r.text, r.typed, text)
+            assertEquals(r.text, r.slips, typed.slips.map { it.kind })
         }
         assertEquals(listOf(0, 3), TypingSimulator.swapStarts("abcdef", "bacedf"))
     }
@@ -81,7 +112,7 @@ class FittedTypistTest {
         assertEquals("ab", FittedTypist(en, model(0.0, 0.0, 0.001, mapOf(SlipKind.TRANSPOSITION to 0.0)), Random(1), "en").order("ab"))
         assertEquals("ba", FittedTypist(en, model(0.0, 0.0, 0.001, mapOf(SlipKind.TRANSPOSITION to 1.0)), Random(1), "en").order("ab"))
         val doubling = FittedTypist(en, model(0.0, 0.0, 0.001, mapOf(SlipKind.DOUBLING to 1.0)), Random(1), "en")
-        assertEquals(2, doubling.pressKey('g').size)
+        assertEquals(2, doubling.pressKey('g').points.size)
     }
 
     @Test

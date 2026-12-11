@@ -108,21 +108,26 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         }
 
         /**
-         * The letters typed after a Delete run, against the ones deleted: the first of the deleted
-         * length, one more and one fewer that is one edit away. When [wordDone], the whole repaired
-         * word is tried first ("ct" fixed to "cat" is a lost "a", not "t" for the "a" of "ca").
+         * A Delete run and what was typed after it, against the letters before it ([beforeDelete]):
+         * - the word goes on with the letters deleted typed again ("ca", Delete, "at"): nothing changed;
+         * - when [wordDone], the whole repaired word, if it is one edit away: "ct", Delete, "at" is a
+         *   lost "a"; "catt", Delete is a doubled "t", with no letters typed again;
+         * - otherwise the repaired word as far as it was typed, the deleted length, one more or one
+         *   fewer: the first that is one edit away (the word may go on after the repair).
          */
         fun closeDeletion(wordDone: Boolean) {
             val before = beforeDelete ?: return
             beforeDelete = null
             val deleted = before.size - shortest
-            if (word.size <= shortest || deleted !in 1..MAX_DELETED) return
+            if (deleted !in 1..MAX_DELETED || word.isEmpty()) return
             val typed = before.text()
-            val lengths = listOf(before.size, before.size + 1, before.size - 1)
-            val order = if (wordDone && word.size in lengths) listOf(word.size) + (lengths - word.size) else lengths
-            for (m in order) {
-                if (m < shortest || m > word.size) continue
-                val edit = classify(typed, word.subList(0, m).text()) ?: continue
+            val now = word.text()
+            if (now.startsWith(typed)) return
+            if (wordDone) classify(typed, now)?.let { record(it, before); return }
+            if (word.size <= shortest) return
+            for (m in listOf(before.size, before.size + 1, before.size - 1)) {
+                if (m <= shortest || m > word.size) continue
+                val edit = classify(typed, now.substring(0, m)) ?: continue
                 record(edit, before)
                 return
             }
@@ -195,7 +200,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         private fun latest(typed: String, kept: String) =
             claims.lastOrNull { it.typed.lowercase() == typed.lowercase() && it.kept.lowercase() == kept.lowercase() }
 
-        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }
+        /** The keys of [typed], copied: the word being typed is cleared when it ends. */
+        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }?.toList()
     }
 
     private fun walk(events: List<Map<String, Any?>>) {

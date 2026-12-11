@@ -53,40 +53,41 @@ internal class FittedTypist(
         return String(chars)
     }
 
-    override fun pressKey(ch: Char): List<Pair<Double, Double>> {
+    override fun pressKey(ch: Char): Touches {
         val target = keyboard.center(ch) ?: error("'$ch' is not on the layout")
         val move = previous?.let { target.first - it.first to target.second - it.second }
         val fromSpace = previousWasSpace
         previous = target
         previousWasSpace = false
-        if (rnd.nextDouble() < lostChance(interval(move, fromSpace))) return emptyList()
+        if (rnd.nextDouble() < lostChance(interval(move, fromSpace))) return Touches.LOST
         val point = touch(ch, target, move)
-        val points = mutableListOf(point)
-        if (rnd.nextDouble() < rate(SlipKind.DOUBLING)) points += point
+        val before = ArrayList<Pair<Double, Double>>()
+        val after = ArrayList<Pair<Double, Double>>()
+        if (rnd.nextDouble() < rate(SlipKind.DOUBLING)) after += point
         if (rnd.nextDouble() < rate(SlipKind.INSERTION)) {
             keyboard.neighbours(ch).takeIf { it.isNotEmpty() }?.let { near ->
                 val other = near[rnd.nextInt(near.size)]
                 val extra = touch(other, keyboard.center(other)!!, null)
-                if (rnd.nextBoolean()) points.add(0, extra) else points += extra
+                if (rnd.nextBoolean()) before += extra else after += extra
             }
         }
-        return points
+        return Touches(point, before, after)
     }
 
     /**
      * A space press lands anywhere near the middle of the bar, as the guessed typist's does (the logs
      * hold no touch points for it); with the fitted chances it is lost, or hits the letter above it.
      */
-    override fun pressSpace(): List<Pair<Double, Double>> {
+    override fun pressSpace(): Touches {
         previous = keyboard.space
         previousWasSpace = true
-        if (rnd.nextDouble() < model.missedSpace.rate) return emptyList()
+        if (rnd.nextDouble() < model.missedSpace.rate) return Touches.LOST
         val x = keyboard.space.first + (rnd.nextDouble() * 2 - 1) * SPACE_AIM
         if (rnd.nextDouble() < model.letterForSpace.rate) {
             val low = SimKeyboard.EDGE_KEYS_WIDTH + EDGE_MARGIN
-            return listOf(x.coerceIn(low, keyboard.width - low) to lastRowY + LETTER_FOR_SPACE_DY)
+            return Touches(x.coerceIn(low, keyboard.width - low) to lastRowY + LETTER_FOR_SPACE_DY)
         }
-        return listOf(x to keyboard.space.second)
+        return Touches(x to keyboard.space.second)
     }
 
     /** Where a press aimed at [ch] (centre [target]) lands after [move]. */

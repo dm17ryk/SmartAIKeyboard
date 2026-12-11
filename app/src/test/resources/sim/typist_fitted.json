@@ -464,35 +464,35 @@
         "toMs": 80,
         "presses": 0,
         "lost": 0,
-        "p": 0.0031
+        "p": 0.0028
       },
       {
         "fromMs": 80,
         "toMs": 120,
         "presses": 0,
         "lost": 1,
-        "p": 0.0115
+        "p": 0.0104
       },
       {
         "fromMs": 120,
         "toMs": 180,
         "presses": 81,
         "lost": 0,
-        "p": 0.0022
+        "p": 0.002
       },
       {
         "fromMs": 180,
         "toMs": 300,
         "presses": 1153,
         "lost": 4,
-        "p": 0.0054
+        "p": 0.0049
       },
       {
         "fromMs": 300,
         "toMs": null,
         "presses": 2009,
         "lost": 1,
-        "p": 0.001
+        "p": 0.0009
       }
     ]
   },
@@ -510,9 +510,9 @@
       "source": "data"
     },
     "omission": {
-      "count": 11,
+      "count": 10,
       "of": 4181,
-      "rate": 0.0026,
+      "rate": 0.0024,
       "source": "data"
     },
     "doubling": {

@@ -37,15 +37,33 @@ internal data class TypistProfile(
     }
 }
 
+/**
+ * The touch points of one press: [primary] is the touch aimed at the key (null when the press was
+ * lost); [before] and [after] are extra touches that register before or after it (a neighbouring key
+ * brushed, the same key registered twice). [points] is the order they register in.
+ */
+internal data class Touches(
+    val primary: Pair<Double, Double>?,
+    val before: List<Pair<Double, Double>> = emptyList(),
+    val after: List<Pair<Double, Double>> = emptyList(),
+) {
+    val points: List<Pair<Double, Double>> get() = before + listOfNotNull(primary) + after
+    val extras: List<Pair<Double, Double>> get() = before + after
+
+    companion object {
+        val LOST = Touches(null)
+    }
+}
+
 /** A simulated person: turns the keys they aim at into touch points on a [SimKeyboard]. */
 internal interface SimTypist {
     val name: String
 
-    /** Touch points for a press of the key of [ch]: none (lost), one, or more (registered twice, or an extra key). */
-    fun pressKey(ch: Char): List<Pair<Double, Double>>
+    /** The touches of a press of the key of [ch]: lost, one, or with extra touches (registered twice, or an extra key). */
+    fun pressKey(ch: Char): Touches
 
-    /** Touch points for a press of the space bar. */
-    fun pressSpace(): List<Pair<Double, Double>>
+    /** The touches of a press of the space bar. */
+    fun pressSpace(): Touches
 
     /**
      * The letters of [run] (letters next to each other on the layout) in the order the fingers press
@@ -64,7 +82,7 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
 
     private val previous = arrayOfNulls<Pair<Double, Double>>(2)
 
-    override fun pressKey(ch: Char): List<Pair<Double, Double>> {
+    override fun pressKey(ch: Char): Touches {
         val (x, y) = keyboard.center(ch) ?: error("'$ch' is not on the layout")
         return press(x, y)
     }
@@ -73,16 +91,16 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
      * Touch points for a press of the space bar, aimed somewhere around its middle. It is never
      * registered twice: the app turns two quick spaces into ". ", which is not a typing slip.
      */
-    override fun pressSpace(): List<Pair<Double, Double>> {
+    override fun pressSpace(): Touches {
         val (x, y) = keyboard.space
         return press(x + (rnd.nextDouble() * 2 - 1) * SPACE_AIM, y, canDouble = false)
     }
 
-    private fun press(tx: Double, ty: Double, canDouble: Boolean = true): List<Pair<Double, Double>> {
+    private fun press(tx: Double, ty: Double, canDouble: Boolean = true): Touches {
         val side = if (profile.twoThumbs && tx >= keyboard.width / 2) 1 else 0
         val from = previous[side]
         previous[side] = tx to ty
-        if (rnd.nextDouble() < profile.lost) return emptyList()
+        if (rnd.nextDouble() < profile.lost) return Touches.LOST
         val travel = from?.let { hypot(tx - it.first, ty - it.second) } ?: 0.0
         var biasX = 0.0
         var biasY = 0.0
@@ -93,7 +111,7 @@ internal class Typist(private val keyboard: SimKeyboard, private val profile: Ty
         }
         val spread = profile.aim + profile.travel * min(travel, TypistProfile.MAX_TRAVEL)
         val point = (tx + biasX + gauss() * spread) to (ty + biasY + profile.low + gauss() * spread * VERTICAL_SPREAD)
-        return if (rnd.nextDouble() < profile.double && canDouble) listOf(point, point) else listOf(point)
+        return if (rnd.nextDouble() < profile.double && canDouble) Touches(point, after = listOf(point)) else Touches(point)
     }
 
     /** Standard normal sample (Box-Muller). */
