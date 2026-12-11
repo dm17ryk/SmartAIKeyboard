@@ -25,6 +25,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `emoji_code` | RESET | an emoji tapped for the code being typed (":rose"): the code, colon included, becomes the emoji; codes are never corrected, so it is not a spelling fix |
  * | `emoticon` | RESET | an emoticon offered its emoji or an emoji its text form (#288), or one was tapped or undone: emoticons are not words, so the word being typed (the "D" of ":D") is dropped, not judged |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
+ * | `keys_empty` | RESET | the keys were shown empty after a show and were built again (#286): what came before was typed blind |
  * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
  * | `undo_kept` | IGNORED | an undo kept: the `undo` already took its claim back (`learn_undo` follows when the learner had the word) |
  * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
@@ -33,6 +34,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter] |
  * | `art_taller` | IGNORED | the picture-art panel's Taller switch: the keyboard grows or shrinks, the text is not touched (the art itself goes in as `picture_art`) |
  * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
+ * | `entrance_stall` | IGNORED | the keyboard's entrance animation had to be ended (#286): app health, the keys are in place after it |
  * | `picture_art_failed`, `font_download_failed`, `font_read_failed`, `backdrop_work_failed`, `backdrop_photo_failed` | IGNORED | failures outside typing |
  * | `settings_*` | IGNORED | a Settings page opened, outside any text field |
  */
@@ -60,11 +62,11 @@ internal object SlipEvents {
         put("learn_fix", Use.CHANGE)
         listOf(
             "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "emoticon", "phrase",
-            "emoji_after", "keys_back", "translate", "picture_art", "draw_me",
+            "emoji_after", "keys_back", "keys_empty", "translate", "picture_art", "draw_me",
         ).forEach { put(it, Use.RESET) }
         listOf(
             "log_start", "undo_kept", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
-            "gap", "slow_key", "art_taller", "stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
+            "gap", "slow_key", "art_taller", "stall", "entrance_stall", "llm_run", "llm_end", "llm_unload", "mlkit_start", "translate_download",
             "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
         ).forEach { put(it, Use.IGNORED) }
     }
