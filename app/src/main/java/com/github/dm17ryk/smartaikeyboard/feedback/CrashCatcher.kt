@@ -43,8 +43,8 @@ class CrashPrefs(context: Context) {
 /**
  * Keeps what went wrong when the app stops: an uncaught exception is written down before the app
  * dies (in every process), and on Android 11+ engine crashes and "not responding" closes are read
- * from the system's exit records the next time Settings opens. Nothing is sent from here; Settings
- * offers the report and the user posts it on GitHub.
+ * from the system's exit records the next time Settings opens. Each is kept with a small dump
+ * ([CrashDump]). Nothing is sent from here; Settings offers the report and the user posts it on GitHub.
  */
 object CrashCatcher {
     private const val TAG = "CrashCatcher"
@@ -54,7 +54,10 @@ object CrashCatcher {
      * crash slip past unread while the mark moves on.
      */
     private const val ALL_EXITS = 0
-    /** A "not responding" dump is read only this far; the main thread comes first. */
+    /**
+     * The system's trace is read only this far: in a "not responding" dump the main thread comes
+     * first, and in a tombstone the threads come before the memory maps and log lines.
+     */
     private const val MAX_DUMP_BYTES = 1 shl 20
 
     @Volatile private var installed = false
@@ -85,17 +88,24 @@ object CrashCatcher {
     }
 
     private fun record(context: Context, error: Throwable) {
-        store(context).save(
-            CrashInfo(
-                kind = CrashKind.JAVA,
-                time = System.currentTimeMillis(),
-                version = version(context),
-                device = device(),
-                process = CrashReport.processLabel(processName()),
-                title = CrashReport.titleOf(error),
-                trace = CrashReport.traceOf(error),
-            ),
+        val time = System.currentTimeMillis()
+        val process = processName()
+        val info = CrashInfo(
+            kind = CrashKind.JAVA,
+            time = time,
+            version = version(context),
+            device = device(),
+            process = CrashReport.processLabel(process),
+            title = CrashReport.titleOf(error),
+            trace = CrashReport.traceOf(error),
         )
+        // The dump is gathered after the trace is safe in memory; if it fails, the crash is kept without it.
+        val dump = try {
+            DumpCollector.forCrash(context, process)
+        } catch (t: Throwable) {
+            ""
+        }
+        store(context).save(info.copy(dump = dump))
     }
 
     /**
@@ -164,34 +174,41 @@ object CrashCatcher {
     }
 
     /**
-     * Java crashes are already written by the handler; only native crashes and freezes are new here.
-     * An exit from before the last update is not put on the installed build ([CrashReport.versionAt]).
+     * Java crashes are already written by the handler; only native crashes and freezes are new here
+     * ([CrashReport.exitKind]). An exit from before the last update is not put on the installed build
+     * ([CrashReport.versionAt]).
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun toInfo(context: Context, exit: ApplicationExitInfo, updatedAt: Long): CrashInfo? {
+        val kind = CrashReport.exitKind(exit.reason) ?: return null
         val process = CrashReport.processLabel(exit.processName)
-        val (kind, title, trace) = when (exit.reason) {
-            ApplicationExitInfo.REASON_CRASH_NATIVE ->
-                Triple(CrashKind.NATIVE, "signal ${CrashReport.signalTitle(exit.status)}", CrashReport.nativeTrace(exit.status, process))
-            ApplicationExitInfo.REASON_ANR -> {
-                val dump = readDump(exit)
-                Triple(CrashKind.ANR, "$process process", CrashReport.anrTrace(dump).ifEmpty { "No trace from the system" })
+        val (title, trace) = when (kind) {
+            CrashKind.NATIVE -> {
+                // Android 12+ gives the tombstone; only its frames are kept (Tombstone.trace).
+                val frames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Tombstone.trace(readDump(exit)) else ""
+                "signal ${CrashReport.signalTitle(exit.status)}" to CrashReport.nativeTrace(exit.status, process, frames)
             }
-            else -> return null
+            else -> "$process process" to
+                CrashReport.anrTrace(String(readDump(exit), Charsets.UTF_8)).ifEmpty { "No trace from the system" }
         }
         val version = CrashReport.versionAt(exit.timestamp, updatedAt, version(context))
-        return CrashInfo(kind, exit.timestamp, version, device(), process, title, trace)
+        val dump = try {
+            DumpCollector.forExit(exit)
+        } catch (e: RuntimeException) {
+            ""
+        }
+        return CrashInfo(kind, exit.timestamp, version, device(), process, title, trace, dump)
     }
 
-    /** The system's "not responding" dump, read up to [MAX_DUMP_BYTES]; empty when there is none. */
+    /** The system's trace for [exit] (a "not responding" dump or a tombstone), read up to [MAX_DUMP_BYTES]; empty when there is none. */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun readDump(exit: ApplicationExitInfo): String = try {
-        exit.traceInputStream?.use { readCapped(it) }.orEmpty()
+    private fun readDump(exit: ApplicationExitInfo): ByteArray = try {
+        exit.traceInputStream?.use { readCapped(it) } ?: ByteArray(0)
     } catch (e: IOException) {
-        ""
+        ByteArray(0)
     }
 
-    private fun readCapped(input: InputStream): String {
+    private fun readCapped(input: InputStream): ByteArray {
         val bytes = ByteArray(MAX_DUMP_BYTES)
         var total = 0
         while (total < bytes.size) {
@@ -199,7 +216,7 @@ object CrashCatcher {
             if (n < 0) break
             total += n
         }
-        return String(bytes, 0, total, Charsets.UTF_8)
+        return bytes.copyOf(total)
     }
 
     /** "1.2.3 (build 10203)". */
