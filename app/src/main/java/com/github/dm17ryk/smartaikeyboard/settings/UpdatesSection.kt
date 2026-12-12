@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.os.Build
 import android.util.TypedValue
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -16,30 +17,42 @@ import com.github.dm17ryk.smartaikeyboard.update.UpdateNotice
 import com.github.dm17ryk.smartaikeyboard.update.UpdateOffer
 import com.github.dm17ryk.smartaikeyboard.update.UpdatePrefs
 import com.github.dm17ryk.smartaikeyboard.update.UpdateStatus
+import com.github.dm17ryk.smartaikeyboard.update.UpdateWork
 import java.text.DateFormat
 import java.util.Date
 
 /**
  * About's Updates, in release builds (#335): the new version found, with its notes and Download and
  * install; what the last check came to; Check for updates; and the Beta versions switch.
- * [refresh] rebuilds it, after a check or when Settings comes back to the screen.
+ * [refresh] rebuilds it when Settings comes back to the screen, and whenever [UpdateWork] says a
+ * check or download started or ended. That work is kept for the process, so a section rebuilt by a
+ * rotation still shows it running, then its result (Codex on #340).
  */
 internal class UpdatesSection(private val activity: Activity) {
     val view: LinearLayout = activity.column {}
 
-    /** While a check or a download runs: what it is doing, in place of the last status. */
-    private var running: String? = null
+    private val watcher = { refresh() }
 
     init {
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                UpdateWork.watch(watcher)
+                // Work may have started or ended while the section was off the screen.
+                refresh()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = UpdateWork.unwatch(watcher)
+        })
         refresh()
     }
 
     fun refresh() {
         val ctx = activity
         val prefs = UpdatePrefs(ctx)
+        val running = runningText()
         view.removeAllViews()
         view.addView(ctx.section(ctx.getString(R.string.updates_title)))
-        ReleaseUpdates.pendingOffer(ctx)?.let { view.addView(offerCard(it), navRowParams(ctx)) }
+        ReleaseUpdates.pendingOffer(ctx)?.let { view.addView(offerCard(it, running == null), navRowParams(ctx)) }
         view.addView(TextView(ctx).apply {
             text = running ?: statusText(ReleaseUpdates.status(ctx))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -48,15 +61,23 @@ internal class UpdatesSection(private val activity: Activity) {
         view.addView(ctx.button(ctx.getString(R.string.updates_check)) { check() }.apply { isEnabled = running == null }, fullWidth())
         view.addView(ctx.note(ctx.getString(R.string.updates_note)))
         view.addView(ctx.switch(ctx.getString(R.string.updates_betas), prefs.betas) { on ->
-            prefs.betas = on
+            // Off drops a kept beta at once, even if the check below cannot run (offline).
+            ReleaseUpdates.setBetas(ctx, on)
             // Asked again with the new choice; after this callback, since the check rebuilds the switch.
             view.post { check() }
         }.apply { isEnabled = running == null }, fullWidth())
         view.addView(ctx.note(ctx.getString(R.string.updates_betas_note)))
     }
 
+    /** While a check or a download runs: what it is doing, in place of the last status. */
+    private fun runningText(): String? = when (UpdateWork.running) {
+        UpdateWork.Kind.CHECK -> activity.getString(R.string.updates_checking)
+        UpdateWork.Kind.DOWNLOAD -> activity.getString(R.string.updates_downloading)
+        null -> null
+    }
+
     /** The new version: its name, its notes, and the button that downloads, checks and installs it. */
-    private fun offerCard(offer: UpdateOffer) = activity.column {
+    private fun offerCard(offer: UpdateOffer, idle: Boolean) = activity.column {
         setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         background = context.outline()
         addView(TextView(context).apply {
@@ -73,27 +94,17 @@ internal class UpdatesSection(private val activity: Activity) {
             alpha = 0.85f
             setPadding(0, context.dp(4), 0, context.dp(6))
         })
-        addView(context.button(context.getString(R.string.updates_install)) { install() }.apply { isEnabled = running == null }, fullWidth())
+        addView(context.button(context.getString(R.string.updates_install)) { install() }.apply { isEnabled = idle }, fullWidth())
     }
 
+    /** The page follows through [watcher]: UpdateWork tells it the start and the end. */
     private fun check() {
         askForNotifications()
-        start(activity.getString(R.string.updates_checking)) { done -> ReleaseUpdates.checkNow(activity, done) }
+        ReleaseUpdates.checkNow(activity)
     }
 
-    private fun install() = start(activity.getString(R.string.updates_downloading)) { done -> ReleaseUpdates.installNow(activity, done) }
-
-    /** Shows [what] while [work] runs on the updater's thread, then the result. */
-    private fun start(what: String, work: (done: () -> Unit) -> Unit) {
-        if (running != null) return
-        running = what
-        refresh()
-        work {
-            activity.runOnUiThread {
-                running = null
-                refresh()
-            }
-        }
+    private fun install() {
+        ReleaseUpdates.installNow(activity)
     }
 
     /** Android 13+: a check from About is the moment to ask whether a new version may be announced. */

@@ -21,6 +21,8 @@ data class UpdateOffer(
     val notes: String,
     val apk: ReleaseAsset,
     val checksum: ReleaseAsset,
+    /** A pre-release by GitHub's mark or by its version: kept, so a kept offer follows Beta versions. */
+    val prerelease: Boolean = version.isPrerelease,
 )
 
 /**
@@ -51,12 +53,23 @@ object ReleaseChoice {
             .maxByOrNull { it.version }
     }
 
+    /**
+     * [offer], found by an earlier check, while it still stands: newer than [installed], and a
+     * pre-release only while pre-releases are offered. The choice is made again on every read, so
+     * turning Beta versions off is obeyed even when no check could run since (offline).
+     */
+    fun stillOffered(offer: UpdateOffer?, installed: Version, betas: Boolean): UpdateOffer? =
+        offer?.takeIf { it.version > installed && (offersPrereleases(installed, betas) || !it.prerelease) }
+
     /** [release] with its APK and that APK's checksum, or null when either is missing. */
     private fun offer(release: Release, version: Version): UpdateOffer? {
         val byName = release.assets.associateBy { it.name }
         val apk = release.assets.firstOrNull { it.name.endsWith(APK, ignoreCase = true) && byName.containsKey(it.name + CHECKSUM) }
             ?: return null
-        return UpdateOffer(version, release.tag, release.notes, apk, byName.getValue(apk.name + CHECKSUM))
+        return UpdateOffer(
+            version, release.tag, release.notes, apk, byName.getValue(apk.name + CHECKSUM),
+            prerelease = release.prerelease || version.isPrerelease,
+        )
     }
 }
 

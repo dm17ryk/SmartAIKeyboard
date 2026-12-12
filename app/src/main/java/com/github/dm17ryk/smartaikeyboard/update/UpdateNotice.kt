@@ -60,4 +60,7 @@ object UpdateNotice {
             .build()
         manager.notify(NOTIFICATION_ID, notification)
     }
+
+    /** Takes the notification away when its version is no longer offered. */
+    fun cancel(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
 }

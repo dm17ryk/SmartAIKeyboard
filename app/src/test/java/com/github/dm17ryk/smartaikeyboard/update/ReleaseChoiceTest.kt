@@ -112,6 +112,38 @@ class ReleaseChoiceTest {
     }
 
     @Test
+    fun `an offer keeps whether it is a pre-release, by GitHub's mark or its version`() {
+        assertEquals(true, choose(listOf(published("v0.3.0", prerelease = true)), "0.2.0", betas = true)!!.prerelease)
+        assertEquals(true, choose(listOf(published("v0.3.0-beta.1", prerelease = false)), "0.2.0", betas = true)!!.prerelease)
+        assertEquals(false, choose(listOf(published("v0.3.0")), "0.2.0")!!.prerelease)
+    }
+
+    @Test
+    fun `a kept beta offer is dropped once Beta versions is off`() {
+        // Codex on #340: Beta on, a beta found, Beta off while offline. The failed check leaves the
+        // offer kept, and it must not be offered or installed any more.
+        val beta = choose(listOf(published("v0.3.0-beta.1")), "0.2.0", betas = true)!!
+        assertNull(ReleaseChoice.stillOffered(beta, v("0.2.0"), betas = false))
+        assertEquals(beta, ReleaseChoice.stillOffered(beta, v("0.2.0"), betas = true))
+        // A pre-release build takes pre-releases anyway.
+        assertEquals(beta, ReleaseChoice.stillOffered(beta, v("0.2.0-beta.1"), betas = false))
+    }
+
+    @Test
+    fun `a kept offer marked pre-release by GitHub only is dropped too`() {
+        val marked = choose(listOf(published("v0.3.0", prerelease = true)), "0.2.0", betas = true)!!
+        assertNull(ReleaseChoice.stillOffered(marked, v("0.2.0"), betas = false))
+    }
+
+    @Test
+    fun `a kept offer stands only while it is newer than the installed version`() {
+        val offer = choose(listOf(published("v0.3.0")), "0.2.0")!!
+        assertEquals(offer, ReleaseChoice.stillOffered(offer, v("0.2.0"), betas = false))
+        assertNull(ReleaseChoice.stillOffered(offer, v("0.3.0"), betas = false))
+        assertNull(ReleaseChoice.stillOffered(null, v("0.2.0"), betas = true))
+    }
+
+    @Test
     fun `notes become plain text, cut at a limit`() {
         val md = "## What's Changed\n* feat: a thing by @someone in https://github.com/x/y/pull/1\n\n\n* fix: another\n"
         assertEquals("What's Changed\n• feat: a thing by @someone in https://github.com/x/y/pull/1\n\n• fix: another", ReleaseNotes.plain(md, 500))

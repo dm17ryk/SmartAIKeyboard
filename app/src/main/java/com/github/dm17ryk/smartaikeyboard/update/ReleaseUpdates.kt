@@ -7,7 +7,6 @@ import com.github.dm17ryk.smartaikeyboard.BuildConfig
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.Executors
 
 /**
  * Updates for release builds (#335): the signed APKs release.yml publishes to this public
@@ -49,46 +48,59 @@ object ReleaseUpdates {
     @Volatile
     var enabledForTests: Boolean? = null
 
-    /** One check or download at a time, in the order asked. */
-    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "release-updates").apply { isDaemon = true } }
+    /** In place of this build's version, for tests only: test builds are 0.1.0-dev, a pre-release. */
+    @VisibleForTesting
+    @Volatile
+    var installedForTests: Version? = null
 
     /** This build's version, from its version name (release.yml: the tag without its "v"). */
-    fun installedVersion(): Version? = Version.parse(BuildConfig.VERSION_NAME)
+    fun installedVersion(): Version? = installedForTests ?: Version.parse(BuildConfig.VERSION_NAME)
 
-    /** Called when the keyboard hides: asks GitHub when a day has passed since the last check. */
+    /**
+     * Called when the keyboard hides: asks GitHub when a day has passed since the last check. Through
+     * [UpdateWork], so an About page on the screen shows it and its result.
+     */
     fun onKeyboardHidden(context: Context) {
         if (!enabled) return
         val app = context.applicationContext
-        val prefs = UpdatePrefs(app)
-        val now = System.currentTimeMillis()
-        if (!UpdateThrottle.due(now, prefs.lastCheckAt)) return
-        prefs.lastCheckAt = now
-        worker.execute { check(app, manual = false) }
+        if (!UpdateThrottle.due(System.currentTimeMillis(), UpdatePrefs(app).lastCheckAt)) return
+        UpdateWork.start(UpdateWork.Kind.CHECK) { check(app, manual = false) }
     }
 
-    /** About's Check for updates: asks at once; [done] runs on the worker thread after. */
-    fun checkNow(context: Context, done: () -> Unit) {
+    /** About's Check for updates: asks at once. False when a check or download already runs. */
+    fun checkNow(context: Context): Boolean {
         val app = context.applicationContext
-        worker.execute {
-            check(app, manual = true)
-            done()
-        }
+        return UpdateWork.start(UpdateWork.Kind.CHECK) { check(app, manual = true) }
     }
 
-    /** About's Download and install; [done] runs on the worker thread once the APK went to Android or failed. */
-    fun installNow(context: Context, done: () -> Unit) {
+    /** About's Download and install, until the APK went to Android or failed. False when something already runs. */
+    fun installNow(context: Context): Boolean {
         val app = context.applicationContext
-        worker.execute {
-            install(app)
-            done()
-        }
+        return UpdateWork.start(UpdateWork.Kind.DOWNLOAD) { install(app) }
     }
 
-    /** The version found by the last check, while it is still newer than this build; else null. */
+    /**
+     * The version found by an earlier check while it still stands ([ReleaseChoice.stillOffered]): newer
+     * than this build, and a pre-release only while pre-releases are offered. Else null.
+     */
     fun pendingOffer(context: Context): UpdateOffer? {
-        val offer = UpdatePrefs(context).offer ?: return null
+        val prefs = UpdatePrefs(context)
         val installed = installedVersion() ?: return null
-        return offer.takeIf { it.version > installed }
+        return ReleaseChoice.stillOffered(prefs.offer, installed, prefs.betas)
+    }
+
+    /**
+     * The Beta versions switch. Turned off, a kept pre-release offer is dropped at once, with its
+     * "found" line and its notification: a check that would replace it may fail (offline).
+     */
+    fun setBetas(context: Context, on: Boolean) {
+        val prefs = UpdatePrefs(context)
+        prefs.betas = on
+        val kept = prefs.offer ?: return
+        if (pendingOffer(context) != null) return
+        prefs.offer = null
+        if (prefs.status?.let { it.kind == UpdateStatus.Kind.FOUND && it.detail == kept.version.toString() } == true) prefs.status = null
+        UpdateNotice.cancel(context)
     }
 
     /**
@@ -107,6 +119,8 @@ object ReleaseUpdates {
     internal fun installFailed(context: Context, message: String) {
         UpdatePrefs(context).status = UpdateStatus(UpdateStatus.Kind.INSTALL_FAILED, System.currentTimeMillis(), message)
         logInstall(context, "failed")
+        // The download's work has ended by now: an About page on the screen hears it this way.
+        UpdateWork.changed()
     }
 
     private fun check(context: Context, manual: Boolean) {
@@ -129,6 +143,8 @@ object ReleaseUpdates {
             prefs.offer = offer
             prefs.status = if (offer == null) UpdateStatus(UpdateStatus.Kind.UP_TO_DATE, now, installed.toString())
             else UpdateStatus(UpdateStatus.Kind.FOUND, now, offer.version.toString())
+            // Nothing newer (installed meanwhile, or a beta no longer wanted): an old notification goes.
+            if (offer == null) UpdateNotice.cancel(context)
             if (offer != null && prefs.notifiedTag != offer.tag) {
                 // Announced once; a check from About shows it on the page instead.
                 if (!manual) UpdateNotice.show(context, offer)
