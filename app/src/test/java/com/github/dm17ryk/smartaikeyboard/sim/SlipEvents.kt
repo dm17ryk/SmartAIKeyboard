@@ -33,7 +33,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
  * | `colon_unglue` | IGNORED | a letter right after a colon gives back the spaces the colon took ("so :rose"): spaces only, logged after the key of that letter, which stays the first of the word |
  * | `learn_word`, `suggest` | IGNORED | what the keyboard learned or offered, not what was typed (`learn_word` still marks the learner's check, see [SlipFit]) |
- * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter] |
+ * | `gap`, `slow_key` | IGNORED | timing, counted by [TypistFitter]; the steps of a slow key and the phone's state on the first one (#292: `wait`, `ic_read`, `commit`, `session`, `suggest`, `draw`, `log`, `rest`, `ic_reads`, `ic_writes`, `ic_max`, `thermal`, `powerSave`, `importance`, `foreground`) are app health, not typing |
  * | `art_taller` | IGNORED | the picture-art panel's Taller switch: the keyboard grows or shrinks, the text is not touched (the art itself goes in as `picture_art`) |
  * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `llm_fallback`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
  * | `catalog_refresh`, `model_download` | IGNORED | the models catalogue fetched and model files downloaded (#327): outside typing |

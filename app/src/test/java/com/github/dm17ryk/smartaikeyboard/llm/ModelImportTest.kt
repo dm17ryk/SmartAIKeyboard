@@ -74,6 +74,16 @@ class ModelImportTest {
     }
 
     @Test
+    fun `a file of unknown size stops copying before it eats the storage reserve`() {
+        val bytes = model(template = "[INST]")
+        val tight = ModelImport.Phone(freeBytes = ModelLimits.SPARE_BYTES + 100, totalRamBytes = 8L shl 30)
+        val result = ModelImport.fromStream(registry, "x.gguf", -1, "file: x.gguf", tight, { ByteArrayInputStream(bytes) })
+        assertTrue(result.toString(), (result as ModelImport.Result.Failed).reason.startsWith("Not enough space"))
+        assertTrue(registry.userDir.listFiles().isNullOrEmpty())
+        assertEquals(listOf(ModelEntry.DEFAULT), registry.all())
+    }
+
+    @Test
     fun `the same file twice is listed once`() {
         val bytes = model(template = "[INST]")
         add(bytes)

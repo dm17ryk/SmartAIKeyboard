@@ -27,6 +27,7 @@ object ModelImport {
             "Pick an instruct or chat version of it."
     const val ALREADY = "This model is already on the list."
     const val COPY_FAILED = "The file could not be copied. Is there room on the phone? Try again."
+    val NO_ROOM = "Not enough space: the copy was stopped so that ${ModelStore.gb(ModelLimits.SPARE_BYTES)} stays free on the phone."
 
     /**
      * Checks the model in [open] (opened twice: once for the header, once to copy), named [fileName]
@@ -56,16 +57,17 @@ object ModelImport {
         val dir = registry.userDir.apply { mkdirs() }
         val partial = File(dir, PARTIAL)
         val digest = MessageDigest.getInstance("SHA-256")
+        // The picker's size may be missing or wrong: the reserve is kept against the bytes actually copied.
+        val room = phone.freeBytes - ModelLimits.SPARE_BYTES
         val size = try {
-            open().use { input -> DigestOutputStream(partial.outputStream(), digest).use { copy(input, it, progress, cancelled) } }
+            open().use { input -> DigestOutputStream(partial.outputStream(), digest).use { copy(input, it, room, progress, cancelled) } }
         } catch (e: IOException) {
             partial.delete()
             return Result.Failed(COPY_FAILED)
         }
-        if (size < 0) {
-            partial.delete()
-            return Result.Cancelled
-        }
+        if (size < 0) partial.delete()
+        if (size == OUT_OF_ROOM) return Result.Failed(NO_ROOM)
+        if (size == CANCELLED) return Result.Cancelled
         val sha = digest.digest().joinToString("") { "%02x".format(it) }
         return register(registry, partial, fileName, size, sha, source, info, format, phone.totalRamBytes)
     }
@@ -126,14 +128,20 @@ object ModelImport {
         return Result.Added(entry)
     }
 
-    /** Copies [input] to [output]; the bytes copied, or -1 when [cancelled]. */
-    private fun copy(input: InputStream, output: java.io.OutputStream, progress: (Long) -> Unit, cancelled: () -> Boolean): Long {
+    /**
+     * Copies [input] to [output]; the bytes copied, [CANCELLED] when [cancelled], or [OUT_OF_ROOM] when
+     * the file is longer than [room] bytes.
+     */
+    private fun copy(
+        input: InputStream, output: java.io.OutputStream, room: Long, progress: (Long) -> Unit, cancelled: () -> Boolean,
+    ): Long {
         val buf = ByteArray(BLOCK)
         var done = 0L
         while (true) {
-            if (cancelled()) return -1
+            if (cancelled()) return CANCELLED
             val n = input.read(buf)
             if (n < 0) return done
+            if (done + n > room) return OUT_OF_ROOM
             output.write(buf, 0, n)
             done += n
             progress(done)
@@ -143,4 +151,6 @@ object ModelImport {
     /** The file being copied in, renamed to the model's id once whole. */
     const val PARTIAL = "import.partial"
     private const val BLOCK = 1 shl 20
+    private const val CANCELLED = -1L
+    private const val OUT_OF_ROOM = -2L
 }

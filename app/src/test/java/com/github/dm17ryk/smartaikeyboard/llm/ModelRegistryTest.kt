@@ -37,6 +37,24 @@ class ModelRegistryTest {
     }
 
     @Test
+    fun `adding on one registry while deleting on another loses no change`() {
+        // Distinct hashes from the first character on: a model's id is its hash's start.
+        fun sha(i: Int) = "%012x".format(i).reversed() + "0".repeat(52)
+        val old = (1..40).map { addUser(sha = sha(it)) }
+        val fresh = (101..140).map(::sha)
+        val other = ModelRegistry(context)
+        val adder = Thread {
+            fresh.forEach { s ->
+                val id = ModelEntry.userId(s)
+                registry.add(old.first().copy(id = id, fileName = "$id.gguf", sha256 = s))
+            }
+        }
+        val deleter = Thread { old.forEach { other.delete(it.id) } }
+        adder.start(); deleter.start(); adder.join(); deleter.join()
+        assertEquals(fresh, registry.users().map { it.sha256 })
+    }
+
+    @Test
     fun `the default comes first and is chosen when nothing else is`() {
         assertEquals(listOf(ModelEntry.DEFAULT), registry.all())
         assertEquals(ModelEntry.DEFAULT, registry.active())
