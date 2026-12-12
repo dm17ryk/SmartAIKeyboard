@@ -20,6 +20,8 @@ import java.io.File
 internal class SimLanguage(
     val code: String,
     val letterRows: List<List<String>>,
+    /** Whether its letter page shows Shift ([TestData.shiftKey]): false for letters without case. */
+    val shiftKey: Boolean,
     val sentences: List<String>,
     /** The phone layout the fitted typist has per-key offsets for; null for a test-only language. */
     val layoutId: String?,
@@ -29,7 +31,7 @@ internal class SimLanguage(
 
     val corrector: Corrector by lazy(buildCorrector)
 
-    fun keyboard() = SimKeyboard(letterRows)
+    fun keyboard() = SimKeyboard(letterRows, shiftKey)
 
     companion object {
         val testDir: File = File(TestData.resourceDir, "sim/lang")
@@ -49,6 +51,7 @@ internal class SimLanguage(
         private fun shipped(code: String) = SimLanguage(
             code = code,
             letterRows = TestData.letterRows(code),
+            shiftKey = TestData.shiftKey(code),
             sentences = lines(File(TestData.resourceDir, "eval/sentences_$code.txt")),
             layoutId = code,
         ) { TestData.corrector(code) }
@@ -57,11 +60,12 @@ internal class SimLanguage(
             val dir = File(testDir, code)
             require(File(dir, "layout.xml").isFile) { "no language '$code': $dir has no layout.xml" }
             val rows = TestData.letterRows(File(dir, "layout.xml"))
-            return SimLanguage(code, rows, lines(File(dir, "sentences.txt")), layoutId = null) {
+            val shiftKey = TestData.shiftKey(File(dir, "layout.xml"))
+            return SimLanguage(code, rows, shiftKey, lines(File(dir, "sentences.txt")), layoutId = null) {
                 val lexicon = File(dir, "dict.txt").bufferedReader(Charsets.UTF_8).use { Lexicon.load(it) }
                 val bigrams = File(dir, "bigrams.txt").takeIf { it.isFile }
                     ?.bufferedReader(Charsets.UTF_8)?.use { BigramModel.load(it, lexicon) }
-                Languages.buildCorrector(code, lexicon, rows, bigrams = bigrams)
+                Languages.buildCorrector(code, lexicon, rows, shiftKey, bigrams = bigrams)
             }
         }
 

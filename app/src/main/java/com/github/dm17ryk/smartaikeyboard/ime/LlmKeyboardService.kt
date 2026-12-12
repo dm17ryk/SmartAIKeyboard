@@ -933,8 +933,8 @@ class LlmKeyboardService : InputMethodService() {
         // и не «съедаем» inset’ы (возвращаем их), чтобы система не рисовала поверх «полосу».
         ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            dyn.bottomInsetPx = nav.bottom
-            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom + dyn.caseFramePx())
+            // The case closes above the bar too (#323).
+            dyn.applyBottomInset(v, nav.bottom)
             insets // не CONSUMED — прокидываем дальше
         }
 
@@ -1154,7 +1154,8 @@ class LlmKeyboardService : InputMethodService() {
         val code = currentLangCode()
         // A word in another alphabet is not picked up into this one (#245).
         session.script = ScriptNormalizer.mainScript(letterRows.flatten())
-        correctors.request(code, letterRows)
+        // Key positions follow the page as drawn: without Shift where letters have no case (#297).
+        correctors.request(code, letterRows, shiftKey = spec.cased)
         // So the main thread never reads the files.
         suggestionWorker.execute { emojiHintsFor(code); phrasesFor(code) }
     }

@@ -10,7 +10,7 @@ import org.junit.Test
 /** The fitted typist of #250 on hand-made models, and the languages the simulator types. */
 class FittedTypistTest {
 
-    private val en = SimKeyboard(TestData.letterRows("en"))
+    private val en = SimKeyboard(TestData.letterRows("en"), TestData.shiftKey("en"))
 
     /** A model with one offset for every key and no slips at all. */
     private fun model(mx: Double, my: Double, sd: Double, slips: Map<SlipKind, Double> = emptyMap()): TypistModel {

@@ -1,5 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import com.github.dm17ryk.smartaikeyboard.layout.KeySpec
+import com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec
+import com.github.dm17ryk.smartaikeyboard.layout.LetterCase
+import com.github.dm17ryk.smartaikeyboard.layout.RowSpec
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
@@ -52,7 +56,24 @@ object TestData {
         }.drop(1)
     }
 
-    fun geometry(lang: String): KeyGeometry = KeyGeometry(letterRows(lang))
+    /** Whether the letter page of [lang] shows Shift: [KeyboardSpec.cased], decided as the app's loader does. */
+    fun shiftKey(lang: String): Boolean = shiftKey(File(moduleDir, "src/main/res/xml/${layoutFiles.getValue(lang)}"))
+
+    /** Whether a layout file's letter page shows Shift ([LetterCase.resolve] of its `cased` and its keys). */
+    fun shiftKey(file: File): Boolean {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val rows = doc.getElementsByTagName("row")
+        val specs = (0 until rows.length).map { r ->
+            val keys = (rows.item(r) as Element).getElementsByTagName("key")
+            RowSpec((0 until keys.length).map { k ->
+                val e = keys.item(k) as Element
+                KeySpec(e.getAttribute("l"), special = e.getAttribute("special").ifEmpty { null })
+            })
+        }
+        return LetterCase.resolve(doc.documentElement.getAttribute("cased").ifEmpty { null }, specs)
+    }
+
+    fun geometry(lang: String): KeyGeometry = KeyGeometry(letterRows(lang), shiftKey(lang))
 
     fun bigrams(lang: String): BigramModel = bigramModels.getOrPut(lang) {
         File(moduleDir, "src/main/assets/dict/$lang.bigrams.txt").bufferedReader(Charsets.UTF_8)
@@ -70,7 +91,7 @@ object TestData {
         withAbbreviations: Boolean = false,
     ): Corrector =
         Languages.buildCorrector(
-            lang, lexicon(lang), letterRows(lang), config,
+            lang, lexicon(lang), letterRows(lang), shiftKey(lang), config,
             charModels.getOrPut(lang) { Languages.charModel(lexicon(lang), misspellings(lang)) },
             if (withContext) bigrams(lang) else null,
             if (withAbbreviations) abbreviations(lang) else Abbreviations.EMPTY,

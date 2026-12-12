@@ -47,16 +47,48 @@ data class KeyboardSpec(
     val rows: List<RowSpec>,
     val label: String = "",
     val name: String = "",
-    /** False for symbol pages: Shift and capital legends leave their keys as written (π stays π). */
+    /**
+     * Whether the page's letters have case ([LetterCase.resolve]). False for symbol pages, whose capital
+     * legends leave the keys as written (π stays π), and for scripts without capitals (Hebrew, Arabic),
+     * whose letter page then shows no Shift (#272).
+     */
     val cased: Boolean = true,
 )
+
+/** Whether a page's letters come in capital and small forms, which is what Shift is for. */
+object LetterCase {
+
+    /** Whether [text] holds a capital or small letter: Latin, Cyrillic and Greek do; Hebrew, Arabic and digits do not. */
+    fun hasCase(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            when (Character.getType(cp)) {
+                Character.UPPERCASE_LETTER.toInt(),
+                Character.LOWERCASE_LETTER.toInt(),
+                Character.TITLECASE_LETTER.toInt() -> return true
+            }
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    /** Whether any key of [rows] types a letter with case; long presses and function keys do not count. */
+    fun of(rows: List<RowSpec>): Boolean = rows.any { row -> row.keys.any { it.special == null && hasCase(it.label) } }
+
+    /**
+     * A page's case: the layout file's `cased` attribute when it sets one (the symbol pages say "false",
+     * so π stays π), otherwise what its keys type ([of]), so no file has to name its script.
+     */
+    fun resolve(attribute: String?, rows: List<RowSpec>): Boolean = attribute?.let { it != "false" } ?: of(rows)
+}
 
 object KeyboardLoader {
     fun load(context: Context, xmlResId: Int): KeyboardSpec {
         val rows = mutableListOf<RowSpec>()
         var labelAttr: String? = null
         var nameAttr: String? = null
-        var cased = true
+        var casedAttr: String? = null
 
         val parser = context.resources.getXml(xmlResId)
         var event = parser.eventType
@@ -70,7 +102,7 @@ object KeyboardLoader {
                             // Читаем атрибуты языка из корневого тега
                             labelAttr = parser.getAttributeValue(null, "label")
                             nameAttr  = parser.getAttributeValue(null, "name")
-                            cased = parser.getAttributeValue(null, "cased") != "false"
+                            casedAttr = parser.getAttributeValue(null, "cased")
                         }
                         "row" -> {
                             currentRow = mutableListOf()
@@ -93,6 +125,6 @@ object KeyboardLoader {
             }
             event = parser.next()
         }
-        return KeyboardSpec(rows = rows, label = labelAttr ?: "", name = nameAttr ?: "", cased = cased)
+        return KeyboardSpec(rows = rows, label = labelAttr ?: "", name = nameAttr ?: "", cased = LetterCase.resolve(casedAttr, rows))
     }
 }
