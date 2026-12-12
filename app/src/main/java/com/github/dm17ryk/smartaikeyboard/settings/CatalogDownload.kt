@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.github.dm17ryk.smartaikeyboard.llm.Gguf
+import com.github.dm17ryk.smartaikeyboard.llm.ModelImport
 import com.github.dm17ryk.smartaikeyboard.llm.ModelImporter
 import com.github.dm17ryk.smartaikeyboard.llm.ModelLimits
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
@@ -12,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogStore
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.HfApi
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.ModelDetails
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.ModelFile
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.Pick
 import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadQueue
 import com.github.dm17ryk.smartaikeyboard.llm.download.ModelDownloads
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -28,12 +31,35 @@ private fun fileProblem(ctx: Context, file: ModelFile): String? {
     return ModelLimits.problem(file.sizeBytes, phone.freeBytes, phone.totalRamBytes)
 }
 
-/** Whether [details]' [file] is already a model on the phone (it was downloaded from that repository). */
+/**
+ * Whether [details]' [file] is already a model on the phone: downloaded from that repository, or the
+ * same file (its SHA-256) however it came.
+ */
 internal fun onPhone(registry: ModelRegistry, details: ModelDetails, file: ModelFile): Boolean =
-    registry.users().any { it.source.contains("/${details.repo}/resolve/") && it.source.endsWith("/${file.path}") }
+    file.sha256?.let(registry::hasFile) == true ||
+        registry.users().any { it.source.contains(repoFiles(details.repo)) && it.source.endsWith("/${file.path}") }
 
-/** Queues [file] of [details], after checking it fits; [model] gives its name and tags. */
+/**
+ * Whether "For this phone"'s [pick] is on the phone: a model downloaded from its repository in its
+ * quantisation. The pick's file and hash are read only when it is downloaded; [downloadFile] then
+ * also refuses the same file by its hash.
+ */
+internal fun onPhone(registry: ModelRegistry, pick: Pick): Boolean = registry.users().any {
+    it.source.contains(repoFiles(pick.model.repo)) && Gguf.quantInName(it.source.substringAfterLast('/')) == pick.quant
+}
+
+/** The part of a file link that says it is in [repo] ("/<repo>/resolve/"). */
+private fun repoFiles(repo: String) = "/$repo/resolve/"
+
+/**
+ * Queues [file] of [details], after checking it is not on the phone already (the same key the import
+ * refuses a second copy by) and that it fits; [model] gives its name and tags.
+ */
 internal fun downloadFile(host: SettingsHost, model: CatalogModel?, details: ModelDetails, file: ModelFile) {
+    if (ModelDownloads.installed(host.activity, file.sha256)) {
+        Toast.makeText(host.activity, ModelImport.ALREADY, Toast.LENGTH_LONG).show()
+        return
+    }
     fileProblem(host, file)?.let { problem ->
         MaterialAlertDialogBuilder(host.activity).setTitle("It would not fit").setMessage(problem).setPositiveButton("OK", null).show()
         return
@@ -80,7 +106,7 @@ internal fun quantPicked(host: SettingsHost, model: CatalogModel, quant: String,
             Toast.makeText(app, "Hugging Face did not answer. Open the model to try again.", Toast.LENGTH_LONG).show()
         !ctx.isDestroyed -> downloadFile(host, model, details, file)
         else -> {
-            val problem = fileProblem(app, file)
+            val problem = if (ModelDownloads.installed(app, file.sha256)) ModelImport.ALREADY else fileProblem(app, file)
             if (problem == null) ModelDownloads.add(app, catalogRequest(model, details, file))
             Toast.makeText(app, problem ?: "Downloading ${model.name}: see Downloads.", Toast.LENGTH_LONG).show()
         }

@@ -54,6 +54,8 @@ fun modelsPage(host: SettingsHost): PageContent {
         if (state is ModelStore.State.Failed) Toast.makeText(ctx, state.reason, Toast.LENGTH_LONG).show() else host.open(SettingsPage.DOWNLOADS)
     }
 
+    lateinit var renderCatalog: () -> Unit
+
     fun renderInstalled() {
         notice.text = registry.notice.orEmpty()
         notice.visibility = if (registry.notice == null) View.GONE else View.VISIBLE
@@ -66,9 +68,9 @@ fun modelsPage(host: SettingsHost): PageContent {
             yoursBox.addView(installedCard(ctx, registry, entry, entry.id == active.id, onChange, ::downloadDefault), navRowParams(ctx))
         }
         if (registry.users().isEmpty()) yoursBox.addView(ctx.note("None yet: download one from the list below, or add your own."))
+        // "For this phone" marks the picks on the phone: a model listed or deleted changes them.
+        renderCatalog()
     }
-
-    lateinit var renderCatalog: () -> Unit
     fun renderControls() {
         controls.removeAllViews()
         val filtersLit = CatalogUi.filters.active
@@ -95,7 +97,8 @@ fun modelsPage(host: SettingsHost): PageContent {
         val shown = CatalogQuery.apply(all, CatalogUi.query, CatalogUi.filters, CatalogUi.sort)
         val phone = ModelImporter.phone(ctx)
         picksBox.removeAllViews()
-        picksBox.addView(picksSection(ctx, PhonePicks.picks(shown, phone, CatalogUi.filters.quant), phone, all.isEmpty()) { pick ->
+        val picks = PhonePicks.picks(shown, phone, CatalogUi.filters.quant)
+        picksBox.addView(picksSection(ctx, picks, phone, all.isEmpty(), installed = { onPhone(registry, it) }) { pick ->
             downloadQuant(host, pick.model, pick.quant)
         })
         listBox.removeAllViews()
@@ -150,8 +153,7 @@ fun modelsPage(host: SettingsHost): PageContent {
 
     CatalogStore.load(ctx)
     ModelDownloads.goOnIfHeld(ctx) // back after Android's time limit stopped the downloads
-    renderInstalled()
-    renderCatalog()
+    renderInstalled() // the catalogue too
     showImport()
     val root = ctx.column {
         addView(ctx.note(

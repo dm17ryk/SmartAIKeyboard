@@ -53,8 +53,14 @@ internal fun catalogCard(ctx: Context, model: CatalogModel, quant: String?, prob
     contentDescription = listOfNotNull(model.name, catalogMarks(model), problem).joinToString(". ")
 }
 
-/** "For this phone": the picks with their size and a Download button, or why there are none. */
-internal fun picksSection(ctx: Context, picks: List<Pick>, phone: ModelImport.Phone, empty: Boolean, download: (Pick) -> Unit): View = ctx.column {
+/**
+ * "For this phone": the picks with their size and a Download button, or "On this phone" for a pick
+ * [installed] already (as a model's page marks its file); or why there are none.
+ */
+internal fun picksSection(
+    ctx: Context, picks: List<Pick>, phone: ModelImport.Phone, empty: Boolean,
+    installed: (Pick) -> Boolean = { false }, download: (Pick) -> Unit,
+): View = ctx.column {
     addView(ctx.section("For this phone"))
     val memory = if (phone.totalRamBytes > 0) "${ModelStore.gb(phone.totalRamBytes)} of memory and " else ""
     addView(ctx.note("Chosen for this phone's ${memory}${ModelStore.gb(phone.freeBytes)} free, among the models below."))
@@ -67,7 +73,7 @@ internal fun picksSection(ctx: Context, picks: List<Pick>, phone: ModelImport.Ph
             addView(ctx.cardMarks(pick.tier.label))
             addView(ctx.cardTitle(pick.model.name))
             addView(ctx.dataLine("about ${ModelStore.size(pick.sizeBytes)} · ${pick.quant} · ${parametersLabel(pick.model.parameters)}"))
-            addView(ctx.button("Download") { download(pick) })
+            if (installed(pick)) addView(ctx.cardMarks(ON_PHONE)) else addView(ctx.button("Download") { download(pick) })
         }, navRowParams(ctx))
     }
 }
@@ -91,6 +97,8 @@ internal fun modelCards(
     }
 }
 
+/** A catalogue file or pick that is a model on the phone already: shown instead of its Download button. */
+internal const val ON_PHONE = "On this phone"
 private const val GREYED = 0.5f
 private const val MINUTE_MS = 60_000L
 private const val MINUTES_PER_HOUR = 60L

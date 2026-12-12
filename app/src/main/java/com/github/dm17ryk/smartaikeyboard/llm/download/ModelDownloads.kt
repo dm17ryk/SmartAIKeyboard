@@ -57,9 +57,23 @@ object ModelDownloads {
         return item
     }
 
-    fun resume(context: Context, id: String) {
-        queue(context).resume(id)
+    /**
+     * Whether a file with [sha256] is on the phone already: the key part 1's import refuses a second
+     * copy by (ModelImport.ALREADY). False when the hash is not known before the download (a link).
+     */
+    fun installed(context: Context, sha256: String?): Boolean =
+        sha256 != null && ModelRegistry(context.applicationContext).hasFile(sha256)
+
+    /**
+     * Resume or Retry of [id]; false, and nothing queued, when its file is on the phone already (it came
+     * meanwhile another way): the whole file would download only to be refused at its check.
+     */
+    fun resume(context: Context, id: String): Boolean {
+        val queue = queue(context)
+        if (installed(context, queue.item(id)?.sha256)) return false
+        queue.resume(id)
         keepRunning(context)
+        return true
     }
 
     /**

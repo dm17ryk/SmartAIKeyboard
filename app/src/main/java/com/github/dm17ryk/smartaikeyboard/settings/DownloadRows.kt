@@ -11,6 +11,7 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
+import com.github.dm17ryk.smartaikeyboard.llm.ModelImport
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.HfToken
 import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadItem
@@ -56,7 +57,10 @@ internal fun downloadRow(ctx: Context, item: DownloadItem): View = ctx.card {
         ctx.button(action) {
             when (action) {
                 PAUSE -> queue.pause(item.id)
-                RESUME, RETRY -> ModelDownloads.resume(ctx, item.id)
+                RESUME, RETRY -> if (!ModelDownloads.resume(ctx, item.id)) {
+                    // Its file came meanwhile another way: Cancel takes it off the list.
+                    Toast.makeText(ctx, ModelImport.ALREADY, Toast.LENGTH_LONG).show()
+                }
                 CANCEL -> queue.cancel(item.id)
             }
         }
