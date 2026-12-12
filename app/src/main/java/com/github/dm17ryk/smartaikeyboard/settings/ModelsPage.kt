@@ -19,7 +19,6 @@ import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogQuery
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogStore
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.PhonePicks
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.SortBy
-import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadItem
 import com.github.dm17ryk.smartaikeyboard.llm.download.ModelDownloads
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -188,6 +187,7 @@ fun modelsPage(host: SettingsHost): PageContent {
 
     var seenCatalog = -1
     var seenDownloads = -1
+    var seenDefault: kotlin.reflect.KClass<out ModelStore.State>? = null
     val poll = object : Runnable {
         override fun run() {
             showImport()
@@ -195,10 +195,14 @@ fun modelsPage(host: SettingsHost): PageContent {
                 seenCatalog = CatalogStore.version
                 renderCatalog()
             }
-            // A finished download is a new model on the phone; progress alone redraws nothing here.
-            val finished = ModelDownloads.queue(ctx).items().count { it.state == DownloadItem.State.DONE }
-            if (finished != seenDownloads) {
+            // A finished download is a new model on the phone; progress alone redraws nothing here. Not
+            // the DONE items' count: the list keeps five, so a sixth replaces one and the count stays.
+            val finished = ModelDownloads.queue(ctx).finished
+            // The default's card follows its own download: downloading, checking, ready (not each byte).
+            val defaultState = ModelStore(ctx).state(LlmModel.GEMMA4_E4B)::class
+            if (finished != seenDownloads || defaultState != seenDefault) {
                 seenDownloads = finished
+                seenDefault = defaultState
                 renderInstalled()
             }
             downloads.setBadge(runningDownloads(ctx), "Downloads")

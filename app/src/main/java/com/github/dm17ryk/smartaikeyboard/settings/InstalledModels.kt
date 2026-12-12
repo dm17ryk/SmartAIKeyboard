@@ -26,13 +26,26 @@ internal fun addedOn(registry: ModelRegistry, entry: ModelEntry): Long =
     entry.addedAt.takeIf { it > 0 } ?: if (entry.builtIn && registry.ready(entry)) registry.file(entry).lastModified() else 0
 
 /**
+ * What the default's card says in place of Download while its own download runs or is checked: a
+ * second Download would delete it and start the gigabytes again. Null when Download is offered.
+ */
+internal fun defaultDownloadNote(state: ModelStore.State): String? = when (state) {
+    is ModelStore.State.Downloading -> "Downloading now. Its progress, and Cancel, are on the Downloads page."
+    ModelStore.State.Checking -> "Downloaded. Checking the file before it is used…"
+    else -> null
+}
+
+/**
  * One model on the phone: its name, marks, details, date, tags and source; Use; Delete for every
- * model (the default too: it can be downloaded again), and Download for the default when it is not here.
+ * model (the default too: it can be downloaded again), and Download for the default when it is not here
+ * and not already downloading ([defaultState]: the default's download, read from the phone when null).
  */
 internal fun installedCard(
     ctx: Context, registry: ModelRegistry, entry: ModelEntry, inUse: Boolean, onChange: () -> Unit, downloadDefault: () -> Unit,
+    defaultState: ModelStore.State? = null,
 ): View {
     val ready = registry.ready(entry)
+    val downloading = if (entry.builtIn && !ready) defaultDownloadNote(defaultState ?: ModelStore(ctx).state(LlmModel.GEMMA4_E4B)) else null
     val marks = listOfNotNull("Default".takeIf { entry.builtIn }, "In use".takeIf { inUse && ready }).joinToString(" · ")
     return ctx.card {
         addView(ctx.cardTitle(entry.name))
@@ -42,7 +55,15 @@ internal fun installedCard(
         val added = addedOn(registry, entry)
         if (added > 0) addView(ctx.note("Added " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(added))))
         if (entry.tags.isNotEmpty()) addView(ctx.dataLine(entry.tags.joinToString(" · ")))
-        addView(ctx.dataLine(if (ready) from else if (entry.builtIn) "$from. Not downloaded yet." else "$from. The file is missing."))
+        addView(ctx.dataLine(when {
+            ready || downloading != null -> from
+            entry.builtIn -> "$from. Not downloaded yet."
+            else -> "$from. The file is missing."
+        }))
+        if (downloading != null) {
+            addView(ctx.note(downloading))
+            return@card
+        }
         val use = ctx.button(if (inUse && ready) "In use" else "Use") {
             registry.choose(entry.id)
             onChange()

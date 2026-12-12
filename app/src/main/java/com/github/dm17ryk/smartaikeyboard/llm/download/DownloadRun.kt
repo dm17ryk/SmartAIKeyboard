@@ -104,7 +104,8 @@ class DownloadRun(
     ): Outcome {
         var done = start
         // As part 1's import does: the reserve is kept against the bytes actually written, as the size
-        // the server gave may be missing or wrong.
+        // the server gave may be missing or wrong; and against the free space now ([fits]), which
+        // other downloads share.
         val room = freeBytes() - ModelLimits.SPARE_BYTES
         val speed = Speed(clock(), done)
         var lastCheck = clock()
@@ -130,7 +131,7 @@ class DownloadRun(
                     return Outcome.Failed(Failure.NETWORK_LOST, kept = true)
                 }
                 if (n < 0) break
-                if (done - start + n > room) return Outcome.Failed(Failure.NO_SPACE, kept = true)
+                if (done - start + n > room || !fits(n)) return Outcome.Failed(Failure.NO_SPACE, kept = true)
                 try {
                     output.write(buf, 0, n)
                 } catch (e: IOException) {
@@ -150,6 +151,12 @@ class DownloadRun(
             else -> Outcome.Complete(done, validator)
         }
     }
+
+    /**
+     * Whether [n] more bytes leave the spare room free now. Asked before every block, as other downloads
+     * (two run at once) and other apps fill the same storage while this one writes.
+     */
+    private fun fits(n: Int): Boolean = freeBytes() - n >= ModelLimits.SPARE_BYTES
 
     /** A failure when [total] (less what is [done]) would not leave the room that must stay free. */
     private fun noRoom(total: Long, done: Long): Outcome? {

@@ -212,6 +212,21 @@ class DownloadRunTest {
     }
 
     @Test
+    fun `another download filling the phone stops this one before the spare gigabyte goes`() {
+        // Room for this file when it starts; then a second download takes all but half a block of it.
+        free = SIZE + ModelLimits.SPARE_BYTES
+        val body = object : InputStream() {
+            private val bytes = ByteArrayInputStream(content)
+            override fun read(): Int = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                bytes.read(b, off, len).also { if (it > 0) free = ModelLimits.SPARE_BYTES + BLOCK / 2 }
+        }
+        server = { HttpResponse(200, mapOf("content-length" to SIZE.toString()), body) }
+        assertEquals(Outcome.Failed(Failure.NO_SPACE, kept = true), go())
+        assertEquals(0L, part.length())
+    }
+
+    @Test
     fun `pause stops between blocks and keeps the part`() {
         assertEquals(Outcome.Paused, go(control = Flags(pauseAt = 2)))
         assertEquals(BLOCK.toLong(), part.length())

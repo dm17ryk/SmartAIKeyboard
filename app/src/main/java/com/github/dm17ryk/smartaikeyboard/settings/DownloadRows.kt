@@ -115,6 +115,7 @@ internal fun downloadSettings(ctx: Context): View = ctx.column {
         ModelDownloads.keepRunning(ctx)
     })
     addView(ctx.note("Off: models download only over Wi-Fi, as they are gigabytes. On: also over mobile data, which may cost money."))
+    addView(ctx.note(mobileDataNote(ModelStore(ctx).state(LlmModel.GEMMA4_E4B) is ModelStore.State.Downloading)))
     addView(ctx.subheading("Hugging Face token"))
     addView(ctx.note(
         "Only for models whose maker asks you to accept their terms first. Make a read token on huggingface.co " +
@@ -123,6 +124,21 @@ internal fun downloadSettings(ctx: Context): View = ctx.column {
     val tokenBox = ctx.column()
     addView(tokenBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     showToken(ctx, tokenBox)
+}
+
+/**
+ * What the mobile data switch cannot change: the default model downloads through Android's download
+ * manager, which takes the choice once, when the download starts, and cannot resume a new request from
+ * the bytes already there. [defaultDownloading]: that download runs now.
+ */
+internal fun mobileDataNote(defaultDownloading: Boolean): String {
+    val name = ModelEntry.DEFAULT.name
+    return if (defaultDownloading) {
+        "$name is downloading with the choice it started with; Android cannot change it now. To change it, " +
+            "cancel it on this page and download it again (it starts from the beginning)."
+    } else {
+        "$name, the default, takes this choice when its download starts."
+    }
 }
 
 /** The token's part: Delete when one is saved, else a hidden field and Save. The token is never shown. */

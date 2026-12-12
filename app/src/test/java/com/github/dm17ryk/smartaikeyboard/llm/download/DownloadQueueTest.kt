@@ -221,6 +221,47 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `after the app stopped, waiting downloads ask about the network again`() {
+        val base = DownloadItem("a", "A", "a.gguf", "https://example.com/a.gguf", SIZE.toLong(), state = State.WAITING_WIFI)
+        store.saved = listOf(base, base.copy(id = "b", url = "https://example.com/b.gguf", state = State.WAITING_NETWORK))
+        val q = queue()
+        assertEquals(listOf(State.QUEUED, State.QUEUED), q.items().map { it.state })
+        q.schedule()
+        assertEquals(listOf(State.RUNNING, State.RUNNING), q.items().map { it.state })
+        runPending()
+        assertTrue(q.items().all { it.state == State.DONE })
+    }
+
+    @Test
+    fun `the server's validator is saved before the file's bytes are written`() {
+        var savedWhenWriting: String? = "not read"
+        val body = object : java.io.InputStream() {
+            private val bytes = ByteArrayInputStream(content)
+            override fun read(): Int = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (savedWhenWriting == "not read") savedWhenWriting = store.saved.single().validator
+                return bytes.read(b, off, len)
+            }
+        }
+        server = { HttpResponse(200, mapOf("etag" to "\"v1\""), body) }
+        val q = queue()
+        q.add(request())
+        runPending()
+        // A process killed mid-file restores the part with the validator that names it (If-Range).
+        assertEquals("\"v1\"", savedWhenWriting)
+    }
+
+    @Test
+    fun `every finished download counts, also when an old one leaves the list for it`() {
+        val q = queue(maxRunning = 10)
+        assertEquals(0, q.finished)
+        repeat(DownloadQueue.MAX_FINISHED + 2) { q.add(request(it)) }
+        runPending()
+        assertEquals(DownloadQueue.MAX_FINISHED, q.items().size)
+        assertEquals(DownloadQueue.MAX_FINISHED + 2, q.finished)
+    }
+
+    @Test
     fun `only https links are queued, and the same link only once`() {
         val q = queue()
         assertNull(q.add(request().copy(url = "http://example.com/m.gguf")))

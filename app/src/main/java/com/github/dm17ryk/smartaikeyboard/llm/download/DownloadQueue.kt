@@ -56,9 +56,17 @@ class DownloadQueue(
     @Volatile var version = 0
         private set
 
+    /**
+     * How many downloads finished (listed) since the app started: pages redraw their models when it
+     * grows. Not a count of the list, which keeps only the newest [MAX_FINISHED].
+     */
+    @Volatile var finished = 0
+        private set
+
     init {
-        // A download running or being checked when the app stopped goes on from its part file.
-        items += store.load().map { if (it.state == State.RUNNING || it.state == State.CHECKING) it.copy(state = State.QUEUED, bytesPerSecond = 0) else it }
+        // A download running or being checked when the app stopped goes on from its part file; one
+        // waiting for the network asks again, as no one watched the network while the app was stopped.
+        items += store.load().map { if (it.state in RESTARTED) it.copy(state = State.QUEUED, bytesPerSecond = 0) else it }
     }
 
     fun items(): List<DownloadItem> = synchronized(lock) { items.toList() }
@@ -170,7 +178,10 @@ class DownloadQueue(
         val control = synchronized(lock) { flags[id] } ?: Flags()
         val part = partFile(id).also { dir.mkdirs() }
         val outcome = engine.run(item, part, control) { done, total, speed, validator ->
-            update(id) { it.copy(doneBytes = done, totalBytes = total, bytesPerSecond = speed, validator = validator ?: it.validator) }
+            // A new validator is saved at once (the run reports it before it writes the body): a process
+            // killed mid-file must resume with the If-Range that names the bytes in the part file.
+            val learned = validator != null && validator != item(id)?.validator
+            update(id, save = learned) { it.copy(doneBytes = done, totalBytes = total, bytesPerSecond = speed, validator = validator ?: it.validator) }
         }
         when {
             outcome is DownloadRun.Outcome.Cancelled || control.cancelled -> drop(id)
@@ -199,6 +210,7 @@ class DownloadQueue(
                 is Finished.Refused -> it.copy(state = State.FAILED, failure = result.failure, message = result.message, doneBytes = 0)
             }
         }
+        if (result is Finished.Listed) synchronized(lock) { finished++ }
         trimFinished()
     }
 
@@ -253,5 +265,7 @@ class DownloadQueue(
         const val MAX_RUNNING = 2
         const val MAX_FINISHED = 5
         const val PART = ".part"
+        /** The states a download is queued again from when the app starts. */
+        private val RESTARTED = setOf(State.RUNNING, State.CHECKING, State.WAITING_WIFI, State.WAITING_NETWORK)
     }
 }

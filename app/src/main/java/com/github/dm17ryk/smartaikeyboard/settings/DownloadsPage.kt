@@ -91,17 +91,19 @@ fun downloadsPage(host: SettingsHost): PageContent {
 
     var seen = queue.version
     var seenDefault: ModelStore.State? = null
-    var seenDone = queue.items().count { it.state == DownloadItem.State.DONE }
+    // Finished downloads by the queue's counter, not the DONE items' count: the list keeps five.
+    var seenFinished = queue.finished
     val poll = object : Runnable {
         override fun run() {
             val defaultState = store.state(LlmModel.GEMMA4_E4B)
             if (queue.version != seen || defaultState != seenDefault) {
+                // The default's card follows its state (downloading, checking, ready), not its bytes.
+                val defaultMoved = seenDefault?.let { it::class } != defaultState::class
                 seen = queue.version
                 seenDefault = defaultState
                 renderDownloads()
-                val done = queue.items().count { it.state == DownloadItem.State.DONE }
-                if (done != seenDone) {
-                    seenDone = done
+                if (queue.finished != seenFinished || defaultMoved) {
+                    seenFinished = queue.finished
                     renderPhone()
                 }
             }

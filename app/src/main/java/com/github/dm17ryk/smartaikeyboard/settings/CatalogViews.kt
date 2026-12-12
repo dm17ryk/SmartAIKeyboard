@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -37,6 +38,21 @@ object CatalogUi {
     var openRepo: String? = null
 
     const val PAGE = 25
+    private const val KEY_OPEN_REPO = "catalog_open_repo"
+
+    /** Keeps the open model's repository in the screen's saved state: the process may be stopped. */
+    fun save(out: Bundle) {
+        openRepo?.let { out.putString(KEY_OPEN_REPO, it) }
+    }
+
+    /**
+     * After the screen was restored, perhaps in a new process: the open model comes back from [saved].
+     * The page to show is [page], or Models for a model's page whose model cannot be named.
+     */
+    fun restore(saved: Bundle?, page: SettingsPage?): SettingsPage? {
+        if (openRepo.isNullOrEmpty()) openRepo = saved?.getString(KEY_OPEN_REPO)
+        return if (page == SettingsPage.MODEL && openRepo.isNullOrEmpty()) SettingsPage.MODELS else page
+    }
 
     fun reset() {
         query = ""

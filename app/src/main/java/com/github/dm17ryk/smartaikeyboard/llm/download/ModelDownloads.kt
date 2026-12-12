@@ -32,10 +32,22 @@ object ModelDownloads {
     fun queue(context: Context): DownloadQueue {
         queueForTests?.let { return it }
         queue?.let { return it }
-        return synchronized(this) {
-            queue ?: build(context.applicationContext).also { queue = it }
+        var restored = false
+        val made = synchronized(this) {
+            queue ?: build(context.applicationContext).also {
+                queue = it
+                restored = true
+            }
         }
+        // Downloads restored after the app was stopped (START_NOT_STICKY: the service is gone) need the
+        // service again: its wake lock, its notification and its watch on the network for waiting ones.
+        if (restored) keepRunning(context)
+        return made
     }
+
+    /** Forgets the queue, so the next [queue] restores it from the prefs as a new process would. */
+    @VisibleForTesting
+    internal fun forgetForTests() = synchronized(this) { queue = null }
 
     /** Adds a download and keeps the service running for it. Null for a link that is not https. */
     fun add(context: Context, request: DownloadQueue.Request): DownloadItem? {

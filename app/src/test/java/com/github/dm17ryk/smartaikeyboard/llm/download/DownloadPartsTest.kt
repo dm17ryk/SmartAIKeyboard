@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayInputStream
 import java.io.IOException
 
@@ -95,6 +96,33 @@ class DownloadPartsTest {
     fun `only queued, running, waiting and checking downloads count as active`() {
         val active = setOf(State.QUEUED, State.RUNNING, State.WAITING_WIFI, State.WAITING_NETWORK, State.CHECKING)
         State.entries.forEach { assertEquals(it.name, it in active, item.copy(state = it).active) }
+    }
+
+    @Test
+    fun `downloads restored after the app was stopped start the download service again`() {
+        Connectivity.stateForTests = NetworkState(connected = false, metered = false) // nothing really downloads
+        val prefs = context.getSharedPreferences(ModelStore.PREFS, Context.MODE_PRIVATE)
+        PrefsQueueStore(prefs).save(listOf(item.copy(state = State.WAITING_WIFI)))
+        ModelDownloads.forgetForTests()
+        try {
+            val queue = ModelDownloads.queue(context)
+            assertEquals(State.WAITING_NETWORK, queue.items().single().state) // asked again: now offline
+            val started = shadowOf(context as android.app.Application).nextStartedService
+            assertEquals(DownloadService::class.java.name, started?.component?.className)
+        } finally {
+            ModelDownloads.forgetForTests()
+        }
+    }
+
+    @Test
+    fun `no download restored, no service`() {
+        ModelDownloads.forgetForTests()
+        try {
+            ModelDownloads.queue(context)
+            assertNull(shadowOf(context as android.app.Application).nextStartedService)
+        } finally {
+            ModelDownloads.forgetForTests()
+        }
     }
 
     @Test
