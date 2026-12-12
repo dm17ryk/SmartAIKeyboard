@@ -14,7 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.translate.RunEnds
 /**
  * "Draw me ..." when the table has no word for it (#217): the on-device model picks one emoji, which is
  * used only when it is exactly one emoji (DrawMe.modelAnswer). The model never draws. Only when the model
- * is downloaded, never in a private field (the caller checks), and with the heat limits of #148, which the
+ * is downloaded, never in a password field (the caller checks), and with the heat limits of #148, which the
  * model process applies: a hot phone runs nothing. Callbacks come on the main thread.
  */
 class DrawMeModel(private val context: Context) {
