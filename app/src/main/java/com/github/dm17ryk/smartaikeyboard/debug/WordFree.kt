@@ -1,6 +1,7 @@
 package com.github.dm17ryk.smartaikeyboard.debug
 
 import com.github.dm17ryk.smartaikeyboard.engine.KeyGeometry
+import com.github.dm17ryk.smartaikeyboard.ime.FinalEditLearner
 
 /**
  * Word-free stand-ins for the letters of a debug event (#336), worked out on the phone from the whole
@@ -54,6 +55,19 @@ object WordFree {
     /** Keys whose centres are this close (key widths) are neighbours, as in the simulator's keyboard. */
     const val NEIGHBOUR_DISTANCE = 1.6
 
+    /** A longer word gets no edit count: the distance takes time in the square of the length. */
+    const val MAX_EDIT_LENGTH = 48
+
+    /**
+     * How many edits (FinalEditLearner.editDistance) [a] is from [b]: 0 at once for the same word,
+     * null when either is longer than [MAX_EDIT_LENGTH].
+     */
+    fun edits(a: String, b: String): Int? = when {
+        a == b -> 0
+        maxOf(a.length, b.length) > MAX_EDIT_LENGTH -> null
+        else -> FinalEditLearner.editDistance(a, b)
+    }
+
     /** The slip that turns [intendedRaw] into [typedRaw]; null when they are the same word. */
     fun slip(typedRaw: String, intendedRaw: String, geometry: KeyGeometry?): Slip? {
         val typed = typedRaw.lowercase()
@@ -102,9 +116,10 @@ object WordFree {
 
     /**
      * The word-free fields to add to event [event] with [fields] (the whole event, words and all),
-     * typed on [layout]: a letter key's row; a correction's, pick's, merge's or finished-text edit's slip;
-     * the typed length of a finished-text event. The words themselves stay in [fields]: the scrubber
-     * drops them below Debug mode.
+     * typed on [layout]: a letter key's row; a word's, pick's or undo's edit count ([edits]); a
+     * correction's, pick's, merge's or finished-text edit's slip; the typed length of a finished-text
+     * event. The words themselves stay in [fields]: the scrubber drops them below Debug mode. Called
+     * only for an event that is recorded, so none of this work is done while nothing is logged.
      */
     fun extra(event: String, fields: Map<String, Any?>, layout: Layout?): List<Pair<String, Any?>> {
         fun text(key: String) = fields[key] as? String
@@ -113,14 +128,19 @@ object WordFree {
             val slip = slip(typed, became, layout?.geometry) ?: return emptyList()
             return listOfNotNull("slip" to slip.kind, slip.pos?.let { "slipAt" to it })
         }
+        fun editFields(from: String?, to: String?): List<Pair<String, Any?>> =
+            listOfNotNull(if (from != null && to != null) edits(from, to)?.let { "edits" to it } else null)
         return when (event) {
             "key" -> text("k")?.let { layout?.row(it) }?.let { listOf("row" to it) }.orEmpty()
-            "word" -> if (fields["corrected"] == true) slipFields(text("typed"), text("committed")) else emptyList()
+            "word" -> editFields(text("typed"), text("committed")) +
+                if (fields["corrected"] == true) slipFields(text("typed"), text("committed")) else emptyList()
             "contraction" -> slipFields(text("typed"), text("committed"))
-            "pick" -> slipFields(text("typed"), text("picked"))
+            "pick" -> editFields(text("typed"), text("picked")) + slipFields(text("typed"), text("picked"))
             "merge" -> slipFields((fields["parts"] as? List<*>)?.joinToString(" "), text("merged"))
             "learn_fix" -> listOfNotNull(text("typed")?.let { "len" to it.length }) + slipFields(text("typed"), text("final"))
             "learn_revert" -> listOfNotNull(text("typed")?.let { "len" to it.length })
+            // The restored word against the correction it took back, without the space after it.
+            "undo" -> editFields(text("restored"), text("committed")?.trimEnd())
             else -> emptyList()
         }
     }

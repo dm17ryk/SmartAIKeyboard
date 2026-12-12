@@ -389,8 +389,9 @@ class AutocorrectSession(
             }
             trace("undo", listOf(
                 "committed" to u.committed, "restored" to u.original, "learnsIfKept" to u.learnWord,
-                // Word-free, for "Anonymous typing stats" (#336): the restored length and how far the correction went.
-                "len" to u.original.length, "edits" to FinalEditLearner.editDistance(u.original, u.committed.trimEnd()),
+                // Word-free, for "Anonymous typing stats" (#336): the restored length. How far the correction
+                // went (edits) is worked out by WordFree.extra, only when the event is recorded.
+                "len" to u.original.length,
             ))
             // Learned only once kept: an edit right away means the typo was not meant.
             restored = Restored(u.original, u.learnWord)
@@ -594,9 +595,9 @@ class AutocorrectSession(
         val out = fixedFragment ?: auto ?: typed
         trace("word", listOf(
             "typed" to asTyped,
-            // Word-free, for "Anonymous typing stats" (#336): the typed length and the edits to what was committed.
+            // Word-free, for "Anonymous typing stats" (#336): the typed length. The edits to what was
+            // committed are worked out by WordFree.extra, only when the event is recorded.
             "len" to asTyped.length,
-            "edits" to FinalEditLearner.editDistance(asTyped, out),
             // The word in one alphabet, when it was typed in two (#245).
             "unmixed" to (fixedFragment ?: typed).takeIf { it != asTyped },
             "context" to context,

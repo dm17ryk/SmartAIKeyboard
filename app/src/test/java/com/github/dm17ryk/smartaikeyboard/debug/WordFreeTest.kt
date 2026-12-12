@@ -64,14 +64,14 @@ class WordFreeTest {
             listOf(
                 mapOf("row" to "top"),
                 emptyMap(),
-                mapOf("slip" to WordFree.OMISSION, "slipAt" to 1),
-                emptyMap(),
+                mapOf("edits" to 1, "slip" to WordFree.OMISSION, "slipAt" to 1),
+                mapOf("edits" to 0),
                 mapOf("slip" to WordFree.NEIGHBOUR, "slipAt" to 0),
-                mapOf("slip" to WordFree.TRANSPOSITION, "slipAt" to 1),
+                mapOf("edits" to 1, "slip" to WordFree.TRANSPOSITION, "slipAt" to 1),
                 mapOf("slip" to WordFree.SPACE_FOR_LETTER),
                 mapOf("len" to 4, "slip" to WordFree.DOUBLING, "slipAt" to 2),
                 mapOf("len" to 4),
-                emptyMap(),
+                mapOf("edits" to 1),
             ),
             extra,
         )
@@ -80,5 +80,18 @@ class WordFreeTest {
             WordFree.TRANSPOSITION, WordFree.LETTER_FOR_SPACE, WordFree.SPACE_FOR_LETTER, WordFree.MISSED_SPACE, WordFree.OTHER,
         )
         extra.flatMap { it.values }.forEach { assertTrue("$it", it is Int || it in names) }
+    }
+
+    @Test
+    fun `the edit count is bounded, none for a word too long and none worked out for the same word`() {
+        assertEquals(0, WordFree.edits("cat", "cat"))
+        assertEquals(1, WordFree.edits("form", "from"))
+        assertEquals(2, WordFree.edits("form", "fxom"))
+        val long = "a".repeat(WordFree.MAX_EDIT_LENGTH + 1)
+        assertNull(WordFree.edits(long, long + "b"))
+        assertEquals(0, WordFree.edits(long, long))
+        val atLimit = long.dropLast(1)
+        assertEquals(1, WordFree.edits(atLimit.dropLast(1), atLimit))
+        assertEquals(emptyMap<String, Any?>(), WordFree.extra("word", mapOf("typed" to long, "committed" to long + "b", "corrected" to false), en).toMap())
     }
 }

@@ -1610,8 +1610,9 @@ class LlmKeyboardService : InputMethodService() {
         // Choosing exactly what was typed means "this is a real word": stop correcting it.
         val learned = item.text == typed && session.learningEnabled &&
             currentCorrector()?.addUserWord(typed, WordSource.PICKED, inUse = true) == true
-        // Word-free, for "Anonymous typing stats" (#336): the typed length, the edits and the slip.
-        logEvent("pick", listOf("typed" to typed, "picked" to item.text, "len" to typed.length, "edits" to FinalEditLearner.editDistance(typed, item.text)))
+        // Word-free, for "Anonymous typing stats" (#336): the typed length; the edits and the slip are
+        // worked out by WordFree.extra (logEvent), only when the event is recorded.
+        logEvent("pick", listOf("typed" to typed, "picked" to item.text, "len" to typed.length))
         session.pick(item.text, learned)
     }
 
