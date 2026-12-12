@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -28,7 +29,8 @@ import java.util.concurrent.Executors
  * The legend font gallery (#162): one card per font, with a Latin, a Cyrillic and a Hebrew letter
  * drawn in it on keycaps of the current theme and shape, and the weight row under the cards. A font
  * that is not on the phone yet has a cloud mark and downloads when tapped; it is chosen once it is
- * there. Without Google Play services such fonts are not shown.
+ * there. Its card shows a preview fetched without a tap (see [FontPreviews], #324). Without Google
+ * Play services such fonts are not shown.
  */
 internal class FontGallery(private val host: SettingsHost) {
     private val ctx = host.activity
@@ -79,6 +81,7 @@ internal class FontGallery(private val host: SettingsHost) {
     init {
         // The newest gallery is the one a download that ends reports to (see [downloaded]).
         live = WeakReference(this)
+        FontPreviews.forgetFailed()
         onStyle(host.style)
     }
 
@@ -179,8 +182,8 @@ internal class FontGallery(private val host: SettingsHost) {
 
     /** What changes with the chosen font and weight: the letters' weight, the marks, the outline. */
     private fun fill(card: Card, font: LegendFont, s: KeyboardStyle) {
-        showTypeface(card, font, s.legendWeight)
         val onPhone = LegendTypefaces.isOnPhone(ctx, font, s.legendWeight)
+        showLetters(card, font, s.legendWeight, onPhone)
         val downloading = FontDownloads.isDownloading(font)
         val mark = when {
             downloading -> "  …"
@@ -197,17 +200,53 @@ internal class FontGallery(private val host: SettingsHost) {
     }
 
     /**
-     * Draws the card's letters in [font]: at once if its typeface is made, else in the default one while
-     * it is read from its file off the main thread (a gallery of fonts would otherwise read them all on it).
+     * Draws the card's letters in [font] itself (#324): its own typeface when it is on the phone, else a
+     * preview fetched for the card without a tap. Until either is there the keys show a placeholder,
+     * never the letters in a fallback font, which made every cloud font look the same.
      */
-    private fun showTypeface(card: Card, font: LegendFont, weight: LegendWeight) {
+    private fun showLetters(card: Card, font: LegendFont, weight: LegendWeight, onPhone: Boolean) {
         card.weight = weight
-        LegendTypefaces.cached(font, weight)?.let { face -> card.samples.forEach { it.typeface = face }; return }
+        if (!onPhone && provider) FontPreviews.request(ctx, font, weight) { previewEnded(font) }
+        // Without the provider no preview can come.
+        val preview = if (provider) FontPreviews.status(font, weight) else FontPreviews.Status.FAILED
+        when (CardLetters.of(onPhone, preview)) {
+            CardLetters.OWN -> showOwn(card, font, weight)
+            CardLetters.PREVIEW -> FontPreviews.face(font, weight)?.let { showFace(card, it) } ?: placeholder(card, LOADING)
+            CardLetters.LOADING -> placeholder(card, LOADING)
+            CardLetters.NO_PREVIEW -> placeholder(card, NO_PREVIEW)
+        }
+    }
+
+    /**
+     * A system font is made at once (no file to read), so its card is right from the first frame. A
+     * downloaded one is read from its file off the main thread (a gallery of fonts would otherwise read
+     * them all on it), with a placeholder meanwhile.
+     */
+    private fun showOwn(card: Card, font: LegendFont, weight: LegendWeight) {
+        val ready = if (font.downloadable) LegendTypefaces.cached(font, weight) else LegendTypefaces.get(ctx, font, weight)
+        if (ready != null) { showFace(card, ready); return }
+        placeholder(card, LOADING)
         val app = ctx.applicationContext
         loader.execute {
             val face = LegendTypefaces.get(app, font, weight)
-            main.post { if (!ctx.isDestroyed && card.weight == weight) card.samples.forEach { it.typeface = face } }
+            main.post { if (!ctx.isDestroyed && card.weight == weight) showFace(card, face) }
         }
+    }
+
+    private fun showFace(card: Card, face: Typeface) = card.samples.forEachIndexed { i, key ->
+        key.text = SAMPLE[i]
+        key.typeface = face
+    }
+
+    /** The keys of a card whose font is not there yet: [mark] on the middle key, the others blank. */
+    private fun placeholder(card: Card, mark: String) = card.samples.forEachIndexed { i, key ->
+        key.text = if (i == SAMPLE.size / 2) mark else ""
+        key.typeface = Typeface.DEFAULT
+    }
+
+    /** A preview ended: its card shows it, or the placeholder for none. */
+    private fun previewReady(font: LegendFont) {
+        cards[font]?.let { fill(it, font, host.style) }
     }
 
     private fun pickFont(font: LegendFont) = whenOnPhone(picks.pick(font, host.style.legendWeight, host.style))
@@ -254,6 +293,9 @@ internal class FontGallery(private val host: SettingsHost) {
     private companion object {
         /** A Latin, a Cyrillic and a Hebrew letter: every font must draw all three (#162). */
         val SAMPLE = listOf("A", "Ж", "א")
+        /** The placeholder's mark while a font is on its way, and when no preview could be had. */
+        const val LOADING = "…"
+        const val NO_PREVIEW = "☁"
         /** Reads font files for the cards, one at a time. */
         val loader = Executors.newSingleThreadExecutor { r -> Thread(r, "font-cards").apply { isDaemon = true } }
         val main = Handler(Looper.getMainLooper())
@@ -265,6 +307,11 @@ internal class FontGallery(private val host: SettingsHost) {
         val waiting = HashMap<LegendFont, FontPicks.Ticket>()
         /** The newest gallery, held weakly so a running download keeps no screen alive. */
         var live: WeakReference<FontGallery>? = null
+
+        /** A card's preview ended: the newest gallery shows it, if one is still on screen. */
+        fun previewEnded(font: LegendFont) {
+            live?.get()?.takeIf { !it.ctx.isDestroyed }?.previewReady(font)
+        }
 
         /** A download ended: its pick goes to the newest gallery, if one is still on screen. */
         fun downloaded(font: LegendFont) {

@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object LegendTypefaces {
     private const val DIR = "fonts"
+    private const val PREVIEW_DIR = "font-previews"
     /**
      * Made typefaces. No lock is held while a file is read: the gallery reads fonts on a worker thread,
      * and the keyboard and the gallery's cards must not wait on that read to look up a made one.
@@ -33,6 +34,17 @@ object LegendTypefaces {
      */
     fun file(context: Context, font: LegendFont, weight: LegendWeight): File =
         File(File(context.noBackupFilesDir, DIR), "${font.name.lowercase(Locale.ROOT)}-${weight.value}.ttf")
+
+    /**
+     * Where the font gallery keeps a preview of a font not on the phone (#324): the cache folder, apart
+     * from [file], so the keyboard never draws with it and the font still downloads when picked.
+     */
+    fun previewFile(context: Context, font: LegendFont, weight: LegendWeight): File =
+        File(File(context.cacheDir, PREVIEW_DIR), "${font.name.lowercase(Locale.ROOT)}-${weight.value}.ttf")
+
+    /** Reads a preview kept at [previewFile]; null when it is missing or broken. Not kept in the cache. */
+    fun preview(context: Context, font: LegendFont, weight: LegendWeight): Typeface? =
+        fromFile(previewFile(context, font, weight), font, weight)
 
     /** Whether the drawn weight of [font] for [wanted] is on the phone (always for system fonts). */
     fun isOnPhone(context: Context, font: LegendFont, wanted: LegendWeight): Boolean =

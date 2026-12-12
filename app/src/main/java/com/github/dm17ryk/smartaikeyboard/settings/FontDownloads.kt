@@ -1,9 +1,12 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import androidx.annotation.VisibleForTesting
+import androidx.annotation.WorkerThread
 import androidx.core.provider.FontRequest
 import androidx.core.provider.FontsContractCompat
 import com.github.dm17ryk.smartaikeyboard.R
@@ -29,9 +32,13 @@ object FontDownloads {
     /** Fonts being downloaded, with everyone waiting for each (main thread only). */
     private val running = HashMap<LegendFont, MutableList<() -> Unit>>()
 
+    /** Set by tests, which have no Play services, to show the gallery as a phone with them shows it. */
+    @VisibleForTesting
+    internal var providerForTests: Boolean? = null
+
     /** Whether the Google Fonts provider is on the phone, served by Play services itself. */
-    fun providerPresent(context: Context): Boolean =
-        context.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName == PROVIDER_PACKAGE
+    fun providerPresent(context: Context): Boolean = providerForTests
+        ?: (context.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName == PROVIDER_PACKAGE)
 
     @MainThread
     fun isDownloading(font: LegendFont): Boolean = onMain { font in running }
@@ -58,9 +65,21 @@ object FontDownloads {
         running[font]?.let { it += done; return@onMain }
         running[font] = mutableListOf(done)
         worker.execute {
-            font.weights.forEach { fetch(app, font, it) }
+            font.weights.forEach { fetch(app, font, it, LegendTypefaces.file(app, font, it)) }
             main.post { running.remove(font)?.forEach { it() } }
         }
+    }
+
+    /**
+     * The gallery card's preview of [font] in [weight] (#324): fetched once into the cache folder (see
+     * [LegendTypefaces.previewFile]), then read from there. Null when it cannot be had. Blocks: call it
+     * off the main thread.
+     */
+    @WorkerThread
+    fun preview(context: Context, font: LegendFont, weight: LegendWeight): Typeface? {
+        val target = LegendTypefaces.previewFile(context, font, weight)
+        if (!target.exists() && !fetch(context, font, weight, target)) return null
+        return LegendTypefaces.preview(context, font, weight)
     }
 
     /** Runs [block] after making sure this is the main thread: [running] has no lock of its own. */
@@ -69,9 +88,8 @@ object FontDownloads {
         return block()
     }
 
-    /** One weight: asks the provider for the file and copies it next to the others. */
-    private fun fetch(context: Context, font: LegendFont, weight: LegendWeight): Boolean {
-        val target = LegendTypefaces.file(context, font, weight)
+    /** One weight: asks the provider for the file and copies it to [target]. */
+    private fun fetch(context: Context, font: LegendFont, weight: LegendWeight, target: File): Boolean {
         if (target.exists()) return true
         val part = File(target.path + ".part")
         return try {
