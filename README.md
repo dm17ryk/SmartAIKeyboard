@@ -112,9 +112,11 @@ The wiki page [First steps](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki
 More detail: the wiki page [Privacy](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Privacy) and the draft [Privacy Policy](docs/legal/privacy-policy.md).
 
 ## Report a problem
-- In the app: **Settings > Help & feedback > Report a bug**. It opens a bug form on GitHub with the build and phone filled in.
+- In the app: **Settings > Help & feedback > Report a bug**. In release builds (and the developer's test builds) it opens a form in the app. Write what happened and tap **Send**: it goes privately to the developer, with no GitHub account. A switch adds the build, the phone model and the Android version, and **Preview** shows exactly what is sent. **Open on GitHub instead** posts it in public from your own account. The same page has **Request a feature**, **Post an idea** and **Ask a question**.
+- A build without the crash relay, such as one you build yourself or the APK from a CI run, opens GitHub's bug form instead, with the build and phone filled in. With Debug mode on, it first offers to attach the debug logs through the share sheet.
 - Or open a [bug report](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) yourself. Say what you did, what you expected and what happened. The build number is in **Settings > About**.
-- If Typegrain stops unexpectedly, the Settings home page offers the crash report the next time it opens. Tap **Report on GitHub** to send it, or **Dismiss**. The report holds the build, the phone model and the lines of code where it failed, never anything you typed. In builds with the crash relay, **Report** sends it to the developer without a GitHub account, and **Open on GitHub** stays as the other choice.
+- If Typegrain stops unexpectedly, Settings offers the crash report the next time it opens. **Report** sends it to the developer without a GitHub account (it asks once first), **Open on GitHub** posts it from your own account, and **Dismiss** deletes it. The report holds the build, the phone model and the lines of code where it failed, never anything you typed. A build without the crash relay offers **Report on GitHub** only.
+- Sending debug logs, step by step: the [install guide](docs/install-guide.md#5-report-a-problem).
 - Ideas and questions are welcome in [Discussions](https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions).
 
 ## For developers

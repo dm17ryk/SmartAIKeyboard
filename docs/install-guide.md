@@ -64,6 +64,11 @@ A crash report holds the phone model, the Android version, the app version, the 
 3. On the Debug page, tap **Share logs** and pick an app, such as e-mail or a chat, to send the file to the developer. Say what went wrong and when.
 4. Turn **Debug mode** off when you are done. This deletes the logs on the phone.
 
-**Coming soon: automatic log upload** ([#336](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/336)). A switch, **Send debug logs automatically**, off by default. Once you turn it on and agree, the logs go to the developer once a day on Wi-Fi, through the same relay as crash reports, with no account. Turning it off deletes the logs not sent yet.
+**Coming soon: logs sent for you** ([#336](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/336)). Logs will go to the developer through the same relay as crash reports, with no GitHub account or token.
+- With Debug mode on, turning it on also means you agree to send its logs.
+- Without Debug mode, a separate switch, off by default, lets you send logs.
+- Turning either one off deletes the logs not sent yet.
+
+Until then, use **Share logs** as above.
 
 **Crashes** are covered in [section 3](#3-the-first-run-crash-reports).
