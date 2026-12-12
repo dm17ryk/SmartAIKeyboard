@@ -196,12 +196,16 @@ class SlangGuidesTest {
     fun `no guide and no task writes a slur`() {
         // The slur's spellings are kept only as SHA-256 hashes, so this file never writes them out.
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256("abc"))
+        // Positive controls: the words are split on anything but letters, and a hashed word is found.
+        assertEquals(listOf("hello", "street", "words", "my", "g"), words("Hello, street words: my G!"))
+        assertTrue(hasHashed(SlangGuides.STREET_TALK, setOf(sha256("homie"))))
         val texts = Style.entries.flatMap { listOfNotNull(it.guide, it.task(null), it.task("English")) } + StylePrompt.SYSTEM
-        for (text in texts) {
-            val words = text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
-            assertTrue(words.none { sha256(it) in SLUR_HASHES })
-        }
+        for (text in texts) assertFalse(hasHashed(text, SLUR_HASHES))
     }
+
+    private fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+
+    private fun hasHashed(text: String, hashes: Set<String>) = words(text).any { sha256(it) in hashes }
 
     private fun sha256(word: String) =
         MessageDigest.getInstance("SHA-256").digest(word.toByteArray()).joinToString("") { "%02x".format(it) }
