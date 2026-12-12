@@ -115,6 +115,9 @@ class ModelStore(context: Context) {
 
         fun gb(bytes: Long) = "%.1f GB".format(bytes / 1e9)
 
+        /** "4.8 GB", or "386 MB" for a file under a gigabyte (a small model, #327). */
+        fun size(bytes: Long) = if (bytes >= 1_000_000_000L) gb(bytes) else "%d MB".format((bytes + 500_000) / 1_000_000)
+
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->

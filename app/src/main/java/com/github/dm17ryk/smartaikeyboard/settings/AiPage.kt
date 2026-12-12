@@ -149,6 +149,13 @@ fun aiPage(host: SettingsHost): PageContent {
         addView(modelState)
         addView(ctx.row(download, delete))
         addView(ctx.note("Downloaded once into the app's own storage. Use Wi-Fi: it is large."))
+        // Your own models (#327): which one the panel runs, and adding a GGUF file.
+        addView(
+            ctx.navRow(SettingsPage.MODELS.glyph, SettingsPage.MODELS.title, SettingsPage.MODELS.description) {
+                host.open(SettingsPage.MODELS)
+            },
+            navRowParams(ctx),
+        )
         addView(ctx.section("Try it"))
         addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.subheading("Style"))

@@ -22,6 +22,22 @@ class SettingsPageTest {
     }
 
     @Test
+    fun `the models open from On-device AI, not from the home list`() {
+        assertEquals(SettingsPage.AI, SettingsPage.MODELS.parent)
+        assertFalse(SettingsPage.MODELS in SettingsPage.home)
+    }
+
+    @Test
+    fun `a model's details name its size, quantisation, format and context`() {
+        val entry = com.github.dm17ryk.smartaikeyboard.llm.ModelEntry.DEFAULT.copy(
+            sizeBytes = 386_000_000, quantisation = "Q8_0",
+            format = com.github.dm17ryk.smartaikeyboard.llm.ChatFormat.CHATML, contextLength = 8192,
+        )
+        assertEquals("386 MB · Q8_0 · ChatML · trained for 8,192 tokens", modelDetails(entry))
+        assertEquals("4.8 GB · Q4_0 · Gemma 4", modelDetails(com.github.dm17ryk.smartaikeyboard.llm.ModelEntry.DEFAULT))
+    }
+
+    @Test
     fun `the home list keeps its order`() {
         assertEquals(SettingsPage.entries.filter { it.parent == null }, SettingsPage.home)
         assertEquals(SettingsPage.THEMES, SettingsPage.home.first())
