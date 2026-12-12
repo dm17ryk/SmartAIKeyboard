@@ -191,7 +191,7 @@ private const val LICENSES_TEXT =
         "THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, " +
         "EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, " +
         "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\n\n" +
-        "Source code, the full notices and how to ask for a commercial license: github.com/dm17ryk/SmartAIKeyboard\n\n" +
+        "Source code, the full notices and how to ask for a commercial license: github.com/TypeGrain-SW/SmartAIKeyboard\n\n" +
         "License text: polyformproject.org/licenses/noncommercial/1.0.0\n" +
         "Required Notice: Copyright dm17ryk (https://github.com/dm17ryk)"
 
