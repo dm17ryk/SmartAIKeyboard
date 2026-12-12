@@ -69,8 +69,10 @@ internal fun downloadRow(ctx: Context, item: DownloadItem): View = ctx.card {
 internal fun finishedRow(ctx: Context, item: DownloadItem): View = ctx.card {
     addView(ctx.cardTitle(item.name))
     addView(ctx.dataLine("${ModelStore.size(item.totalBytes)} · ${item.fileName}"))
-    val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.finishedAt))
-    addView(ctx.note("Done $time. It is on this phone; choose it on the Models page."))
+    // The date on its own line, in the phone's language and direction: inside an English sentence, or a
+    // left-to-right data line, a Hebrew date breaks its order.
+    addView(ctx.note(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(item.finishedAt))))
+    addView(ctx.note("Done. It is on this phone; choose it on the Models page."))
 }
 
 /**

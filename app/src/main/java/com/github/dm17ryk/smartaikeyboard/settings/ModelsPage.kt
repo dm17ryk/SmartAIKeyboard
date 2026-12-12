@@ -72,7 +72,7 @@ fun modelsPage(host: SettingsHost): PageContent {
     fun renderControls() {
         controls.removeAllViews()
         val filtersLit = CatalogUi.filters.active
-        val sort = ctx.outlinedButton("${CatalogUi.sort.label} ▾") { pickSort(host) { renderCatalog() } }
+        val sort = ctx.outlinedButton("Sort: ${CatalogUi.sort.label} ▾") { pickSort(host) { renderCatalog() } }
         val filters = (if (filtersLit) ctx.button("Filters") {} else ctx.outlinedButton("Filters") {}).apply {
             setOnClickListener {
                 CatalogUi.filtersOpen = !CatalogUi.filtersOpen
@@ -81,7 +81,8 @@ fun modelsPage(host: SettingsHost): PageContent {
             }
             contentDescription = if (filtersLit) "Filters, on" else "Filters"
         }
-        controls.addView(ctx.row(sort, filters, ctx.outlinedButton("Add your own") { addYourOwn(host) }))
+        // Top-aligned: a long sort name may take two lines, and baselines would push the buttons apart.
+        controls.addView(ctx.row(sort, filters).apply { isBaselineAligned = false })
     }
 
     renderCatalog = {
@@ -167,6 +168,7 @@ fun modelsPage(host: SettingsHost): PageContent {
         addView(picksBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.section("Your models"))
         addView(yoursBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(ctx.outlinedButton("Add your own: a file or a link") { addYourOwn(host) })
         addView(importState)
         addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(cancel)

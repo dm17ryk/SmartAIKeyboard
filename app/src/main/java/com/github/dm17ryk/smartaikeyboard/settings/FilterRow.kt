@@ -24,7 +24,7 @@ internal data class FilterChoice(val label: String, val chosen: Boolean, val app
  */
 internal fun filterPanel(ctx: Context, models: List<CatalogModel>, onChange: () -> Unit): View = ctx.column {
     val filters = CatalogUi.filters
-    addView(ChipGroup(ctx).apply {
+    addView(chipRows(ctx).apply {
         FilterDimension.entries.forEach { d ->
             val open = CatalogUi.expanded == d
             addView(ctx.filterChip("${d.label} ${if (open) "▴" else "▾"}", filters.isSet(d)) {
@@ -34,7 +34,7 @@ internal fun filterPanel(ctx: Context, models: List<CatalogModel>, onChange: () 
         }
     }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     CatalogUi.expanded?.let { d ->
-        addView(ChipGroup(ctx).apply {
+        addView(chipRows(ctx).apply {
             choices(d, filters, models).forEach { c ->
                 addView(ctx.filterChip(c.label, c.chosen) {
                     CatalogUi.filters = c.apply(CatalogUi.filters)
@@ -52,6 +52,9 @@ internal fun filterPanel(ctx: Context, models: List<CatalogModel>, onChange: () 
         })
     }
 }
+
+/** Chips that wrap onto more rows; no extra gap between rows, as each chip's touch area already pads it. */
+private fun chipRows(ctx: Context) = ChipGroup(ctx).apply { chipSpacingVertical = 0 }
 
 /** The chips of [dimension]: "All" first, then the catalogue's own choices. */
 internal fun choices(dimension: FilterDimension, f: CatalogFilters, models: List<CatalogModel>): List<FilterChoice> = when (dimension) {

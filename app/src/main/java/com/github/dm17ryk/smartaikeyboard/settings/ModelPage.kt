@@ -107,7 +107,9 @@ private fun fileCard(
         addView(ctx.dataLine("${ModelStore.size(file.sizeBytes)} · ${file.path}"))
         when {
             here -> addView(ctx.cardMarks("On this phone"))
-            download != null -> addView(ctx.button(downloadLabel(download)) { host.open(SettingsPage.DOWNLOADS) })
+            // Left to right, as the label is English: a Hebrew page would put the " %" in front.
+            download != null -> addView(ctx.button(downloadLabel(download)) { host.open(SettingsPage.DOWNLOADS) }
+                .apply { textDirection = View.TEXT_DIRECTION_LTR })
             problem != null -> {
                 addView(ctx.note(problem))
                 alpha = GREYED

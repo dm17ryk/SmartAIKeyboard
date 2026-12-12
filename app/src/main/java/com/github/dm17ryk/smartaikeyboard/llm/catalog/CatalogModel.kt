@@ -45,9 +45,13 @@ data class CatalogModel(
     companion object {
         private val GGUF_SUFFIX = Regex("(?i)[-_.]?gguf$")
 
-        /** "Qwen2.5-1.5B-Instruct-GGUF" to "Qwen2.5 1.5B Instruct". */
+        /** A re-uploader's "<maker's org>_" in front of the name, as in "microsoft_Phi-4-mini-instruct". */
+        private val ORG_PREFIX = Regex("^[a-z]+(?:-[a-z]+)*_(?=[A-Za-z])")
+
+        /** "Qwen2.5-1.5B-Instruct-GGUF" to "Qwen2.5 1.5B Instruct"; "microsoft_Phi-4-mini" to "Phi 4 mini". */
         fun displayName(repoName: String): String =
-            repoName.replace(GGUF_SUFFIX, "").replace('-', ' ').replace('_', ' ').trim().ifEmpty { repoName }
+            repoName.replace(GGUF_SUFFIX, "").replace(ORG_PREFIX, "").replace('-', ' ').replace('_', ' ').trim()
+                .ifEmpty { repoName }
     }
 }
 
