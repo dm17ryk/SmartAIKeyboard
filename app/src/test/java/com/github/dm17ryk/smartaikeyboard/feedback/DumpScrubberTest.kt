@@ -30,7 +30,7 @@ class DumpScrubberTest {
         """{"t":1009,"e":"learn_revert","typed":"Margarita","corrected":"Margaritas","lang":"he"}""",
         """{"t":1010,"e":"learn_fix","typed":"Zebrafis","committed":"Zebrafish","final":"Margarita","corrected":true,"forgotten":false,"lang":"en"}""",
         """{"t":1011,"e":"undo_kept","restored":"pastaword","learned":"pastaword","lang":"en"}""",
-        """{"t":1012,"e":"field","app":"com.whatsapp","inputType":131073,"restarting":false}""",
+        """{"t":1012,"e":"field","app":"com.whatsapp","inputType":131073,"imeOptions":1073741830,"restarting":false}""",
         """{"t":1013,"e":"emoji","typed":"Quokka","emoji":"🦘","lang":"en"}""",
         """{"t":1014,"e":"slow_key","k":"Q","ms":240}""",
         """{"t":1015,"e":"keys_back","shown":"TOOLS","panelOpen":true,"typing":false}""",
@@ -84,7 +84,7 @@ class DumpScrubberTest {
         assertEquals("""{"t":1008,"e":"text","why":"finish"}""", out[8])
         assertEquals("""{"t":1009,"e":"learn_revert","lang":"he"}""", out[9])
         assertEquals("""{"t":1010,"e":"learn_fix","corrected":true,"forgotten":false,"lang":"en"}""", out[10])
-        assertEquals("""{"t":1012,"e":"field","inputType":131073,"restarting":false}""", out[12])
+        assertEquals("""{"t":1012,"e":"field","inputType":131073,"imeOptions":1073741830,"restarting":false}""", out[12])
         assertEquals("""{"t":1015,"e":"keys_back","shown":"TOOLS","panelOpen":true,"typing":false}""", out[15])
     }
 

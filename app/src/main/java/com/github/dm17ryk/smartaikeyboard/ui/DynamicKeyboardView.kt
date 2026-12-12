@@ -448,6 +448,10 @@ class DynamicKeyboardView(
         // Keys sit where the layout file puts them on screen, in every locale: an RTL system
         // language must not mirror the rows, the corner hints or the popups anchored to keys.
         container.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        // Its labels run the way their first letter does, as in the keyboard's own window, and never
+        // take the direction of a page the keyboard is shown on: Settings sets the phone's language on
+        // its pages, and on a right-to-left phone that would mirror the "[ ]" and "( )" hints.
+        container.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         letterViews.clear()
         specialTextButtons.clear()
         specialIconButtons.clear()

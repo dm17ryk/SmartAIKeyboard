@@ -23,7 +23,7 @@ fun homePage(host: SettingsHost, open: (SettingsPage) -> Unit): PageContent {
             ctx.button("Enable keyboard") { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
             ctx.button("Switch keyboard") { ctx.getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
         ))
-        addView(EditText(ctx).apply { hint = "Try typing here" }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(EditText(ctx).typedText().apply { hint = "Try typing here" }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.section("Settings"))
         SettingsPage.home.forEach { page ->
             // About carries the test guide's reminder: how many changes are still to test (#223).

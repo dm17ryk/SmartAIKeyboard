@@ -207,7 +207,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     /** Header, the scrolling page, and the pinned keyboard under it. */
     private fun buildScreen(): View {
         back = TextView(this).apply {
-            text = "←"
+            // Points the way Back goes, to the start side: right on a right-to-left screen (#274).
+            text = if (isRtl) "→" else "←"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             contentDescription = "Back"
@@ -219,7 +220,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(12), dp(16), dp(4))
+            setPaddingRelative(dp(4), dp(12), dp(16), dp(4))
             addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         }
@@ -233,6 +234,11 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            // Every text on every page runs the way the phone's language does, not the way its first
+            // letter does (#269): on a right-to-left phone, a string not yet translated and a translated
+            // one that starts with a Latin word ("Typegrain ...") both start at the right, as the
+            // mirrored rows do. Views inherit it; fields typed in keep their own (typedText).
+            textDirection = View.TEXT_DIRECTION_LOCALE
         }
         // Android 15+ draws apps edge to edge: keep the screen clear of the status and navigation bars.
         ViewCompat.setOnApplyWindowInsetsListener(screen) { v, insets ->
@@ -270,7 +276,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             else -> target.title
         }
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (target == null) 26f else 22f)
-        heading.setPadding(if (target == null) dp(12) else 0, 0, 0, 0)
+        heading.setPaddingRelative(if (target == null) dp(12) else 0, 0, 0, 0)
         placePreview(onTop = target?.previewOnTop == true)
         setPreviewShown(target?.preview == true)
         backToHome.isEnabled = target != null
