@@ -75,6 +75,8 @@ enum class Style(
     // A poet and the music (#282).
     ELIZABETHAN("Elizabethan English", "in the English of Shakespeare's time (Elizabethan English), as verse in his manner: thou, thee, thy, thine with their own verb forms, in iambic pentameter", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.ELIZABETHAN, verse = true),
     HIP_HOP("Hip-hop", "as a short rap verse: one bar per line, rhymes at the line ends, a steady flow and hip-hop slang like lit, drip, no cap, bars, fire, homie, flex", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.HIP_HOP, verse = true),
+    // Street talk (#325): everyday street speech as prose, next to Hip-hop's verse.
+    STREET_TALK("Street talk", "in casual American street talk, as prose: greetings and address words like yo, wassup, bro, homie, dawg, fam, and words like finna, bet, deadass, no cap, lowkey, ain't, gonna, y'all", StyleGroup.SLANG, forFun = true, base = "en", guide = SlangGuides.STREET_TALK),
     ARMY("סלנג צבאי", "in Israeli army slang (סלנג צבאי), with words like ג׳ובניק, חפ״ש, פזצט״א, סגירה, יציאה הביתה", StyleGroup.SLANG, forFun = true, base = "he"),
     YIDDISH("בטעם יידיש", "in Hebrew with a Yiddish flavour, with the Yiddish words Hebrew speakers use, like נו, נודניק, שלומיאל, שמאטע, פרצוף, חוצפה", StyleGroup.SLANG, forFun = true, base = "he");
 
