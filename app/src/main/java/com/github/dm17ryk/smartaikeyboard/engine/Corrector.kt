@@ -127,6 +127,30 @@ class Corrector(
          * stays next to "wi-fi" (1419), which is only offered first.
          */
         val hyphenRealWordMargin: Double = ln(30.0),
+        /**
+         * Most a word may cost to count as one slip away from what was typed ([isOneSlip]): a
+         * neighbouring key, a diagonal one included (1.5), or a press that never registered (1.4).
+         */
+        val oneSlipCost: Double = 1.6,
+        /**
+         * Score lead a dictionary word one slip away from an unknown typed word needs over every other
+         * word one slip away before it may take the cap on the unknown-word reading ([oneSlipWord],
+         * #197). At 2 the corrector eval fixes 6.5 (en), 3.2 (ru) and 3.0 (he) more typos in 100 and
+         * changes 3.8, 1.4 and 3.3 more correct rare words in 100; with no lead, 1.5 to 3 times as many
+         * wrong words and rare words changed.
+         */
+        val oneSlipLead: Double = 2.0,
+        /**
+         * How many times (log) more common a dictionary word one key away must be than a typed rare
+         * dictionary word before it may replace it ([commonNeighbour], #244): 50 times.
+         */
+        val commonNeighbourRatio: Double = ln(50.0),
+        /**
+         * How many times (log) more likely after the word before that word must also be ([commonNeighbour]):
+         * 5 times. "ага" is 7.6 times as likely as "ана" at the start of a message; the context model
+         * mixes in how common a word is, so "are" after "i" comes out 1.5 times as likely as "ate".
+         */
+        val commonNeighbourContextRatio: Double = ln(5.0),
     )
 
     enum class Kind { TYPED, CORRECTION, COMPLETION, SPLIT, MERGE }
@@ -420,13 +444,24 @@ class Corrector(
         val disowned = known && lexicon.rank(lower) == null && me != null &&
             me.fixesOf(lower).any { me.fixCount(lower, it) >= TRUSTED_FIX_COUNT }
         val afterOtherScript = isLatinAfterOtherScript(previous, lower)
+        // A name or an acronym is not judged by how close it is to a dictionary word (#108).
+        val nameLike = looksLikeName(typed, previous)
+        // A dictionary word one key away and far more common than the typed rare word (#244).
+        val common = if (!known || kept || nameLike) null else lexicon.rank(lower)?.let { commonNeighbour(lower, it, ranked, ::lp) }
         val pick = when {
             misspelled != null -> Pick(misspelled)
             hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> Pick(hyphenated)
             // A dictionary word whose hyphenated spelling is not far more common ("wifi") is judged
             // like any other typed word below; its hyphenated spelling leads the suggestions.
-            !known || disowned ->
-                pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true, afterOtherScript)
+            !known || disowned -> {
+                val usual = pickAutoCorrection(lower, ranked, search.maxCost, typedScore - boldness, truncated = true, afterOtherScript)
+                val slip = if (usual.kept != Kept.TYPED || nameLike || lower.length < MIN_ONE_SLIP) null else oneSlipWord(lower, ranked)
+                slip?.let {
+                    val capped = maxOf(minOf(typedScore, unknownWordCap(lower, it) + unseenContext), typedAsForm)
+                    pickAutoCorrection(lower, ranked, search.maxCost, capped - boldness, truncated = true, afterOtherScript)
+                        .takeIf { p -> p.text == it.text }
+                } ?: usual
+            }
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
@@ -435,11 +470,13 @@ class Corrector(
                     val typedReal = lp(id) + personalBonus(lower)
                     pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
                         afterOtherScript = afterOtherScript)
-                } ?: Pick(null, Kept.KNOWN)
-            else -> Pick(null, Kept.KNOWN)
+                }.let { usual -> commonPick(lower, common, usual ?: Pick(null, Kept.KNOWN)) }
+            else -> commonPick(lower, common, Pick(null, Kept.KNOWN))
         }
         val auto = pick.text
-        val shown = ranked.take(config.maxResults).map { it.copy(text = matchCase(typed, it.text)) }
+        // A far more common word one key away leads the strip even where it does not replace the word.
+        val strip = if (common == null || auto != null) ranked else listOf(common) + ranked.filter { it !== common }
+        val shown = strip.take(config.maxResults).map { it.copy(text = matchCase(typed, it.text)) }
         val abbreviation = abbreviationOf(typed, lower)
             ?: return Result(typed, shown, auto?.let { matchCase(typed, it) }, known, typedScore, pick.kept)
         // An abbreviation is written one way whatever the case typed. It replaces the word and leads
@@ -468,6 +505,89 @@ class Corrector(
         val typedLogProb = lexicon.logProb(typed) ?: return true
         val hyphenatedLogProb = lexicon.logProb(hyphenated) ?: return true
         return hyphenatedLogProb - typedLogProb >= config.hyphenRealWordMargin - boldness / 2
+    }
+
+    /** Log-probability of the rarest dictionary word: a word the dictionary lacks is rarer still. */
+    private val floorLogProb: Double = if (lexicon.size == 0) UNKNOWN_WORD_SCORE else lexicon.logProb(lexicon.size - 1)
+
+    /**
+     * The dictionary word one slip away from the unknown word [typed] ([isOneSlip]) that leads every
+     * other such word by [Config.oneSlipLead]; null when there is none (#197). [ranked] is best first.
+     */
+    private fun oneSlipWord(typed: String, ranked: List<Suggestion>): Suggestion? {
+        val slips = ranked.filter {
+            it.kind == Kind.CORRECTION && it.cost <= config.oneSlipCost && lexicon.contains(it.text) &&
+                isOneSlip(typed, it.text) && !changesPrefix(typed, it.text)
+        }
+        val best = slips.firstOrNull() ?: return null
+        val next = slips.firstOrNull { spellingKey(it.text) != spellingKey(best.text) }
+        return best.takeIf { next == null || best.score - next.score >= config.oneSlipLead }
+    }
+
+    /**
+     * Whether the one slip between [typed] and [word] ([isOneSlip]) falls in a letter of an attached
+     * prefix ([wordPrefixes]): Hebrew "ישוסף" and "משוסף" are two forms, not a typo and its word (#108).
+     */
+    private fun changesPrefix(typed: String, word: String): Boolean {
+        val i = typed.indices.firstOrNull { typed[it] != word[it] } ?: typed.length
+        return wordPrefixes.any { it.length == i + 1 && (typed.startsWith(it) || word.startsWith(it)) }
+    }
+
+    /**
+     * The most the unknown word [typed] may score, without context, as a word the dictionary lacks
+     * when the dictionary word [neighbour] is one slip away from it (#197).
+     *
+     * The letter model scores how word-like a string is, and a string one letter off a real word is
+     * built from that word's pieces: "мегала" ("мега-", "-ала") scored as more likely than "мешала"
+     * itself, one key away, so the typo stayed. But the dictionary is a frequency list cut at a
+     * minimum count: a word it lacks is rarer than its rarest word ([floorLogProb]), and rarer still
+     * when it looks less like a word than its neighbour does.
+     */
+    private fun unknownWordCap(typed: String, neighbour: Suggestion): Double {
+        val model = charModel ?: return floorLogProb
+        return floorLogProb + minOf(0.0, model.logProb(typed) - model.logProb(neighbour.text))
+    }
+
+    /**
+     * The dictionary word one neighbouring key away from the typed rare dictionary word [typed] (rank
+     * [id]) that is [Config.commonNeighbourRatio] times as common, and [Config.commonNeighbourContextRatio]
+     * times as likely after the word before ([lp] is in context); the best one, if any (#244: "ага",
+     * 80 times as common as "ана"). Context alone does not tell such pairs apart well: in the evals,
+     * replacing the rare word on these grounds changed about as many correct words as it fixed typos
+     * (in Hebrew more), so [commonPick] also asks for the user's own words.
+     */
+    private fun commonNeighbour(typed: String, id: Int, ranked: List<Suggestion>, lp: (Int) -> Double): Suggestion? {
+        val typedLogProb = lexicon.logProb(id)
+        val typedInContext = lp(id)
+        return ranked.firstOrNull { s ->
+            val other = if (s.kind == Kind.CORRECTION && s.cost <= config.oneSlipCost &&
+                s.text.length == typed.length && isOneSlip(typed, s.text) &&
+                // Its ё spelling is the same word, not a correction.
+                spellingKey(s.text) != spellingKey(typed)) lexicon.rank(s.text) else null
+            other != null && lexicon.logProb(other) - typedLogProb >= config.commonNeighbourRatio &&
+                lp(other) - typedInContext >= config.commonNeighbourContextRatio
+        }
+    }
+
+    /**
+     * [common] ([commonNeighbour]) in place of the typed rare word [typed] when the user's own words
+     * agree: they type [common] and have never written [typed] (#244). Otherwise [usual].
+     */
+    private fun commonPick(typed: String, common: Suggestion?, usual: Pick): Pick {
+        val me = habits
+        if (usual.text != null || common == null || me == null) return usual
+        return if (me.wordCount(common.text) >= 1.0 && me.wordCount(typed) == 0.0) Pick(common.text) else usual
+    }
+
+    /**
+     * Whether [typed] (in the case typed) looks like a name or an acronym:
+     * all capitals (two letters or more), or a capital first letter after a word of the sentence
+     * (not at its start, [BigramModel.START], where every word has one) (#108).
+     */
+    private fun looksLikeName(typed: String, previous: String?): Boolean {
+        val letters = typed.filter(Char::isLetter)
+        if (letters.length >= 2 && letters.all(Char::isUpperCase)) return true
+        return letters.firstOrNull()?.isUpperCase() == true && previous != BigramModel.START
     }
 
     /**
@@ -954,6 +1074,11 @@ class Corrector(
         private const val UNKNOWN_WORD_SCORE = -25.0
         /** Shortest unknown word read as a longer word missing its last letter. */
         private const val MIN_TRUNCATED = 3
+        /**
+         * Shortest unknown word whose reading as a word the dictionary lacks is capped by a word one
+         * slip away ([Corrector.unknownWordCap]): one or two letters are one slip from many words.
+         */
+        private const val MIN_ONE_SLIP = 3
         /** Shortest abbreviation recognised after a Hebrew prefix ("בצהל"). */
         private const val MIN_ABBREVIATION = 2
         /** Where an abbreviation that is only offered goes among the suggestions: second, always shown. */
@@ -985,6 +1110,19 @@ class Corrector(
          * Russian "ё" is often written "е" ("всё", "все"). Lower case.
          */
         private fun spellingKey(word: String): String = word.lowercase().replace('ё', 'е')
+
+        /**
+         * Whether [typed] is [word] with one slip: one letter typed in place of another, or one
+         * letter left out. Which letters is up to the typing cost.
+         */
+        internal fun isOneSlip(typed: String, word: String): Boolean = when (word.length - typed.length) {
+            0 -> typed.indices.count { typed[it] != word[it] } == 1
+            1 -> {
+                val i = typed.indices.firstOrNull { typed[it] != word[it] } ?: typed.length
+                typed.regionMatches(i, word, i + 1, typed.length - i)
+            }
+            else -> false
+        }
 
         /**
          * Whether [typed] is a Latin word after a word in another script: "про gpt" (Cyrillic, then
