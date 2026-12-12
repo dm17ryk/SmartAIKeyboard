@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lint exceptions (#94). Everything else keeps its default severity, and errors fail :app:lintDebug. -->
+<lint>
+    <!-- local.properties is each machine's own file, never in git or CI: its path escaping is not the project's. -->
+    <issue id="PropertyEscape">
+        <ignore path="../local.properties" />
+    </issue>
+    <!-- values-ru and values-iw are translated in parts on purpose, the rest falls back to English until #185:
+         reported as a warning, not an error. -->
+    <issue id="MissingTranslation" severity="warning" />
+</lint>

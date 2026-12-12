@@ -156,12 +156,18 @@ class DynamicKeyboardView(
     /** One-handed mode (#30): how much the fixed-width bottom-row keys shrink (1 = not at all). */
     var bottomKeyScale: Float = 1f
 
+    /**
+     * The share of their height the rows keep in a short window (#263, [KeyboardSize.windowFit]); 1 = all
+     * of it. Takes effect on the next build.
+     */
+    var rowFit: Float = 1f
+
     /** The width of one letter's cell in a full row of keys. */
     private fun letterCellPx(): Int =
         (keysWidthPx.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels) / LETTERS_PER_ROW
 
     /** The case frame thickness in px for the current style. */
-    fun caseFramePx(): Int = dp(style.case.frameDp) // as KeyboardSize.backdropHeightPx counts it
+    fun caseFramePx(): Int = KeyboardSize.caseFramePx(style, density)
 
     /** Draws the background, the case or the plain deck behind the keys and makes room for a case frame. */
     private fun applyCase(container: LinearLayout) {
@@ -361,7 +367,7 @@ class DynamicKeyboardView(
         startBuild(container, spec)
         val (rowTop, _, halfGap) = rowMetrics()
         // The letter page: a digit row, three letter rows and a slightly taller bottom row.
-        val pageH = KeyboardSize.pageHeightPx(style, density)
+        val pageH = KeyboardSize.pageHeightPx(style, density, rowFit)
         val rows = spec.rows.size.coerceAtLeast(1)
         val padH = (pageH - (rows - 1) * rowTop) / rows
         spec.rows.forEachIndexed { r, row ->
@@ -414,7 +420,7 @@ class DynamicKeyboardView(
     /** The gap above a row, the height of a key row and the side margin of a key. */
     private fun rowMetrics(): Triple<Int, Int, Int> {
         val rowTop = KeyboardSize.rowGapPx(style, density)
-        val keyH = KeyboardSize.keyRowPx(style, density)
+        val keyH = KeyboardSize.keyRowPx(style, density, rowFit)
         val gap = dp(style.gapDp)
         // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
         val cell = letterCellPx()
@@ -500,7 +506,7 @@ class DynamicKeyboardView(
     private fun buildBottomRow(container: LinearLayout, rowTop: Int, halfGap: Int) {
         // Нижний ряд: [ 123/ABC ] [ SPACE ] [ ENTER ]
         val bottom = LinearLayout(context).apply {
-            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KeyboardSize.bottomRowPx(style, density)).apply { topMargin = rowTop }
+            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KeyboardSize.bottomRowPx(style, density, rowFit)).apply { topMargin = rowTop }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }

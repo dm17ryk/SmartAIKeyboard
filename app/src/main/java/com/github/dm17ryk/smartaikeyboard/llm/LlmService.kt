@@ -12,7 +12,6 @@ import android.os.Messenger
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Runs the model in its own process (":llm", see the manifest): the model takes gigabytes and a GPU
@@ -43,8 +42,11 @@ class LlmService : Service() {
     private var handle = 0L
     /** The request in the engine and whether the heat stopped it; started and ended in generate(). */
     private val running = RunningRequest()
-    /** Requests the client cancelled, kept until each one finishes: a cancel can come during loading. */
-    private val cancelled = ConcurrentHashMap.newKeySet<Int>()
+    /**
+     * The requests received and not yet ended, and which of them the client cancelled: a cancel can come
+     * while a request waits or loads. A cancel for one that has already ended is dropped (#186).
+     */
+    private val requests = OpenRequests()
     private var loadedKey: String? = null
     private var loadedDevice = ""
     private val release = Runnable { releaseModel() }
@@ -71,14 +73,18 @@ class LlmService : Service() {
         val data = Bundle(msg.data)
         when (msg.what) {
             LlmProtocol.STATUS -> work.post { replyStatus(replyTo, id) }
-            LlmProtocol.GENERATE -> work.post { generate(replyTo, id, data) }
-            LlmProtocol.CANCEL -> cancel(id)
+            LlmProtocol.GENERATE -> {
+                requests.open(replyTo.binder, id)
+                work.post { generate(replyTo, id, data) }
+            }
+            LlmProtocol.CANCEL -> cancel(replyTo, id)
             LlmProtocol.UNLOAD -> work.post { releaseModel() }
         }
     }
 
-    private fun cancel(id: Int) {
-        cancelled.add(id)
+    /** Stops [to]'s request [id] while it is open; a cancel that crossed its DONE in flight is dropped. */
+    private fun cancel(to: Messenger, id: Int) {
+        if (!requests.cancel(to.binder, id)) return
         synchronized(lock) {
             if (running.isRunning(id) && handle != 0L) NativeLlm.nativeCancel(handle)
         }
@@ -116,7 +122,7 @@ class LlmService : Service() {
             }
             val path = data.getString(LlmProtocol.KEY_MODEL_PATH).orEmpty()
             val device = data.getInt(LlmProtocol.KEY_DEVICE_CHOICE)
-            if (id in cancelled) return done(to, id, NOTHING_DONE)
+            if (requests.isCancelled(to.binder, id)) return done(to, id, NOTHING_DONE)
             // The limits are read again after loading, which takes seconds (the phone may have warmed up).
             val limits = ThermalPolicy.prepare(thermal::status, data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)) { threads ->
                 loadUnlessCancelled(to, id, path, device, threads)
@@ -129,7 +135,7 @@ class LlmService : Service() {
             // stays set (only the next start clears it) and the engine stops at its next check, also while
             // it reads the prompt.
             val started = synchronized(lock) {
-                running.startUnlessCancelled(id, cancelled = { it in cancelled }, resetEngineStop = { NativeLlm.nativeResetCancel(handle) })
+                running.startUnlessCancelled(id, cancelled = { requests.isCancelled(to.binder, it) }, resetEngineStop = { NativeLlm.nativeResetCancel(handle) })
             }
             if (!started) return done(to, id, NOTHING_DONE)
             // After the start on purpose: a change to severe just before the start is seen here, one just
@@ -152,7 +158,7 @@ class LlmService : Service() {
             }
         } finally {
             running.finish()
-            cancelled.remove(id)
+            requests.close(to.binder, id)
             work.postDelayed(release, IDLE_MS)
         }
     }
@@ -175,7 +181,7 @@ class LlmService : Service() {
      * reporting the DONE or the error, which ends the preparation.
      */
     private fun loadUnlessCancelled(to: Messenger, id: Int, path: String, device: Int, threads: Int): Boolean {
-        if (id in cancelled) {
+        if (requests.isCancelled(to.binder, id)) {
             done(to, id, NOTHING_DONE)
             return false
         }
@@ -226,7 +232,7 @@ class LlmService : Service() {
             // The engine's own flag stops it (see generate()); this also stops the stream on a cancel or a
             // heat stop and when the client went away. stoppedByHeat() is a lock-free read (see
             // RunningRequest), so streaming never waits for the lock.
-            id !in cancelled && !running.stoppedByHeat(id) &&
+            !requests.isCancelled(to.binder, id) && !running.stoppedByHeat(id) &&
                 send(to, LlmProtocol.PIECE, id, Bundle().apply { putString(LlmProtocol.KEY_TEXT, String(utf8, Charsets.UTF_8)) })
         }
     }

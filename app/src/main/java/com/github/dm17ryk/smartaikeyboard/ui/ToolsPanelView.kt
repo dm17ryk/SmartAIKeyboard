@@ -136,10 +136,14 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
             GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
                 setColor(if (switched) accent else tileColor)
-                if (on) setStroke(dp(2), if (switched) ink else accent)
+                if (on) setStroke(dp(ToolsGrid.TILE_OUTLINE_DP), if (switched) ink else accent)
             },
-            dp(4),
+            dp(ToolsGrid.TILE_MARGIN_DP),
         )
+        // After the background, which would set the margin alone as the padding: the icon and label stay
+        // inside the drawn shape and its outline, and the grid's smallest row counts this room (#267).
+        val pad = dp(ToolsGrid.TILE_PADDING_DP)
+        setPadding(pad, pad, pad, pad)
         addView(ImageView(context).apply {
             setImageResource(tool.icon)
             imageTintList = ColorStateList.valueOf(ink)
@@ -147,11 +151,13 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
         addView(TextView(context).apply {
             text = tool.title(context)
             gravity = Gravity.CENTER
+            // Two lines at most, broken between words: "Next language" on a narrow tile.
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(ink)
-            setPadding(dp(4), dp(4), dp(4), 0)
+            // Room under the label too: it sits low, beside the shape's rounded corners.
+            setPadding(0, dp(4), 0, dp(LABEL_BOTTOM_DP))
         }, LayoutParams(MATCH, WRAP))
         setOnClickListener { feedback(it); onTool(tool) }
         setOnLongClickListener { feedback(it); onPin(tool); true }
@@ -162,6 +168,8 @@ class ToolsPanelView(context: Context) : LinearLayout(context) {
     companion object {
         const val HOW_TO = "Tap a tool to use it. Touch and hold to pin it to the bar or take it off."
         private const val BAR_DP = 44
+        /** The room under a label, inside the tile's padding, that keeps its text clear of the rounded corners. */
+        private const val LABEL_BOTTOM_DP = 2
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }

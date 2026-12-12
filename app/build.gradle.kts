@@ -125,6 +125,10 @@ android {
         // libraries must be extracted on install rather than read from inside the APK (#131).
         jniLibs.useLegacyPackaging = true
     }
+    lint {
+        // Lint fails on errors (CI runs it, #94); app/lint.xml holds the few scoped exceptions, each with its reason.
+        lintConfig = file("lint.xml")
+    }
     sourceSets["main"].jniLibs.srcDir(llmNativeDir.get().dir("jniLibs").asFile)
 }
 
