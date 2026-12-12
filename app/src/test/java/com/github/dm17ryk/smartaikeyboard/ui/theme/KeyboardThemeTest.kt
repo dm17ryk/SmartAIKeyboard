@@ -12,7 +12,7 @@ class KeyboardThemeTest {
 
     @Test
     fun `every legend is readable on its key`() {
-        for (t in Themes.ALL) {
+        for (t in ThemeSides.EVERY_SIDE) {
             for ((name, p) in listOf("letter" to t.letter, "function" to t.function, "accent" to t.accent)) {
                 val c = contrast(p.legend, p.top)
                 assertTrue("${t.id} $name legend contrast $c", c >= MIN_CONTRAST)
@@ -25,7 +25,7 @@ class KeyboardThemeTest {
 
     @Test
     fun `every letter key of every theme is readable wherever it sits`() {
-        for (t in Themes.ALL) for (row in 0..4) for (step in 0..20) {
+        for (t in ThemeSides.EVERY_SIDE) for (row in 0..4) for (step in 0..20) {
             val p = t.letterAt(row, step / 20f)
             assertTrue("${t.id} row $row x $step legend", contrast(p.legend, p.top) >= MIN_CONTRAST)
             assertTrue("${t.id} row $row x $step hint", contrast(t.hintFor(p), p.top) >= MIN_CONTRAST)

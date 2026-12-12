@@ -1,7 +1,11 @@
 package com.github.dm17ryk.smartaikeyboard.ui.theme
 
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +38,12 @@ class ThemeModeTest {
             for (night in listOf(false, true)) assertEquals("${t.id} night=$night", t, old.shown(night).theme)
         }
         assertEquals(ThemeMode.LIGHT, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "paper")).themeMode)
-        assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "sage")).themeMode)
+        assertEquals(ThemeMode.LIGHT, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "sage")).themeMode)
+        assertEquals(ThemeMode.DARK, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "carbon")).themeMode)
+        // An unknown id loads Graphite, and keeps it.
+        assertEquals(Themes.GRAPHITE, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to "gone")).shown(systemNight = false).theme)
+        // The keys of a background follow the background, not the mode.
+        assertEquals(ThemeMode.SYSTEM, ThemeModes.keepingLook(BackdropKeys.PHOTO_ID))
         // Material You followed the phone already: it keeps doing so.
         assertEquals(ThemeMode.SYSTEM, KeyboardStyle.fromMap(mapOf(KeyboardStyle.THEME to DynamicTheme.ID)).themeMode)
     }
@@ -74,10 +83,67 @@ class ThemeModeTest {
     }
 
     @Test
-    fun `a theme without a light and dark pair keeps its own colors`() {
-        for (mode in listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)) for (night in listOf(false, true)) {
-            assertSame(Themes.SAGE, ThemeModes.resolve(Themes.SAGE, mode, night))
-            assertSame(Themes.OCEAN, ThemeModes.resolve(Themes.OCEAN, mode, night))
+    fun `every theme follows the mode, in Light, Dark, AMOLED and System`() {
+        for (t in Themes.ALL) for (night in listOf(false, true)) {
+            for (mode in ThemeMode.entries) {
+                val shown = ThemeModes.resolve(t, mode, night)
+                assertEquals("${t.id} $mode night=$night", mode.night(night), shown.dark)
+                if (ThemeModes.PAIRS.none { t.id in it.toList() }) assertEquals("${t.id} keeps its id", t.id, shown.id)
+                if (mode == ThemeMode.AMOLED) assertEquals("${t.id} AMOLED", black, shown.deck)
+            }
+        }
+    }
+
+    @Test
+    fun `Sage turns dark and Carbon light, each keeping its accent color`() {
+        val sage = ThemeModes.resolve(Themes.SAGE, ThemeMode.DARK, systemNight = false)
+        assertTrue(sage.dark)
+        assertEquals("sage", sage.id)
+        assertEquals("Sage", sage.name)
+        assertEquals(Themes.SAGE.accent.top.hue(), sage.accent.top.hue(), HUE_SLACK)
+        val carbon = ThemeModes.resolve(Themes.CARBON, ThemeMode.LIGHT, systemNight = true)
+        assertFalse(carbon.dark)
+        assertEquals("Carbon's blue Enter", Themes.CARBON.accent.top, carbon.accent.top)
+        // System follows the phone, and a side asked for twice is the same side.
+        assertSame(Themes.SAGE, ThemeModes.resolve(Themes.SAGE, ThemeMode.SYSTEM, systemNight = false))
+        assertSame(sage, ThemeModes.resolve(Themes.SAGE, ThemeMode.SYSTEM, systemNight = true))
+        assertSame(Themes.SAGE, ThemeModes.resolve(sage, ThemeMode.LIGHT, systemNight = true))
+    }
+
+    @Test
+    fun `every gallery theme has a light and a dark side of one design`() {
+        for (t in Themes.ALL) {
+            val (light, dark) = requireNotNull(ThemeSides.of(t)) { "${t.id} has no other side" }
+            assertFalse("${t.id} light side", light.dark)
+            assertTrue("${t.id} dark side", dark.dark)
+            assertTrue("${t.id} is one of its sides", t === light || t === dark)
+        }
+        assertEquals("one other side per theme outside the pairs",
+            Themes.ALL.size - 2 * ThemeModes.PAIRS.size, ThemeSides.COUNTERPARTS.size)
+        assertEquals("one other side per theme", ThemeSides.COUNTERPARTS.size, ThemeSides.COUNTERPARTS.map { it.id }.toSet().size)
+        // Not a theme of its own: picked, saved and found under the gallery theme's id.
+        for (o in ThemeSides.COUNTERPARTS) {
+            val t = Themes.ALL.single { it.id == o.id }
+            assertTrue("${o.id} is the other brightness", t.dark != o.dark)
+            assertEquals(o.id, t.name, o.name)
+            assertEquals(o.id, t.collection, o.collection)
+            assertEquals(o.id, t.skin, o.skin)
+            assertEquals(o.id, t.metal, o.metal)
+            assertEquals(o.id, t.morph, o.morph)
+            assertEquals(o.id, t.spread, o.spread)
+            assertEquals(o.id, t.letters.size, o.letters.size)
+        }
+        assertNull(ThemeSides.of(Themes.GRAPHITE.copy(id = BackdropKeys.PHOTO_ID)))
+    }
+
+    @Test
+    fun `every other side keeps its theme's accent hue`() {
+        for (o in ThemeSides.COUNTERPARTS) {
+            val t = Themes.ALL.single { it.id == o.id }
+            // A grey accent (white, black, chrome) has no hue to keep.
+            if (t.accent.top.saturation() < GREY || o.accent.top.saturation() < GREY) continue
+            val d = abs(t.accent.top.hue() - o.accent.top.hue()).let { min(it, 360f - it) }
+            assertTrue("${o.id}: accent hue moved by $d degrees", d <= HUE_SLACK)
         }
     }
 
@@ -121,7 +187,7 @@ class ThemeModeTest {
 
     @Test
     fun `AMOLED keeps every text of every dark theme readable`() {
-        for (t in Themes.ALL.filter { it.dark }.map(ThemeModes::amoled)) {
+        for (t in ThemeSides.EVERY_SIDE.filter { it.dark }.map(ThemeModes::amoled)) {
             assertEquals(t.id, black, t.deck)
             for ((name, p) in listOf("letter" to t.letter, "function" to t.function, "accent" to t.accent)) {
                 assertTrue("${t.id} $name", ThemeColors.contrast(p.legend, p.top) >= MIN_CONTRAST)
@@ -144,7 +210,32 @@ class ThemeModeTest {
         assertEquals("paper", style.toMap()[KeyboardStyle.THEME])
     }
 
+    /** HSL hue of an ARGB color, 0..360. */
+    private fun Int.hue(): Float {
+        val r = (this shr 16 and 0xFF) / 255f; val g = (this shr 8 and 0xFF) / 255f; val b = (this and 0xFF) / 255f
+        val hi = max(r, max(g, b)); val lo = min(r, min(g, b)); val d = hi - lo
+        if (d == 0f) return 0f
+        val h = when (hi) {
+            r -> ((g - b) / d).mod(6f)
+            g -> (b - r) / d + 2
+            else -> (r - g) / d + 4
+        }
+        return h * 60
+    }
+
+    /** HSL saturation of an ARGB color, 0..1. */
+    private fun Int.saturation(): Float {
+        val r = (this shr 16 and 0xFF) / 255f; val g = (this shr 8 and 0xFF) / 255f; val b = (this and 0xFF) / 255f
+        val hi = max(r, max(g, b)); val lo = min(r, min(g, b))
+        val l = (hi + lo) / 2
+        return if (hi == lo) 0f else (hi - lo) / (1 - abs(2 * l - 1))
+    }
+
     private companion object {
         const val MIN_CONTRAST = 4.5
+        /** How far an other side's accent may move around the color wheel, in degrees. */
+        const val HUE_SLACK = 20f
+        /** Below this saturation an accent counts as grey. */
+        const val GREY = 0.15f
     }
 }

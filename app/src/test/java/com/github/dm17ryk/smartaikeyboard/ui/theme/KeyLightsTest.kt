@@ -54,7 +54,7 @@ class KeyLightsTest {
 
     @Test
     fun `lit legends stay readable on every theme and every light`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (hue in 0 until 360 step 15) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) for (hue in 0 until 360 step 15) {
             val light = KeyLights.color(hue.toFloat(), 1f)
             val c = ThemeColors.contrast(KeyLights.litLegend(p, light), KeyLights.litFace(p.top, light))
             assertTrue("${t.id} hue $hue contrast $c", c >= ThemeColors.MIN_CONTRAST)
@@ -66,7 +66,7 @@ class KeyLightsTest {
         val white = KeyLights.light(LightEffect.WHITE, 0f, 0f, 0)
         assertEquals(0xFF, alpha(white))
         assertEquals(white, KeyLights.light(LightEffect.WHITE, 0.9f, 0.7f, 99_999))
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) {
             val c = ThemeColors.contrast(KeyLights.litLegend(p, white), KeyLights.litFace(p.top, white))
             assertTrue("${t.id} contrast $c", c >= ThemeColors.MIN_CONTRAST)
         }
@@ -82,7 +82,7 @@ class KeyLightsTest {
 
     @Test
     fun `a dimmed backlight stays dim under every light`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (light in someLights()) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) for (light in someLights()) {
             val c = ThemeColors.contrast(KeyLights.backlitLegend(p, light, 0), KeyLights.litFace(p.top, light))
             assertTrue("${t.id} light ${Integer.toHexString(light)} contrast $c", c < 1.6)
         }
@@ -90,7 +90,7 @@ class KeyLightsTest {
 
     @Test
     fun `from neutral up the backlight lights legends as before`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (pct in listOf(50, 75, 100)) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) for (pct in listOf(50, 75, 100)) {
             val backlit = p.copy(legend = Backlight.legend(p.top, p.legend, pct))
             for (light in someLights()) assertEquals(KeyLights.litLegend(backlit, light), KeyLights.backlitLegend(p, light, pct))
         }
@@ -98,7 +98,7 @@ class KeyLightsTest {
 
     @Test
     fun `with no light the legend is the backlit one`() {
-        for (t in Themes.ALL) for (pct in listOf(0, 25, 50, 75, 100)) {
+        for (t in ThemeSides.EVERY_SIDE) for (pct in listOf(0, 25, 50, 75, 100)) {
             val p = t.letter
             assertEquals(Backlight.legend(p.top, p.legend, pct), KeyLights.backlitLegend(p, 0, pct))
         }

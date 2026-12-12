@@ -71,7 +71,7 @@ class BackdropTest {
         val face = BackdropKeys.over(dark.letter.top or (0xFF shl 24), (dark.letter.top ushr 24) / 255f, 0xFF000000.toInt())
         assertTrue(ThemeColors.contrast(dark.hint, BackdropKeys.over(0xFFFFFFFF.toInt(), gloss, face)) < ThemeColors.MIN_CONTRAST)
         // Solid themes keep their shape's shading and gloss.
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) assertFalse("${t.id}", p.glass)
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) assertFalse("${t.id}", p.glass)
     }
 
     @Test

@@ -17,8 +17,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeycapDrawable
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeMode
-import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeModes
 import com.github.dm17ryk.smartaikeyboard.ui.theme.Themes
 
 // Pages about how the keyboard looks: themes and keys (the Lights page is in LightsPage.kt).
@@ -28,7 +28,7 @@ fun themesPage(host: SettingsHost): PageContent {
     val swatches = mutableListOf<Pair<ThemeSwatchView, KeyboardTheme>>()
     val collections = DynamicTheme.build(ctx)?.let { listOf("Material You" to listOf(it)) + Themes.COLLECTIONS } ?: Themes.COLLECTIONS
     val root = ctx.column {
-        // Light, dark or the phone's own (#46): the rule is in ThemeModes.
+        // Light, dark or the phone's own (#46, #311): the rule is in ThemeModes.
         addView(ctx.subheading("Mode"))
         addView(ctx.choiceRow(ThemeMode.entries.map { it.title }, host.style.themeMode.ordinal) {
             host.update(host.style.copy(themeMode = ThemeMode.entries[it]))
@@ -39,16 +39,26 @@ fun themesPage(host: SettingsHost): PageContent {
             addView(ctx.gallery(themes, host, swatches))
         }
     }
-    return PageContent(root) { style -> swatches.forEach { (v, t) -> v.chosen = t.id == style.theme.id } }
+    // Each card shows the side the mode gives (#311): drawn again when the mode changes.
+    var drawnMode = host.style.themeMode
+    return PageContent(root) { style ->
+        val modeChanged = style.themeMode != drawnMode
+        drawnMode = style.themeMode
+        swatches.forEach { (v, t) ->
+            v.chosen = t.id == style.theme.id
+            if (modeChanged) v.theme = ctx.sideShown(t, style)
+        }
+    }
 }
 
-/** What the Mode choice does, under it on the Themes page; the paired themes are named from [ThemeModes.PAIRS]. */
-private val MODE_NOTE: String
-    get() {
-        val pairs = ThemeModes.PAIRS.joinToString(", ") { (light, dark) -> "${Themes.byId(light).name} and ${Themes.byId(dark).name}" }
-        return "System follows the phone's dark mode. Material You, $pairs switch between their light and dark sides; " +
-            "other themes keep their own colors. AMOLED makes a dark theme's background pure black and its keys darker."
-    }
+/** What the Mode choice does, under it on the Themes page. */
+private const val MODE_NOTE =
+    "System follows the phone's dark mode. Every theme has a light and a dark side, and the mode picks one. " +
+        "AMOLED makes the dark side's background pure black and its keys darker."
+
+/** The side of [theme] the keyboard shows with [style]'s mode now: what its card previews. */
+private fun Context.sideShown(theme: KeyboardTheme, style: KeyboardStyle): KeyboardTheme =
+    StylePrefs.shown(this, style.copy(theme = theme)).theme
 
 /** A row of theme previews; tapping one applies it. */
 private fun Context.gallery(themes: List<KeyboardTheme>, host: SettingsHost, swatches: MutableList<Pair<ThemeSwatchView, KeyboardTheme>>) =
@@ -56,7 +66,7 @@ private fun Context.gallery(themes: List<KeyboardTheme>, host: SettingsHost, swa
         isHorizontalScrollBarEnabled = false
         val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         themes.forEach { theme ->
-            val swatch = ThemeSwatchView(context, theme).apply { chosen = theme.id == host.style.theme.id }
+            val swatch = ThemeSwatchView(context, context.sideShown(theme, host.style)).apply { chosen = theme.id == host.style.theme.id }
             swatches += swatch to theme
             val card = column {
                 addView(swatch, LinearLayout.LayoutParams(dp(132), dp(84)))

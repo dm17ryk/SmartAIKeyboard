@@ -25,13 +25,13 @@ enum class ThemeMode(val title: String) {
 /**
  * What the [ThemeMode] does to a theme. Pure: no Android types, so it is tested on the JVM.
  *
- * Most themes are one fixed look and keep it in every mode. The mode switches only:
- * - the themes in [PAIRS], each the light or dark side of one design: the side the mode asks for is shown;
- * - Material You, which [DynamicTheme] builds light or dark for the mode's [ThemeMode.night];
- * - with [ThemeMode.AMOLED], any dark theme (after the switch above): see [amoled].
+ * Every gallery theme has a light and a dark side (#311, see [ThemeSides]), and the mode shows the side
+ * it asks for ([ThemeMode.night]). Material You is built light or dark by [DynamicTheme] instead. With
+ * [ThemeMode.AMOLED], the dark side is then made darker still: see [amoled]. The keys made for a
+ * background (#163) follow the background, not the mode.
  */
 object ThemeModes {
-    /** Light and dark sides of one design, by theme id: light first. */
+    /** Light and dark sides of one design that are two gallery themes, by theme id: light first. */
     val PAIRS: List<Pair<String, String>> = listOf(
         "paper" to "graphite",
         "snow" to "ink",
@@ -46,14 +46,15 @@ object ThemeModes {
 
     /**
      * The mode for a style saved before modes existed, with theme id [themeId], that draws that theme
-     * exactly as before: the dark side of a pair is kept by [ThemeMode.DARK], the light side by
-     * [ThemeMode.LIGHT]. Material You already followed the phone and other themes do not change, so
-     * they get [ThemeMode.SYSTEM], as does a new install (no saved theme, [themeId] null).
+     * exactly as before: a dark theme is kept by [ThemeMode.DARK], a light one by [ThemeMode.LIGHT].
+     * Material You already followed the phone and the keys of a background (#163) do not change, so
+     * they get [ThemeMode.SYSTEM], as does a new install (no saved theme, [themeId] null). An unknown
+     * id loads as [Themes.byId]'s fallback, and keeps that one's side.
      */
     fun keepingLook(themeId: String?): ThemeMode = when {
-        PAIRS.any { it.second == themeId } -> ThemeMode.DARK
-        PAIRS.any { it.first == themeId } -> ThemeMode.LIGHT
-        else -> ThemeMode.SYSTEM
+        themeId == null || themeId == DynamicTheme.ID || themeId.startsWith(BackdropKeys.PREFIX) -> ThemeMode.SYSTEM
+        Themes.byId(themeId).dark -> ThemeMode.DARK
+        else -> ThemeMode.LIGHT
     }
 
     /** The theme shown for the chosen [theme] in [mode] while the phone's dark mode is [systemNight]. */
@@ -62,13 +63,11 @@ object ThemeModes {
         return if (mode == ThemeMode.AMOLED) amoled(shown) else shown
     }
 
-    /** The [night] side of [theme] if it is one side of a pair (see [PAIRS]); otherwise [theme] itself. */
+    /** The [night] side of [theme] (see [ThemeSides]); a theme outside the gallery is shown as it is. */
     fun variant(theme: KeyboardTheme, night: Boolean): KeyboardTheme {
         if (theme.dark == night) return theme
-        val other = PAIRS.firstNotNullOfOrNull { (light, dark) ->
-            when (theme.id) { light -> dark; dark -> light; else -> null }
-        } ?: return theme
-        return Themes.ALL.firstOrNull { it.id == other } ?: theme
+        val (light, dark) = ThemeSides.of(theme) ?: return theme
+        return if (night) dark else light
     }
 
     /**
