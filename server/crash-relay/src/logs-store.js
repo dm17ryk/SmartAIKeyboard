@@ -75,6 +75,20 @@ export async function deleteLogRowsBefore(db, before) {
   return deleted.meta.changes;
 }
 
+/** The R2 list cursor where the last cleanup run stopped, or null to start from the first key. */
+export async function cleanupCursor(db) {
+  return db.prepare('SELECT cursor FROM log_cleanup WHERE id = 1').first('cursor');
+}
+
+/** Keeps [cursor] for the next cleanup run; null (the end of the list) starts it from the first key. */
+export async function saveCleanupCursor(db, cursor) {
+  if (cursor == null) {
+    await db.prepare('DELETE FROM log_cleanup WHERE id = 1').run();
+  } else {
+    await db.prepare('INSERT INTO log_cleanup (id, cursor) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor').bind(cursor).run();
+  }
+}
+
 /** Deletes the salts of days before [day] (yyyy-mm-dd): their hashes then match no address. */
 export async function deleteSaltsBefore(db, day) {
   const deleted = await db.prepare('DELETE FROM log_salts WHERE day < ?').bind(day).run();

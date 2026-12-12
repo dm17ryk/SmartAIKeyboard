@@ -373,3 +373,46 @@ test('the cleanup goes on when R2 fails, and says so', async () => {
   await cron();
   assert.ok(logs.some((l) => l.includes('log cleanup failed')));
 });
+
+/** Puts an object under [key] straight into the fake bucket, uploaded at [uploaded] (ms). */
+function stored(env, key, uploaded) {
+  env.LOGS.objects.set(key, { bytes: new Uint8Array([0x1f, 0x8b]), uploaded, httpMetadata: {}, customMetadata: {} });
+}
+
+test('the cleanup goes on where its last run stopped, so old logs past the first pages are reached', async () => {
+  const { cron, env } = setup();
+  const day = dayOf(NOW);
+  // More live files than one run looks at, all listed before the expired one (anon < full).
+  for (let i = 0; i < 20_000; i++) stored(env, `logs/anon/${INSTALL}/${day}/f${String(i).padStart(5, '0')}.jsonl.gz`, NOW);
+  const old = NOW - (LOG_DAYS + 1) * DAY_MS;
+  const expired = `logs/full/${OTHER_INSTALL}/${dayOf(old)}/old.jsonl.gz`;
+  stored(env, expired, old);
+  let runs = 0;
+  while (env.LOGS.objects.has(expired) && runs < 3) {
+    await cron();
+    runs++;
+  }
+  assert.equal(env.LOGS.objects.has(expired), false, `still there after ${runs} runs`);
+  assert.equal(env.LOGS.objects.size, 20_000);
+  // At the end of the list, the next run starts again from the top.
+  assert.deepEqual(env.DB.query('SELECT cursor FROM log_cleanup'), []);
+  const older = `logs/anon/${INSTALL}/${dayOf(old)}/a.jsonl.gz`;
+  stored(env, older, old);
+  await cron();
+  assert.equal(env.LOGS.objects.has(older), false);
+});
+
+test('a cursor R2 no longer takes starts the cleanup again from the top', async () => {
+  const { cron, env, logs } = setup();
+  const old = NOW - (LOG_DAYS + 1) * DAY_MS;
+  stored(env, `logs/anon/${INSTALL}/${dayOf(old)}/old.jsonl.gz`, old);
+  env.DB.query("INSERT INTO log_cleanup (id, cursor) VALUES (1, 'stale')");
+  const list = env.LOGS.list.bind(env.LOGS);
+  env.LOGS.list = async (options) => {
+    if (options.cursor === 'stale') throw new Error('invalid cursor');
+    return list(options);
+  };
+  await cron();
+  assert.equal(env.LOGS.objects.size, 0);
+  assert.ok(!logs.some((l) => l.includes('log cleanup failed')));
+});

@@ -25,3 +25,11 @@ CREATE TABLE IF NOT EXISTS log_salts (
   day  TEXT PRIMARY KEY,                     -- yyyy-mm-dd, UTC
   salt TEXT NOT NULL                         -- 32 random hex digits
 );
+
+-- Where the daily R2 cleanup stopped: one run looks at a bounded number of keys, and the next goes on
+-- from here, so every old file is reached however many live ones come before it. No row: start from
+-- the first key (the last run reached the end of the list).
+CREATE TABLE IF NOT EXISTS log_cleanup (
+  id     INTEGER PRIMARY KEY CHECK (id = 1), -- one row at most
+  cursor TEXT NOT NULL                       -- R2's list cursor after the last page looked at
+);

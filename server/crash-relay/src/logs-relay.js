@@ -9,7 +9,9 @@ import {
   LOG_DAYS, LOG_LIMITS, isListPrefix, isLogKey, logKey, looksGzipped, partsOf, secondsToNextDay, unpackedSize, utcDay,
   validateLogUpload,
 } from './logs.js';
-import { daySalt, deleteLogRowsBefore, deleteSaltsBefore, dropLogUpload, ipKeyOf, saveLogUpload } from './logs-store.js';
+import {
+  cleanupCursor, daySalt, deleteLogRowsBefore, deleteSaltsBefore, dropLogUpload, ipKeyOf, saveCleanupCursor, saveLogUpload,
+} from './logs-store.js';
 
 export const LOGS_PATH = '/v1/logs';
 /** Rows of uploads are only for the daily limits: kept this many days. */
@@ -157,7 +159,7 @@ export async function logsCron(env, deps) {
   const now = deps.now();
   if (env.LOGS) {
     try {
-      const count = await deleteOldLogs(env.LOGS, now - LOG_DAYS * DAY_MS);
+      const count = await deleteOldLogs(env.LOGS, env.DB, now - LOG_DAYS * DAY_MS);
       deps.log.info(`crash-relay: deleted ${count} old logs`);
     } catch (e) {
       deps.log.warn(`crash-relay: log cleanup failed: ${e?.message ?? e}`);
@@ -171,17 +173,34 @@ export async function logsCron(env, deps) {
   }
 }
 
-/** Deletes the objects under logs/ uploaded before [before] (ms), up to CLEANUP_PAGES pages a run. */
-async function deleteOldLogs(bucket, before) {
-  let cursor;
+/**
+ * Deletes the objects under logs/ uploaded before [before] (ms), up to CLEANUP_PAGES pages a run. A run
+ * goes on from where the last one stopped (the cursor kept in D1) and the run that reaches the end of
+ * the list sends the next one back to the first key, so every old file is reached within a few runs
+ * however many live files come before it.
+ */
+async function deleteOldLogs(bucket, db, before) {
+  let cursor = (await cleanupCursor(db).catch(() => null)) ?? undefined;
   let count = 0;
   for (let page = 0; page < CLEANUP_PAGES; page++) {
-    const listed = await bucket.list({ prefix: 'logs/', cursor, limit: LIST_MAX });
+    const listed = await listFrom(bucket, cursor);
     const old = listed.objects.filter((o) => o.uploaded.getTime() < before).map((o) => o.key);
     if (old.length > 0) await bucket.delete(old);
     count += old.length;
-    if (!listed.truncated) break;
-    cursor = listed.cursor;
+    cursor = listed.truncated ? listed.cursor : undefined;
+    if (!cursor) break;
   }
+  await saveCleanupCursor(db, cursor ?? null);
   return count;
+}
+
+/** One page of logs/ from [cursor]; a cursor R2 no longer takes starts again from the first key. */
+async function listFrom(bucket, cursor) {
+  const options = { prefix: 'logs/', limit: LIST_MAX };
+  if (!cursor) return bucket.list(options);
+  try {
+    return await bucket.list({ ...options, cursor });
+  } catch {
+    return bucket.list(options);
+  }
 }

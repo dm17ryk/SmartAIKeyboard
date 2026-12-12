@@ -81,7 +81,9 @@ for a payment method on the account).
   - everyone together: 256 MB a day (30 days of that is 7.5 GB, inside R2's free 10 GB);
   - per minute: 60 uploads per install id and per address (`LOGS_LIMITER`).
 - **Kept 30 days:** the bucket's lifecycle rule deletes them, and the daily cron trigger deletes logs
-  older than 30 days too, in case the rule is missing.
+  older than 30 days too, in case the rule is missing. Each run looks at up to 20,000 keys and goes on
+  from where the last one stopped (its cursor is kept in D1, table `log_cleanup`), so every old log is
+  reached however many live ones come before it.
 - **The read path, for the developer only:** with the secret `LOGS_READ_TOKEN` set, and the header
   `Authorization: Bearer <LOGS_READ_TOKEN>`:
   - `GET /v1/logs?prefix=<level>/<installId>/<day>/&cursor=<c>&limit=<n>` lists the logs, oldest key
