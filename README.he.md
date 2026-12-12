@@ -12,7 +12,7 @@
 [![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 <p align="center">
   <img src="docs/images/keyboard-2.png" width="30%" alt="English with suggestions, light Paper theme">
@@ -23,7 +23,7 @@
 Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת בטלפון. אנגלית, רוסית ועברית הן השפות הראשונות שיש להן מקשים ומילונים משלהן, ועוד שפות בדרך.
 
 ההקלדה, התיקון האוטומטי והלמידה פועלים כולם **על הטלפון**. אין חשבון, ואין לנו שירות ענן, אלא אם אתם שולחים דוח קריסה. מה שאתם מקלידים נשאר בטלפון.
-האפליקציה חינמית ובקוד פתוח ([Apache 2.0](LICENSE)), והיא בדרך ל-Google Play.
+האפליקציה חינמית, וקוד המקור שלה גלוי לכולם תחת הרישיון [PolyForm Noncommercial](LICENSE): שימוש אישי ושימוש לא מסחרי אחר הם בחינם, ושימוש מסחרי מחייב [רישיון מהמחבר](COMMERCIAL.md). היא בדרך ל-Google Play.
 
 **[ויקי](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Home-he)** · **[צעדים ראשונים](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-he)** · **[דיווח על בעיה](#דיווח-על-בעיה)** · **[מפת דרכים](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
 
@@ -138,12 +138,17 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 התג קובע את `versionName` (`0.2.0`) ואת `versionCode` (`major*10000 + minor*100 + patch`). הערות הגרסה נבנות מה-pull requests שמוזגו. החתימה משתמשת בסודות של המאגר: `ANDROID_KEYSTORE_BASE64` (קובץ ה-`.jks` בקידוד base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` ו-`ANDROID_KEY_PASSWORD`. שמרו גיבוי של ה-keystore מחוץ ל-GitHub: אנדרואיד מתקין עדכון רק אם הוא חתום באותו מפתח.
 
-**תרומה לפרויקט.** כל שינוי מתחיל ב-[issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) עם תוויות (labels) ואבן דרך (milestone). בתיאור של pull request כותבים `Closes #N`; הוא צריך לעבור CI וסקירת קוד, ואז הוא ממוזג ב-squash. פרטים: [בנייה ותרומה לפרויקט](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-he). רעיונות ממקלדות אחרות יתקבלו בשמחה, אבל לא הקוד, הנכסים (assets) והטקסטים שלהן: כל מה שיש כאן נכתב מאפס. [`docs/feature-inventory.md`](docs/feature-inventory.md) הוא סקר הפיצ'רים שעליו מבוססת מפת הדרכים.
+**תרומה לפרויקט.** כל שינוי מתחיל ב-[issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) עם תוויות (labels) ואבן דרך (milestone). בתיאור של pull request כותבים `Closes #N`; הוא צריך לעבור CI וסקירת קוד, ואז הוא ממוזג ב-squash. פרטים: [בנייה ותרומה לפרויקט](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-he). תרומה מתקבלת רק לפי הסכם רישיון לתורמים (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). רעיונות ממקלדות אחרות יתקבלו בשמחה, אבל לא הקוד, הנכסים (assets) והטקסטים שלהן: כל מה שיש כאן נכתב מאפס. [`docs/feature-inventory.md`](docs/feature-inventory.md) הוא סקר הפיצ'רים שעליו מבוססת מפת הדרכים.
 
 **מסמכים משפטיים.** טיוטות להפצה ב-Google Play, שעורך דין יבדוק לפני ההפצה: [מדיניות פרטיות](docs/legal/privacy-policy.md), [תנאי שימוש](docs/legal/terms-of-use.md), וה[תשובות לטופס Data safety של Google Play](docs/legal/data-safety.md), שנבנו מתוך [מלאי הנתונים](docs/legal/data-inventory.md): כל קריאת רשת וכל פריט מידע שנשמר.
 
 ## רישיון
-הקוד מופץ תחת [Apache License 2.0](LICENSE).
+הקוד מופץ תחת [PolyForm Noncommercial License 1.0.0](LICENSE). קוד המקור גלוי לכולם, אבל הוא לא קוד פתוח (open source) לפי ההגדרה של OSI: הרישיון מתיר רק שימוש לא מסחרי.
+
+- **בחינם:** כל מטרה לא מסחרית, כמו לימוד אישי, מחקר, ניסויים, פרויקטים של תחביב ובידור פרטי, וגם שימוש של ארגוני צדקה, מוסדות חינוך, ארגוני מחקר ציבוריים, ארגונים לבריאות ולבטיחות הציבור, ארגונים להגנת הסביבה ומוסדות ממשלתיים. מי שמעביר עותק הלאה צריך לצרף אליו את הרישיון ואת השורה `Required Notice:` שלו.
+- **שימוש מסחרי** (מוצר או שירות של חברה, כולל הפצות לינוקס ויצרני מכשירים) מחייב רישיון נפרד מהמחבר. איך מבקשים: [COMMERCIAL.md](COMMERCIAL.md) (באנגלית).
+- **גרסאות קודמות:** גרסאות שפורסמו לפני השינוי הזה נשארות זמינות תחת Apache License 2.0 לכל מי שקיבל אותן. הרישיון החדש חל מהשינוי הזה והלאה.
+- **תרומות לפרויקט** מתקבלות לפי הסכם רישיון לתורמים (CLA): ראו [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **הנתונים שבאפליקציה** נשארים תחת הרישיונות שלהם, שמפורטים ב-[`NOTICE`](NOTICE) ומוצגים ב-**Settings > About**:
   - רשימות מילים: CC BY-SA 4.0;
