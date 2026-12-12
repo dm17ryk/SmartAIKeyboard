@@ -8,11 +8,14 @@ import android.view.View
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyPalette
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 
-/** A miniature keyboard in a theme's colors, for the theme gallery. */
-class ThemeSwatchView(context: Context, private val theme: KeyboardTheme) : View(context) {
+/** A miniature keyboard in a theme's colors, for the theme gallery: the side the mode shows (#311). */
+class ThemeSwatchView(context: Context, theme: KeyboardTheme) : View(context) {
+
+    var theme: KeyboardTheme = theme
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     var chosen = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)

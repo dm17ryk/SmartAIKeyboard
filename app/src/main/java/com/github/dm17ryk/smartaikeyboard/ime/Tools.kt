@@ -7,8 +7,8 @@ import com.github.dm17ryk.smartaikeyboard.llm.Style
 /**
  * The keyboard's tools (#24, #80): all of them are in the tools panel (the grid button), and up to
  * [Tools.MAX_PINNED] are also pinned to the toolbar. There is no emoji button on the toolbar by default:
- * the keyboard has an emoji key. [ai] tools read the field's text; they are hidden in password and
- * private fields. A tool with a [style] runs that Fix & style task at once, with no panel (#289).
+ * the keyboard has an emoji key. [ai] tools read the field's text; they are hidden in password fields
+ * ([FieldPrivacy.offers]). All of them run on the phone. A tool with a [style] runs that Fix & style task at once, with no panel (#289).
  * [labelRes] and [descriptionRes], when set, are the translated label and content description.
  */
 enum class Tool(

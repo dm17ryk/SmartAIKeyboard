@@ -96,7 +96,7 @@ There is no permission for contacts, location, microphone, camera, storage or no
 
 | Component | Shipped how | Licence or terms | Where noted |
 |---|---|---|---|
-| Typegrain source code | APK | Apache License 2.0. The name and logo are not licensed. | `LICENSE`, `NOTICE:1-12` |
+| Typegrain source code | APK | PolyForm Noncommercial License 1.0.0 (#312); commercial use needs a separate licence (`COMMERCIAL.md`). Versions published before #312 remain under the Apache License 2.0. The name and logo are not licensed. | `LICENSE`, `COMMERCIAL.md`, `NOTICE:1-14` |
 | Word lists (FrequencyWords, OpenSubtitles 2018) | APK assets | CC BY-SA 4.0; the changed lists are shared under it | `NOTICE:16-21`, `app/src/main/assets/dict/NOTICE.txt` |
 | Word pairs (Tatoeba) | APK assets | CC BY 2.0 FR | `NOTICE:23-25` |
 | Emoji data (Unicode) | APK assets | Unicode License v3 | `NOTICE:27-30` |
@@ -108,7 +108,7 @@ There is no permission for contacts, location, microphone, camera, storage or no
 | Google Fonts (downloaded fonts) | Downloaded through Play services (N5) | SIL Open Font License 1.1 or Apache 2.0 per font, as listed in `LegendFont.kt` and in NOTICE | `[backgrounds] NOTICE` (fonts block) |
 | Android system fonts (Roboto, Noto Serif, and so on) | On the phone, not shipped | Apache 2.0 / OFL 1.1 | `[backgrounds] NOTICE` |
 | Google Fonts provider certificates | APK resource | Apache 2.0 (Android sample) | `[backgrounds] NOTICE` |
-| Key sounds | Generated in code at run time | Apache 2.0 (our code); no recordings | `[key-sounds] NOTICE` |
+| Key sounds | Generated in code at run time | Our code's licence (PolyForm Noncommercial 1.0.0); no recordings | `NOTICE` (Key sounds) |
 | Qualcomm FastRPC / OpenCL vendor libraries | On the phone, not shipped | Vendor's | `AndroidManifest.xml:60-61` |
 
 ## 5. Findings to act on before release

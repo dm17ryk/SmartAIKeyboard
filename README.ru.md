@@ -10,7 +10,7 @@
 [![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 <p align="center">
   <img src="docs/images/keyboard-2.png" width="30%" alt="English with suggestions, light Paper theme">
@@ -21,7 +21,7 @@
 Typegrain — клавиатура для любого языка, как и любая другая клавиатура на вашем телефоне. Английский, русский и иврит — первые языки, у которых есть свои раскладки и словари. Скоро появятся и другие.
 
 Набор, автозамена и обучение работают **прямо на телефоне**. Нет ни учётной записи, ни нашего облачного сервиса, если только вы не отправляете отчёт о сбое. Всё, что вы набираете, остаётся на телефоне.
-Приложение бесплатное, с открытым исходным кодом ([Apache 2.0](LICENSE)), и готовится к выходу в Google Play.
+Приложение бесплатное, а его исходный код открыт для чтения по лицензии [PolyForm Noncommercial](LICENSE): некоммерческое и личное использование бесплатно, для коммерческого нужна [лицензия от автора](COMMERCIAL.md). Приложение готовится к выходу в Google Play.
 
 **[Вики](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Home-ru)** · **[Первые шаги](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-ru)** · **[Сообщить о проблеме](#сообщить-о-проблеме)** · **[Планы](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
 
@@ -136,12 +136,17 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 Тег задаёт `versionName` (`0.2.0`) и `versionCode` (`major*10000 + minor*100 + patch`). Примечания к релизу собираются из влитых pull request. Для подписи используются секреты репозитория `ANDROID_KEYSTORE_BASE64` (файл `.jks` в base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните резервную копию хранилища ключей вне GitHub: Android устанавливает обновление, только если оно подписано тем же ключом.
 
-**Участие.** Любое изменение начинается с [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) с метками и вехой (milestone). В pull request пишут `Closes #N`, он проходит CI и код-ревью и вливается через squash merge. Подробнее: [Сборка и участие](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-ru). Идеи из других клавиатур приветствуются, а их код, ресурсы и тексты — нет: здесь всё написано с нуля. [`docs/feature-inventory.md`](docs/feature-inventory.md) — обзор функций, на котором основаны планы.
+**Участие.** Любое изменение начинается с [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) с метками и вехой (milestone). В pull request пишут `Closes #N`, он проходит CI и код-ревью и вливается через squash merge. Подробнее: [Сборка и участие](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-ru). Вклад принимается только по лицензионному соглашению с участником (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). Идеи из других клавиатур приветствуются, а их код, ресурсы и тексты — нет: здесь всё написано с нуля. [`docs/feature-inventory.md`](docs/feature-inventory.md) — обзор функций, на котором основаны планы.
 
 **Юридические документы.** Черновики для выхода в Google Play; до релиза их проверит юрист: [Политика конфиденциальности](docs/legal/privacy-policy.md), [Условия использования](docs/legal/terms-of-use.md) и [ответы для раздела «Безопасность данных» в Google Play](docs/legal/data-safety.md). Они составлены по [описи данных](docs/legal/data-inventory.md), где перечислены все сетевые запросы и все хранимые данные.
 
 ## Лицензия
-Код распространяется по лицензии [Apache License 2.0](LICENSE).
+Код распространяется по лицензии [PolyForm Noncommercial License 1.0.0](LICENSE). Исходный код открыт для чтения, но это не open source по определению OSI: лицензия разрешает только некоммерческое использование.
+
+- **Бесплатно:** любые некоммерческие цели, например личное обучение, исследования, эксперименты, хобби-проекты и личные развлечения, а также использование благотворительными организациями, учебными заведениями, государственными исследовательскими организациями, организациями здравоохранения, общественной безопасности и защиты окружающей среды и государственными учреждениями. Передавая копию, сохраняйте лицензию и её строку `Required Notice:`.
+- **Коммерческое использование** (продукт или сервис компании, включая дистрибутивы Linux и производителей устройств) требует отдельной лицензии от автора. Как её запросить: [COMMERCIAL.md](COMMERCIAL.md) (на английском).
+- **Прежние версии:** версии, опубликованные до этого изменения, остаются доступными по лицензии Apache License 2.0 для всех, кто их получил. Новая лицензия действует с этого изменения.
+- **Вклад в проект** принимается по лицензионному соглашению с участником (CLA): см. [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **Данные в приложении** сохраняют собственные лицензии. Они перечислены в [`NOTICE`](NOTICE) и показаны в **Settings > About**:
   - списки слов: CC BY-SA 4.0;

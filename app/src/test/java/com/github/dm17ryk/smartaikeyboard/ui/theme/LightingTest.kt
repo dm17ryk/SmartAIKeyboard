@@ -128,7 +128,7 @@ class LightingTest {
         val wash = 0xCCFFFF66.toInt() // a bright yellow reflection at full strength
         val shine = IntArray(4).also { it[Reflections.TOP] = wash; it[Reflections.RIGHT] = wash }
         val share = cornerShares()
-        for (t in Themes.ALL) {
+        for (t in ThemeSides.EVERY_SIDE) {
             val p = t.letter
             val hint = t.hintFor(p)
             // Nothing reflected: the hint the key is built with, at any backlight.
@@ -217,7 +217,7 @@ class LightingTest {
         val released = 1000L
         // Held, then a few points through the fade after release, then after it.
         val levels = listOf(1f) + listOf(0L, 100L, 225L, 400L, PressColors.FADE_MS).map { PressColors.level(false, released, released + it) }
-        for (t in Themes.ALL) for (swatch in PressColors.SWATCHES) for (level in levels) for (fx in listOf(0, effect)) {
+        for (t in ThemeSides.EVERY_SIDE) for (swatch in PressColors.SWATCHES) for (level in levels) for (fx in listOf(0, effect)) {
             val p = t.letter
             val light = KeyLights.combine(fx, KeyLights.scaled(swatch, level))
             val dim = ThemeColors.contrast(KeyLights.backlitLegend(p, light, 0), KeyLights.litFace(p.top, light))
