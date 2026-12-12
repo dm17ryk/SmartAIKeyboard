@@ -48,7 +48,7 @@ object ModelImporter {
                 ModelImport.Result.Failed("The keyboard may not read that file. Pick it again.")
             }
             state = when (result) {
-                is ModelImport.Result.Added -> State.Ended("Added ${result.entry.name}. Tap Use to run it in the panel.", added = true)
+                is ModelImport.Result.Added -> State.Ended("Added ${result.entry.displayName}. Tap Use to run it in the panel.", added = true)
                 is ModelImport.Result.Failed -> State.Ended(result.reason, added = false)
                 ModelImport.Result.Cancelled -> State.Ended("Cancelled.", added = false)
             }

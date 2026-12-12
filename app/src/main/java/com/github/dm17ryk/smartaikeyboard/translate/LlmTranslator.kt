@@ -38,7 +38,8 @@ class LlmTranslator(private val context: Context) : Translator {
         val heat = thermal.status()
         val maxTokens = StylePanelLogic.maxTokens(text)
         val limits = ThermalPolicy.limits(heat, maxTokens)
-        val model = registry.active()
+        val r = registry.activeRun()
+        val model = r.entry
         DebugLog.event(
             "llm_run", "tool" to "translate", "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
@@ -62,8 +63,8 @@ class LlmTranslator(private val context: Context) : Translator {
         var device = ""
         listener.onStatus("Starting the AI model…")
         requestId = c.generate(
-            registry.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
-            contextTokens = model.contextLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            r.path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
+            contextTokens = r.contextTokens,
             listener = object : LlmClient.Listener {
                 override fun onLoading() {
                     if (run == generation) listener.onStatus("Loading the AI model…")

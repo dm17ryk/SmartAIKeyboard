@@ -12,25 +12,31 @@ import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
 import com.github.dm17ryk.smartaikeyboard.llm.ModelCheck
+import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
 
 /**
- * On-device AI (#131): whether this phone can run the model, the model download, and a Try it box that
- * runs a style or translation exactly as the keyboard panel will (#127).
+ * On-device AI (#131): whether this phone can run the model, the model in use (#341: the default or one
+ * of the user's own, chosen on Models), and a Try it box that runs a style or translation on it exactly
+ * as the keyboard panel will (#127): the same file, chat format and context ([ModelRegistry.runOf]).
+ * The default's Download and Delete are on its card on Models.
  */
 fun aiPage(host: SettingsHost): PageContent {
     val ctx = host.activity
-    val model = LlmModel.GEMMA4_E4B
     val store = ModelStore(ctx)
+    val registry = ModelRegistry(ctx)
     val client = LlmClient(ctx)
 
     val phone = ctx.note("Checking this phone…")
-    val modelState = TextView(ctx).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f) }
-    val download = ctx.button("Download") {}
-    val delete = ctx.button("Delete") {}
+    val modelTitle = TextView(ctx).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f) }
+    // English data with numbers: kept left to right on a right-to-left screen, as on the Models cards.
+    val modelInfo = ctx.dataLine("")
+    /** The backend the model process last loaded the model [deviceOf] on ("HTP0"); empty until it is known. */
+    var lastDevice = ""
+    var deviceOf: String? = null
     var requestId = 0
     var running = false
 
@@ -59,51 +65,47 @@ fun aiPage(host: SettingsHost): PageContent {
     val stop = ctx.button("Stop") { client.cancel(requestId) }
 
     fun showModel() {
-        val state = store.state(model)
-        modelState.text = "${model.title} · ${ModelStore.gb(model.sizeBytes)} · ${model.license}\n" + when (state) {
-            ModelStore.State.Missing -> "Not downloaded"
-            is ModelStore.State.Downloading -> "Downloading: ${ModelStore.gb(state.done)} of ${ModelStore.gb(state.total)}"
-            ModelStore.State.Checking -> "Checking the download…"
-            ModelStore.State.Ready -> "Ready"
-            is ModelStore.State.Failed -> state.reason
-        }
-        download.isEnabled = state is ModelStore.State.Missing || state is ModelStore.State.Failed
-        delete.isEnabled = state !is ModelStore.State.Missing
-        run.isEnabled = state is ModelStore.State.Ready && !running
+        // The model the keyboard runs now: the chosen one while its file is there, else the default.
+        val entry = registry.active()
+        val ready = registry.ready(entry)
+        val defaultState = store.state(LlmModel.GEMMA4_E4B)
+        val lines = modelInUseLines(entry, modelReadiness(entry, ready, defaultState), if (deviceOf == entry.id) lastDevice else "")
+        modelTitle.text = lines.first()
+        modelInfo.text = lines.drop(1).joinToString("\n")
+        run.isEnabled = ready && !running
         stop.isEnabled = running
-        // The one check Models and Downloads share: never two reads of the gigabytes at once.
-        ModelCheck.whenChecking(store, state, model) { ok ->
-            ctx.runOnUiThread { if (ok) showModel() else modelState.text = DAMAGED_DEFAULT }
+        // The default's download ended while it shows here: the one check Models and Downloads share,
+        // never two reads of the gigabytes at once.
+        if (entry.builtIn) {
+            ModelCheck.whenChecking(store, defaultState, LlmModel.GEMMA4_E4B) { ok ->
+                ctx.runOnUiThread { if (ok) showModel() else modelInfo.text = DAMAGED_DEFAULT }
+            }
         }
     }
 
-    download.setOnClickListener {
-        val state = store.download(model)
-        if (state is ModelStore.State.Failed) modelState.text = state.reason else showModel()
-    }
-    delete.setOnClickListener {
-        client.unload()
-        store.delete(model)
-        showModel()
-    }
     run.setOnClickListener {
         val text = input.text.toString()
         if (text.isBlank()) return@setOnClickListener
         val style = styles[styleSpinner.selectedItemPosition]
         val target = targetSpinner.selectedItemPosition.takeIf { it > 0 }?.let { targets[it] }
+        // Read once per run, as the panel does: the file, chat format and context it would use.
+        val model = registry.activeRun()
+        val runOn = device
         val prompt = StylePrompt.prompt(model.format, style, target, text)
         val answer = StringBuilder()
         var loadNote = ""
         output.text = ""
-        info.text = "Starting…"
+        info.text = "Starting ${model.entry.displayName}…"
         running = true
         showModel()
-        requestId = client.generate(store.file(model).path, device, prompt, maxTokens = 256, temperature = 0.7f,
+        requestId = client.generate(model.path, runOn, prompt, maxTokens = 256, temperature = 0.7f, contextTokens = model.contextTokens,
             listener = object : LlmClient.Listener {
-                override fun onLoading() { info.text = "Loading the model…" }
+                override fun onLoading() { info.text = "Loading ${model.entry.displayName}…" }
                 override fun onLoaded(device: String, millis: Long) {
+                    lastDevice = device
+                    deviceOf = model.entry.id
                     loadNote = " · loaded in %.1f s".format(millis / 1000.0)
-                    info.text = "$device$loadNote"
+                    info.text = tryItInfo(model.entry, device, loadNote)
                 }
                 override fun onPiece(text: String) {
                     answer.append(text)
@@ -113,13 +115,15 @@ fun aiPage(host: SettingsHost): PageContent {
                     running = false
                     showModel()
                     client.status { s ->
-                        info.text = buildString {
-                            append(s.loadedDevice.ifEmpty { "Done" })
-                            append(loadNote)
-                            stats?.let {
-                                append(" · answer in %.1f s, %.0f tokens/s".format((it.promptMs + it.outputMs) / 1000.0, it.outputPerSecond))
-                            }
+                        if (s.loadedDevice.isNotEmpty()) {
+                            lastDevice = s.loadedDevice
+                            deviceOf = model.entry.id
                         }
+                        val answerNote = stats?.let {
+                            " · answer in %.1f s, %.0f tokens/s".format((it.promptMs + it.outputMs) / 1000.0, it.outputPerSecond)
+                        }.orEmpty()
+                        info.text = tryItInfo(model.entry, s.loadedDevice, loadNote + answerNote)
+                        showModel()
                     }
                 }
                 override fun onError(message: String) {
@@ -127,6 +131,12 @@ fun aiPage(host: SettingsHost): PageContent {
                     showModel()
                     info.text = message
                 }
+
+                /**
+                 * An experiment's failure stays here (#342 review): the keyboard's model is left as it is.
+                 * The panel asks for Auto with its own limits and falls back on its own failures.
+                 */
+                override fun onModelFailed(message: String) = onError(tryItFailure(model.entry, runOn, message))
             })
     }
 
@@ -139,12 +149,11 @@ fun aiPage(host: SettingsHost): PageContent {
         ))
         addView(phone)
         addView(ctx.section("Model"))
-        addView(modelState)
-        addView(ctx.row(download, delete))
-        addView(ctx.note("Downloaded once into the app's own storage. Use Wi-Fi: it is large."))
-        // Your own models (#327): which one the panel runs, and adding a GGUF file.
+        addView(modelTitle)
+        addView(modelInfo)
+        // Models (#327, #341): the default (its Download and Delete), your own, the catalogue, and Use.
         addView(
-            ctx.navRow(SettingsPage.MODELS.glyph, SettingsPage.MODELS.title, SettingsPage.MODELS.description) {
+            ctx.navRow(SettingsPage.MODELS.glyph, "Change model", "Use another model, download the default or add your own") {
                 host.open(SettingsPage.MODELS)
             },
             navRowParams(ctx),
@@ -173,6 +182,12 @@ fun aiPage(host: SettingsHost): PageContent {
         override fun onViewAttachedToWindow(v: View) {
             poll.run()
             client.status { s ->
+                // What the model process holds now: the model in use, as Use on Models unloads the one before.
+                if (s.loadedDevice.isNotEmpty()) {
+                    lastDevice = s.loadedDevice
+                    deviceOf = registry.active().id
+                    showModel()
+                }
                 phone.text = if (s.available) {
                     "This phone: " + describeDevices(s.devices)
                 } else {

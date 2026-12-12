@@ -94,10 +94,13 @@ object Gguf {
 
     /**
      * The quantisation's name: from the header's file type, else from the file name (most GGUF files
-     * name it, "…-Q4_K_M.gguf"), else "unknown".
+     * name it, "…-Q4_K_M.gguf"), else [UNKNOWN_QUANT].
      */
     fun quantisation(fileType: Int, fileName: String): String =
-        FILE_TYPES[fileType] ?: quantInName(fileName) ?: "unknown"
+        FILE_TYPES[fileType] ?: quantInName(fileName) ?: UNKNOWN_QUANT
+
+    /** The quantisation of a file that names none. */
+    const val UNKNOWN_QUANT = "unknown"
 
     /** The quantisation a file's name gives ("…-Q4_K_M.gguf" is "Q4_K_M"), or null when it names none. */
     fun quantInName(fileName: String): String? = QUANT_IN_NAME.find(fileName)?.value?.uppercase()

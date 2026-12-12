@@ -184,7 +184,7 @@ class StylePanelController(
         readScope()
         model = runner.model
         view.showStatus(
-            if (runner.modelReady) "Runs on this phone with ${model.name}. Nothing leaves it."
+            if (runner.modelReady) "Runs on this phone with ${model.displayName}. Nothing leaves it."
             else "Download the model first: Settings → On-device AI. The ${actionLabel()} button opens it."
         )
         refresh()
@@ -444,7 +444,7 @@ class StylePanelController(
         val listener = object : LlmClient.Listener {
             override fun onLoading() = view.showStatus("Loading the model…")
 
-            override fun onLoaded(device: String, millis: Long) = view.showStatus(StylePanelLogic.onPhone(device, model.name))
+            override fun onLoaded(device: String, millis: Long) = view.showStatus(StylePanelLogic.onPhone(device, model.displayName))
 
             override fun onPiece(text: String) {
                 answer += text
@@ -468,7 +468,7 @@ class StylePanelController(
                     val cut = if (cutOff) " · cut short: the answer reached its length limit" else ""
                     // A playful style or slang (#150): a small model knows it poorly, so say so.
                     val funNote = if (ownInstruction == null && chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
-                    view.showStatus(funNote + StylePanelLogic.onPhone(s.loadedDevice, model.name) + seconds + warm + cut)
+                    view.showStatus(funNote + StylePanelLogic.onPhone(s.loadedDevice, model.displayName) + seconds + warm + cut)
                 }
             }
 
