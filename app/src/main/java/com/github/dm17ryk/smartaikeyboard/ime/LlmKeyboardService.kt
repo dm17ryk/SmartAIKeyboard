@@ -600,8 +600,8 @@ class LlmKeyboardService : InputMethodService() {
             return
         }
         if (styleSearching) {
-            // The style panel's language search: no capitals.
-            dyn.setAutoShift(false)
+            // The style panel's language search: no capitals; its own instruction (#328) starts with one.
+            dyn.setAutoShift(dyn.style.autoCaps && mode == Mode.ALPHA && stylePanel?.startsSentence() == true)
             return
         }
         if (info == null || ic == null || !dyn.style.autoCaps || mode != Mode.ALPHA) { dyn.setAutoShift(false); return }
@@ -2207,8 +2207,9 @@ class LlmKeyboardService : InputMethodService() {
     }
 
     /**
-     * The language search of the Fix & style panel (#207): letters, space, backspace and Enter edit the
-     * query, never the field, and are not logged. False for the keys the keyboard keeps handling.
+     * The language search of the Fix & style panel (#207), or its own instruction (#328): letters, space,
+     * backspace and Enter edit the line, never the field, and are not logged. False for the keys the
+     * keyboard keeps handling.
      */
     private fun typeIntoStyleSearch(ev: DynamicKeyboardView.KeyEvent): Boolean {
         val panel = stylePanel ?: return false
@@ -2218,11 +2219,12 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.DELETE -> panel.backspace()
             SpecialKey.DELETE_WORD -> repeat(ev.count) { panel.deleteWord() }
             SpecialKey.ENTER -> panel.doneTyping()
-            // The search line's cursor is always at its end: nothing to delete forward or to select.
+            // The line's cursor is always at its end: nothing to delete forward or to select.
             SpecialKey.CURSOR_LEFT, SpecialKey.CURSOR_RIGHT, SpecialKey.EMOJI,
             SpecialKey.DELETE_FORWARD, SpecialKey.SELECT_WORDS -> Unit
             else -> return false
         }
+        if (styleSearching) updateAutoCaps()
         return true
     }
 
@@ -2285,10 +2287,12 @@ class LlmKeyboardService : InputMethodService() {
         }
         override fun feedback(v: View) = tapFeedback(v)
         override fun close() = closeStyle()
+        // The recent own instructions (#328): never in incognito, nor in a field that asks for no learning.
+        override val remembers get() = rememberAllowed(currentInputEditorInfo)
 
         override fun startTyping() {
             // The panel gives way to the keys and keeps its state (a style may be running); the keys type
-            // into its search line.
+            // into its search line or its own instruction.
             styleOpen = false
             styleSearching = true
             showInputBar(stylePanel?.inputBar, true)

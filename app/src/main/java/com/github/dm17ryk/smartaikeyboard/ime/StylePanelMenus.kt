@@ -33,8 +33,11 @@ class StylePanelMenus(private val context: Context, private val view: StylePanel
     var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
     var currentTarget: () -> Target = { StylePanelLogic.SAME_LANGUAGE }
     var currentStyle: () -> Style = { Style.DEFAULT }
+    /** "Your own" (#328) is the current choice, not [currentStyle]. */
+    var currentOwn: () -> Boolean = { false }
     var onTarget: (Target) -> Unit = {}
     var onStyle: (Style) -> Unit = {}
+    var onOwn: () -> Unit = {}
 
     /** The keys type into the language search, through [inputBar]. */
     var searching = false
@@ -117,11 +120,11 @@ class StylePanelMenus(private val context: Context, private val view: StylePanel
                     DropMenuView.Line("${TranslateLogic.flag(row.code)}  ${TranslateLogic.nativeName(row.code)}", heading = true)
                 }
                 is StyleMenu.Row.Item -> DropMenuView.Line(row.style.label, indent = underLanguage)
+                StyleMenu.Row.Own -> DropMenuView.Line(context.getString(R.string.style_own_menu))
             }
         }
-        view.menu.show(
-            context.getString(R.string.style_menu_style), lines, styleRows.indexOf(StyleMenu.Row.Item(currentStyle())), null,
-        )
+        val current = if (currentOwn()) StyleMenu.Row.Own else StyleMenu.Row.Item(currentStyle())
+        view.menu.show(context.getString(R.string.style_menu_style), lines, styleRows.indexOf(current), null)
         view.showMenu(Menu.STYLE)
     }
 
@@ -137,7 +140,11 @@ class StylePanelMenus(private val context: Context, private val view: StylePanel
     private fun pick(index: Int) {
         when (view.openMenu) {
             Menu.LANGUAGE -> shownTargets.getOrNull(index)?.let { close(); onTarget(it) }
-            Menu.STYLE -> (styleRows.getOrNull(index) as? StyleMenu.Row.Item)?.let { close(); onStyle(it.style) }
+            Menu.STYLE -> when (val row = styleRows.getOrNull(index)) {
+                is StyleMenu.Row.Item -> { close(); onStyle(row.style) }
+                StyleMenu.Row.Own -> { close(); onOwn() }
+                else -> Unit
+            }
             null -> Unit
         }
     }

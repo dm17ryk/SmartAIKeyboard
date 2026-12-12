@@ -36,6 +36,8 @@ enum class KeyboardScreen(
     EDIT_PANEL("edit_panel", keys = false),
     /** The strip offering the text forms of 🙂 on the Hebrew keys: ":)" reads left to right (#288). */
     EMOTICON_OFFER_HE("emoticon_offer_he", language = "he"),
+    /** The Fix & style panel with "Your own" chosen (#328): the field and the recent instructions. */
+    STYLE_OWN("style_own", keys = false),
     /** Picture to art in Telegram (#300): its defaults, 24 columns in a code block, and the width slider. */
     PICTURE_ART("picture_art", keys = false, app = "org.telegram.messenger"),
     /** Picture to art 128 columns wide without a code block (#300): the status line warns the lines may wrap. */
@@ -82,6 +84,10 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             KeyboardScreen.EDIT_PANEL -> keyboard.useTool(Tool.EDIT)
             KeyboardScreen.EMOTICON_OFFER_HE ->
                 keyboard.showSwapOffer(Emoticons.offerFor("🙂", fieldStart = true, emojiJustPut = true)!!)
+            KeyboardScreen.STYLE_OWN -> keyboard.openStyleOwn(
+                if (case.look == Look.RTL) listOf("תקצר ותהיה מנומס", "turn into a haiku", "explain like to a child")
+                else listOf("make it shorter and polite", "turn into a haiku", "explain like to a child", "write a reply that says no"),
+            )
             KeyboardScreen.PICTURE_ART -> keyboard.openPictureArt(smiley())
             KeyboardScreen.PICTURE_ART_WIDE -> {
                 ArtChoices.of(keyboard.service).rememberForApp(case.screen.app, ArtChoices.PerApp(WIDE_ART, codeBlock = false))
@@ -149,7 +155,7 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
                     KeyboardCase(KeyboardScreen.LETTERS_HE, d, Look.RTL)
             }
             // The rest on fewer devices, light and dark, so the images stay reviewable.
-            val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE)
+            val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE, KeyboardScreen.STYLE_OWN)
             val rest = KeyboardScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
             // The tools grid follows the window (#267): also the shortest window, right to left, and a
@@ -163,7 +169,9 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             )
             // The strip's emoticon offer, where it could turn around: Hebrew, right to left.
             val emoticonOffer = KeyboardCase(KeyboardScreen.EMOTICON_OFFER_HE, Device.PHONE, Look.RTL)
-            return letters + rest + tools + emoticonOffer
+            // The Fix & style panel's own instruction (#328): light, dark and Hebrew, right to left.
+            val styleOwn = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { KeyboardCase(KeyboardScreen.STYLE_OWN, Device.PHONE, it) }
+            return letters + rest + tools + emoticonOffer + styleOwn
         }
     }
 }
