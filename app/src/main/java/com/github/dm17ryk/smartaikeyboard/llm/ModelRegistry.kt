@@ -103,7 +103,8 @@ class ModelRegistry(context: Context) {
         private const val KEY_ACTIVE = "active_model"
         private const val KEY_NOTICE = "fallback_notice"
 
+        /** "Qwen could not run, so the keyboard is back on Gemma 4 E4B. The model did not load. …" */
         fun fallbackNotice(name: String, why: String) =
-            "$name could not run ($why), so the keyboard went back to ${ModelEntry.DEFAULT.name}."
+            "$name could not run, so the keyboard is back on ${ModelEntry.DEFAULT.name}. ${why.trim()}".trim()
     }
 }

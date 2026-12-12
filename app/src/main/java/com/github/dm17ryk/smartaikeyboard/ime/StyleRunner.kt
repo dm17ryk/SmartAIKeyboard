@@ -1,10 +1,11 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
 import android.content.Context
+import android.os.SystemClock
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
-import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
-import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
+import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
@@ -13,7 +14,8 @@ import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
 
 /** What runs a Fix & style task: [StyleRunner] on the phone, or a stand-in in tests. */
 interface StyleEngine {
-    val model: LlmModel
+    /** The model the next run uses: the one chosen on the Models page, or the default (#327). */
+    val model: ModelEntry
 
     /** The model is downloaded and checked. */
     val modelReady: Boolean
@@ -50,15 +52,15 @@ interface StyleEngine {
  */
 class StyleRunner(private val context: Context) : StyleEngine {
 
-    override val model = LlmModel.GEMMA4_E4B
-    private val store by lazy { ModelStore(context) }
+    private val registry by lazy { ModelRegistry(context) }
+    override val model: ModelEntry get() = registry.active()
     private var client: LlmClient? = null
     private val thermal = ThermalWatch.create(context)
     private var requestId = 0
     /** Bumped for every run and stop, so the callbacks of an older run are not passed on. */
     private var generation = 0
 
-    override val modelReady: Boolean get() = store.state(model) == ModelStore.State.Ready
+    override val modelReady: Boolean get() = registry.ready(model)
 
     override fun isCurrent(run: Int) = run == generation
 
@@ -69,22 +71,28 @@ class StyleRunner(private val context: Context) : StyleEngine {
         val heat = thermal.status()
         val maxTokens = StylePanelLogic.maxTokens(text)
         val limits = ThermalPolicy.limits(heat, maxTokens)
+        // The model is read once per run: a fallback during it changes the next run's, not this one's.
+        val m = model
+        // Debug mode only (#327): which model ran, so runs of different models can be compared.
         DebugLog.event(
-            "llm_run", "tool" to tool, "style" to style.name, "translate" to (into != null),
+            "llm_run", "tool" to tool, "style" to style.name, "translate" to (into != null), "into" to into,
+            "model" to m.id, "sha" to m.shaPrefix, "quant" to m.quantisation,
             "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
         )
         // Also when it does not start: a late status line of the last answer must not replace the warning.
         val run = ++generation
+        val timing = RunTiming(SystemClock.elapsedRealtime())
         if (!limits.allowed) {
-            logEnd("hot", null, tool)
+            logEnd("hot", null, tool, m, timing)
             return null
         }
-        val prompt = StylePrompt.prompt(model.format, style, into, text)
+        val prompt = StylePrompt.prompt(m.format, style, into, text)
         val c = client ?: LlmClient(context).also { client = it }
         requestId = c.generate(
-            store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
-            object : LlmClient.Listener {
+            registry.file(m).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
+            contextTokens = m.contextLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            listener = object : LlmClient.Listener {
                 override fun onLoading() {
                     if (isCurrent(run)) listener.onLoading()
                 }
@@ -94,6 +102,7 @@ class StyleRunner(private val context: Context) : StyleEngine {
                 }
 
                 override fun onPiece(text: String) {
+                    timing.piece(SystemClock.elapsedRealtime())
                     if (isCurrent(run)) listener.onPiece(text)
                 }
 
@@ -107,23 +116,46 @@ class StyleRunner(private val context: Context) : StyleEngine {
                         cutOff -> "cut_off"
                         else -> "done"
                     }
-                    logEnd(end, stats, tool)
+                    logEnd(end, stats, tool, m, timing)
                     if (isCurrent(run)) listener.onDone(stats, slowed, cutOff)
                 }
 
                 override fun onError(message: String) {
-                    logEnd("error", null, tool)
+                    logEnd("error", null, tool, m, timing)
                     if (isCurrent(run)) listener.onError(message)
+                }
+
+                /**
+                 * The model did not load, or its process went down (#327): a user's model gives way to the
+                 * default, and the caller shows why; the keyboard itself never goes down with it.
+                 */
+                override fun onModelFailed(message: String) {
+                    logEnd("model_failed", null, tool, m, timing)
+                    val notice = registry.fallBack(m, message)
+                    if (notice != null) DebugLog.event("llm_fallback", "model" to m.id, "sha" to m.shaPrefix)
+                    if (isCurrent(run)) listener.onError(notice ?: message)
                 }
 
                 /** The service flags a heat stop (LlmProtocol.KEY_HOT); the caller chooses the words. */
                 override fun onHot() {
-                    logEnd("hot", null, tool)
+                    logEnd("hot", null, tool, m, timing)
                     if (isCurrent(run)) listener.onHot()
                 }
             },
         )
         return run
+    }
+
+    /** When a run started and its first piece of answer came, for the debug log (#327). */
+    private class RunTiming(val start: Long) {
+        var firstPiece = -1L
+            private set
+
+        fun piece(now: Long) {
+            if (firstPiece < 0) firstPiece = now
+        }
+
+        fun ttftMs() = if (firstPiece < 0) null else firstPiece - start
     }
 
     /** Its `llm_end` says "stopped". */
@@ -150,11 +182,15 @@ class StyleRunner(private val context: Context) : StyleEngine {
         client = null
     }
 
-    /** Debug mode: how a run ended and the thermal status then, so heat can be traced to a run (#148). */
-    private fun logEnd(outcome: String, stats: NativeLlm.Stats?, tool: String?) {
+    /**
+     * Debug mode: how a run ended and the thermal status then, so heat can be traced to a run (#148);
+     * the model, the time to its first piece of answer and the run's whole time (#327).
+     */
+    private fun logEnd(outcome: String, stats: NativeLlm.Stats?, tool: String?, m: ModelEntry, timing: RunTiming) {
         DebugLog.event(
             "llm_end", "tool" to tool, "outcome" to outcome, "thermal" to ThermalPolicy.name(thermal.status()),
             "tokens" to stats?.outputTokens, "ms" to stats?.let { it.promptMs + it.outputMs },
+            "model" to m.id, "ttftMs" to timing.ttftMs(), "totalMs" to SystemClock.elapsedRealtime() - timing.start,
         )
     }
 

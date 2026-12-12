@@ -1,0 +1,142 @@
+package com.github.dm17ryk.smartaikeyboard.llm
+
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+
+/**
+ * Adds a model from a GGUF file (#327): a file picked on the phone, or one downloaded. The header is
+ * read first, so a file that is not a model, has no chat template the keyboard can write, or would not
+ * fit in the phone's storage or memory is refused before anything is copied. Then the file is copied
+ * into the models folder with its SHA-256 worked out on the way, and the model is listed.
+ */
+object ModelImport {
+    sealed interface Result {
+        data class Added(val entry: ModelEntry) : Result
+        data class Failed(val reason: String) : Result
+        data object Cancelled : Result
+    }
+
+    /** What the phone has: free storage where the models go, and its memory. */
+    data class Phone(val freeBytes: Long, val totalRamBytes: Long)
+
+    const val NO_TEMPLATE =
+        "This model has no chat template the keyboard can write, so it would answer with nonsense. " +
+            "Pick an instruct or chat version of it."
+    const val ALREADY = "This model is already on the list."
+    const val COPY_FAILED = "The file could not be copied. Is there room on the phone? Try again."
+
+    /**
+     * Checks the model in [open] (opened twice: once for the header, once to copy), named [fileName]
+     * ([sizeHint] bytes, or -1 when the picker did not say), then copies it into [registry]'s folder.
+     * [progress] hears the bytes copied; [cancelled] is asked between blocks. Call off the main thread.
+     */
+    fun fromStream(
+        registry: ModelRegistry,
+        fileName: String,
+        sizeHint: Long,
+        source: String,
+        phone: Phone,
+        open: () -> InputStream,
+        progress: (done: Long) -> Unit = {},
+        cancelled: () -> Boolean = { false },
+    ): Result {
+        val info = try {
+            open().use { Gguf.read(it) }
+        } catch (e: GgufException) {
+            return Result.Failed(e.message ?: Gguf.DAMAGED)
+        } catch (e: IOException) {
+            return Result.Failed("The file could not be read.")
+        }
+        val format = ChatFormat.forTemplate(info.architecture, info.chatTemplate) ?: return Result.Failed(NO_TEMPLATE)
+        if (sizeHint > 0) ModelLimits.problem(sizeHint, phone.freeBytes, phone.totalRamBytes)?.let { return Result.Failed(it) }
+
+        val dir = registry.userDir.apply { mkdirs() }
+        val partial = File(dir, PARTIAL)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val size = try {
+            open().use { input -> DigestOutputStream(partial.outputStream(), digest).use { copy(input, it, progress, cancelled) } }
+        } catch (e: IOException) {
+            partial.delete()
+            return Result.Failed(COPY_FAILED)
+        }
+        if (size < 0) {
+            partial.delete()
+            return Result.Cancelled
+        }
+        val sha = digest.digest().joinToString("") { "%02x".format(it) }
+        return register(registry, partial, fileName, size, sha, source, info, format, phone.totalRamBytes)
+    }
+
+    /**
+     * Lists a model whose file is already in [registry]'s folder as [file] (a finished download): read,
+     * checked and moved to its own name. The file is deleted when the model is refused.
+     */
+    fun fromFile(registry: ModelRegistry, file: File, fileName: String, source: String, totalRamBytes: Long): Result {
+        val info = try {
+            file.inputStream().buffered().use { Gguf.read(it) }
+        } catch (e: IOException) {
+            file.delete()
+            return Result.Failed((e as? GgufException)?.message ?: Gguf.DAMAGED)
+        }
+        val format = ChatFormat.forTemplate(info.architecture, info.chatTemplate)
+        if (format == null) {
+            file.delete()
+            return Result.Failed(NO_TEMPLATE)
+        }
+        val sha = try {
+            ModelStore.sha256(file)
+        } catch (e: IOException) {
+            file.delete()
+            return Result.Failed(Gguf.DAMAGED)
+        }
+        return register(registry, file, fileName, file.length(), sha, source, info, format, totalRamBytes)
+    }
+
+    private fun register(
+        registry: ModelRegistry, file: File, fileName: String, size: Long, sha: String, source: String,
+        info: GgufInfo, format: ChatFormat, totalRamBytes: Long,
+    ): Result {
+        ModelLimits.memoryProblem(size, totalRamBytes)?.let {
+            file.delete()
+            return Result.Failed(it)
+        }
+        if (registry.hasFile(sha)) {
+            file.delete()
+            return Result.Failed(ALREADY)
+        }
+        val id = ModelEntry.userId(sha)
+        val target = File(registry.userDir, "$id.gguf")
+        if (file != target && !file.renameTo(target)) {
+            file.delete()
+            return Result.Failed(COPY_FAILED)
+        }
+        val entry = ModelEntry(
+            id = id, name = info.name ?: fileName.removeSuffix(".gguf"), fileName = target.name, sizeBytes = size,
+            quantisation = Gguf.quantisation(info.fileType, fileName), contextLength = info.contextLength,
+            architecture = info.architecture, source = source, sha256 = sha, format = format,
+        )
+        registry.add(entry)
+        return Result.Added(entry)
+    }
+
+    /** Copies [input] to [output]; the bytes copied, or -1 when [cancelled]. */
+    private fun copy(input: InputStream, output: java.io.OutputStream, progress: (Long) -> Unit, cancelled: () -> Boolean): Long {
+        val buf = ByteArray(BLOCK)
+        var done = 0L
+        while (true) {
+            if (cancelled()) return -1
+            val n = input.read(buf)
+            if (n < 0) return done
+            output.write(buf, 0, n)
+            done += n
+            progress(done)
+        }
+    }
+
+    /** The file being copied in, renamed to the model's id once whole. */
+    const val PARTIAL = "import.partial"
+    private const val BLOCK = 1 shl 20
+}
