@@ -102,4 +102,25 @@ class PendingLogsTest {
         assertEquals(2, logs.deleteLevels(setOf(LogLevel.FULL)))
         assertEquals(emptyList<File>(), logs.logFiles())
     }
+
+    @Test
+    fun `Debug mode's files held back stay on the phone as its own, but are marked never to be sent`() {
+        file("20261209-120000-000.jsonl", 3) // from before levels: Debug mode's
+        file("20261210-120000-000_full.jsonl", 3)
+        file("20261211-120000-000_full.jsonl.part", 3)
+        file("20261210-130000-000_anon.jsonl", 3)
+        assertEquals(3, logs.holdBack())
+        // Held again: nothing more to do.
+        assertEquals(0, logs.holdBack())
+        val finished = logs.finishAll()
+        assertEquals(
+            listOf("20261209-120000-000_held.jsonl", "20261210-120000-000_full_held.jsonl", "20261210-130000-000_anon.jsonl", "20261211-120000-000_full_held.jsonl"),
+            finished.map { it.name },
+        )
+        assertEquals(listOf(true, true, false, true), finished.map { PendingLogs.isHeld(it) })
+        // Still Debug mode's: Share logs zips them, and turning Debug mode off deletes them.
+        assertEquals(listOf(LogLevel.FULL, LogLevel.FULL, LogLevel.ANON, LogLevel.FULL), finished.map { PendingLogs.levelOf(it) })
+        assertEquals(3, logs.deleteLevels(setOf(LogLevel.FULL)))
+        assertEquals(listOf("20261210-130000-000_anon.jsonl"), logs.logFiles().map { it.name })
+    }
 }

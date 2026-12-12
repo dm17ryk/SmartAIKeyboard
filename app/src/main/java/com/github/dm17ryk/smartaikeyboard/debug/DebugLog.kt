@@ -7,6 +7,7 @@ import android.util.Log
 import com.github.dm17ryk.smartaikeyboard.about.FeatureUse
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.DumpScrubber
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -145,8 +146,27 @@ object DebugLog {
         if (!on) {
             recent.clear()
             LogShare.clear(context)
+            // Turned on again, Debug mode asks again: its consent is given with the switch (#336).
+            RelayPrefs(context).logsFullConsent = 0
         }
         refresh(context)
+    }
+
+    /**
+     * Debug mode's relay consent of this version was accepted (#336). On the writer thread, after the
+     * events logged so far: the file being written is closed, every Debug mode file waiting is held
+     * back ([PendingLogs.holdBack]: kept, never sent), and only then is the consent saved, so no
+     * upload can see the consent before what was recorded without it is held back. Call it before
+     * Debug mode is turned on, so its first events after the consent go to a new file.
+     */
+    fun acceptFullConsent(context: Context) {
+        ensureInit(context)
+        val app = context.applicationContext
+        writer.execute {
+            current = null
+            logs?.holdBack()
+            RelayPrefs(app).logsFullConsent = LogChoice.FULL_CONSENT_VERSION
+        }
     }
 
     /**

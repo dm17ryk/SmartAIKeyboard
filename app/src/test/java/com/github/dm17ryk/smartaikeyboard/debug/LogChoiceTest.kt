@@ -61,6 +61,26 @@ class LogChoiceTest {
         }
     }
 
+    @Test
+    fun `Debug mode's full log is sent only once its relay consent of this version was accepted`() {
+        // An install upgraded from before #336 with Debug mode on accepted no relay consent (0): its full
+        // log is kept on the phone, not sent. The stats' logs, which had their own dialog, still go.
+        assertEquals(emptySet<LogLevel>(), LogChoice.sent(debugMode = true, stats = false, words = false, relay = true, fullConsent = 0))
+        assertEquals(setOf(LogLevel.FULL), LogChoice.kept(debugMode = true, stats = false, words = false, relay = true))
+        assertEquals(setOf(LogLevel.ANON, LogLevel.WORDS), LogChoice.sent(debugMode = true, stats = true, words = true, relay = true, fullConsent = 0))
+        assertEquals(
+            setOf(LogLevel.FULL),
+            LogChoice.sent(debugMode = true, stats = false, words = false, relay = true, fullConsent = LogChoice.FULL_CONSENT_VERSION),
+        )
+        // A newer consent text asks again: an older acceptance does not cover it.
+        assertFalse(LogChoice.fullConsented(LogChoice.FULL_CONSENT_VERSION - 1))
+        assertTrue(LogChoice.fullConsented(LogChoice.FULL_CONSENT_VERSION))
+        // Never more than is kept.
+        for (d in listOf(true, false)) for (s in listOf(true, false)) for (w in listOf(true, false)) for (r in listOf(true, false)) {
+            for (c in listOf(0, LogChoice.FULL_CONSENT_VERSION)) assertTrue(LogChoice.kept(d, s, w, r).containsAll(LogChoice.sent(d, s, w, r, c)))
+        }
+    }
+
     /** The switch's choices, in memory. */
     private class Memory(
         override var autoSend: Boolean = false,

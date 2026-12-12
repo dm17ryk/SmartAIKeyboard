@@ -31,6 +31,18 @@ class PendingLogs(val dir: File) {
     fun deleteLevels(drop: Set<LogLevel>): Int =
         if (drop.isEmpty()) 0 else logFiles().filter { levelOf(it) in drop }.count { it.delete() }
 
+    /**
+     * Holds back Debug mode's files waiting here, finished or not (#336): each is renamed
+     * `<name>_held`, so it stays Debug mode's ([levelOf]: Share logs zips it, turning Debug mode off
+     * deletes it, the cap may drop it) but is never sent ([isHeld], [RelayLogQueue]). Done when the
+     * relay consent is accepted: what was recorded before it never leaves by itself. Returns how many.
+     */
+    fun holdBack(): Int = logFiles().filter { levelOf(it) == LogLevel.FULL && !isHeld(it) }.count { file ->
+        val part = file.name.endsWith(PART)
+        val base = file.name.removeSuffix(PART).removeSuffix(LOG)
+        file.renameTo(File(dir, base + SEP + HELD + LOG + if (part) PART else ""))
+    }
+
     /** Marks every file being written as finished, and returns all the finished ones, oldest first. */
     fun finishAll(): List<File> {
         dir.listFiles().orEmpty().filter { it.name.endsWith(PART) }.forEach { part ->
@@ -53,13 +65,20 @@ class PendingLogs(val dir: File) {
         private const val LOG = ".jsonl"
         private const val PART = ".part"
         private const val SEP = "_"
+        private const val HELD = "held"
 
-        /** The level [file] was written at, from its name; a file from before levels is Debug mode's. */
+        /**
+         * The level [file] was written at, from its name; a file from before levels is Debug mode's,
+         * and so is one held back ([holdBack]: only Debug mode's are).
+         */
         fun levelOf(file: File): LogLevel {
             val base = file.name.removeSuffix(PART).removeSuffix(LOG)
             val wire = base.substringAfterLast(SEP, "")
             return LogLevel.entries.firstOrNull { it.wire == wire } ?: LogLevel.FULL
         }
+
+        /** Whether [file] was held back ([holdBack]): recorded before the relay consent, never sent. */
+        fun isHeld(file: File): Boolean = file.name.removeSuffix(PART).removeSuffix(LOG).endsWith(SEP + HELD)
 
         /**
          * Which of [files] (name to size in bytes) to delete so the rest take at most [budget]

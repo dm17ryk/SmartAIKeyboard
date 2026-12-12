@@ -92,6 +92,42 @@ class RelayLogQueueTest {
         assertTrue("a level turned off is left for its switch to delete", logs[2].exists())
     }
 
+    @Test
+    fun `a file held back is never sent, even while its level goes`() {
+        val logs = files("1_full_held.jsonl", "2_full.jsonl", "3_held.jsonl")
+        val sent = mutableListOf<String>()
+        val run = RelayLogQueue { _: LogLevel -> LogSender { sent += it.name; LogUploadResult.Sent } }.send(logs) { true }
+        assertEquals(listOf("2_full.jsonl"), sent)
+        assertEquals(1, run.sent)
+        assertFalse(run.turnedOff)
+        assertTrue("held back files stay on the phone", logs[0].exists() && logs[2].exists())
+    }
+
+    @Test
+    fun `an install upgraded with Debug mode on sends its full log only after the new consent, and never what came before it`() {
+        val pending = PendingLogs(tmp.newFolder("pending"))
+        fun write(name: String) = File(pending.dir, name).writeText("{\"t\":1}\n")
+        // Written before the upgrade (no level in the name) and after it, before the consent was shown.
+        write("20261201-100000-000.jsonl")
+        write("20261212-090000-000_full.jsonl")
+        val sent = mutableListOf<String>()
+        val queue = RelayLogQueue { _: LogLevel -> LogSender { sent += it.name; LogUploadResult.Sent } }
+        // An upgraded install starts without the versioned consent: Debug mode's full log stays on the phone.
+        var consent = 0
+        fun run() = queue.send(pending.finishAll()) { it in LogChoice.sent(debugMode = true, stats = false, words = false, relay = true, fullConsent = consent) }
+        run()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(2, pending.logFiles().size)
+        // Accepted on the Debug page: what was recorded before is held back, then the consent is saved.
+        assertEquals(2, pending.holdBack())
+        consent = LogChoice.FULL_CONSENT_VERSION
+        write("20261212-100000-000_full.jsonl")
+        run()
+        assertEquals(listOf("20261212-100000-000_full.jsonl"), sent)
+        // The logs from before the consent stay for Share logs, and go when Debug mode is turned off.
+        assertEquals(listOf("20261201-100000-000_held.jsonl", "20261212-090000-000_full_held.jsonl"), pending.logFiles().map { it.name })
+    }
+
     /** A relay answering [answers] in turn (an IOException is thrown), recording each address asked. */
     private class Relay(vararg answers: Any) : BodyPost {
         val queue = ArrayDeque(answers.toList())

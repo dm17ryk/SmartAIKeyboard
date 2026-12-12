@@ -151,7 +151,18 @@ fun debugPage(host: SettingsHost): PageContent {
             }.toTypedArray()))
         }
     }
-    return PageContent(root)
+    // An install that had Debug mode on before it sent logs through the relay (#336) is asked for that
+    // consent each time the page opens, until it agrees; until then its full log stays on the phone.
+    fun askFullConsent() {
+        if (ctx.isFinishing || ctx.isDestroyed || !RelayLogs.needsFullConsent(ctx)) return
+        ctx.confirmFullConsent {
+            RelayLogs.acceptFullConsent(ctx)
+            show("Debug mode's logs are sent from now on; those recorded before stay on this phone")
+        }
+    }
+    // Asked once the page shows, and again when the app comes back to it.
+    root.post(::askFullConsent)
+    return PageContent(root, onStart = ::askFullConsent)
 }
 
 /**
@@ -171,7 +182,12 @@ private fun debugSwitch(ctx: Activity, prefs: DebugPrefs, changed: (Boolean) -> 
         if (quiet) return@switch
         moveTo(!on)
         val apply = {
-            if (on) InstallId.of(ctx).getOrCreate()
+            if (on) {
+                InstallId.of(ctx).getOrCreate()
+                // The dialog just agreed to was the relay consent (#336); before the switch, so the
+                // first events go to a file made after it.
+                RelayLogs.acceptFullConsent(ctx)
+            }
             DebugLog.setEnabled(ctx, on)
             moveTo(on)
             changed(on)

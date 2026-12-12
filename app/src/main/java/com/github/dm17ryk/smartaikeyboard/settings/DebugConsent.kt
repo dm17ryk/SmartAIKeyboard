@@ -23,6 +23,20 @@ internal fun Activity.confirmDebugOn(onYes: () -> Unit) {
 }
 
 /**
+ * Asks an install that had Debug mode on before it sent logs through the relay (#336) for that
+ * consent, on the Debug page: [onYes] only when the user agrees. Not now keeps its logs on the phone,
+ * unsent, and the page asks again next time.
+ */
+internal fun Activity.confirmFullConsent(onYes: () -> Unit) {
+    MaterialAlertDialogBuilder(this)
+        .setTitle(R.string.debug_relay_consent_title)
+        .setMessage(getString(R.string.debug_relay_consent_intro) + "\n\n" + withLogAccess(R.string.debug_consent_text))
+        .setPositiveButton(R.string.debug_relay_consent_yes) { _, _ -> onYes() }
+        .setNegativeButton(R.string.debug_relay_consent_no, null)
+        .show()
+}
+
+/**
  * What turning Debug mode off says, as string ids in order, by the typing logs switches now (#336):
  * with the stats off all recording stops; with them on only the full log stops, and the stats (with
  * the corrected words, when on) go on. Either way only the full log's waiting files are deleted.

@@ -181,13 +181,15 @@ class RelayLogQueue(private val senderFor: (LogLevel) -> LogSender) {
      * Sends [files] in order. A file the relay took or will never take (400, 409, 413, 415) is deleted;
      * a limit or a failure (no network, a 404 from a relay without the logs path yet, a 5xx) stops
      * the run and every file stays for the next one. [wanted] is asked for a file's level before it
-     * goes: a level turned off meanwhile is not sent (its switch deletes its files).
+     * goes: a level turned off meanwhile is not sent (its switch deletes its files). A file held back
+     * ([PendingLogs.isHeld]: recorded before the relay consent) is never sent; it stays on the phone.
      */
     fun send(files: List<File>, wanted: (LogLevel) -> Boolean): LogRun {
         var sent = 0
         var dropped = 0
         var turnedOff = false
         for (file in files) {
+            if (PendingLogs.isHeld(file)) continue
             val level = PendingLogs.levelOf(file)
             if (!wanted(level)) { turnedOff = true; continue }
             if (!file.exists()) continue
@@ -245,6 +247,24 @@ object LogChoice {
             if (words) add(LogLevel.WORDS)
         }
     }
+
+    /**
+     * The version of Debug mode's consent that covers sending its full log through the relay (#336).
+     * An install that accepted none (one upgraded from before #336, when Debug mode's consent did not
+     * say so) or an older one is asked again; a new consent text that changes what is sent raises it.
+     */
+    const val FULL_CONSENT_VERSION = 1
+
+    /** Whether the consent version [accepted] (0: none) covers sending Debug mode's full log. */
+    fun fullConsented(accepted: Int): Boolean = accepted >= FULL_CONSENT_VERSION
+
+    /**
+     * The levels whose waiting files may be sent now: those [kept], but Debug mode's full log only
+     * once [fullConsent], the relay consent accepted, is of this version ([fullConsented]). Until
+     * then its files stay on the phone.
+     */
+    fun sent(debugMode: Boolean, stats: Boolean, words: Boolean, relay: Boolean, fullConsent: Int): Set<LogLevel> =
+        kept(debugMode, stats, words, relay).let { if (fullConsented(fullConsent)) it else it - LogLevel.FULL }
 }
 
 /** Where "Anonymous typing stats" keeps its choices and its next upload time. */

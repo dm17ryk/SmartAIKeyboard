@@ -15,7 +15,8 @@ import java.util.concurrent.Executors
 
 /**
  * Debug logs through the crash relay (#336), on the phone: the only way logs leave by themselves.
- * Debug mode (its consent covers it: the full log) and "Anonymous typing stats" (no words; with "Also
+ * Debug mode (its consent covers it: the full log, once its relay consent of this version was given,
+ * [LogChoice.FULL_CONSENT_VERSION]) and "Anonymous typing stats" (no words; with "Also
  * send corrected words", the common words of corrections) both send this way, at their [LogLevel]:
  * when the keyboard hides, at most once a day, on an unmetered network, under this install's random
  * id. A build without a relay sends nothing; Share logs still works.
@@ -50,8 +51,25 @@ object RelayLogs {
         return LogChoice.kept(DebugPrefs(context).enabled, relay.logsAutoSend, relay.logsWords, available)
     }
 
-    /** Whether logs leave by themselves now ([LogChoice.uploads]). */
-    fun uploads(context: Context): Boolean = available && level(context) != null
+    /**
+     * The levels whose waiting files may be sent now ([LogChoice.sent]): Debug mode's full log only
+     * after its relay consent of this version.
+     */
+    fun sentLevels(context: Context): Set<LogLevel> {
+        val relay = RelayPrefs(context)
+        return LogChoice.sent(DebugPrefs(context).enabled, relay.logsAutoSend, relay.logsWords, available, relay.logsFullConsent)
+    }
+
+    /**
+     * Whether Debug mode is on in a build with a relay but its relay consent of this version was never
+     * accepted (an install upgraded from before #336): the Debug page asks, and until then its full log
+     * stays on the phone.
+     */
+    fun needsFullConsent(context: Context): Boolean =
+        available && DebugPrefs(context).enabled && !LogChoice.fullConsented(RelayPrefs(context).logsFullConsent)
+
+    /** Whether logs leave by themselves now: some level may be sent ([sentLevels]). */
+    fun uploads(context: Context): Boolean = available && sentLevels(context).isNotEmpty()
 
     private fun store(context: Context) = object : LogUploadStore {
         private val prefs = RelayPrefs(context)
@@ -84,6 +102,13 @@ object RelayLogs {
         DebugLog.refresh(app)
     }
 
+    /**
+     * The user accepted Debug mode's relay consent of this version (the switch's dialog, or the Debug
+     * page asking an upgraded install): from now on its full log is sent. What it recorded before is
+     * held back and never sent ([DebugLog.acceptFullConsent]).
+     */
+    fun acceptFullConsent(context: Context) = DebugLog.acceptFullConsent(context.applicationContext)
+
     /** Called when the keyboard hides: sends the finished logs when a day has passed and the network is unmetered. */
     fun onKeyboardHidden(context: Context) {
         if (!available) return
@@ -113,6 +138,7 @@ object RelayLogs {
         val prefs = DebugPrefs(context)
         if (!available) return report(prefs, "This build has no crash relay: logs cannot be sent, use Share logs")
         if (keptLevels(context).isEmpty()) return report(prefs, "Logs are off: turn on Debug mode or Anonymous typing stats to send them")
+        if (sentLevels(context).isEmpty()) return report(prefs, "Debug mode's logs stay on this phone until you agree to send them, on the Debug page")
         return try {
             DebugLog.ensureInit(context)
             val files = DebugLog.closeAndList()
@@ -125,8 +151,9 @@ object RelayLogs {
             val transport = HttpsRelayTransport()
             val version = CrashCatcher.version(context)
             val queue = RelayLogQueue { level -> RelayLogSender(url, level, install, version, day, transport::postBody) }
-            // Asked again before each file: a level turned off meanwhile is not sent.
-            val result = queue.send(files) { it in keptLevels(context) }
+            // Asked again before each file: a level turned off meanwhile is not sent, nor Debug mode's
+            // full log before its relay consent; files held back at that consent are never sent.
+            val result = queue.send(files) { it in sentLevels(context) }
             RelayPrefs(context).logsNextUploadAt = LogSchedule.nextAfter(result, System.currentTimeMillis())
             DebugLog.event("log_upload", "files" to files.size, "sent" to result.sent, "dropped" to result.dropped, "stop" to stopName(result))
             report(prefs, statusOf(result, files.size))
