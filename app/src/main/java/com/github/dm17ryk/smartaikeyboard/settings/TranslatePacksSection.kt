@@ -97,7 +97,7 @@ internal fun Context.translatePacksSection(): View {
     }
 
     val watcher = { reload() }
-    val search = EditText(this).apply {
+    val search = EditText(this).typedText().apply {
         hint = getString(R.string.packs_search_hint)
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS

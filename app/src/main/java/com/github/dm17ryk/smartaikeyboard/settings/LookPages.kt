@@ -63,7 +63,7 @@ private fun Context.gallery(themes: List<KeyboardTheme>, host: SettingsHost, swa
                 addView(TextView(context).apply {
                     text = theme.name
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setPadding(dp(2), dp(4), 0, 0)
+                    setPaddingRelative(dp(2), dp(4), 0, 0)
                 })
                 contentDescription = theme.name
                 setOnClickListener { host.update(host.style.withTheme(theme)) }
@@ -191,7 +191,7 @@ private fun Context.shapeCard(shape: KeyShape, style: KeyboardStyle, host: Setti
         addView(TextView(context).apply {
             text = shape.title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(6), 0, dp(2))
+            setPaddingRelative(dp(4), dp(6), 0, dp(2))
         })
         contentDescription = shape.title
         setOnClickListener { host.update(host.style.withShape(shape)) }
