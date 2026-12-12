@@ -23,6 +23,7 @@ import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.layout.KeyboardLoader
+import com.github.dm17ryk.smartaikeyboard.llm.ModelImporter
 import com.github.dm17ryk.smartaikeyboard.ui.AppIconColors
 import com.github.dm17ryk.smartaikeyboard.ui.DynamicKeyboardView
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
@@ -128,6 +129,20 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     override fun pickPhoto() {
         photoPicker.launch(PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
+    }
+
+    /**
+     * The system file picker (#327): the user hands over one file (ACTION_OPEN_DOCUMENT, no storage
+     * permission). Any type: providers rarely know a .gguf file's type; its header is checked instead.
+     */
+    private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !ModelImporter.start(this, uri)) {
+            Toast.makeText(this, "A model file is being copied already. Wait for it to finish.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun pickModelFile() {
+        modelPicker.launch(arrayOf("*/*"))
     }
 
     /**

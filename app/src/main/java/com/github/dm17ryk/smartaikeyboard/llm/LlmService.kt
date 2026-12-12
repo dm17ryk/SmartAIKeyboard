@@ -122,10 +122,12 @@ class LlmService : Service() {
             }
             val path = data.getString(LlmProtocol.KEY_MODEL_PATH).orEmpty()
             val device = data.getInt(LlmProtocol.KEY_DEVICE_CHOICE)
+            val nCtx = contextFor(data.getInt(LlmProtocol.KEY_N_CTX, 0))
             if (requests.isCancelled(to.binder, id)) return done(to, id, NOTHING_DONE)
             // The limits are read again after loading, which takes seconds (the phone may have warmed up).
+            // They are the same for every model (#327): the heat, the answer length and the idle release.
             val limits = ThermalPolicy.prepare(thermal::status, data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)) { threads ->
-                loadUnlessCancelled(to, id, path, device, threads)
+                loadUnlessCancelled(to, id, path, device, threads, nCtx)
             } ?: return
             if (!limits.allowed) return hot(to, id)
             // This is the only place a request starts running, and it starts only if Stop was not pressed
@@ -153,7 +155,7 @@ class LlmService : Service() {
                 stats == null -> error(to, id, NativeLlm.nativeLastError())
                 else -> done(
                     to, id, stats, slowed = limits.slowed,
-                    cutOff = NativeLlm.Stats.parse(stats)?.cutOff(limits.maxTokens, N_CTX) == true,
+                    cutOff = NativeLlm.Stats.parse(stats)?.cutOff(limits.maxTokens, nCtx) == true,
                 )
             }
         } finally {
@@ -180,28 +182,32 @@ class LlmService : Service() {
      * earlier load (Stop, or the keyboard hid) gets the empty DONE and loads nothing more. False after
      * reporting the DONE or the error, which ends the preparation.
      */
-    private fun loadUnlessCancelled(to: Messenger, id: Int, path: String, device: Int, threads: Int): Boolean {
+    private fun loadUnlessCancelled(to: Messenger, id: Int, path: String, device: Int, threads: Int, nCtx: Int): Boolean {
         if (requests.isCancelled(to.binder, id)) {
             done(to, id, NOTHING_DONE)
             return false
         }
-        return ensureModel(to, id, path, device, threads)
+        return ensureModel(to, id, path, device, threads, nCtx)
     }
 
     /**
      * Loads the model unless it is already loaded the same way. False after reporting the error. The
      * engine takes its thread count at load, so a change of [threads] (the phone warmed up or cooled
-     * down) loads the model again.
+     * down) loads the model again. A model that does not load is reported as failed
+     * (LlmProtocol.KEY_MODEL_FAILED), so the client goes back to the default (#327).
      */
-    private fun ensureModel(to: Messenger, id: Int, path: String, device: Int, threads: Int): Boolean {
-        val key = "$path#$device#$threads"
+    private fun ensureModel(to: Messenger, id: Int, path: String, device: Int, threads: Int, nCtx: Int): Boolean {
+        val key = "$path#$device#$threads#$nCtx"
         if (handle != 0L && key == loadedKey) return true
         releaseModel()
         send(to, LlmProtocol.LOADING, id, Bundle())
         val start = SystemClock.elapsedRealtime()
-        val h = NativeLlm.nativeLoad(path, device, N_CTX, threads)
+        val h = NativeLlm.nativeLoad(path, device, nCtx, threads)
         if (h == 0L) {
-            error(to, id, "The model did not load. ${NativeLlm.nativeLastError()}".trim())
+            send(to, LlmProtocol.ERROR, id, Bundle().apply {
+                putString(LlmProtocol.KEY_TEXT, "The model did not load. ${NativeLlm.nativeLastError()}".trim())
+                putBoolean(LlmProtocol.KEY_MODEL_FAILED, true)
+            })
             return false
         }
         synchronized(lock) { handle = h }
@@ -262,9 +268,15 @@ class LlmService : Service() {
         false
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "TypegrainLlm"
+        /** The context every model runs with; a model trained for less gets its own (#327). */
         const val N_CTX = 2048
+        /** The least context a request may ask for: the prompts alone take a few hundred tokens. */
+        const val MIN_CTX = 512
+
+        /** The context for a request that asked for [requested] (0: no wish): at most [N_CTX]. */
+        fun contextFor(requested: Int) = if (requested <= 0) N_CTX else requested.coerceIn(MIN_CTX, N_CTX)
         /** Keep the model warm for the next rewrite, but give the memory back after a few idle minutes. */
         const val IDLE_MS = 5 * 60_000L
         /** Stats for a request stopped before the model wrote anything (see NativeLlm.Stats.parse). */

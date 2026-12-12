@@ -44,4 +44,13 @@ internal object LlmProtocol {
      * left in the context), not at the model's own end, so it is cut off (NativeLlm.Stats.cutOff).
      */
     const val KEY_CUT_OFF = "cutOff"
+
+    /**
+     * True in an ERROR when the model itself failed: it did not load (a damaged file, an architecture
+     * the engine lacks, too little memory). The client then goes back to the default model (#327).
+     */
+    const val KEY_MODEL_FAILED = "modelFailed"
+
+    /** Int in GENERATE: the longest context the model takes; 0 for the service's own (LlmService.N_CTX). */
+    const val KEY_N_CTX = "nCtx"
 }

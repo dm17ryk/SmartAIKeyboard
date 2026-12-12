@@ -13,6 +13,12 @@ import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackKind
+import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
+import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
+import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import com.github.dm17ryk.smartaikeyboard.settings.FeedbackDraft
 import com.github.dm17ryk.smartaikeyboard.settings.FirstRunHelp
 import com.github.dm17ryk.smartaikeyboard.settings.Highlight
@@ -46,6 +52,8 @@ enum class SettingsScreen(
     val atEnd: Boolean = false,
     val at: String? = null,
     val mode: ThemeMode? = null,
+    /** A model of the user's own is added and chosen first (#327). */
+    val ownModel: Boolean = false,
 ) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
@@ -74,6 +82,8 @@ enum class SettingsScreen(
     THEMES_LIGHT("themes_mode_light", SettingsPage.THEMES, mode = ThemeMode.LIGHT),
     THEMES_DARK("themes_mode_dark", SettingsPage.THEMES, mode = ThemeMode.DARK),
     THEMES_AMOLED("themes_mode_amoled", SettingsPage.THEMES, mode = ThemeMode.AMOLED),
+    /** Models (#327): the default, not downloaded, and a small model of the user's own, in use. */
+    MODELS("models", SettingsPage.MODELS, ownModel = true),
     /**
      * Keys & look's font gallery (#324), as with Play services: each built-in font's card in its own
      * font, the cloud fonts' cards with the placeholder while their previews are on the way.
@@ -107,6 +117,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         FirstRunHelp.step(app).markShown()
         if (case.screen.crash) CrashCatcher.store(app).save(CRASH)
         case.screen.mode?.let { StylePrefs.save(app, KeyboardStyle(themeMode = it)) }
+        if (case.screen.ownModel) addOwnModel(app)
         // The form's draft lives as long as the process: each image starts from a new, empty one.
         FeedbackDraft.startWith(FeedbackKind.BUG)
         FeedbackDraft.clearMessage()
@@ -189,6 +200,29 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
 
         private const val SPOTLIGHT_SETTLE_S = 6L
 
+        /**
+         * A small model as the user would add it, chosen. Its file has the model's full size but is
+         * sparse: no disk space is taken for the image.
+         */
+        private fun addOwnModel(app: Context) {
+            val registry = ModelRegistry(app)
+            val sha = "5e".repeat(32)
+            val entry = ModelEntry(
+                id = ModelEntry.userId(sha), name = "SmolLM2 360M Instruct", fileName = "${ModelEntry.userId(sha)}.gguf",
+                sizeBytes = 386_404_992L, quantisation = "Q8_0", contextLength = 8192, architecture = "llama",
+                source = "SmolLM2-360M-Instruct-Q8_0.gguf", sha256 = sha, format = ChatFormat.CHATML,
+            )
+            registry.userDir.mkdirs()
+            val path = registry.file(entry).toPath()
+            Files.deleteIfExists(path)
+            Files.newByteChannel(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.SPARSE).use { ch ->
+                ch.position(entry.sizeBytes - 1)
+                ch.write(ByteBuffer.wrap(byteArrayOf(0)))
+            }
+            registry.add(entry)
+            registry.choose(entry.id)
+        }
+
         /** The first-run step: phone both ways, the small tablet upright, the large one turned. */
         private val HELP_US_DEVICES = listOf(Device.PHONE, Device.PHONE_LAND, Device.TABLET7, Device.TABLET10_LAND)
         private val HELP_US_LOOKS = listOf(Look.LIGHT, Look.DARK, Look.RTL)
@@ -217,9 +251,12 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val debugRtl = listOf(SettingsScreen.DEBUG, SettingsScreen.TOKEN_GUIDE).map { SettingsCase(it, Device.PHONE, Look.RTL) }
             val guideSteps = listOf(SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END)
                 .flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
+            // Models (#327): the phone, light, dark and Hebrew.
+            val models = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.MODELS, Device.PHONE, it) }
             // The font gallery: the phone, light, dark and Hebrew (#324).
             val fonts = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.KEYS_FONTS, Device.PHONE, it) }
             val own = setOf(
+                SettingsScreen.MODELS,
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
                 SettingsScreen.THEMES, SettingsScreen.THEMES_LIGHT, SettingsScreen.THEMES_DARK, SettingsScreen.THEMES_AMOLED,
@@ -230,7 +267,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
             // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
             val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
-            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps + fonts
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps + models + fonts
         }
     }
 }

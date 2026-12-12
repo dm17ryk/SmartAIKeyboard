@@ -23,7 +23,7 @@ class ModelStore(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val downloads = app.getSystemService(DownloadManager::class.java)
-    private val dir = File(app.getExternalFilesDir(null) ?: app.filesDir, DIR)
+    private val dir = ModelStore.dir(app)
 
     fun file(model: LlmModel) = File(dir, model.fileName)
 
@@ -107,10 +107,16 @@ class ModelStore(context: Context) {
         const val DIR = "models"
         const val PREFS = "llm_models"
 
+        /** The models folder; the user's own models (#327) live in its [ModelRegistry.USER_DIR]. */
+        fun dir(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, DIR)
+
         /** Room left for the phone after the model, so a download never fills it to the last byte. */
-        private const val SPARE_BYTES = 1L shl 30
+        private const val SPARE_BYTES = ModelLimits.SPARE_BYTES
 
         fun gb(bytes: Long) = "%.1f GB".format(bytes / 1e9)
+
+        /** "4.8 GB", or "386 MB" for a file under a gigabyte (a small model, #327). */
+        fun size(bytes: Long) = if (bytes >= 1_000_000_000L) gb(bytes) else "%d MB".format((bytes + 500_000) / 1_000_000)
 
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

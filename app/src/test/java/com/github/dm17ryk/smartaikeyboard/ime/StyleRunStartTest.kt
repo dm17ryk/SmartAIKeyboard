@@ -8,7 +8,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
-import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
 import com.github.dm17ryk.smartaikeyboard.screenshots.descendants
@@ -133,7 +133,7 @@ class StyleRunStartTest {
         private val answer: String? = null,
         private val cutOff: Boolean = false,
     ) : StyleEngine {
-        override val model = LlmModel.GEMMA4_E4B
+        override val model = ModelEntry.DEFAULT
         override val modelReady = true
         private var generation = 0
 

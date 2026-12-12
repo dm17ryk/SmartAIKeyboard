@@ -4,8 +4,7 @@ import android.content.Context
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.StylePanelLogic
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
-import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
-import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
@@ -19,8 +18,8 @@ import com.github.dm17ryk.smartaikeyboard.llm.ThermalWatch
  * a hot one none.
  */
 class LlmTranslator(private val context: Context) : Translator {
-    private val model = LlmModel.GEMMA4_E4B
-    private val store by lazy { ModelStore(context) }
+    /** The model chosen on the Models page, or the default (#327). */
+    private val registry by lazy { ModelRegistry(context) }
     private val thermal = ThermalWatch.create(context)
     private var client: LlmClient? = null
     private var requestId = 0
@@ -29,7 +28,7 @@ class LlmTranslator(private val context: Context) : Translator {
     private val ends = RunEnds()
 
     /** Whether the model is downloaded and checked. */
-    fun ready() = store.state(model) == ModelStore.State.Ready
+    fun ready() = registry.ready(registry.active())
 
     override fun translate(from: String?, to: String, text: String, listener: Translator.Listener) {
         cancel()
@@ -39,9 +38,11 @@ class LlmTranslator(private val context: Context) : Translator {
         val heat = thermal.status()
         val maxTokens = StylePanelLogic.maxTokens(text)
         val limits = ThermalPolicy.limits(heat, maxTokens)
+        val model = registry.active()
         DebugLog.event(
             "llm_run", "tool" to "translate", "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
+            "model" to model.id, "sha" to model.shaPrefix, "quant" to model.quantisation, "from" to from, "into" to to,
         )
         if (!limits.allowed) {
             logEnd(RunEnds.HOT)
@@ -61,8 +62,9 @@ class LlmTranslator(private val context: Context) : Translator {
         var device = ""
         listener.onStatus("Starting the AI model…")
         requestId = c.generate(
-            store.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
-            object : LlmClient.Listener {
+            registry.file(model).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
+            contextTokens = model.contextLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            listener = object : LlmClient.Listener {
                 override fun onLoading() {
                     if (run == generation) listener.onStatus("Loading the AI model…")
                 }
@@ -87,6 +89,13 @@ class LlmTranslator(private val context: Context) : Translator {
                 override fun onError(message: String) {
                     if (ends.end(run)) logEnd(RunEnds.FAILED)
                     if (run == generation) listener.onError(message)
+                }
+
+                /** The model did not load or took its process down: the default is chosen again (#327). */
+                override fun onModelFailed(message: String) {
+                    if (ends.end(run)) logEnd(RunEnds.FAILED)
+                    val notice = registry.fallBack(model, message)
+                    if (run == generation) listener.onError(notice ?: message)
                 }
 
                 override fun onHot() {
