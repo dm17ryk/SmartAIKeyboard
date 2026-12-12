@@ -274,6 +274,9 @@ class StylePanelView(context: Context) : LinearLayout(context) {
             GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(accent) },
             dp(4), dp(5), dp(6), dp(5),
         )
+        // A background replaces the padding with its insets; the filled pill's round ends need more room
+        // than that, or they touch the label.
+        action.setPadding(dp(ACTION_PADDING_DP), 0, dp(ACTION_PADDING_DP), 0)
         menu.applyColors(textColor, hintColor, accent, accentText)
         val colors = PanelColors.of(theme)
         languageButton.applyColors(colors)
@@ -314,6 +317,7 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         const val ROW_DP = PanelControl.TOUCH_DP
         const val STATUS_DP = 20
         const val BAR_DP = 44
+        const val ACTION_PADDING_DP = 18
         const val OWN_FIELD_DP = 44
         const val RECENT_DP = 38
         /** The widest a recent instruction's chip shows its words; longer ones end in "…". */
