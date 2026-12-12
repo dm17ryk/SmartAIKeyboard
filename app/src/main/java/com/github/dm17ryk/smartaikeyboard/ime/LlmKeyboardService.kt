@@ -1154,7 +1154,8 @@ class LlmKeyboardService : InputMethodService() {
         val code = currentLangCode()
         // A word in another alphabet is not picked up into this one (#245).
         session.script = ScriptNormalizer.mainScript(letterRows.flatten())
-        correctors.request(code, letterRows)
+        // Key positions follow the page as drawn: without Shift where letters have no case (#297).
+        correctors.request(code, letterRows, shiftKey = spec.cased)
         // So the main thread never reads the files.
         suggestionWorker.execute { emojiHintsFor(code); phrasesFor(code) }
     }

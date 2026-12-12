@@ -479,14 +479,18 @@ class DynamicKeyboardView(
             }
             if (isLastRow) {
                 // либо {&=}/123 (toggle), либо стандартный Shift
-                if (leftEdgeToggle != null && !leftEdgeLabel.isNullOrEmpty()) {
-                    addModeEdgeButton(rowView, halfGap, leftEdgeToggle!!, leftEdgeLabel!!)
-                } else {
-                    addShiftColumn(rowView, halfGap)
+                val leftEdge = when {
+                    leftEdgeToggle != null && !leftEdgeLabel.isNullOrEmpty() -> {
+                        addModeEdgeButton(rowView, halfGap, leftEdgeToggle!!, leftEdgeLabel!!); EDGE_KEY_WIDTHS
+                    }
+                    cased -> { addShiftColumn(rowView, halfGap); EDGE_KEY_WIDTHS }
+                    // Letters without capitals (Hebrew, Arabic) have no use for Shift (#272): the row
+                    // starts with its letters, which take the room.
+                    else -> 0f
                 }
                 row.keys.forEachIndexed { i, k ->
                     // Shift and Delete take about 1.5 key widths each.
-                    val palette = letterPalette(idx + 1, 1.5f + i + 0.5f, row.keys.size + 3f)
+                    val palette = letterPalette(idx + 1, leftEdge + i + 0.5f, row.keys.size + leftEdge + EDGE_KEY_WIDTHS)
                     val cell = makeKeyCell(k, defaultSinglePreviewDurationMs, palette)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         leftMargin = halfGap; rightMargin = halfGap
@@ -780,7 +784,9 @@ class DynamicKeyboardView(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     b.isPressed = true; isDown = true; downX = ev.rawX; words = 0; repeated = false; slid = false
-                    forward = isShiftActive() && !autoShifted
+                    // Only with a Shift on screen: a page without one (Hebrew, digits) never deletes forward
+                    // because of a Shift left on from another page.
+                    forward = SpecialKey.SHIFT in specialIconButtons && isShiftActive() && !autoShifted
                     handler.postDelayed(repeatRunnable, initialDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -1039,6 +1045,8 @@ class DynamicKeyboardView(
         const val CORNER_GAP_DP = 2
         /** About ten letters across a row: the cell other key sizes are rated against. */
         const val LETTERS_PER_ROW = 10
+        /** Where the colour of a theme's letters falls: Shift and Delete count as about 1.5 keys each. */
+        const val EDGE_KEY_WIDTHS = 1.5f
         /** The narrowest a fixed-width bottom-row key (comma, dot, Enter) gets with narrow keys. */
         const val MIN_BOTTOM_KEY_DP = 16
         /** [KeySpec.special] values on the digit pads (#146). */

@@ -9,11 +9,17 @@ import kotlin.math.min
  *
  * Mirrors how DynamicKeyboardView lays keys out: every letter row stretches across the full
  * width with equal-weight keys, except the last letter row, which sits between Shift and Delete.
+ * A page whose letters have no case ([shiftKey] false: Hebrew, Arabic, #272) has no Shift: its last
+ * row starts at the left edge, and Delete is one more key of the same width at the right (#297).
  * The space bar is below the last letter row, roughly in the middle half.
  *
  * Pure Kotlin (no Android types) so the engine can be tested and evaluated on the JVM.
  */
-class KeyGeometry(letterRows: List<List<String>>) {
+class KeyGeometry(
+    letterRows: List<List<String>>,
+    /** Whether the page shows Shift: its [com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec.cased]. */
+    shiftKey: Boolean,
+) {
 
     private data class Pos(val x: Double, val y: Double)
 
@@ -30,9 +36,13 @@ class KeyGeometry(letterRows: List<List<String>>) {
         val map = HashMap<Char, Pos>()
         rows.forEachIndexed { r, row ->
             val isLast = r == rows.lastIndex && rows.size > 1
-            // Shift and Delete take about 1.5 key widths each on the last letter row.
-            val left = if (isLast) EDGE_KEYS_WIDTH else 0.0
-            val keyWidth = (widest - 2 * left) / row.size
+            val (left, keyWidth) = when {
+                !isLast -> 0.0 to widest / row.size
+                // Shift and Delete take about 1.5 key widths each on the last letter row.
+                shiftKey -> EDGE_KEYS_WIDTH to (widest - 2 * EDGE_KEYS_WIDTH) / row.size
+                // No Shift: the letters and Delete share the row equally.
+                else -> 0.0 to widest / (row.size + 1)
+            }
             row.forEachIndexed { i, ch -> map[ch] = Pos(left + (i + 0.5) * keyWidth, r * ROW_HEIGHT) }
         }
         positions = map

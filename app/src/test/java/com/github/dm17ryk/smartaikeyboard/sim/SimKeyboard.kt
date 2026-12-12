@@ -8,9 +8,11 @@ import kotlin.math.hypot
  * Key rectangles of one letter layout, in key widths, laid out like
  * [com.github.dm17ryk.smartaikeyboard.engine.KeyGeometry] and DynamicKeyboardView: every letter row
  * spans the full width, the last letter row sits between Shift and Delete, and the space bar takes
- * the middle of the row below. Row y is the row's centre; rows are [ROW_HEIGHT] apart.
+ * the middle of the row below. Row y is the row's centre; rows are [ROW_HEIGHT] apart. Without
+ * [shiftKey] (letters without case: Hebrew, Arabic) the last row starts at the left edge and Delete
+ * is one more key of the same width at its right end (#297).
  */
-internal class SimKeyboard(letterRows: List<List<String>>) {
+internal class SimKeyboard(letterRows: List<List<String>>, val shiftKey: Boolean) {
 
     sealed interface Hit {
         /**
@@ -50,9 +52,13 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
     /** Centre of the space bar. */
     val space: Pair<Double, Double> = width / 2 to rows.size * ROW_HEIGHT + SPACE_ROW_EXTRA
 
-    /** Centres of Shift and Delete, either side of the last letter row. */
-    val shift: Pair<Double, Double> = EDGE_KEYS_WIDTH / 2 to rows.lastIndex * ROW_HEIGHT
-    val delete: Pair<Double, Double> = width - EDGE_KEYS_WIDTH / 2 to rows.lastIndex * ROW_HEIGHT
+    /** Where the letters of the last row start and end: between Shift (if any) and Delete. */
+    val lastRowStart: Double = left(rows.lastIndex)
+    val lastRowEnd: Double = lastRowStart + rows.last().size * keyWidth(rows.lastIndex)
+
+    /** Centres of Shift (null on a page without one) and Delete, either side of the last letter row. */
+    val shift: Pair<Double, Double>? = if (shiftKey) EDGE_KEYS_WIDTH / 2 to rows.lastIndex * ROW_HEIGHT else null
+    val delete: Pair<Double, Double> = (lastRowEnd + width) / 2 to rows.lastIndex * ROW_HEIGHT
 
     fun center(ch: Char): Pair<Double, Double>? = centers[ch.lowercaseChar()]
 
@@ -85,8 +91,12 @@ internal class SimKeyboard(letterRows: List<List<String>>) {
     }
 
     private fun isLast(r: Int) = r == rows.lastIndex && rows.size > 1
-    private fun left(r: Int) = if (isLast(r)) EDGE_KEYS_WIDTH else 0.0
-    private fun keyWidth(r: Int) = (width - 2 * left(r)) / rows[r].size
+    private fun left(r: Int) = if (isLast(r) && shiftKey) EDGE_KEYS_WIDTH else 0.0
+    private fun keyWidth(r: Int) = when {
+        !isLast(r) -> width / rows[r].size
+        shiftKey -> (width - 2 * EDGE_KEYS_WIDTH) / rows[r].size
+        else -> width / (rows[r].size + 1) // Delete is one more key of the same width
+    }
 
     companion object {
         // The same numbers as KeyGeometry.

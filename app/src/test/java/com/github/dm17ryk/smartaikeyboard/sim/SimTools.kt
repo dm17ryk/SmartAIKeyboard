@@ -71,6 +71,6 @@ class SimTools {
 
         /** The phone layouts the Debug-mode logs were typed on, by language. */
         internal fun phoneLayouts(): Map<String, SimKeyboard> =
-            TestData.shippedLanguages.associateWith { SimKeyboard(TestData.letterRows(it)) }
+            TestData.shippedLanguages.associateWith { SimKeyboard(TestData.letterRows(it), TestData.shiftKey(it)) }
     }
 }
