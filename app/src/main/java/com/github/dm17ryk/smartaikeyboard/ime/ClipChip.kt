@@ -47,6 +47,19 @@ object ClipChip {
     }
 
     /**
+     * What a screen reader says for the chip (#187): its length, never the copied [text], which may be
+     * private and would reach every accessibility service. Not even the length when it is [sensitive].
+     * The length counts characters as the clipboard cards do, an emoji as one; one pass, no copy.
+     */
+    fun describe(text: CharSequence, sensitive: Boolean): String {
+        if (sensitive) return "$DESCRIPTION, hidden"
+        val chars = Character.codePointCount(text, 0, text.length)
+        return "$DESCRIPTION, $chars ${if (chars == 1) "character" else "characters"}"
+    }
+
+    private const val DESCRIPTION = "Paste the newest copy"
+
+    /**
      * The first [max] chars of [text] at most, one fewer when the last would be the first half of a
      * surrogate pair: an emoji or another character outside the basic plane is never split in half.
      */
