@@ -135,7 +135,7 @@ internal class BackdropGallery(private val host: SettingsHost) {
             addView(TextView(ctx).apply {
                 text = b.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(ctx.dp(4), ctx.dp(6), 0, ctx.dp(2))
+                setPaddingRelative(ctx.dp(4), ctx.dp(6), 0, ctx.dp(2))
             })
             contentDescription = b.title
             setOnClickListener { host.update(host.style.withBackdrop(b)) }

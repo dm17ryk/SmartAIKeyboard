@@ -112,7 +112,7 @@ private fun Context.lightCard(effect: LightEffect, host: SettingsHost, previews:
         addView(TextView(context).apply {
             text = effect.title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(4), 0, dp(6))
+            setPaddingRelative(dp(4), dp(4), 0, dp(6))
         })
         contentDescription = effect.title
         setOnClickListener { host.update(host.style.copy(lights = effect)) }

@@ -68,6 +68,33 @@ class LayoutChecksTest {
         assertEquals(emptyList<String>(), LayoutChecks.texts(screen))
     }
 
+    /** A mirrored screen with [label] on it, laid out. */
+    private fun rightToLeft(label: TextView.() -> Unit, check: (FrameLayout) -> Unit) =
+        Robolectric.buildActivity(Activity::class.java).use { controller ->
+            val window = controller.setup().get()
+            val screen = FrameLayout(window).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+            screen.addView(TextView(window).apply { text = "Settings"; label() })
+            window.setContentView(screen)
+            idle()
+            check(screen)
+        }
+
+    @Test
+    fun englishTextOnAMirroredScreenIsFound() = rightToLeft({}) { screen ->
+        // Its first letter is Latin: laid out left to right, it starts at the left (#269).
+        assertTrue(LayoutChecks.rightToLeft(screen).single().startsWith("text left to right"))
+    }
+
+    @Test
+    fun textFollowingAMirroredScreenIsFine() = rightToLeft({ textDirection = View.TEXT_DIRECTION_RTL }) { screen ->
+        assertEquals(emptyList<String>(), LayoutChecks.rightToLeft(screen))
+    }
+
+    @Test
+    fun textPinnedLeftToRightIsFine() = rightToLeft({ textDirection = View.TEXT_DIRECTION_LTR }) { screen ->
+        assertEquals(emptyList<String>(), LayoutChecks.rightToLeft(screen))
+    }
+
     /**
      * A page of three 300px rows in a scrolling view [scrollHeight] tall, in a window part [windowHeight]
      * tall (mdpi: px = dp).

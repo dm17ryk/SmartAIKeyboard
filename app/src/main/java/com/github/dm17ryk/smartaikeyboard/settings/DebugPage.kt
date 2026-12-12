@@ -30,7 +30,7 @@ fun debugPage(host: SettingsHost): PageContent {
     val prefs = DebugPrefs(ctx)
     // The field is never filled with the saved token: its hint shows only the last characters.
     fun tokenHint(saved: String) = if (saved.isEmpty()) "GitHub token" else "Saved ${TokenStore.masked(saved)}; type a new one to replace it"
-    val token = EditText(ctx).apply {
+    val token = EditText(ctx).typedText().apply {
         hint = tokenHint("")
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }

@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.view.View
 import android.widget.CompoundButton
 import android.widget.ScrollView
 import android.widget.TextView
@@ -113,9 +114,20 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         }
         capture(activity, case.image)
 
+        // The header (back arrow and page title) and the page; not the live keyboard, which is the
+        // keyboard's own, left to right.
+        val back = descendants(activity.window.decorView).filterIsInstance<TextView>().first { it.contentDescription == "Back" }
+        val header = back.parent as View
+        if (back.isShown) {
+            // It points to the side it sits at, the way Back goes (#274): right on a right-to-left screen.
+            val atRight = back.left + back.width / 2 > header.width / 2
+            assertEquals("${case.image}: the back arrow points away from its side", if (atRight) "→" else "←", back.text.toString())
+        }
+        val mirrored = LayoutChecks.rightToLeft(header) + LayoutChecks.rightToLeft(scroll)
+
         // After the image: the check scrolls the page.
         val density = activity.resources.displayMetrics.density
-        val problems = LayoutChecks.page(scroll, density)
+        val problems = mirrored + LayoutChecks.page(scroll, density)
         assertEquals("layout problems in ${case.image}", emptyList<String>(), problems)
     }
 
@@ -157,7 +169,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
-            return home + rest + helpUs + spotlight + emoticons + feedback
+            // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
+            val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback
         }
     }
 }
