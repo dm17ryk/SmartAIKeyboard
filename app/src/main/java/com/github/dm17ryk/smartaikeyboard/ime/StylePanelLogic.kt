@@ -137,6 +137,10 @@ object StylePanelLogic {
         else -> "GPU"
     }
 
+    /** "On this phone · NPU · Qwen2.5 1.5B": where the answer was made and by which model (#327). */
+    fun onPhone(device: String, modelName: String): String =
+        (listOf("On this phone", engineName(device), modelName)).filter { it.isNotBlank() }.joinToString(" · ")
+
     private const val MIN_TOKENS = 96
     /**
      * The most any answer asks for. The engine (native-llm 3) gives the answer only the room the prompt

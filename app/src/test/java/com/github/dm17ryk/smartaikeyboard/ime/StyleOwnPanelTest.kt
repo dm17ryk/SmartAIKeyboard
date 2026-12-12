@@ -8,7 +8,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.R
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
-import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.screenshots.descendants
 import com.github.dm17ryk.smartaikeyboard.ui.StylePanelView
@@ -314,7 +314,7 @@ class StyleOwnPanelTest {
 
     /** Answers every run with [answer] at once, when given; records what was asked. */
     private class FakeEngine(private val answer: String? = null) : StyleEngine {
-        override val model = LlmModel.GEMMA4_E4B
+        override val model = ModelEntry.DEFAULT
         override val modelReady = true
         private var generation = 0
         val ownRuns = mutableListOf<Run>()

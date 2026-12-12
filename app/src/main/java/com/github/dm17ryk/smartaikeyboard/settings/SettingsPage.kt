@@ -38,6 +38,8 @@ enum class SettingsPage(
     WHATS_NEW("🆕", "What's new", "Every change, by day, newest first", false, parent = ABOUT),
     TEST_GUIDE("🧪", "Test guide", "What to try in this build, untried first", false, parent = ABOUT),
     LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY),
+    /** The models the keyboard can run (#327): the default, the user's own, which one is used; opened from On-device AI. */
+    MODELS("🧩", "Models", "The default model, your own, and which one the panel uses", false, parent = AI),
     /** How a friend makes a GitHub token for Debug mode (#307), opened from the Debug page. */
     TOKEN_GUIDE("🔑", "Get a GitHub token", "Step by step, with pictures of GitHub's pages", false, parent = DEBUG),
     /** The first-run step (#260): opened once by itself after setup, and from Help & feedback. */
@@ -86,6 +88,8 @@ interface SettingsHost {
     fun update(newStyle: KeyboardStyle)
     /** Opens the system photo picker; a picked photo becomes the background (see BackdropPhoto). */
     fun pickPhoto()
+    /** Opens the system file picker; a picked GGUF file is added as a model (ModelImporter, #327). */
+    fun pickModelFile()
     /** Opens [page] (a page of this one, see [SettingsPage.parent]). */
     fun open(page: SettingsPage)
     /** Opens the page of [target] and points out its setting ([Highlight], #260). */
@@ -118,6 +122,7 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.OPEN_SOURCE -> openSourcePage(host)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
+    SettingsPage.MODELS -> modelsPage(host)
     SettingsPage.TOKEN_GUIDE -> tokenGuidePage(host)
     SettingsPage.HELP_US -> helpUsPage(host)
     SettingsPage.EMOTICONS -> emoticonsPage(host)

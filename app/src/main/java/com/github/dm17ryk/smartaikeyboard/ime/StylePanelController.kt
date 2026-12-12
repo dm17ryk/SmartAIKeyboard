@@ -61,7 +61,8 @@ class StylePanelController(
 
     private class Applied(val edit: Edit, val original: String, val scopeBefore: Scope)
 
-    private val model = runner.model
+    /** The model of the answer on screen: its format cleans the answer, its name is shown (#327). */
+    private var model = runner.model
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     /** The recent own instructions (#328): words the user typed, so a file of their own, left out of backups. */
     private val ownPrefs = context.getSharedPreferences(OWN_PREFS, Context.MODE_PRIVATE)
@@ -100,8 +101,8 @@ class StylePanelController(
     val view = StylePanelView(context).also { v ->
         v.onAbc = { host.close() }
         v.onAction = { if (running) stop("Stopped") else run() }
-        v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
-        v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
+        v.onInsert = { put("insert") { s, text -> RewriteEdit.insert(s, text) } }
+        v.onAdd = { put("add") { s, text -> RewriteEdit.add(s, text) } }
         v.onUndo = { undo() }
         v.onOwnField = { startOwnTyping() }
         v.onRecent = { i -> recent.getOrNull(i)?.let { runRecent(it) } }
@@ -181,8 +182,9 @@ class StylePanelController(
         applied = null
         host.finishWord()
         readScope()
+        model = runner.model
         view.showStatus(
-            if (runner.modelReady) "Runs on this phone. Nothing leaves it."
+            if (runner.modelReady) "Runs on this phone with ${model.name}. Nothing leaves it."
             else "Download the model first: Settings → On-device AI. The ${actionLabel()} button opens it."
         )
         refresh()
@@ -191,6 +193,9 @@ class StylePanelController(
     /** The panel is going away: stop a running style, close the menus. */
     fun close() {
         if (running) stop(null)
+        // An answer left on screen unused (Debug mode only, #327).
+        if (answer.isNotEmpty() && !answerUsed) logAction("close")
+        answerUsed = true
         // The keyboard puts its keys back itself; the instruction being typed is dropped.
         if (typingOwn) {
             typingOwn = false
@@ -198,6 +203,21 @@ class StylePanelController(
             instructionPrivate = privateBefore
         }
         menus.close()
+    }
+
+    /** The answer on screen was inserted, added, replaced or closed: recorded once (#327). */
+    private var answerUsed = false
+
+    /**
+     * Debug mode only (#327): what the user did with an answer (insert, add, regenerate, undo, close),
+     * which model wrote it, the style and the languages; never the text.
+     */
+    private fun logAction(action: String) {
+        DebugLog.event(
+            "llm_result", "action" to action, "model" to model.id, "sha" to model.shaPrefix,
+            "quant" to model.quantisation, "style" to style.name, "into" to promptTarget(scope?.text),
+            "from" to StylePanelLogic.guessLanguage(scope?.text),
+        )
     }
 
     /** The keyboard hid: on a warm or hot phone the model is unloaded now, so it holds no memory or power. */
@@ -398,6 +418,7 @@ class StylePanelController(
             return
         }
         if (running) stop(null)
+        if (answer.isNotEmpty() && !answerUsed) logAction("regenerate")
         val into = promptTarget(text)
         // Incognito when the run began counts too: switching it off meanwhile keeps the instruction unsaved.
         // So does incognito while it was typed.
@@ -405,6 +426,9 @@ class StylePanelController(
         // Running before the start: when the model process cannot be reached, the runner ends the run
         // (onError) before start returns, and nothing after it may show the panel running again.
         val previous = answer
+        val previousModel = model
+        model = runner.model
+        answerUsed = false
         answer = ""
         forgottenDuringRun = emptyList()
         running = true
@@ -416,7 +440,7 @@ class StylePanelController(
         val listener = object : LlmClient.Listener {
             override fun onLoading() = view.showStatus("Loading the model…")
 
-            override fun onLoaded(device: String, millis: Long) = view.showStatus(onPhone(device))
+            override fun onLoaded(device: String, millis: Long) = view.showStatus(StylePanelLogic.onPhone(device, model.name))
 
             override fun onPiece(text: String) {
                 answer += text
@@ -440,7 +464,7 @@ class StylePanelController(
                     val cut = if (cutOff) " · cut short: the answer reached its length limit" else ""
                     // A playful style or slang (#150): a small model knows it poorly, so say so.
                     val funNote = if (ownInstruction == null && chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
-                    view.showStatus(funNote + onPhone(s.loadedDevice) + seconds + warm + cut)
+                    view.showStatus(funNote + StylePanelLogic.onPhone(s.loadedDevice, model.name) + seconds + warm + cut)
                 }
             }
 
@@ -467,6 +491,7 @@ class StylePanelController(
             // showed before, and a new target or style must still show its own button label.
             running = false
             answer = previous
+            model = previousModel
             if (previous.isEmpty()) view.showAnswer(text, hint = true) else view.showAnswer(model.format.clean(previous))
             view.showStatus(ThermalPolicy.HOT_MESSAGE)
             refresh()
@@ -482,7 +507,7 @@ class StylePanelController(
         refresh()
     }
 
-    private fun put(make: (Scope, String) -> Edit) {
+    private fun put(action: String, make: (Scope, String) -> Edit) {
         val s = scope ?: return
         // A poem keeps its line breaks and indents (#282), unless the field has one line.
         val text = RewriteEdit.forField(model.format.clean(answer), host.multiLine)
@@ -505,6 +530,8 @@ class StylePanelController(
             return
         }
         if (!write(edit)) return
+        logAction(action)
+        answerUsed = true
         applied = Applied(edit, RewriteEdit.replaced(s, edit), s)
         // After Insert the answer is the text the next style works on (if it is not too long for one);
         // after Add the text stays.
@@ -523,6 +550,7 @@ class StylePanelController(
         if (field == null || !RewriteEdit.canUndo(field, last.edit)) {
             view.showStatus("The text has changed since, so there is nothing to undo.")
         } else if (write(RewriteEdit.undo(last.edit, last.original))) {
+            logAction("undo")
             scope = last.scopeBefore
             view.showStatus("Undone")
         }
@@ -545,11 +573,6 @@ class StylePanelController(
 
     private fun actionLabel() =
         if (own) context.getString(R.string.style_own_action) else style.action(translating = promptTarget(scope?.text) != null)
-
-    private fun onPhone(device: String): String {
-        val engine = StylePanelLogic.engineName(device)
-        return if (engine.isEmpty()) "On this phone" else "On this phone · $engine"
-    }
 
     companion object {
         /** The panel's last target language and style; Restore defaults keeps the language (see SettingsReset). */
