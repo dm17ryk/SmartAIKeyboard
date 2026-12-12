@@ -7,6 +7,7 @@ import android.view.inputmethod.InputConnection
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.Style
@@ -19,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -258,6 +260,27 @@ class StyleOwnPanelTest {
         assertFalse("Insert still offers the old answer", find(panel, "Replace the text with the answer")!!.isEnabled)
         assertFalse("Short." in texts(panel))
         assertEquals(1, engine.ownRuns.size)
+    }
+
+    @Test
+    fun anOwnAnswerIsLoggedAsOwnNotAsTheStyleBefore() {
+        DebugLog.setEnabled(context, true)
+        try {
+            val host = PanelHost()
+            val panel = open(host, FakeEngine(answer = "Short."))
+            panel.view.onMenuButton(StylePanelView.Menu.STYLE)
+            panel.view.menu.onPick(StyleMenu.rows().indexOf(StyleMenu.Row.Item(Style.FORMAL)))
+            pickOwn(panel)
+            "make it shorter".forEach { panel.type(it.toString()) }
+            panel.doneTyping()
+
+            click(panel, "Replace the text with the answer")
+
+            val result = DebugLog.recentEvents().map(::JSONObject).last { it.getString("e") == "llm_result" }
+            assertEquals(StylePanelController.OWN, result.getString("style"))
+        } finally {
+            DebugLog.setEnabled(context, false)
+        }
     }
 
     @Test

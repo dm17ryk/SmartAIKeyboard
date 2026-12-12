@@ -176,7 +176,7 @@ class StylePanelController(
         typingOwn = false
         instruction = ""
         instructionPrivate = false
-        recent =RecentInstructions.parse(ownPrefs.getString(KEY_OWN_RECENT, null))
+        recent = RecentInstructions.parse(ownPrefs.getString(KEY_OWN_RECENT, null))
         showChoices()
         answer = ""
         applied = null
@@ -207,6 +207,8 @@ class StylePanelController(
 
     /** The answer on screen was inserted, added, replaced or closed: recorded once (#327). */
     private var answerUsed = false
+    /** What made the answer on screen, for its `llm_result`: a style's name, or [OWN] for an own instruction. */
+    private var answerStyle = ""
 
     /**
      * Debug mode only (#327): what the user did with an answer (insert, add, regenerate, undo, close),
@@ -215,7 +217,7 @@ class StylePanelController(
     private fun logAction(action: String) {
         DebugLog.event(
             "llm_result", "action" to action, "model" to model.id, "sha" to model.shaPrefix,
-            "quant" to model.quantisation, "style" to style.name, "into" to promptTarget(scope?.text),
+            "quant" to model.quantisation, "style" to answerStyle, "into" to promptTarget(scope?.text),
             "from" to StylePanelLogic.guessLanguage(scope?.text),
         )
     }
@@ -429,6 +431,8 @@ class StylePanelController(
         val previousModel = model
         model = runner.model
         answerUsed = false
+        val previousStyle = answerStyle
+        answerStyle = if (ownInstruction != null) OWN else chosen.name
         answer = ""
         forgottenDuringRun = emptyList()
         running = true
@@ -492,6 +496,7 @@ class StylePanelController(
             running = false
             answer = previous
             model = previousModel
+            answerStyle = previousStyle
             if (previous.isEmpty()) view.showAnswer(text, hint = true) else view.showAnswer(model.format.clean(previous))
             view.showStatus(ThermalPolicy.HOT_MESSAGE)
             refresh()
