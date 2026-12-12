@@ -297,6 +297,26 @@ class DumpScrubberTest {
         }
     }
 
+    @Test
+    fun `a merge keeps its parts' lengths only when every one is a length, and a contraction its word's length`() {
+        assertEquals(
+            listOf(
+                """{"t":1,"e":"merge","lens":[2,4],"slip":"SPACE_FOR_LETTER","lang":"ru"}""",
+                """{"t":2,"e":"merge","lang":"ru"}""",
+                """{"t":3,"e":"merge","lang":"ru"}""",
+                """{"t":4,"e":"contraction","len":1,"slip":"NEIGHBOUR","slipAt":0,"lang":"en"}""",
+            ),
+            DumpScrubber.events(
+                listOf(
+                    """{"t":1,"e":"merge","parts":["пр","ивет"],"merged":"привет","lens":[2,4],"slip":"SPACE_FOR_LETTER","lang":"ru"}""",
+                    """{"t":2,"e":"merge","lens":["пр",4],"lang":"ru"}""",
+                    """{"t":3,"e":"merge","lens":[1,1,1,1,1,1,1,1,1],"lang":"ru"}""",
+                    """{"t":4,"e":"contraction","typed":"o'm","committed":"i'm","len":1,"slip":"NEIGHBOUR","slipAt":0,"lang":"en"}""",
+                ),
+            ),
+        )
+    }
+
     // "Also send corrected words" (#336): Mode.WORDS keeps common dictionary words of corrections only.
 
     /** The common words of the tests' dictionaries. */

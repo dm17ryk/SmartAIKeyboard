@@ -293,6 +293,80 @@ class TypistFitterTest {
         assertEquals(full.slips.mapValues { it.value.count }, words.slips.mapValues { it.value.count })
     }
 
+    /** Enough plain words for the fit, and nothing else. */
+    private fun fillerLog() = LogWriter().apply {
+        repeat(20) {
+            listOf("a", "b", "SPACE").forEach { key(it) }
+            word("ab")
+        }
+    }
+
+    /** The slips of [log] at each level: as written, as level 1 sends it and as level 1.5 does with [common]. */
+    private fun slipsAtLevels(log: LogWriter, common: Set<String>) = listOf(
+        "full" to fitOf(log.lines),
+        "level 1" to fitOf(sentAs(log.lines, DumpScrubber.Mode.ANON)),
+        "level 1.5" to fitOf(sentAs(log.lines, DumpScrubber.Mode.WORDS, common)),
+    ).map { (name, fit) -> name to fit.slips.filterValues { it.count > 0 }.mapValues { it.value.count } }
+
+    @Test
+    fun `a capitalized correction put back by hand counts no slip at any level`() {
+        val log = fillerLog()
+        // "Then" corrected to "Them": a capital is never sent as a word, so level 1.5 has its lengths.
+        // The learner's check logs the finished-text words in lower case, here both common.
+        listOf("t", "h", "e", "n", "SPACE").forEach { log.key(it) }
+        log.word("Then", "Them", corrected = true)
+        log.event("""{"e":"text","why":"finish"}""")
+        log.event("""{"e":"learn_revert","typed":"then","corrected":"them","lang":"en"}""")
+        val common = setOf("then", "them")
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, common)
+        assertTrue(wordsLines.any { it.contains("\"e\":\"word\"") && it.contains("\"typed\":4") && it.contains("\"committed\":4") })
+        assertTrue(wordsLines.any { it.contains("\"e\":\"learn_revert\"") && it.contains("\"typed\":\"then\"") && it.contains("\"corrected\":\"them\"") })
+        for ((name, slips) in slipsAtLevels(log, common)) assertEquals(name, emptyMap<SlipKind, Int>(), slips)
+    }
+
+    @Test
+    fun `a capitalized correction edited by hand counts once, as its final edit, at every level`() {
+        val log = fillerLog()
+        listOf("t", "h", "e", "n", "SPACE").forEach { log.key(it) }
+        log.word("Then", "Them", corrected = true)
+        log.event("""{"e":"text","why":"finish"}""")
+        log.event("""{"e":"learn_fix","typed":"then","committed":"them","final":"than","corrected":true,"forgotten":false,"lang":"en"}""")
+        val levels = slipsAtLevels(log, setOf("then", "them", "than"))
+        val full = levels.first().second
+        assertEquals(1, full.values.sum())
+        for ((name, slips) in levels) assertEquals(name, full, slips)
+    }
+
+    @Test
+    fun `a word typed in parts takes back the correction of a part at every level`() {
+        val log = fillerLog()
+        // "ti" corrected to "to", then "day", merged into "today": the parts' correction is taken back.
+        listOf("t", "i", "SPACE").forEach { log.key(it) }
+        log.word("ti", "to", corrected = true)
+        listOf("d", "a", "y", "SPACE").forEach { log.key(it) }
+        log.word("day")
+        log.event("""{"e":"merge","parts":["ti","day"],"merged":"today","lang":"en"}""")
+        val levels = slipsAtLevels(log, setOf("to", "day", "today"))
+        val full = levels.first().second
+        for ((name, slips) in levels) assertEquals(name, full, slips)
+    }
+
+    @Test
+    fun `a contraction's correction put back by hand counts no slip at any level, with or without a capital`() {
+        for ((typed, committed) in listOf("o'm" to "i'm", "O'm" to "I'm")) {
+            val log = fillerLog()
+            listOf(typed.take(1).lowercase(), "'").forEach { log.key(it) }
+            log.word(typed.take(1))
+            listOf("m", "SPACE").forEach { log.key(it) }
+            log.event("""{"e":"contraction","typed":"$typed","committed":"$committed","lang":"en"}""")
+            // Without the revert, one slip at every level; the check names the word before the apostrophe.
+            for ((name, slips) in slipsAtLevels(log, setOf("o", "i"))) assertEquals("$typed $name", mapOf(SlipKind.NEIGHBOUR to 1), slips)
+            log.event("""{"e":"text","why":"finish"}""")
+            log.event("""{"e":"learn_revert","typed":"o","corrected":"i","lang":"en"}""")
+            for ((name, slips) in slipsAtLevels(log, setOf("o", "i"))) assertEquals("$typed $name", emptyMap<SlipKind, Int>(), slips)
+        }
+    }
+
     /**
      * A log made of [steps]: typed keys ('<' Delete, '_' Space), a special key by name ("[SHIFT]"),
      * or an event ("{...}"). It shows [slips], [timed] lost presses with their key times, and

@@ -66,9 +66,10 @@ class WordFreeTest {
                 emptyMap(),
                 mapOf("edits" to 1, "slip" to WordFree.OMISSION, "slipAt" to 1),
                 mapOf("edits" to 0),
-                mapOf("slip" to WordFree.NEIGHBOUR, "slipAt" to 0),
+                // The length of the word before the apostrophe: the finished-text check names that one.
+                mapOf("len" to 1, "slip" to WordFree.NEIGHBOUR, "slipAt" to 0),
                 mapOf("edits" to 1, "slip" to WordFree.TRANSPOSITION, "slipAt" to 1),
-                mapOf("slip" to WordFree.SPACE_FOR_LETTER),
+                mapOf("lens" to listOf(2, 4), "slip" to WordFree.SPACE_FOR_LETTER),
                 mapOf("len" to 4, "slip" to WordFree.DOUBLING, "slipAt" to 2),
                 mapOf("len" to 4),
                 mapOf("edits" to 1),
@@ -79,7 +80,7 @@ class WordFreeTest {
             WordFree.NEIGHBOUR, WordFree.OTHER_SUBSTITUTION, WordFree.OMISSION, WordFree.DOUBLING, WordFree.INSERTION,
             WordFree.TRANSPOSITION, WordFree.LETTER_FOR_SPACE, WordFree.SPACE_FOR_LETTER, WordFree.MISSED_SPACE, WordFree.OTHER,
         )
-        extra.flatMap { it.values }.forEach { assertTrue("$it", it is Int || it in names) }
+        extra.flatMap { it.values }.forEach { assertTrue("$it", it is Int || it in names || (it is List<*> && it.all { n -> n is Int })) }
     }
 
     @Test

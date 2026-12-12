@@ -35,6 +35,8 @@ object DumpScrubber {
         KEY,
         /** A list: kept as its number of items only. */
         COUNT,
+        /** A short list of word lengths, such as the parts of a merged word: dropped unless all are. */
+        LENGTHS,
     }
 
     /** What a debug log keeps of the words (#336). */
@@ -132,8 +134,8 @@ object DumpScrubber {
             // The kind of slip a correction fixed and where in the word (debug.WordFree, #336).
             "slip" to ID, "slipAt" to N, LANG,
         ),
-        "contraction" to mapOf("slip" to ID, "slipAt" to N, LANG),
-        "merge" to mapOf("slip" to ID, "slipAt" to N, LANG),
+        "contraction" to mapOf("len" to N, "slip" to ID, "slipAt" to N, LANG),
+        "merge" to mapOf("lens" to Kind.LENGTHS, "slip" to ID, "slipAt" to N, LANG),
         "dash_join" to mapOf(LANG),
         "learn_undo" to mapOf(LANG),
         "learn_word" to mapOf("count" to N, LANG),
@@ -273,6 +275,8 @@ object DumpScrubber {
         Kind.KEY -> (value as? JsonLine.Value.Text)?.text?.let { "\"${keyClass(it)}\"" }
         // A count already made (a line scrubbed before) stays as it is.
         Kind.COUNT -> (value as? JsonLine.Value.Items)?.items?.size?.toString() ?: (value as? JsonLine.Value.Raw)?.token?.takeIf { COUNT_TOKEN.matches(it) }
+        Kind.LENGTHS -> (value as? JsonLine.Value.Items)?.items?.takeIf { it.size <= MAX_LENGTHS }
+            ?.map { (it as? JsonLine.Value.Raw)?.token?.takeIf(LENGTH::matches) ?: return null }?.joinToString(",", "[", "]")
     }
 
     /**
@@ -382,6 +386,8 @@ object DumpScrubber {
     /** Letters, with an apostrophe or a hyphen only between them ("don't", "из-за"). */
     private val WORD_SHAPE = Regex("\\p{L}+(?:['\u2019-]\\p{L}+)*")
     private const val MAX_WORD = 40
+    /** The most lengths a [Kind.LENGTHS] list keeps: a merge of more parts than this is dropped. */
+    private const val MAX_LENGTHS = 8
     /** `12-11 10:15:30.123  1234  5678 W Tag     : message`, the threadtime format. */
     private val LOG_LINE = Regex("((\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d{3})\\s+(\\d+)\\s+(\\d+)\\s+[VDIWEFA]\\s+([^:]*?)\\s*: ?)(.*)")
     /** A stack frame, `at a.b.C.m(C.kt:12)`: strict, so the rest of a message cannot pass for one. */

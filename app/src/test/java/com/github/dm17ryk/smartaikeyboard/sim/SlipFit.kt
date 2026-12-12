@@ -270,15 +270,19 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          * The typist edited [committed] (what [typed] was committed as) into [final] in the finished
          * text: a correction or pick of that word becomes [final]; otherwise [typed] became [final].
          */
-        fun learnFix(typed: String?, committed: String?, final: String?, at: Int) {
+        fun learnFix(typed: String?, committed: String?, final: String?, len: Int?, at: Int) {
             if (typed == null || final == null) return
-            val claim = committed?.let { open(typed, it) }
+            // A word replaced (corrected or picked) whose claim is word-free: see [openOrWordFree].
+            val replaced = committed?.takeIf { it.lowercase() != typed.lowercase() }
+            val claim = replaced?.let { openOrWordFree(typed, it, len) } ?: committed?.let { open(typed, it) }
             claim?.settled = true
-            if (claim != null && !claim.gone) {
+            if (claim != null && !claim.gone && !claim.wordFree) {
                 claim.kept = final
             } else {
-                // A word kept as typed, or a correction taken back and then edited: what was typed became final.
-                claims += Claim(typed, final, keysOf(typed), at, byKeyboard = false).also { it.settled = true }
+                // A word kept as typed, or a correction taken back and then edited: what was typed became
+                // final. A word-free claim of the word gives way to this one, which has its words.
+                val wordFree = claim?.takeIf { it.wordFree }?.also { it.gone = true }
+                claims += Claim(typed, final, wordFree?.keys ?: keysOf(typed), at, byKeyboard = false).also { it.settled = true }
             }
         }
 
@@ -286,10 +290,19 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          * The typist put the typed word back in place of the keyboard's correction, at any time later.
          * When that correction was already taken back (an undo the journal kept), nothing more is.
          */
-        fun learnRevert(typed: String?, corrected: String?) {
+        fun learnRevert(typed: String?, corrected: String?, len: Int?) {
             if (typed == null || corrected == null) return
-            open(typed, corrected)?.let { it.settled = true; it.gone = true }
+            openOrWordFree(typed, corrected, len)?.let { it.settled = true; it.gone = true }
         }
+
+        /**
+         * The claim a finished-text event with both its words names: the open claim of those words, or
+         * else the earliest open word-free claim of the typed length ([len], or [typed]'s). The check
+         * logs its words in lower case, so they may be common words sent as words when the claim's own
+         * event was not: a word with a capital ("Then" to "Them") is always sent as its length (#336).
+         */
+        private fun openOrWordFree(typed: String, committed: String, len: Int?): Claim? =
+            open(typed, committed) ?: openWordFree(len ?: typed.length)
 
         /**
          * An undo or pick-up soon after the keyboard's correction takes it back. An undo logs the
@@ -366,18 +379,32 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          * corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
          */
         fun merged(ev: Map<String, Any?>, now: Int) {
-            val parts = ev.list("parts")?.filterIsInstance<String>()?.takeIf { it.size == ev.list("parts")?.size }
+            val items = ev.list("parts")
+            // The merged word replaces the parts in the learner's journal too, with or without their
+            // words: without any (level 1), by the parts' lengths.
+            (items ?: ev.list("lens"))?.dropLast(1)?.forEach { takeBackPart(it, now) }
+            val parts = items?.filterIsInstance<String>()?.takeIf { it.size == items.size }
             val merged = ev.str("merged")
             if (parts == null || merged == null) {
                 wordFreeClaim(ev, null, now, byKeyboard = true)?.let { claims += it }
                 return
             }
-            // The merged word replaces the parts in the learner's journal too.
-            for (part in parts.dropLast(1)) {
-                claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && it.typed.lowercase() == part.lowercase() }
-                    ?.let { it.gone = true; it.dropped = true }
-            }
             claims += Claim(parts.joinToString(" "), merged, null, now, byKeyboard = true)
+        }
+
+        /**
+         * Takes back the latest correction of an earlier part of a merged word: the claim of its word, or
+         * a word-free claim of its length when the part or its claim came without words (#336).
+         */
+        private fun takeBackPart(part: Any?, now: Int) {
+            val recent = claims.filter { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS }
+            val claim = when (part) {
+                is String -> recent.lastOrNull { !it.wordFree && it.typed.lowercase() == part.lowercase() }
+                    ?: recent.lastOrNull { it.wordFree && it.len == part.length }
+                is Number -> recent.lastOrNull { it.wordFree && it.len == part.toInt() }
+                else -> null
+            }
+            claim?.let { it.gone = true; it.dropped = true }
         }
 
         /** Counts what every claim not taken back finally became. */
@@ -447,11 +474,11 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
                     w.boundary()
                 }
                 "learn_fix" -> if (ev.allText("typed", "final") && (ev["committed"] == null || ev["committed"] is String)) {
-                    w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
+                    w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), ev.num("len")?.toInt(), i)
                 } else {
                     w.learnFixWordFree(ev, i)
                 }
-                "learn_revert" -> if (ev.allText("typed", "corrected")) w.learnRevert(ev.str("typed"), ev.str("corrected"))
+                "learn_revert" -> if (ev.allText("typed", "corrected")) w.learnRevert(ev.str("typed"), ev.str("corrected"), ev.num("len")?.toInt())
                     else w.learnRevertWordFree(ev.num("len")?.toInt())
                 "undo" -> w.undo(ev.str("committed"), i)
                 // Undone text picked up: the word committed next replaces the undone one in the journal.

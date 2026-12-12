@@ -118,7 +118,7 @@ object WordFree {
      * The word-free fields to add to event [event] with [fields] (the whole event, words and all),
      * typed on [layout]: a letter key's row; a word's, pick's or undo's edit count ([edits]); a
      * correction's, pick's, merge's or finished-text edit's slip; the typed length of a finished-text
-     * event. The words themselves stay in [fields]: the scrubber drops them below Debug mode. Called
+     * event, and of the word a contraction's correction is of ([claimedLength]); a merge's part lengths. The words themselves stay in [fields]: the scrubber drops them below Debug mode. Called
      * only for an event that is recorded, so none of this work is done while nothing is logged.
      */
     fun extra(event: String, fields: Map<String, Any?>, layout: Layout?): List<Pair<String, Any?>> {
@@ -134,14 +134,29 @@ object WordFree {
             "key" -> text("k")?.let { layout?.row(it) }?.let { listOf("row" to it) }.orEmpty()
             "word" -> editFields(text("typed"), text("committed")) +
                 if (fields["corrected"] == true) slipFields(text("typed"), text("committed")) else emptyList()
-            "contraction" -> slipFields(text("typed"), text("committed"))
+            "contraction" -> listOfNotNull(text("typed")?.let { "len" to claimedLength(it, text("committed")) }) +
+                slipFields(text("typed"), text("committed"))
             "pick" -> editFields(text("typed"), text("picked")) + slipFields(text("typed"), text("picked"))
-            "merge" -> slipFields((fields["parts"] as? List<*>)?.joinToString(" "), text("merged"))
+            "merge" -> (fields["parts"] as? List<*>).let { parts ->
+                // The parts' lengths: which corrections of the parts the merged word replaces.
+                listOfNotNull(parts?.takeIf { p -> p.all { it is String } }?.let { p -> "lens" to p.map { (it as String).length } }) +
+                    slipFields(parts?.joinToString(" "), text("merged"))
+            }
             "learn_fix" -> listOfNotNull(text("typed")?.let { "len" to it.length }) + slipFields(text("typed"), text("final"))
             "learn_revert" -> listOfNotNull(text("typed")?.let { "len" to it.length })
             // The restored word against the correction it took back, without the space after it.
             "undo" -> editFields(text("restored"), text("committed")?.trimEnd())
             else -> emptyList()
         }
+    }
+
+    /**
+     * The length of the word a contraction's correction is of: the word before the apostrophe when the
+     * ending after it stays ("o'm" to "i'm": 1), as the finished-text check names it; otherwise the whole
+     * typed text.
+     */
+    private fun claimedLength(typed: String, committed: String?): Int {
+        val cut = typed.indexOfFirst { !it.isLetter() }
+        return if (cut > 0 && committed != null && committed.endsWith(typed.substring(cut))) cut else typed.length
     }
 }
