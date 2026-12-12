@@ -19,9 +19,9 @@ The app is free. There are no purchases, subscriptions or accounts.
 
 We give you a free, non-exclusive right to install the app and use it on devices you own or control, for personal or work use, under these terms.
 
-**Open source.** The app's source code is published under the [Apache License 2.0](../../LICENSE). Nothing in these terms limits the rights that licence gives you over the source code. If you build the app yourself from the source, the Apache License applies to your build, and these terms do not.
+**Source code.** The app's source code is public under the [PolyForm Noncommercial License 1.0.0](../../LICENSE). That licence allows only noncommercial use of the code; commercial use of the code needs a separate licence from us (see [COMMERCIAL.md](../../COMMERCIAL.md)). Versions of the source code published before this change remain available under the Apache License 2.0. The right in this section to use the app as we distribute it is separate from the source code licence. Nothing in these terms limits the rights the source code licence gives you. If you build the app yourself from the source, that licence applies to your build, and these terms do not. `[Lawyer to confirm: the use right above ("personal or work use") covers using the app we distribute, and is not a commercial licence for the code.]`
 
-**Name and logo.** The Apache License does not cover the name "Typegrain" or its logo (see [NOTICE](../../NOTICE)). Do not use them for a modified version or in a way that suggests we made or endorse something we did not.
+**Name and logo.** The source code licence does not cover the name "Typegrain" or its logo (see [NOTICE](../../NOTICE)). Do not use them for a modified version or in a way that suggests we made or endorse something we did not.
 
 ## 3. Parts of the app that come from others
 
@@ -29,7 +29,7 @@ The app includes, or lets you download, material made by others. Each part keeps
 
 | Part | Licence or terms |
 |---|---|
-| Typegrain source code | Apache License 2.0 |
+| Typegrain source code | PolyForm Noncommercial License 1.0.0 (earlier published versions: Apache License 2.0) |
 | Word lists (FrequencyWords, built from OpenSubtitles 2018) | Creative Commons Attribution-ShareAlike 4.0. Our changed lists are shared under the same licence. |
 | Word pairs (counted from Tatoeba sentences) | Creative Commons Attribution 2.0 France |
 | Emoji data (Unicode) | Unicode License v3 |
@@ -91,7 +91,7 @@ We may update the app, add or remove features, or stop offering it. We may chang
 
 ## 12. Ending this agreement
 
-You can end this agreement at any time by uninstalling the app. If you break these terms, your right to use the app ends. The open-source rights under the Apache License are separate and end only as that licence says. Sections 4, 8, 9, 10 and 13 continue after the agreement ends.
+You can end this agreement at any time by uninstalling the app. If you break these terms, your right to use the app ends. The rights under the source code licence are separate and end only as that licence says. Sections 4, 8, 9, 10 and 13 continue after the agreement ends.
 
 ## 13. Which law applies
 

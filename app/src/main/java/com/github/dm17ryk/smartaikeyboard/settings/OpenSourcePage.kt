@@ -21,8 +21,8 @@ fun openSourcePage(host: SettingsHost): PageContent {
     val credits = loadCredits(ctx.assets)
     val root = ctx.column {
         addView(ctx.note(
-            "Typegrain is open source under the Apache License 2.0. It is built with the data and libraries " +
-                "below, and each keeps its own license. Tap one to open its page."
+            "Typegrain's own code is under the PolyForm Noncommercial License 1.0.0. It is built with the data " +
+                "and libraries below, and each keeps its own license. Tap one to open its page."
         ))
         if (credits.isEmpty()) addView(ctx.note("The credits could not be read. The full notices are on GitHub."))
         listOf("Data" to credits.filter { it.isData }, "Libraries" to credits.filterNot { it.isData }).forEach { (title, list) ->

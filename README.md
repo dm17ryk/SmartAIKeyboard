@@ -10,7 +10,7 @@
 [![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 <p align="center">
   <img src="docs/images/keyboard-2.png" width="30%" alt="English with suggestions, light Paper theme">
@@ -21,7 +21,7 @@
 Typegrain is a keyboard for every language, like any other keyboard on your phone. English, Russian and Hebrew are the first languages with their own keys and dictionaries, and more are on the way.
 
 Typing, autocorrect and learning all run **on the phone**. There is no account, and no cloud service of ours unless you send a crash report. What you type stays on the phone.
-The app is free and open source ([Apache 2.0](LICENSE)), and it is headed for Google Play.
+The app is free, and its source code is public under the [PolyForm Noncommercial License](LICENSE): free for personal and other noncommercial use, while commercial use needs a [license from the author](COMMERCIAL.md). It is headed for Google Play.
 
 **[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
 
@@ -136,12 +136,17 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100 + patch`). Release notes come from the merged pull requests. Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Keep a backup of the keystore outside GitHub: Android installs an update only if it is signed with the same key.
 
-**Contributing.** Every change starts with an [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) that has labels and a milestone. Pull requests say `Closes #N`, pass CI and a code review, and are squash-merged. Details: [Building and contributing](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing). Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch. [`docs/feature-inventory.md`](docs/feature-inventory.md) is the feature survey behind the roadmap.
+**Contributing.** Every change starts with an [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) that has labels and a milestone. Pull requests say `Closes #N`, pass CI and a code review, and are squash-merged. Details: [Building and contributing](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing). A contribution is accepted only under a contributor license agreement ([CONTRIBUTING.md](CONTRIBUTING.md)). Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch. [`docs/feature-inventory.md`](docs/feature-inventory.md) is the feature survey behind the roadmap.
 
 **Legal.** Drafts for the Google Play release, to be reviewed by a lawyer before release: [Privacy Policy](docs/legal/privacy-policy.md), [Terms of Use](docs/legal/terms-of-use.md), and the [Google Play Data safety answers](docs/legal/data-safety.md), built from the [data inventory](docs/legal/data-inventory.md) of every network call and every piece of stored data.
 
 ## License
-The code is licensed under the [Apache License 2.0](LICENSE).
+The code is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). The source is public, but it is not open source by the OSI definition: the license allows noncommercial use only.
+
+- **Free:** any noncommercial purpose, such as personal study, research, experiments, hobby projects and private entertainment, and use by charities, educational institutions, public research, health and safety or environmental organizations and government institutions. Keep the license and its `Required Notice:` line with every copy you pass on.
+- **Commercial use** (a product or service of a company, a Linux distribution or a device maker included) needs a separate license from the author. How to ask: [COMMERCIAL.md](COMMERCIAL.md).
+- **Earlier versions:** versions published before this change remain available under the Apache License 2.0 to anyone who got them. The new license applies from this change on.
+- **Contributions** are accepted under a contributor license agreement: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **Data and libraries in the app** keep their own licenses, which are listed in [`NOTICE`](NOTICE) and shown in **Settings > Open source**:
   - word lists: CC BY-SA 4.0;
