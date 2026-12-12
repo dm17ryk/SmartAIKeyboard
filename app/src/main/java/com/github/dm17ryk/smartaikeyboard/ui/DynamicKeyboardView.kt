@@ -346,7 +346,10 @@ class DynamicKeyboardView(
 
     fun buildInto(container: LinearLayout, spec: KeyboardSpec) {
         startBuild(container, spec)
-        val (rowTop, keyH, halfGap) = rowMetrics()
+        val (rowTop, halfGap) = rowMetrics()
+        // Every page as tall as the letters page (#265): the digits and symbols pages' three rows share the room of the fourth.
+        val rowsH = KeyboardSize.pageRows(style, density, rowFit, keyRows = spec.rows.size)
+        val keyH = rowsH.keyRowPx
 
         // Ряд 0 (цифры) — как в текущей логике проекта: это spec.rows.first()
         if (spec.rows.isNotEmpty()) {
@@ -366,7 +369,7 @@ class DynamicKeyboardView(
             container.addView(row0)
         }
         buildLetterRows(container, spec, rowTop, keyH, halfGap)
-        buildBottomRow(container, rowTop, halfGap)
+        buildBottomRow(container, rowTop, halfGap, rowsH.bottomRowPx)
         finishBuild(container)
     }
 
@@ -377,14 +380,12 @@ class DynamicKeyboardView(
      */
     fun buildPadInto(container: LinearLayout, spec: KeyboardSpec) {
         startBuild(container, spec)
-        val (rowTop, _, halfGap) = rowMetrics()
-        // The letter page: a digit row, three letter rows and a slightly taller bottom row.
-        val pageH = KeyboardSize.pageHeightPx(style, density, rowFit)
-        val rows = spec.rows.size.coerceAtLeast(1)
-        val padH = (pageH - (rows - 1) * rowTop) / rows
+        val (rowTop, halfGap) = rowMetrics()
+        // Equal rows that fill the letter page's height: a digit row, three letter rows and a slightly taller bottom row.
+        val padH = KeyboardSize.padRowsPx(style, density, rowFit, rows = spec.rows.size)
         spec.rows.forEachIndexed { r, row ->
             val rowView = LinearLayout(context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, padH)
+                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, padH[r])
                     .apply { if (r > 0) topMargin = rowTop }
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -429,10 +430,9 @@ class DynamicKeyboardView(
         }
     }
 
-    /** The gap above a row, the height of a key row and the side margin of a key. */
-    private fun rowMetrics(): Triple<Int, Int, Int> {
+    /** The gap above a row and the side margin of a key; the rows' heights come from [KeyboardSize]. */
+    private fun rowMetrics(): Pair<Int, Int> {
         val rowTop = KeyboardSize.rowGapPx(style, density)
-        val keyH = KeyboardSize.keyRowPx(style, density, rowFit)
         val gap = dp(style.gapDp)
         // Narrower keys (#138): the part of a letter's cell they do not fill becomes space at each side.
         val cell = letterCellPx()
@@ -440,7 +440,7 @@ class DynamicKeyboardView(
         // The bottom row's keys have fixed widths: narrower keys give up that extra space from the
         // key itself, not from the space bar, which would otherwise shrink to nothing on a small screen.
         bottomNarrowPx = 2 * (halfGap - gap / 2)
-        return Triple(rowTop, keyH, halfGap)
+        return rowTop to halfGap
     }
 
     private fun finishBuild(container: LinearLayout) {
@@ -523,10 +523,10 @@ class DynamicKeyboardView(
         }
     }
 
-    private fun buildBottomRow(container: LinearLayout, rowTop: Int, halfGap: Int) {
+    private fun buildBottomRow(container: LinearLayout, rowTop: Int, halfGap: Int, rowH: Int) {
         // Нижний ряд: [ 123/ABC ] [ SPACE ] [ ENTER ]
         val bottom = LinearLayout(context).apply {
-            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KeyboardSize.bottomRowPx(style, density, rowFit)).apply { topMargin = rowTop }
+            layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH).apply { topMargin = rowTop }
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
