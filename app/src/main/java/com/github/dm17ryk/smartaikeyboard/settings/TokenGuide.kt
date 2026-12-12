@@ -46,7 +46,8 @@ internal class TokenGuide(private val repo: String = DebugRepo.REPO) {
 
     /** How to stop. */
     val stop =
-        "Turning Debug mode off stops recording and deletes the logs not sent yet. Logs already shared stay where " +
+        "Turning Debug mode off stops its full log and deletes its logs not sent yet; Anonymous typing stats, if " +
+            "you turned them on, go on. Logs already shared stay where " +
             "they went; logs already sent are deleted after 30 days. Delete token stops updates."
 
     /** Above the token field: what a token is for, and the way to the guide. */

@@ -43,7 +43,7 @@ sealed interface LogUploadResult {
     data class Failed(val reason: String) : LogUploadResult
 }
 
-/** Sends one log file somewhere the developer reads it. Tests give their own. */
+/** Sends one log file to where the engine-debugging script checks it (not read by the developer). Tests give their own. */
 fun interface LogSender {
     /** Blocks: never on the main thread. */
     fun send(file: File): LogUploadResult
