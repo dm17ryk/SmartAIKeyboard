@@ -23,6 +23,10 @@ data class ModelEntry(
     val sha256: String,
     val format: ChatFormat,
     val license: String = "",
+    /** When it was added, in ms since 1970; 0 when not known (models added before the catalogue). */
+    val addedAt: Long = 0,
+    /** Marks from the catalogue it came from ("vision", "tools", "thinking"); empty for a picked file. */
+    val tags: List<String> = emptyList(),
 ) {
     val builtIn: Boolean get() = id == DEFAULT.id
 
@@ -33,6 +37,7 @@ data class ModelEntry(
         .put("id", id).put("name", name).put("file", fileName).put("size", sizeBytes)
         .put("quant", quantisation).put("ctx", contextLength).put("arch", architecture)
         .put("source", source).put("sha256", sha256).put("format", format.name)
+        .put("added", addedAt).put("tags", org.json.JSONArray(tags))
 
     companion object {
         const val SHA_PREFIX = 12
@@ -55,6 +60,8 @@ data class ModelEntry(
                     sizeBytes = o.getLong("size"), quantisation = o.optString("quant", "unknown"),
                     contextLength = o.optLong("ctx", 0), architecture = o.optString("arch"),
                     source = o.optString("source"), sha256 = o.getString("sha256"), format = format,
+                    addedAt = o.optLong("added", 0),
+                    tags = o.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
                 )
             } catch (e: org.json.JSONException) {
                 null

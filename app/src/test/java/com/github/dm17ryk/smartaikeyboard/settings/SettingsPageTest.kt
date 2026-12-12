@@ -28,6 +28,13 @@ class SettingsPageTest {
     }
 
     @Test
+    fun `a model's page and Downloads open from Models`() {
+        assertEquals(SettingsPage.MODELS, SettingsPage.MODEL.parent)
+        assertEquals(SettingsPage.MODELS, SettingsPage.DOWNLOADS.parent)
+        assertFalse(SettingsPage.DOWNLOADS in SettingsPage.home)
+    }
+
+    @Test
     fun `a model's details name its size, quantisation, format and context`() {
         val entry = com.github.dm17ryk.smartaikeyboard.llm.ModelEntry.DEFAULT.copy(
             sizeBytes = 386_000_000, quantisation = "Q8_0",

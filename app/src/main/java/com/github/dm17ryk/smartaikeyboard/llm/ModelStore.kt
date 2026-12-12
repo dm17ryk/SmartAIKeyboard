@@ -49,6 +49,8 @@ class ModelStore(context: Context) {
             .setTitle("${model.title} for Typegrain")
             .setDescription("On-device language model, ${gb(model.sizeBytes)}")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            // The Downloads page's mobile data setting (#327): Wi-Fi only unless the user allowed it.
+            .setAllowedOverMetered(com.github.dm17ryk.smartaikeyboard.llm.download.DownloadPrefs.allowMobileData(app))
             .setDestinationUri(Uri.fromFile(file(model)))
         prefs.edit().putLong(idKey(model), downloads.enqueue(request)).apply()
         return State.Downloading(0, model.sizeBytes)

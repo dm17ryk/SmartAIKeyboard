@@ -65,8 +65,13 @@ object ModelImporter {
         if (state is State.Ended) state = State.Idle
     }
 
+    /** Set by tests: a phone with known memory and free room, so what fits does not depend on the computer. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile var phoneForTests: ModelImport.Phone? = null
+
     /** Free room where the models go, and the phone's memory. */
     fun phone(context: Context): ModelImport.Phone {
+        phoneForTests?.let { return it }
         val dir = ModelStore.dir(context).apply { mkdirs() }
         val memory = ActivityManager.MemoryInfo()
         context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
