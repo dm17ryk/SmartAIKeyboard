@@ -31,10 +31,19 @@ object LinkDownload {
         return if (host.equals(Https.HF_HOST, ignoreCase = true)) trimmed.replaceFirst("/blob/", "/resolve/") else trimmed
     }
 
-    /** The file's name, from the link's last part ("x.gguf"), without its query. */
+    /**
+     * The file's name, from the link's last part ("x.gguf"), without its query. Escapes ("%20") are
+     * decoded; a "+" stays a plus (it is a space only in a query), and a link with a "%" that starts no
+     * escape keeps its name as written.
+     */
     fun fileName(url: String): String {
         val path = Https.checked(url).path.substringAfterLast('/')
-        return URLDecoder.decode(path, "UTF-8").ifEmpty { "model.gguf" }
+        val name = try {
+            URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")
+        } catch (e: IllegalArgumentException) {
+            path
+        }
+        return name.ifEmpty { "model.gguf" }
     }
 
     /** What the queue is asked to download for [url], [sizeBytes] long (-1 when the server did not say). */

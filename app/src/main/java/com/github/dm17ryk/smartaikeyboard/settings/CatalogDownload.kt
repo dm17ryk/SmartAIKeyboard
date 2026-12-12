@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -12,6 +13,7 @@ import com.github.dm17ryk.smartaikeyboard.llm.catalog.HfApi
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.ModelDetails
 import com.github.dm17ryk.smartaikeyboard.llm.catalog.ModelFile
 import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadQueue
+import com.github.dm17ryk.smartaikeyboard.llm.download.ModelDownloads
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -19,8 +21,10 @@ import java.util.concurrent.Executors
 // Downloading a catalogue model's file (#327): from its page, or in one tap from "For this phone".
 
 /** Why [file] cannot be downloaded to this phone (room, memory), or null. */
-internal fun fileProblem(host: SettingsHost, file: ModelFile): String? {
-    val phone = ModelImporter.phone(host.activity)
+internal fun fileProblem(host: SettingsHost, file: ModelFile): String? = fileProblem(host.activity, file)
+
+private fun fileProblem(ctx: Context, file: ModelFile): String? {
+    val phone = ModelImporter.phone(ctx)
     return ModelLimits.problem(file.sizeBytes, phone.freeBytes, phone.totalRamBytes)
 }
 
@@ -34,16 +38,18 @@ internal fun downloadFile(host: SettingsHost, model: CatalogModel?, details: Mod
         MaterialAlertDialogBuilder(host.activity).setTitle("It would not fit").setMessage(problem).setPositiveButton("OK", null).show()
         return
     }
-    startDownload(host, DownloadQueue.Request(
-        name = model?.name ?: com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogModel.displayName(details.repo.substringAfter('/')),
-        fileName = file.path.substringAfterLast('/'),
-        url = details.url(file),
-        totalBytes = file.sizeBytes,
-        sha256 = file.sha256,
-        quant = file.quant,
-        tags = model?.tags.orEmpty(),
-    ))
+    startDownload(host, catalogRequest(model, details, file))
 }
+
+private fun catalogRequest(model: CatalogModel?, details: ModelDetails, file: ModelFile) = DownloadQueue.Request(
+    name = model?.name ?: CatalogModel.displayName(details.repo.substringAfter('/')),
+    fileName = file.path.substringAfterLast('/'),
+    url = details.url(file),
+    totalBytes = file.sizeBytes,
+    sha256 = file.sha256,
+    quant = file.quant,
+    tags = model?.tags.orEmpty(),
+)
 
 /** One tap from "For this phone": the model's files are read, then its smallest [quant] file is queued. */
 internal fun downloadQuant(host: SettingsHost, model: CatalogModel, quant: String) {
@@ -56,14 +62,27 @@ internal fun downloadQuant(host: SettingsHost, model: CatalogModel, quant: Strin
         } catch (e: IOException) {
             null
         }
-        main.post {
-            if (ctx.isDestroyed) return@post
-            val file = details?.files?.filter { it.quant == quant }?.minByOrNull { it.sizeBytes }
-            if (details == null || file == null) {
-                Toast.makeText(ctx, "Hugging Face did not answer. Open the model to try again.", Toast.LENGTH_LONG).show()
-            } else {
-                downloadFile(host, model, details, file)
-            }
+        main.post { quantPicked(host, model, quant, details) }
+    }
+}
+
+/**
+ * The end of a "For this phone" tap, once [details] were read (null: Hugging Face did not answer). The
+ * tap asked for the download, so a screen recreated meanwhile (a rotation) does not drop it: it is
+ * queued without the screen, and a problem is said in a toast instead of a dialog.
+ */
+internal fun quantPicked(host: SettingsHost, model: CatalogModel, quant: String, details: ModelDetails?) {
+    val ctx = host.activity
+    val app = ctx.applicationContext
+    val file = details?.files?.filter { it.quant == quant }?.minByOrNull { it.sizeBytes }
+    when {
+        details == null || file == null ->
+            Toast.makeText(app, "Hugging Face did not answer. Open the model to try again.", Toast.LENGTH_LONG).show()
+        !ctx.isDestroyed -> downloadFile(host, model, details, file)
+        else -> {
+            val problem = fileProblem(app, file)
+            if (problem == null) ModelDownloads.add(app, catalogRequest(model, details, file))
+            Toast.makeText(app, problem ?: "Downloading ${model.name}: see Downloads.", Toast.LENGTH_LONG).show()
         }
     }
 }

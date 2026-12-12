@@ -144,6 +144,13 @@ class DownloadPartsTest {
     }
 
     @Test
+    fun `a link with a stray percent sign or a plus keeps its file name as written`() {
+        // Pasted by the user: a "%" that starts no escape must not stop the app, and "+" in a path is a plus.
+        assertEquals("model-100%.gguf", LinkDownload.fileName("https://example.com/model-100%.gguf"))
+        assertEquals("phi+v2.gguf", LinkDownload.fileName("https://example.com/phi+v2.gguf"))
+    }
+
+    @Test
     fun `a link's size comes from the server before anything downloads`() {
         fun head(code: Int, headers: Map<String, String>) = HttpResponse(code, headers, ByteArrayInputStream(ByteArray(0)))
         assertEquals(5_000L, LinkDownload.size({ head(200, mapOf("x-linked-size" to "5000", "content-length" to "12")) }, "https://huggingface.co/x"))
