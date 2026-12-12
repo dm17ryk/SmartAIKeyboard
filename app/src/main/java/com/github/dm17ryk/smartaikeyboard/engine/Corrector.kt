@@ -634,44 +634,58 @@ class Corrector(
     /**
      * Same for several tokens split by accidental spaces ("при в ет"). Every space is either an
      * extra press (the halves just join) or a press meant for a letter right above the space bar.
+     * The joined word must also beat joining only some of the tokens ([apart]).
      */
     fun tryMerge(parts: List<String>, context: String? = null): String? {
         if (parts.size < 2 || parts.any { it.isEmpty() }) return null
         val lower = parts.map { it.lowercase() }
         val start = context?.let { bigrams?.contextId(it) }
         hyphenMerge(lower, start)?.let { return matchCase(parts.joinToString(""), it) }
+        val joined = bestJoin(lower, start) ?: return null
+        return if (joined.score > apart(lower, 0, start) + config.mergeMargin) matchCase(parts[0], joined.word) else null
+    }
 
-        // Reading 1: the tokens are separate words, each in the context of the one before.
-        var separate = 0.0
-        var ctx = start
-        for (w in lower) {
-            separate += scoreInContext(ctx, w)
-            ctx = bigrams?.contextId(w)
-        }
+    /** A reading of some tokens: the word they stand for and its score in context. */
+    private data class Reading(val word: String, val score: Double)
 
-        // Reading 2: one word.
-        var bestWord: String? = null
-        var bestScore = Double.NEGATIVE_INFINITY
+    /** The best word [tokens] make together, every space between them an accident, in [context]. */
+    private fun bestJoin(tokens: List<String>, context: Int?): Reading? {
+        var best: Reading? = null
         // Halves of a known misspelling ("дес твительно") make its right word, if that is one word.
         // Not when every half is a word: "will be live" must not become "believe" (#209 review).
-        val fixMisspelling = !lower.all(::isKnown)
+        val fixMisspelling = !tokens.all(::isKnown)
         fun consider(joined: String, cost: Double) {
             if (hyphens.isDominated(joined)) return
             val fix = if (fixMisspelling && joined !in userWords) misspellings.fixOf(joined) else null
             val word = fix?.takeIf { ' ' !in it } ?: joined
-            val lp = logProbInContext(start, word) ?: return
+            val lp = logProbInContext(context, word) ?: return
             val score = lp - config.alpha * cost
-            if (score > bestScore) { bestScore = score; bestWord = word }
+            if (score > (best?.score ?: Double.NEGATIVE_INFINITY)) best = Reading(word, score)
         }
         fun join(i: Int, acc: String, cost: Double) {
-            if (i == lower.size) { consider(acc, cost); return }
-            join(i + 1, acc + lower[i], cost + config.mergeCost)
-            for (x in lettersNearSpace) join(i + 1, acc + x + lower[i], cost + spaceSubCost(x))
+            if (i == tokens.size) { consider(acc, cost); return }
+            join(i + 1, acc + tokens[i], cost + config.mergeCost)
+            for (x in lettersNearSpace) join(i + 1, acc + x + tokens[i], cost + spaceSubCost(x))
         }
-        join(1, lower[0], 0.0)
+        join(1, tokens[0], 0.0)
+        return best
+    }
 
-        val word = bestWord ?: return null
-        return if (bestScore > separate + config.mergeMargin) matchCase(parts[0], word) else null
+    /**
+     * The best score of the other readings of [tokens] from [from] on, in [context]: each token a
+     * word of its own, or some of them, but not all, one word ("No o e" is "No one", not "Noone",
+     * #109). Each word is scored in the context of the one before it.
+     */
+    private fun apart(tokens: List<String>, from: Int, context: Int?): Double {
+        if (from == tokens.size) return 0.0
+        var best = Double.NEGATIVE_INFINITY
+        for (to in from + 1..tokens.size) {
+            if (from == 0 && to == tokens.size) continue // all of them one word: the merge itself
+            val reading = if (to == from + 1) Reading(tokens[from], scoreInContext(context, tokens[from]))
+            else bestJoin(tokens.subList(from, to), context) ?: continue
+            best = maxOf(best, reading.score + apart(tokens, to, bigrams?.contextId(reading.word)))
+        }
+        return best
     }
 
     private fun logProbInContext(context: Int?, word: String): Double? {
