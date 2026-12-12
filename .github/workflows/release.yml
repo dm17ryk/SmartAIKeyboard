@@ -83,7 +83,11 @@ jobs:
           TAG: ${{ github.ref_name }}
           APK: ${{ steps.files.outputs.apk }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          # The install guide for friends (#337), in English, Russian and Hebrew.
+          GUIDE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.repository.default_branch }}/docs/install-guide
+        # --notes goes above the notes GitHub generates from the merged pull requests.
         run: |
+          install="**How to install:** download $APK below, open it on the phone, then follow the install guide: [English]($GUIDE.md) · [Русский]($GUIDE.ru.md) · [עברית]($GUIDE.he.md). A newer APK installs over the old one: no need to uninstall."
           gh release create "$TAG" "$APK" "$APK.sha256" \
-            --verify-tag --generate-notes --title "Typegrain $TAG" \
+            --verify-tag --generate-notes --notes "$install" --title "Typegrain $TAG" \
             ${PRERELEASE:+--prerelease}
