@@ -66,7 +66,8 @@ for a payment method on the account).
   Every debug log goes this way, at the level the phone wrote it at: `full` is Debug mode's whole log
   (words and text included), `anon` is "Anonymous typing stats" (no words: numbers, yes/no values and
   fixed names only), `words` is `anon` plus "Also send corrected words" (the typed and corrected
-  word of a correction or an undo, common dictionary words only). The app scrubs a file before it
+  word of a correction or an undo, and up to three other words considered for a correction, common
+  dictionary words only). The app scrubs a file before it
   sends it; the relay never reads what a file says. No GitHub token.
 - **Stored in R2** (binding `LOGS`, bucket `typegrain-logs`) as `logs/<level>/<installId>/<day>/<file>`,
   so each level has its own prefix, with the app version and the arrival time as metadata. A retry of

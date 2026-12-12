@@ -375,6 +375,18 @@ class DumpScrubberTest {
         // Capitalised words, the scrubbed events' names and the emoji: none of the shared test words either.
         assertNoWords(out)
         assertTrue(out.contains(""""typed":"the","committed":"then""""))
+        // The suggestions shown on the strip never go: a suggest event keeps no word at any level.
+        assertEquals("""{"t":2,"e":"suggest","lang":"en"}""", DumpScrubber.event(lower[1], DumpScrubber.Mode.WORDS, everyWord))
+    }
+
+    @Test
+    fun `a correction keeps at most three candidates, and only common ones`() {
+        val line = """{"t":1,"e":"word","typed":"form","committed":"from","corrected":true,""" +
+            """"candidates":[["from","WORD",-1,0],["forum","WORD",-2,0],["fort","WORD",-3,0],["fork","WORD",-4,0]],"lang":"en"}"""
+        val everyWord = DumpScrubber.CommonWords { _, _ -> true }
+        val out = DumpScrubber.event(line, DumpScrubber.Mode.WORDS, everyWord)!!
+        assertTrue(out, out.contains(""""candidates":[["from","WORD",-1,0],["forum","WORD",-2,0],["fort","WORD",-3,0]]"""))
+        assertFalse(out, out.contains("fork"))
     }
 
     @Test
