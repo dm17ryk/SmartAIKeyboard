@@ -110,13 +110,14 @@ class CorrectorRepository(
 
     fun isLoading(lang: String): Boolean = requestedLang == lang && loadedLang != lang
 
-    fun request(lang: String, letterRows: List<List<String>>) {
+    /** [shiftKey]: whether the letter page shows Shift ([KeyboardSpec.cased][com.github.dm17ryk.smartaikeyboard.layout.KeyboardSpec.cased]). */
+    fun request(lang: String, letterRows: List<List<String>>, shiftKey: Boolean) {
         if (requestedLang == lang) return
         requestedLang = lang
         worker.execute {
             if (requestedLang != lang) return@execute // a newer request superseded this one
             val gen = generation
-            val result = runCatching { load(lang, letterRows, gen) }
+            val result = runCatching { load(lang, letterRows, shiftKey, gen) }
                 .onFailure { Log.e(TAG, "cannot load corrector for $lang", it) }
                 .getOrNull()
             // The settings changed the files while they were read: the request after the change loads again.
@@ -127,7 +128,7 @@ class CorrectorRepository(
         }
     }
 
-    private fun load(lang: String, letterRows: List<List<String>>, gen: Long): Corrector? {
+    private fun load(lang: String, letterRows: List<List<String>>, shiftKey: Boolean, gen: Long): Corrector? {
         val path = "dict/$lang.txt"
         val files = context.assets.list("dict").orEmpty()
         if ("$lang.txt" !in files) return null
@@ -145,7 +146,7 @@ class CorrectorRepository(
             context.assets.open("$ABBREV_DIR/$name").bufferedReader(Charsets.UTF_8).use { Abbreviations.load(it) }
         } ?: Abbreviations.EMPTY
         val built = Languages.buildCorrector(
-            lang, lexicon, letterRows, bigrams = bigrams, abbreviations = abbreviations, misspellings = misspellings,
+            lang, lexicon, letterRows, shiftKey, bigrams = bigrams, abbreviations = abbreviations, misspellings = misspellings,
         )
         val personal = loadPersonal(lang, gen)
         val learned = loadLearned(lang, personal, gen)

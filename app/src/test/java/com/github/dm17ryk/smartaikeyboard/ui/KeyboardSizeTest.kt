@@ -32,6 +32,24 @@ class KeyboardSizeTest {
     }
 
     @Test
+    fun `the case closes above the navigation bar, a whole frame below the keys (#323)`() {
+        val density = 3f
+        val cased = KeyboardStyle(case = KeyboardCase.ALUMINIUM)
+        val frame = KeyboardSize.caseFramePx(cased, density)
+        val nav = 48 * 3
+        val height = 900
+        // The keys stop where the service pads them: the bar's room and the frame above it.
+        val keysBottom = height - (nav + frame)
+        val caseBottom = KeyboardSize.caseBottomPx(top = 0, bottom = height, bottomInsetPx = nav)
+        assertEquals(height - nav, caseBottom)
+        assertEquals(frame, caseBottom - keysBottom)
+        // No bar: the case reaches the bottom, as before.
+        assertEquals(height, KeyboardSize.caseBottomPx(0, height, 0))
+        // A bar taller than the area never turns the case inside out.
+        assertEquals(10, KeyboardSize.caseBottomPx(10, 100, 500))
+    }
+
+    @Test
     fun `one-handed, the area behind the keys is the share the side strip leaves them`() {
         val density = 2.625f
         val row = 1080 - 2 * 16 // the screen less the 6dp side padding, rounded as Android does
