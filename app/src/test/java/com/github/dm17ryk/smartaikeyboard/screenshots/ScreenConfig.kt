@@ -18,7 +18,10 @@ enum class Device(val id: String, private val widthDp: Int, private val heightDp
     /** A large tablet (about 10 inch, sw800dp). */
     TABLET10("tablet10", 800, 1280, "xhdpi"),
     TABLET10_LAND("tablet10_land", 1280, 800, "xhdpi"),
-    /** A phone's window in split screen: the full width, but short. */
+    /**
+     * A short screen as wide as a phone. The keyboard's window spans the display, not the app's half of
+     * a split screen, so this stands for a short display (#263), not for an app in a phone's split screen.
+     */
     SPLIT("split", 411, 400, "xxhdpi");
 
     val landscape: Boolean get() = widthDp > heightDp

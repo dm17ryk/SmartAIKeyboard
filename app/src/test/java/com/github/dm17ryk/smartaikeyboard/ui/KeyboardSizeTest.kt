@@ -5,6 +5,7 @@ import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardCase
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,9 +23,10 @@ class KeyboardSizeTest {
     @Test
     fun `the area behind the keys takes in the case frame and the room for the navigation bar`() {
         val s = KeyboardStyle(heightPct = 100, gapDp = 4)
-        assertEquals(266 * 3 + 63, KeyboardSize.backdropHeightPx(s, 3f, bottomInsetPx = 63))
+        // A phone held upright (891dp high): the rows keep their own height.
+        assertEquals(266 * 3 + 63, KeyboardSize.backdropHeightPx(s, 3f, windowPx = 891 * 3, bottomInsetPx = 63))
         val cased = s.copy(case = KeyboardCase.WOOD)
-        assertEquals(266 + 2 * KeyboardCase.WOOD.frameDp, KeyboardSize.backdropHeightPx(cased, 1f, 0))
+        assertEquals(266 + 2 * KeyboardCase.WOOD.frameDp, KeyboardSize.backdropHeightPx(cased, 1f, 891, 0))
         // The keyboard's side padding is not behind the keys.
         assertEquals(1080 - 2 * 18, KeyboardSize.backdropWidthPx(1080, 3f))
     }
@@ -43,8 +45,8 @@ class KeyboardSizeTest {
             assertTrue("$side: $narrow of $full", narrow < full)
         }
         val s = KeyboardStyle()
-        assertTrue(KeyboardSize.backdropAspect(s, 1080, density, 0, OneHandedMode.LEFT) <
-            KeyboardSize.backdropAspect(s, 1080, density, 0))
+        assertTrue(KeyboardSize.backdropAspect(s, KeyboardWindow.Area(1080, 2340, 0), density, 0, OneHandedMode.LEFT) <
+            KeyboardSize.backdropAspect(s, KeyboardWindow.Area(1080, 2340, 0), density, 0))
     }
 
     @Test
@@ -62,12 +64,233 @@ class KeyboardSizeTest {
         assertEquals(700, KeyboardSize.tallerAreaPx(normalPx = 700, screenPx = 1000, aroundPx = 0))
     }
 
+    // ------------------------------------------------------------ rows fitted to the window (#263)
+
+    /** The default look at xxhdpi, and what the keyboard takes besides the page: 2 x 6dp padding and the 40dp toolbar row. */
+    private val phone = KeyboardStyle(heightPct = 100, gapDp = 4)
+    private val xxhdpi = 3f
+    private val aroundPhone = (12 + 40) * 3
+
+    /** The whole keyboard's height for [style] in a window [windowDp] high, and the share of the window it takes. */
+    private fun keyboard(style: KeyboardStyle, density: Float, windowDp: Int, aroundPx: Int): Pair<Int, Float> {
+        val windowPx = (windowDp * density).toInt()
+        val fit = KeyboardSize.windowFit(style, density, windowPx, aroundPx)
+        val px = KeyboardSize.pageHeightPx(style, density, fit) + aroundPx
+        return px to px / windowPx.toFloat()
+    }
+
+    /** The digit row's touch area: the key and half the gap below it (the other rows have more of the gaps). */
+    private fun touchPx(style: KeyboardStyle, density: Float, fit: Float) =
+        KeyboardSize.keyRowPx(style, density, fit) + KeyboardSize.rowGapPx(style, density) / 2
+
+    @Test
+    fun `a phone held upright keeps its keys exactly as they were`() {
+        // 411 x 891dp: the keyboard takes about a third of it.
+        assertEquals(1f, KeyboardSize.windowFit(phone, xxhdpi, 891 * 3, aroundPhone))
+        for (pct in KeyboardStyle.HEIGHT_RANGE) {
+            val s = phone.copy(heightPct = pct)
+            assertEquals("$pct%", 1f, KeyboardSize.windowFit(s, xxhdpi, 891 * 3, aroundPhone))
+        }
+        // A fit of 1 gives the rows as before: 48dp and 50dp at 100%, rounded as they always were.
+        assertEquals(144, KeyboardSize.keyRowPx(phone, xxhdpi, 1f))
+        assertEquals(150, KeyboardSize.bottomRowPx(phone, xxhdpi, 1f))
+        assertEquals(KeyboardSize.pageHeightPx(phone, xxhdpi), KeyboardSize.pageHeightPx(phone, xxhdpi, 1f))
+        // The small tablet upright and the large tablet turned keep theirs too.
+        assertEquals(1f, KeyboardSize.windowFit(phone, 2f, 960 * 2, 52 * 2))
+        assertEquals(1f, KeyboardSize.windowFit(phone, 2f, 800 * 2, 52 * 2))
+    }
+
+    @Test
+    fun `a phone turned sideways gets shorter rows, down to a 40dp touch area`() {
+        val (before, beforeShare) = 318 * 3 to 318f / 411
+        val (px, share) = keyboard(phone, xxhdpi, 411, aroundPhone)
+        assertTrue("$px px of ${411 * 3}: ${share * 100}%", px < before && share < beforeShare)
+        // Half of 411dp would take keys under the floor: they stop at a 40dp touch area (37dp keys).
+        val fit = KeyboardSize.windowFit(phone, xxhdpi, 411 * 3, aroundPhone)
+        assertEquals(111, KeyboardSize.keyRowPx(phone, xxhdpi, fit))
+        assertEquals(40 * 3, touchPx(phone, xxhdpi, fit))
+        assertTrue("about 64%: ${share * 100}%", share < 0.65f)
+    }
+
+    @Test
+    fun `a split-screen window 400dp high gets the shortest rows too`() {
+        val (_, share) = keyboard(phone, xxhdpi, 400, aroundPhone)
+        assertTrue("${share * 100}%, was 79%", share < 0.66f)
+        val fit = KeyboardSize.windowFit(phone, xxhdpi, 400 * 3, aroundPhone)
+        assertEquals(40 * 3, touchPx(phone, xxhdpi, fit))
+    }
+
+    @Test
+    fun `a small tablet turned sideways leaves the app half of its window`() {
+        // 960 x 600dp at xhdpi: 318dp would be 53% of it.
+        val density = 2f
+        val (px, share) = keyboard(phone, density, 600, 52 * 2)
+        assertTrue("${share * 100}%", share <= KeyboardSize.WINDOW_SHARE + 0.005f)
+        val fit = KeyboardSize.windowFit(phone, density, 600 * 2, 52 * 2)
+        // Above the floor: the rows only get as short as half the window needs.
+        assertTrue("fit $fit", fit < 1f && touchPx(phone, density, fit) > 40 * density)
+        assertTrue(px < 318 * 2)
+    }
+
+    @Test
+    fun `no window is short enough to take a key's touch area under 40dp`() {
+        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f, 4f)) {
+            for (gapDp in KeyboardStyle.GAP_RANGE) {
+                for (pct in listOf(85, 100, 115, 140)) {
+                    val s = KeyboardStyle(heightPct = pct, gapDp = gapDp)
+                    for (windowDp in listOf(0, 120, 250, 300, 360, 411)) {
+                        val fit = KeyboardSize.windowFit(s, density, (windowDp * density).toInt(), (52 * density).toInt())
+                        assertTrue("fit $fit", fit in 0f..1f)
+                        val touch = touchPx(s, density, fit)
+                        assertTrue("$density, gap $gapDp, $pct%, $windowDp dp: $touch px", touch >= 40 * density - 0.01f)
+                        assertTrue("the bottom row is never the shorter", KeyboardSize.bottomRowPx(s, density, fit) >= KeyboardSize.keyRowPx(s, density, fit))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the user's key height scales the fitted rows`() {
+        val window = 411 * 3
+        val base = KeyboardSize.keyRowPx(phone, xxhdpi, KeyboardSize.windowFit(phone, xxhdpi, window, aroundPhone))
+        // 130%: 30% taller than the fitted 100% rows, never taller than the user's own.
+        val tall = phone.copy(heightPct = 130)
+        val tallRow = KeyboardSize.keyRowPx(tall, xxhdpi, KeyboardSize.windowFit(tall, xxhdpi, window, aroundPhone))
+        assertEquals(base * 1.3f, tallRow.toFloat(), 2f)
+        assertTrue(tallRow <= KeyboardSize.keyRowPx(tall, xxhdpi))
+        // 85%: the fitted rows would go under the floor, so they stop at it.
+        val short = phone.copy(heightPct = 85)
+        assertEquals(40 * 3, touchPx(short, xxhdpi, KeyboardSize.windowFit(short, xxhdpi, window, aroundPhone)))
+        // 70%: the user's own keys are already under the floor; a short window leaves them as they are.
+        val lowest = phone.copy(heightPct = 70)
+        assertEquals(1f, KeyboardSize.windowFit(lowest, xxhdpi, window, aroundPhone))
+    }
+
+    @Test
+    fun `an unknown window height leaves the rows as they are`() {
+        assertEquals(1f, KeyboardSize.windowFit(phone, xxhdpi, 0, aroundPhone))
+    }
+
+    @Test
+    fun `the taller art panel still makes a turned phone's keyboard 70 percent of the screen (#236)`() {
+        val window = 411 * 3
+        val fit = KeyboardSize.windowFit(phone, xxhdpi, window, aroundPhone)
+        val keys = KeyboardSize.pageHeightPx(phone, xxhdpi, fit)
+        val taller = KeyboardSize.tallerAreaPx(keys, window, aroundPhone)
+        assertTrue("$taller px, keys $keys px", taller > keys)
+        assertEquals((window * KeyboardSize.TALLER_SCREEN_SHARE).toInt(), taller + aroundPhone)
+    }
+
     @Test
     fun `taller keys, wider gaps and a navigation bar make the frame less wide for its height`() {
         val s = KeyboardStyle(heightPct = 100, gapDp = 4)
-        val base = KeyboardSize.backdropAspect(s, 1080, 2.625f, 0)
-        assertTrue(KeyboardSize.backdropAspect(s.copy(heightPct = 130), 1080, 2.625f, 0) < base)
-        assertTrue(KeyboardSize.backdropAspect(s.copy(gapDp = 10), 1080, 2.625f, 0) < base)
-        assertTrue(KeyboardSize.backdropAspect(s, 1080, 2.625f, 126) < base)
+        val base = KeyboardSize.backdropAspect(s, phoneWindow, 2.625f, 0)
+        assertTrue(KeyboardSize.backdropAspect(s.copy(heightPct = 130), phoneWindow, 2.625f, 0) < base)
+        assertTrue(KeyboardSize.backdropAspect(s.copy(gapDp = 10), phoneWindow, 2.625f, 0) < base)
+        assertTrue(KeyboardSize.backdropAspect(s, phoneWindow.copy(navBottomPx = 126), 2.625f, 0) < base)
+    }
+
+    /** A 1080 x 2340 px phone held upright with no navigation bar under the keyboard. */
+    private val phoneWindow = KeyboardWindow.Area(1080, 2340, navBottomPx = 0)
+
+    @Test
+    fun `the frame keeps the display's navigation bar room, not the page's own`() {
+        val s = KeyboardStyle(heightPct = 100, gapDp = 4)
+        val withBar = phoneWindow.copy(navBottomPx = 126)
+        // A page in the top half of a split screen has no bar under it (its own inset 0): the display's counts.
+        assertEquals(KeyboardSize.backdropHeightPx(s, 2.625f, 2340, 126), KeyboardSize.backdropHeightPx(s, 2.625f, withBar, ownNavBottomPx = 0))
+        // Only where the display's bar is not known does the page's own stand in.
+        assertEquals(KeyboardSize.backdropHeightPx(s, 2.625f, 2340, 63), KeyboardSize.backdropHeightPx(s, 2.625f, withBar.copy(navBottomPx = null), 63))
+        // The old frame took the page's own inset: the bar's height too low in the split's top half.
+        assertEquals(
+            KeyboardSize.backdropHeightPx(s, 2.625f, withBar, 0) - 126,
+            KeyboardSize.backdropHeightPx(s, 2.625f, withBar.copy(navBottomPx = null), 0),
+        )
+    }
+
+    @Test
+    fun `before Android 11 the navigation bar is what the display's real size has beyond the apps' area`() {
+        // 2340 px real; the apps get 2340 less a 126 px bar and an 80 px cutout at the top.
+        assertEquals(126, KeyboardWindow.navBottomFrom(realHeightPx = 2340, appHeightPx = 2340 - 126 - 80, cutoutPx = 80))
+        // The status bar is part of the apps' area: it does not count.
+        assertEquals(126, KeyboardWindow.navBottomFrom(2340, 2340 - 126, 0))
+        // A turned phone's bar is at the side: none under the keys.
+        assertEquals(0, KeyboardWindow.navBottomFrom(1080, 1080, 0))
+    }
+
+    @Test
+    fun `on Android 9 with the cutout unknown the navigation bar is at most the system's bar height`() {
+        // A notched phone: the apps' area leaves out the 126 px bar and an 80 px notch. Without the
+        // cutout the difference is 206 px; the system's bar height keeps it to the bar's.
+        assertEquals(126, KeyboardWindow.navBottomUnknownCutout(realHeightPx = 2340, appHeightPx = 2340 - 126 - 80, systemBarPx = 126))
+        // No notch: the difference is the bar, under the system's height.
+        assertEquals(126, KeyboardWindow.navBottomUnknownCutout(2340, 2340 - 126, 126))
+        // A turned phone, bar at the side: none under the keys.
+        assertEquals(0, KeyboardWindow.navBottomUnknownCutout(1080, 1080, 126))
+        // No system bar height either: not known, so the caller takes the page's own inset.
+        assertNull(KeyboardWindow.navBottomUnknownCutout(2340, 2340 - 126 - 80, systemBarPx = 0))
+    }
+
+    // ------------------------------------------------------------ the photo frame in the settings
+
+    /**
+     * The height of the area the keyboard view draws behind its keys: the page as [DynamicKeyboardView]
+     * builds it with the fit the keyboard service gives it ([KeyboardSize.windowFit] with the paddings
+     * and the toolbar row it inflates), and the case frame and the navigation bar's room it pads it with.
+     */
+    private fun renderedAreaPx(style: KeyboardStyle, density: Float, windowPx: Int, aroundPx: Int, insetPx: Int): Int {
+        val fit = KeyboardSize.windowFit(style, density, windowPx, aroundPx)
+        val frame = (style.case.frameDp * density).toInt()
+        return KeyboardSize.pageHeightPx(style, density, fit) + 2 * frame + insetPx
+    }
+
+    /** The paddings (2 x 6dp) and the toolbar row (40dp) of ime_keyboard.xml, rounded as Android rounds them, and the case frame. */
+    private fun inflatedAroundPx(style: KeyboardStyle, density: Float): Int =
+        2 * (6 * density + 0.5f).toInt() + (40 * density + 0.5f).toInt() + 2 * (style.case.frameDp * density).toInt()
+
+    /** A phone turned sideways, one held upright, a small tablet turned sideways and a large tablet upright. */
+    private val screens = listOf(
+        "phone turned" to Triple(3f, 891 * 3, 411 * 3),
+        "phone upright" to Triple(3f, 411 * 3, 891 * 3),
+        "small tablet turned" to Triple(2f, 960 * 2, 600 * 2),
+        "large tablet upright" to Triple(2f, 800 * 2, 1280 * 2),
+    )
+
+    @Test
+    fun `the photo frame has the height the keyboard draws its keys in, on phones and tablets both ways`() {
+        val styles = listOf(
+            KeyboardStyle(),
+            KeyboardStyle(heightPct = 130, gapDp = 8),
+            KeyboardStyle(heightPct = 85, case = KeyboardCase.WOOD),
+        )
+        for ((name, screen) in screens) {
+            val (density, _, heightPx) = screen
+            for (s in styles) for (inset in listOf(0, 48 * density.toInt())) {
+                val around = inflatedAroundPx(s, density)
+                assertEquals("$name, $s", around, KeyboardSize.aroundPagePx(s, density))
+                assertEquals("$name, $s", KeyboardSize.windowFit(s, density, heightPx, around), KeyboardSize.windowFit(s, density, heightPx))
+                assertEquals(
+                    "$name, ${s.heightPct}%, ${s.case}, inset $inset",
+                    renderedAreaPx(s, density, heightPx, around, inset),
+                    KeyboardSize.backdropHeightPx(s, density, heightPx, inset),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `on a turned phone the photo frame is as short as the fitted keys, not as tall as they were`() {
+        // The review's case: 411dp high, the default look. The page was 266dp; the fitted rows make it 211dp.
+        val s = KeyboardStyle(heightPct = 100, gapDp = 4)
+        assertEquals(211, KeyboardSize.backdropHeightPx(s, 1f, windowPx = 411, bottomInsetPx = 0))
+        // At xxhdpi: 4 rows of 111 px (37dp), a bottom row of 116 px and the gaps (4 x 18 px), and the navigation bar's room.
+        assertEquals(4 * 111 + 116 + 4 * 18 + 63, KeyboardSize.backdropHeightPx(s, 3f, windowPx = 411 * 3, bottomInsetPx = 63))
+        // Upright, nothing changes.
+        assertEquals(266, KeyboardSize.backdropHeightPx(s, 1f, windowPx = 891, bottomInsetPx = 0))
+        // The frame is wider for its height on the turned phone than the old, unfitted one.
+        val turned = KeyboardSize.backdropAspect(s, KeyboardWindow.Area(891 * 3, 411 * 3, 0), 3f, 0)
+        val unfitted = KeyboardSize.backdropWidthPx(891 * 3, 3f) / (266f * 3)
+        assertTrue("$turned vs $unfitted", turned > unfitted)
     }
 }
