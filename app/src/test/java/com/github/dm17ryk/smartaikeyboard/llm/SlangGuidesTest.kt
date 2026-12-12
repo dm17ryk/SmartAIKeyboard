@@ -7,14 +7,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 
 /**
- * The richer Odessa speech and Феня prompts (#208), the English thieves' cant and Polari (#214), and the
- * poets, the cartoon and hip-hop (#282).
+ * The richer Odessa speech and Феня prompts (#208), the English thieves' cant and Polari (#214), the
+ * poets, the cartoon and hip-hop (#282), and street talk (#325).
  */
 class SlangGuidesTest {
     private val russianGuided = listOf(Style.ODESSA, Style.FENYA, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.POOH)
-    private val englishGuided = listOf(Style.THIEVES_CANT, Style.POLARI, Style.ELIZABETHAN, Style.HIP_HOP)
+    private val englishGuided = listOf(Style.THIEVES_CANT, Style.POLARI, Style.ELIZABETHAN, Style.HIP_HOP, Style.STREET_TALK)
     private val guided = russianGuided + englishGuided
     private val verse =
         listOf(Style.SHAKESPEARE, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.ELIZABETHAN, Style.HIP_HOP)
@@ -33,6 +34,7 @@ class SlangGuidesTest {
         assertEquals(SlangGuides.POOH, Style.POOH.guide)
         assertEquals(SlangGuides.ELIZABETHAN, Style.ELIZABETHAN.guide)
         assertEquals(SlangGuides.HIP_HOP, Style.HIP_HOP.guide)
+        assertEquals(SlangGuides.STREET_TALK, Style.STREET_TALK.guide)
         assertTrue(Style.entries.filter { it !in guided }.all { it.guide == null })
     }
 
@@ -144,6 +146,8 @@ class SlangGuidesTest {
             Style.POOH to listOf("это ж-ж-ж неспроста", "кто ходит в гости по утрам", "Пятачок", "шумелки",
                 "пыхтелки", "вопилки", "chains of reasoning"),
             Style.HIP_HOP to listOf("lit", "drip", "no cap", "bars", "fire", "homie", "flex", "One bar per line"),
+            Style.STREET_TALK to listOf("yo", "wassup", "bro", "homie", "dawg", "fam", "my G", "my man", "finna",
+                "bet", "deadass", "no cap", "lowkey", "ain't", "gonna", "y'all", "Prose, not verse"),
         )
         val language = mapOf("ru" to "Russian", "en" to "English")
         for ((style, list) in words) {
@@ -163,6 +167,44 @@ class SlangGuidesTest {
         assertTrue(guide.contains("No slurs"))
         assertTrue(guide.contains("no swearing the text does not have"))
     }
+
+    // ------------------------------------------------------------------ street talk (#325)
+
+    @Test
+    fun `street talk is English prose next to hip-hop, and its task names it`() {
+        assertEquals("Street talk", Style.STREET_TALK.label)
+        assertEquals("en", Style.STREET_TALK.base)
+        assertTrue(Style.STREET_TALK.forFun && Style.STREET_TALK.group == StyleGroup.SLANG)
+        assertFalse(Style.STREET_TALK.verse)
+        assertEquals(Style.HIP_HOP.ordinal + 1, Style.STREET_TALK.ordinal)
+        assertTrue(Style.STREET_TALK.task(null).startsWith("Rewrite this text in casual American street talk, as prose"))
+        assertTrue(Style.STREET_TALK.task("English").startsWith("Translate this text into English, writing it in casual American street talk"))
+        val prompt = StylePrompt.user(Style.STREET_TALK, null, "See you tomorrow.")
+        assertTrue(prompt.startsWith("Task: ${Style.STREET_TALK.task(null)}\n${SlangGuides.STREET_TALK}\n\nText: "))
+    }
+
+    @Test
+    fun `street talk never writes a racial slur and adds no swearing`() {
+        val guide = SlangGuides.STREET_TALK
+        assertTrue(guide.contains("Never write a racial slur, including the n-word, not even in its friendly street use"))
+        assertTrue(guide.contains("bro, homie, dawg and my G take that role"))
+        assertTrue(guide.contains("Mild swearing may stay when the text has it; add no new swearing"))
+        assertTrue(guide.contains("No rude or obscene words unless the text has them"))
+    }
+
+    @Test
+    fun `no guide and no task writes a slur`() {
+        // The slur's spellings are kept only as SHA-256 hashes, so this file never writes them out.
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256("abc"))
+        val texts = Style.entries.flatMap { listOfNotNull(it.guide, it.task(null), it.task("English")) } + StylePrompt.SYSTEM
+        for (text in texts) {
+            val words = text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+            assertTrue(words.none { sha256(it) in SLUR_HASHES })
+        }
+    }
+
+    private fun sha256(word: String) =
+        MessageDigest.getInstance("SHA-256").digest(word.toByteArray()).joinToString("") { "%02x".format(it) }
 
     @Test
     fun `the poets' examples are verse, Mayakovsky's in indented steps`() {
@@ -207,5 +249,14 @@ class SlangGuidesTest {
         const val MAX_GUIDE = 2000
         const val CHARS_PER_TOKEN = 3
         const val CONTEXT = 2048
+
+        /** SHA-256 of the n-word's common spellings (singular and plural), lower case. */
+        val SLUR_HASHES = setOf(
+            "120f6e5b4ea32f65bda68452fcfaaef06b0136e1d0e4a6f60bc3771fa0936dd6",
+            "5b3ae48be122f7ed19b4cc587649f41f9d2565df51cfa332f8e7806f4ebb9032",
+            "08a841e996781e9e77d30a4e4420a8f501a280b00624e6d1224bf54aaff73eba",
+            "341d56384afc0f47b34ca18273e793be555507a49444c30d3d0588688de46cb3",
+            "87d1690e74a1d8276d11401dc3da66b774e8f1cade9758b9ddf8737166ca73b7",
+        )
     }
 }

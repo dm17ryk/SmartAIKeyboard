@@ -252,4 +252,29 @@ object SlangGuides {
             "Text: My new jacket looks great.\n" +
             "Answer: Brand-new jacket and the drip is real,\n" +
             "Looking fire, no cap, that's the deal."
+
+    /**
+     * Street talk (#325): everyday American street speech as prose, the same sentences said the way
+     * friends talk, next to [HIP_HOP]'s verse. It never writes a racial slur, the n-word included, not even
+     * in its "friendly" street use: the address words (bro, homie, dawg, my G) take that role. What the
+     * user types is theirs; this only keeps the model from adding one. The examples are our own.
+     */
+    const val STREET_TALK =
+        "How street talk sounds:\n" +
+            "- Greetings and address words: yo, wassup, bro, homie, dawg, fam, my G, my man.\n" +
+            "- Street words where they fit: finna (going to), bet (okay, deal), deadass (seriously), " +
+            "no cap (honestly), lowkey (a little, quietly), ain't, gonna, wanna, y'all, pull up (come over).\n" +
+            "- Prose, not verse: the same sentences, loose and relaxed, the way friends talk. Friendly and " +
+            "natural, never a caricature.\n" +
+            "Use several of these in every answer, not just one word.\n" +
+            "Never write a racial slur, including the n-word, not even in its friendly street use: bro, " +
+            "homie, dawg and my G take that role. Mild swearing may stay when the text has it; add no new swearing.\n" +
+            ENGLISH_RULES + "\n" +
+            "\nExamples:\n" +
+            "Text: Hi, are you coming to the party tonight?\n" +
+            "Answer: Yo bro, wassup, you finna pull up to the party tonight?\n" +
+            "Text: Okay, I'll meet you at the store at five.\n" +
+            "Answer: Bet, my G, I'ma link up with you at the store at five.\n" +
+            "Text: I'm really tired, I'm going to sleep.\n" +
+            "Answer: No cap, dawg, I'm deadass tired, I'm gonna crash."
 }
