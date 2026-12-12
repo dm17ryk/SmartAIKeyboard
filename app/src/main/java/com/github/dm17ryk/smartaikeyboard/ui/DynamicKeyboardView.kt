@@ -169,6 +169,16 @@ class DynamicKeyboardView(
     /** The case frame thickness in px for the current style. */
     fun caseFramePx(): Int = KeyboardSize.caseFramePx(style, density)
 
+    /**
+     * The navigation bar under [container] is [insetPx] high (from the window insets): the keys keep
+     * room for it and the frame above it, and the case closes above it (#323). The keys do not move.
+     */
+    fun applyBottomInset(container: View, insetPx: Int) {
+        bottomInsetPx = insetPx
+        container.setPadding(container.paddingLeft, container.paddingTop, container.paddingRight, insetPx + caseFramePx())
+        (container.background as? CaseDrawable)?.bottomInsetPx = insetPx
+    }
+
     /** Draws the background, the case or the plain deck behind the keys and makes room for a case frame. */
     private fun applyCase(container: LinearLayout) {
         val base = basePadding.getOrPut(container) {
@@ -180,7 +190,9 @@ class DynamicKeyboardView(
             style.backdrop != Backdrop.NONE ->
                 container.background = BackdropDrawable(context, style, BackdropDrawable.KEYBOARD_SIDE)
             style.case == KeyboardCase.NONE -> container.setBackgroundColor(style.theme.deck)
-            else -> container.background = CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+            else -> container.background =
+                CaseDrawable(style.case, style.theme.deck, style.theme.dark, context.resources.displayMetrics.density)
+                    .also { it.bottomInsetPx = bottomInsetPx }
         }
     }
 
