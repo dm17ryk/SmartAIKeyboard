@@ -64,7 +64,8 @@ data class ToolbarState(
 
     /**
      * The bar's items from left to right. [pinned] are the tools pinned to the bar, in their order;
-     * the AI tools ([Tool.ai]: styles, Translate) are left out when not [aiVisible] (password and private fields).
+     * the AI tools ([Tool.ai]: styles, Translate) are left out when not [aiVisible] (password fields, see
+     * [FieldPrivacy.aiTools]).
      * A [notice] takes the clipboard chip's place, or the tool row's free space. While a word is typed it
      * shares the row with the suggestions, so its Undo is never hidden by them.
      */

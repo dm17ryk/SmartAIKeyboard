@@ -37,7 +37,7 @@ class BacklightTest {
 
     @Test
     fun `backlight at 100 percent keeps every theme's legends readable`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) {
             val c = Backlight.legend(p.top, p.legend, 100)
             assertTrue("${t.id} ${ThemeColors.contrast(c, p.top)}", ThemeColors.contrast(c, p.top) >= ThemeColors.MIN_CONTRAST)
         }

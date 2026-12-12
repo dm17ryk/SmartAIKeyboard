@@ -65,6 +65,7 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Keyboard: tools panel (#267) | split screen; phone | light; right to left, large font |
 | Keyboard: open tool row (#289) | phone | right to left |
 | Keyboard (Hebrew): the strip offering the text forms of 🙂 | phone | right to left |
+| Keyboard: both sides of every gallery theme, Light mode above Dark mode (#311), `keyboard/theme_sides/phone_<theme id>` | phone | light |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |
 | Settings: first-run step "Help make Typegrain better" | phone, phone turned, small tablet, large tablet turned | light, dark, right to left |
@@ -72,6 +73,8 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 | Settings: Emoticons ↔ emoji, top of the page | phone | light, dark, right to left |
 | Settings: Emoticons ↔ emoji, end of the page (emoji to text, kaomoji) | phone | light, right to left |
 | Settings: the feedback form, new and empty | phone | light, dark, right to left |
+| Settings: Themes, with the live keyboard (System mode) | phone | light, dark, right to left |
+| Settings: Themes in Light mode on a dark phone, Dark mode on a light phone, AMOLED (#311) | phone | dark; light; light and right to left |
 
 The screenshots show the app as released, with a crash relay: each test sets an address that never
 resolves in place of the build's (`RelayShown`, through `CrashRelay.urlForTests`) and clears it after,

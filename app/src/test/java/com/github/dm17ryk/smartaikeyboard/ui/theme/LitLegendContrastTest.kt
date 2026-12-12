@@ -49,7 +49,7 @@ class LitLegendContrastTest {
 
     @Test
     fun `every legend stays readable under every swatch, pressed or not`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function, t.accent)) for (swatch in PressColors.SWATCHES) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function, t.accent)) for (swatch in PressColors.SWATCHES) {
             for (down in listOf(false, true)) for (pct in listOf(50, 75, 100)) {
                 val c = contrast(KeyLights.backlitLegend(p, swatch, pct, down), drawnFace(p, swatch, down))
                 assertTrue("${t.id} ${Integer.toHexString(swatch)} down $down backlight $pct: $c", c >= ThemeColors.MIN_CONTRAST)
@@ -73,7 +73,7 @@ class LitLegendContrastTest {
 
     @Test
     fun `a dimmed backlight stays dim on a pressed key`() {
-        for (t in Themes.ALL) for (p in listOf(t.letter, t.function)) {
+        for (t in ThemeSides.EVERY_SIDE) for (p in listOf(t.letter, t.function)) {
             val c = contrast(KeyLights.backlitLegend(p, white, 0, down = true), drawnFace(p, white, down = true))
             assertTrue("${t.id} $c", c < 1.6)
         }

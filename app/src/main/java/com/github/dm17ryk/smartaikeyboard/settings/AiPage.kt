@@ -35,7 +35,7 @@ fun aiPage(host: SettingsHost): PageContent {
     var running = false
     var verifying = false
 
-    val input = EditText(ctx).apply {
+    val input = EditText(ctx).typedText().apply {
         setText("Yesterday I went to a party, it was a lot of fun, but later I felt ashamed of what I did.")
         minLines = 2
     }

@@ -1,6 +1,7 @@
 {
   "name": "crash-relay",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Cloudflare Worker that turns crash reports from Typegrain into GitHub issues (#248). No dependencies.",
   "type": "module",
   "scripts": {

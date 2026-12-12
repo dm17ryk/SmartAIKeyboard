@@ -76,7 +76,7 @@ class ToolbarStateTest {
     }
 
     @Test
-    fun `Fix and style is left out in private fields`() {
+    fun `Fix and style is left out in password fields`() {
         val row = ToolbarState().tapGrid().items(pins, aiVisible = false)
         assertFalse(BarItem.Pin(Tool.STYLE) in row)
         assertEquals(pins.drop(1).map { BarItem.Pin(it) }, row.filterIsInstance<BarItem.Pin>())
@@ -85,7 +85,7 @@ class ToolbarStateTest {
     }
 
     @Test
-    fun `Translate is left out in private fields too`() {
+    fun `Translate is left out in password fields too`() {
         val withTranslate = listOf(Tool.TRANSLATE, Tool.LANGUAGE)
         val row = ToolbarState().tapGrid().items(withTranslate, aiVisible = false)
         assertEquals(listOf(BarItem.Pin(Tool.LANGUAGE)), row.filterIsInstance<BarItem.Pin>())
@@ -103,7 +103,7 @@ class ToolbarStateTest {
             ),
             row,
         )
-        // In a private field the AI tools all leave: only X, More and Hide are left.
+        // In a password field the AI tools all leave: only X, More and Hide are left.
         assertEquals(
             listOf(BarItem.Close, BarItem.More, BarItem.Fill, BarItem.Hide),
             ToolbarState().tapGrid().items(Tools.DEFAULT_PINNED, aiVisible = false),
