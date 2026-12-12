@@ -246,6 +246,53 @@ class TypistFitterTest {
         assertEquals(full.source["words"], words.source["words"])
     }
 
+    @Test
+    fun `a common correction edited into an uncommon word counts once, as its final edit, at level 1_5`() {
+        val log = LogWriter()
+        repeat(20) {
+            listOf("a", "b", "SPACE").forEach { log.key(it) }
+            log.word("ab")
+        }
+        // "then" corrected to "them" (both common: kept as words), then edited in the text into "than"
+        // (not common: sent as its length), as the learner's finished-text check logs it.
+        listOf("t", "h", "e", "n", "SPACE").forEach { log.key(it) }
+        log.word("then", "them", corrected = true)
+        log.event("""{"e":"text","why":"finish"}""")
+        log.event("""{"e":"learn_fix","typed":"then","committed":"them","final":"than","corrected":true,"forgotten":false,"lang":"en"}""")
+        val full = fitOf(log.lines)
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, setOf("then", "them"))
+        assertTrue(wordsLines.any { it.contains("\"e\":\"learn_fix\"") && it.contains("\"typed\":\"then\"") && it.contains("\"final\":4") })
+        val words = fitOf(wordsLines)
+        // One slip, the final edit "then" to "than"; the superseded correction to "them" is not counted too.
+        assertEquals(1, full.slips.values.sumOf { it.count })
+        assertEquals(full.slips.mapValues { it.value.count }, words.slips.mapValues { it.value.count })
+        assertEquals(full.source["multiEditChanges"], words.source["multiEditChanges"])
+    }
+
+    @Test
+    fun `an undo that keeps its common word takes back a correction of an uncommon word at level 1_5`() {
+        val log = LogWriter()
+        repeat(20) {
+            listOf("a", "b", "SPACE").forEach { log.key(it) }
+            log.word("ab")
+        }
+        // "teh" (not common: sent as its length) corrected to "the" (common), then undone at once.
+        listOf("t", "e", "h", "SPACE").forEach { log.key(it) }
+        log.word("teh", "the", corrected = true)
+        // An undo logs the committed text with what followed it; with nothing after it, the word alone.
+        log.event("""{"e":"undo","committed":"the","restored":"teh","len":3,"lang":"en"}""")
+        // And a pick of "the" for "teh", its finished-text edit back to "teh" taken as the typist's word.
+        listOf("t", "e", "h").forEach { log.key(it) }
+        log.event("""{"e":"pick","typed":"teh","picked":"the","lang":"en"}""")
+        val full = fitOf(log.lines)
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, setOf("the"))
+        assertTrue(wordsLines.any { it.contains("\"e\":\"undo\"") && it.contains("\"committed\":\"the\"") && it.contains("\"restored\":3") })
+        val words = fitOf(wordsLines)
+        // Only the pick's transposition: the undone correction is taken back at both levels.
+        assertEquals(1, full.slips.values.sumOf { it.count })
+        assertEquals(full.slips.mapValues { it.value.count }, words.slips.mapValues { it.value.count })
+    }
+
     /**
      * A log made of [steps]: typed keys ('<' Delete, '_' Space), a special key by name ("[SHIFT]"),
      * or an event ("{...}"). It shows [slips], [timed] lost presses with their key times, and

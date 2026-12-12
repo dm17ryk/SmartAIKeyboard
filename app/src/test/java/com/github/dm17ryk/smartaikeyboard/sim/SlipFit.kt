@@ -309,7 +309,10 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          */
         fun undo(committed: String?, now: Int) {
             undone = if (committed != null) {
+                // Its word kept but the correction's claim word-free (its typed word was not common):
+                // the latest word-free correction soon before it, as without words.
                 takeBack(committed, now)
+                    ?: claims.lastOrNull { it.byKeyboard && it.wordFree && !it.gone && now - it.at <= SETTLE_EVENTS }?.also { it.gone = true }
             } else {
                 claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS }?.also { it.gone = true }
             }
@@ -323,17 +326,23 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         }
 
         /**
-         * A `learn_fix` without its words (#336): the earliest open claim of the same typed length now
-         * shows the slip from the typed word to the final one; with none, a new claim.
+         * A `learn_fix` without all its words (#336): the claim it names now shows the slip from the
+         * typed word to the final one; with none, a new claim. When its typed and committed words are
+         * still there (the final one was not common), that is the open claim of those words first, as
+         * [learnFix] finds it; only then the earliest open word-free claim of the same typed length.
+         * The final word is not known, so a claim of words found so counts by the slip only.
          */
         fun learnFixWordFree(ev: Map<String, Any?>, at: Int) {
             val len = ev.num("len")?.toInt()
-            val claim = openWordFree(len)
+            val textual = if (ev.allText("typed", "committed")) open(ev.str("typed")!!, ev.str("committed")!!) else null
+            val claim = textual ?: openWordFree(len)
             if (claim != null) {
                 claim.settled = true
                 claim.gone = false
                 claim.slip = null
                 claim.space = null
+                // Edited back to the typed word when no slip comes: nothing changed.
+                if (textual != null) claim.kept = claim.typed
                 ev.str("slip")?.let { applySlip(claim, it, ev.num("slipAt")?.toInt()) }
             } else {
                 wordFreeClaim(ev, null, at, byKeyboard = false)?.let { it.settled = true; claims += it }
