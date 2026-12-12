@@ -62,7 +62,7 @@ class TokenGuideTest {
 
     @Test
     fun `the invitation and token list links`() {
-        assertEquals("https://github.com/orgs/typegrain/invitation", TokenGuide(MOVED).url(GuideAction.INVITATION))
+        assertEquals("https://github.com/orgs/TypeGrain-SW/invitation", TokenGuide(MOVED).url(GuideAction.INVITATION))
         assertEquals("https://github.com/settings/personal-access-tokens", TokenGuide().url(GuideAction.TOKENS))
         assertNull("the Debug page is a page of the app", TokenGuide().url(GuideAction.DEBUG_PAGE))
     }
@@ -88,7 +88,17 @@ class TokenGuideTest {
     @Test
     fun `a picture is described in words for TalkBack`() {
         val step = TokenGuide(MOVED).steps.first()
-        assertEquals("Picture of github.com/orgs/typegrain/invitation. 1: Join typegrain", TokenGuide.describe(step.picture))
+        assertEquals("Picture of github.com/orgs/TypeGrain-SW/invitation. 1: Join TypeGrain-SW", TokenGuide.describe(step.picture))
+    }
+
+    @Test
+    fun `after the move the guide reads with the organization as written`() {
+        val guide = TokenGuide(MOVED)
+        assertEquals("Join the TypeGrain-SW organization", guide.steps.first().title)
+        assertTrue(guide.where.contains("the private repository TypeGrain-SW/SmartAIKeyboard-debug"))
+        assertTrue(guide.where.contains("members of the TypeGrain-SW organization"))
+        assertTrue(guide.steps[2].text.startsWith("Resource owner must be TypeGrain-SW."))
+        assertEquals("TypeGrain-SW", query(guide.url(GuideAction.NEW_TOKEN)!!)["target_name"])
     }
 
     @Test
@@ -105,6 +115,6 @@ class TokenGuideTest {
 
     private companion object {
         /** Where the debug repository is moving (#307). */
-        const val MOVED = "typegrain/SmartAIKeyboard-debug"
+        const val MOVED = "TypeGrain-SW/SmartAIKeyboard-debug"
     }
 }
