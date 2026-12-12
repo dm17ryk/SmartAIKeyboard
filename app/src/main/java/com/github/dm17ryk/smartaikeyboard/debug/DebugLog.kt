@@ -156,16 +156,21 @@ object DebugLog {
      * Debug mode's relay consent of this version was accepted (#336). On the writer thread, after the
      * events logged so far: the file being written is closed, every Debug mode file waiting is held
      * back ([PendingLogs.holdBack]: kept, never sent), and only then is the consent saved, so no
-     * upload can see the consent before what was recorded without it is held back. Call it before
-     * Debug mode is turned on, so its first events after the consent go to a new file.
+     * upload can see the consent before what was recorded without it is held back. When one of them
+     * cannot be held back (the folder unreadable, a rename failed), the consent is not saved: nothing at
+     * Debug mode's level is sent, and the consent is asked again the next time. Call it before Debug
+     * mode is turned on, so its first events after the consent go to a new file.
      */
     fun acceptFullConsent(context: Context) {
         ensureInit(context)
         val app = context.applicationContext
         writer.execute {
             current = null
-            logs?.holdBack()
-            RelayPrefs(app).logsFullConsent = LogChoice.FULL_CONSENT_VERSION
+            if (logs?.holdBack() == true) {
+                RelayPrefs(app).logsFullConsent = LogChoice.FULL_CONSENT_VERSION
+            } else {
+                Log.w(TAG, "relay consent not saved: a log from before it could not be held back")
+            }
         }
     }
 

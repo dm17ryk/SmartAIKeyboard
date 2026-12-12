@@ -1612,8 +1612,10 @@ class LlmKeyboardService : InputMethodService() {
             currentCorrector()?.addUserWord(typed, WordSource.PICKED, inUse = true) == true
         // Word-free, for "Anonymous typing stats" (#336): the typed length; the edits and the slip are
         // worked out by WordFree.extra (logEvent), only when the event is recorded.
-        logEvent("pick", listOf("typed" to typed, "picked" to item.text, "len" to typed.length))
-        session.pick(item.text, learned)
+        // "n": the word's number, which the learner's events about it carry too (AutocorrectSession.takeWordId).
+        val id = session.takeWordId()
+        logEvent("pick", listOf("typed" to typed, "picked" to item.text, "len" to typed.length, "n" to id))
+        session.pick(item.text, learned, id)
     }
 
     // ------------------------------------------------------------------ emoji panel

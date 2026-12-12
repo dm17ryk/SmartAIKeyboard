@@ -81,6 +81,41 @@ class RelayLogQueueTest {
     }
 
     @Test
+    fun `a level turned off right before a file is posted keeps the file, and the other levels still go`() {
+        val logs = files("1_words.jsonl", "2_anon.jsonl")
+        // The words' consent is taken back after the queue asked, while the body was made.
+        val queue = RelayLogQueue { level -> if (level == LogLevel.WORDS) LogSender { LogUploadResult.TurnedOff } else LogSender { LogUploadResult.Sent } }
+        val run = queue.send(logs) { true }
+        assertEquals(1, run.sent)
+        assertTrue(run.turnedOff)
+        assertNull(run.stoppedBy)
+        assertTrue("left for its switch to delete", logs[0].exists())
+        assertFalse(logs[1].exists())
+    }
+
+    @Test
+    fun `Wi-Fi lost during an automatic run stops it before the next request, keeping the rest`() {
+        val logs = files("a_anon.jsonl", "b_anon.jsonl", "c_anon.jsonl")
+        var metered = false
+        val posted = mutableListOf<String>()
+        val queue = RelayLogQueue { level ->
+            RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", ready = {
+                if (metered) LogUploadResult.Failed("the network is metered now") else null
+            }) { url, _, _ ->
+                posted += url
+                metered = true // Wi-Fi drops once the first file went
+                RelayAnswer(202, "{}")
+            }
+        }
+        val run = queue.send(logs) { true }
+        assertEquals(1, posted.size)
+        assertEquals(1, run.sent)
+        assertEquals(LogUploadResult.Failed("the network is metered now"), run.stoppedBy)
+        assertFalse(logs[0].exists())
+        assertTrue(logs[1].exists() && logs[2].exists())
+    }
+
+    @Test
     fun `each file goes at the level it was written at, and a level turned off is not sent`() {
         val logs = files("1_anon.jsonl", "2_full.jsonl", "3_words.jsonl", "4.jsonl")
         val sent = mutableListOf<Pair<LogLevel, String>>()
@@ -119,7 +154,7 @@ class RelayLogQueueTest {
         assertEquals(emptyList<String>(), sent)
         assertEquals(2, pending.logFiles().size)
         // Accepted on the Debug page: what was recorded before is held back, then the consent is saved.
-        assertEquals(2, pending.holdBack())
+        assertTrue(pending.holdBack())
         consent = LogChoice.FULL_CONSENT_VERSION
         write("20261212-100000-000_full.jsonl")
         run()
@@ -145,7 +180,7 @@ class RelayLogQueueTest {
     private val taken = RelayAnswer(202, "{\"key\":\"k\"}")
 
     private fun queueTo(relay: Relay) =
-        RelayLogQueue { level -> RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", relay) }
+        RelayLogQueue { level -> RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", transport = relay) }
 
     @Test
     fun `a relay that does not take logs yet (404) or no network keeps every file, and they go once it answers`() {

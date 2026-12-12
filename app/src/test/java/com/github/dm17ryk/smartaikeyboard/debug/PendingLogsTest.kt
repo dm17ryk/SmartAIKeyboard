@@ -109,9 +109,9 @@ class PendingLogsTest {
         file("20261210-120000-000_full.jsonl", 3)
         file("20261211-120000-000_full.jsonl.part", 3)
         file("20261210-130000-000_anon.jsonl", 3)
-        assertEquals(3, logs.holdBack())
-        // Held again: nothing more to do.
-        assertEquals(0, logs.holdBack())
+        assertTrue(logs.holdBack())
+        // Held again: nothing more to do, and still all held.
+        assertTrue(logs.holdBack())
         val finished = logs.finishAll()
         assertEquals(
             listOf("20261209-120000-000_held.jsonl", "20261210-120000-000_full_held.jsonl", "20261210-130000-000_anon.jsonl", "20261211-120000-000_full_held.jsonl"),
@@ -122,5 +122,26 @@ class PendingLogsTest {
         assertEquals(listOf(LogLevel.FULL, LogLevel.FULL, LogLevel.ANON, LogLevel.FULL), finished.map { PendingLogs.levelOf(it) })
         assertEquals(3, logs.deleteLevels(setOf(LogLevel.FULL)))
         assertEquals(listOf("20261210-130000-000_anon.jsonl"), logs.logFiles().map { it.name })
+    }
+
+    @Test
+    fun `a Debug mode file that cannot be held back says so, so the consent is not saved`() {
+        file("20261210-120000-000_full.jsonl", 3)
+        file("20261210-130000-000_full.jsonl", 3)
+        // The name it would be held back under is taken (by a folder): the rename fails.
+        File(dir, "20261210-130000-000_full_held.jsonl").apply { mkdirs(); File(this, "x").writeText("x") }
+        assertFalse(logs.holdBack())
+        // The other one is held back all the same; the one left keeps its name, and holding back fails again.
+        assertTrue(File(dir, "20261210-120000-000_full_held.jsonl").isFile)
+        assertTrue(File(dir, "20261210-130000-000_full.jsonl").isFile)
+        assertFalse(logs.holdBack())
+    }
+
+    @Test
+    fun `a folder that cannot be listed is not taken for an empty one`() {
+        val missing = PendingLogs(File(dir, "none"))
+        assertTrue(missing.holdBack()) // no folder: nothing was recorded
+        val notAFolder = File(dir, "file").apply { parentFile!!.mkdirs(); writeText("x") }
+        assertFalse(PendingLogs(notAFolder).holdBack())
     }
 }

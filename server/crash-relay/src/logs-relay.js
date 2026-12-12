@@ -10,7 +10,8 @@ import {
   validateLogUpload,
 } from './logs.js';
 import {
-  cleanupCursor, daySalt, deleteLogRowsBefore, deleteSaltsBefore, dropLogUpload, ipKeyOf, saveCleanupCursor, saveLogUpload,
+  cleanupCursor, daySalt, deleteLogRowsBefore, deleteSaltsBefore, dropLogUpload, ipKeyOf, markLogStored, saveCleanupCursor,
+  saveLogUpload,
 } from './logs-store.js';
 
 export const LOGS_PATH = '/v1/logs';
@@ -45,6 +46,12 @@ export async function handleLogs(request, env, deps) {
 /**
  * Checks, then the per-minute limiter, then the daily limits and the count in one D1 statement, then
  * the file in R2. Only a valid upload uses up the limits. A file whose R2 write fails is not counted.
+ *
+ * An object is written once and never replaced (#336): its SHA-256 is kept with it (customMetadata
+ * sha256) for as long as it lives, longer than the D1 rows. The same name with the same content again
+ * (a retry whose answer was lost) is a 202 with nothing written; with other content, a 409 that keeps
+ * the stored object. The write itself is conditional (If-None-Match: *), so two requests at once cannot
+ * both write either.
  */
 async function upload(request, url, env, deps) {
   if (mediaType(request) !== GZIP) return codedError(415, 'bad_request', `content type must be ${GZIP}`);
@@ -72,27 +79,84 @@ async function upload(request, url, env, deps) {
   if (!(await allowed(env.LOGS_LIMITER, `install:${entry.installId}`)) || !(await allowed(env.LOGS_LIMITER, `ip:${ipKey}`))) {
     return codedError(429, 'rate_limited', 'too many uploads this minute, try later', RETRY_AFTER);
   }
+  const digest = await sha256Hex(read.bytes);
+  const unavailable = (what, e) => {
+    deps.log.warn(`crash-relay: ${what} failed: ${e?.message ?? e}`);
+    return codedError(503, 'unavailable', 'storage unavailable, try later', RETRY_AFTER);
+  };
+  // Stored already, perhaps longer ago than the D1 rows go back: never counted or written again.
+  try {
+    const stored = await storedAnswer(env.LOGS, key, digest);
+    if (stored) return stored;
+  } catch (e) {
+    return unavailable('reading a stored log', e);
+  }
+  const row = { key, installId: entry.installId, ipKey, day, received: now, bytes: read.bytes.byteLength };
   let saved;
   try {
-    saved = await saveLogUpload(env.DB, { key, installId: entry.installId, ipKey, day, received: now, bytes: read.bytes.byteLength });
+    saved = await saveLogUpload(env.DB, row);
   } catch (e) {
-    deps.log.warn(`crash-relay: counting a log failed: ${e?.message ?? e}`);
-    return codedError(503, 'unavailable', 'storage unavailable, try later', RETRY_AFTER);
+    return unavailable('counting a log', e);
   }
-  if (saved.conflict) return codedError(409, 'conflict', 'another file is stored under this name');
+  if (saved.conflict) return conflict();
   if (!saved.saved) return limited(saved.limit, now);
+  let put;
   try {
-    await env.LOGS.put(key, read.bytes, {
+    put = await env.LOGS.put(key, read.bytes, {
       httpMetadata: { contentType: GZIP },
-      customMetadata: { appVersion: entry.appVersion, received: String(now) },
+      customMetadata: { appVersion: entry.appVersion, received: String(now), sha256: digest },
+      onlyIf: new Headers({ 'if-none-match': '*' }),
     });
   } catch (e) {
-    deps.log.warn(`crash-relay: storing a log failed: ${e?.message ?? e}`);
-    // A retry of a file counted before keeps its count; a new one gives its place back.
-    if (!saved.duplicate) await dropLogUpload(env.DB, key).catch(() => {});
-    return codedError(503, 'unavailable', 'storage unavailable, try later', RETRY_AFTER);
+    // A new file gives its place back, unless another request has stored it since (its row is then
+    // marked with that request's time, or the object is there): only this request's own row goes.
+    if (!saved.duplicate) await dropOwnRow(env, key, now).catch(() => {});
+    return unavailable('storing a log', e);
   }
+  // Another request stored this name first: the same content is this file, other content a conflict.
+  if (put === null) {
+    try {
+      return (await storedAnswer(env.LOGS, key, digest)) ?? unavailable('storing a log', new Error('object vanished'));
+    } catch (e) {
+      return unavailable('reading a stored log', e);
+    }
+  }
+  // The stored object is counted by a row marked as stored by this request, whatever happened to the
+  // row the count made (a failed request at once may have taken it back).
+  await markLogStored(env.DB, row).catch((e) => deps.log.warn(`crash-relay: marking a log stored failed: ${e?.message ?? e}`));
   return json(202, { key });
+}
+
+function conflict() {
+  return codedError(409, 'conflict', 'another file is stored under this name');
+}
+
+/**
+ * The answer for [key] when an object is stored under it: 202 when its content is [digest] (its sha256
+ * metadata, or its bytes for an object stored before that was kept), else 409. Null when none is.
+ */
+async function storedAnswer(bucket, key, digest) {
+  const head = await bucket.head(key);
+  if (!head) return null;
+  let stored = head.customMetadata?.sha256;
+  if (!stored) {
+    const object = await bucket.get(key);
+    if (!object) return null;
+    stored = await sha256Hex(new Uint8Array(await object.arrayBuffer()));
+  }
+  return stored === digest ? json(202, { key }) : conflict();
+}
+
+/** Takes back the row this request made for [key] at [received], unless an object is stored under [key] now. */
+async function dropOwnRow(env, key, received) {
+  if (await env.LOGS.head(key).catch(() => null)) return;
+  await dropLogUpload(env.DB, key, received);
+}
+
+/** SHA-256 of [bytes], 64 hex digits. */
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** The 429 of daily limit [limit]: the places come back at the next UTC midnight. */

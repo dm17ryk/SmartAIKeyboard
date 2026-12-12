@@ -119,22 +119,23 @@ object RelayLogs {
         if (!LogSchedule.due(prefs.logsNextUploadAt, now) || !unmetered(app)) return
         // Marked before the run, so a second hide meanwhile does not queue another.
         prefs.logsNextUploadAt = now + LogSchedule.HOUR_MS
-        work.execute { run(app) }
+        work.execute { run(app, automatic = true) }
     }
 
     /** Send logs on the Debug page: at once, on any network; [done] gets a short status on the sending thread. */
     fun uploadNow(context: Context, done: (String) -> Unit) {
         val app = context.applicationContext
-        work.execute { done(run(app)) }
+        work.execute { done(run(app, automatic = false)) }
     }
 
     /**
      * Sends every finished log file, oldest first, each at the level it was written at, all under
      * this install's id; a file is deleted once the relay took it, and kept when the try failed (no
-     * network, or a relay that does not take logs yet). Asked again before each file: a level turned
-     * off meanwhile is not sent. Returns a short status, also kept for the Debug page.
+     * network, or a relay that does not take logs yet). Asked again right before each request: a level
+     * turned off meanwhile is not sent, and an [automatic] run stops, keeping the rest, once the network
+     * is metered (Wi-Fi gone mid-run). Returns a short status, also kept for the Debug page.
      */
-    private fun run(context: Context): String {
+    private fun run(context: Context, automatic: Boolean): String {
         val prefs = DebugPrefs(context)
         if (!available) return report(prefs, "This build has no crash relay: logs cannot be sent, use Share logs")
         if (keptLevels(context).isEmpty()) return report(prefs, "Logs are off: turn on Debug mode or Anonymous typing stats to send them")
@@ -150,7 +151,9 @@ object RelayLogs {
             val transport = HttpsRelayTransport()
             val version = CrashCatcher.version(context)
             // Each file goes under its own day (RelayLogUpload.dayOf), so a retry after midnight lands on the same key.
-            val queue = RelayLogQueue { level -> RelayLogSender(url, level, install, version, transport::postBody) }
+            val queue = RelayLogQueue { level ->
+                RelayLogSender(url, level, install, version, ready = { readyToSend(context, level, automatic) }, transport = transport::postBody)
+            }
             // Asked again before each file: a level turned off meanwhile is not sent, nor Debug mode's
             // full log before its relay consent; files held back at that consent are never sent.
             val result = queue.send(files) { it in sentLevels(context) }
@@ -161,6 +164,17 @@ object RelayLogs {
             Log.w(TAG, "logs not sent", e)
             report(prefs, "Logs not sent: ${e.message ?: e.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * Asked right before each request ([RelayLogSender]): null to send; [LogUploadResult.TurnedOff]
+     * when [level] may no longer be sent (its switch turned off, its consent gone); a failure that
+     * stops an [automatic] run, keeping the files, when the network is metered now.
+     */
+    private fun readyToSend(context: Context, level: LogLevel, automatic: Boolean): LogUploadResult? = when {
+        level !in sentLevels(context) -> LogUploadResult.TurnedOff
+        automatic && !unmetered(context) -> LogUploadResult.Failed("the network is metered now: the rest go later")
+        else -> null
     }
 
     /** What stopped a run, for the log: null when it went through. */

@@ -44,6 +44,9 @@ sealed interface LogUploadResult {
 
     /** No answer, or the relay could not store it now: a later run tries again. */
     data class Failed(val reason: String) : LogUploadResult
+
+    /** Its level was turned off before it went: not sent, and not deleted here (the switch deletes its files). */
+    data object TurnedOff : LogUploadResult
 }
 
 /** Sends one log file to where the engine-debugging script checks it (not read by the developer). Tests give their own. */
@@ -165,13 +168,16 @@ object RelayLogUpload {
  * Sends files at [level] ([RelayLogUpload.linesAt]) to the relay's logs address [url] for install
  * [installId], each with the version that wrote it ([RelayLogUpload.versionOf]; [appVersion], the one
  * installed, for a file that does not say) and under its own day ([RelayLogUpload.dayOf]). A file whose
- * gzip is past the relay's cap is not sent: the relay would refuse it anyway.
+ * gzip is past the relay's cap is not sent: the relay would refuse it anyway. [ready] is asked once the
+ * body is made, right before it is posted: null lets it go; a result (the level turned off since,
+ * [LogUploadResult.TurnedOff]; a metered network for an automatic run) is returned instead, unsent.
  */
 class RelayLogSender(
     private val url: String,
     private val level: LogLevel,
     private val installId: String,
     private val appVersion: String,
+    private val ready: () -> LogUploadResult? = { null },
     private val transport: BodyPost,
 ) : LogSender {
 
@@ -187,7 +193,7 @@ class RelayLogSender(
         } else {
             val version = RelayLogUpload.versionOf(file, appVersion)
             val target = RelayLogUpload.uploadUrl(url, level, installId, version, RelayLogUpload.dayOf(file), file.name)
-            RelayLogUpload.resultOf(transport.post(target, body, RelayLogUpload.CONTENT_TYPE))
+            ready() ?: RelayLogUpload.resultOf(transport.post(target, body, RelayLogUpload.CONTENT_TYPE))
         }
     } catch (e: IOException) {
         LogUploadResult.Failed(e.message ?: e.javaClass.simpleName)
@@ -213,7 +219,8 @@ class RelayLogQueue(private val senderFor: (LogLevel) -> LogSender) {
      * Sends [files] in order. A file the relay took or will never take (400, 409, 413, 415) is deleted;
      * a limit or a failure (no network, a 404 from a relay without the logs path yet, a 5xx) stops
      * the run and every file stays for the next one. [wanted] is asked for a file's level before it
-     * goes: a level turned off meanwhile is not sent (its switch deletes its files). A file held back
+     * goes, and the sender asks again right before posting ([RelayLogSender], [LogUploadResult.TurnedOff]):
+     * a level turned off meanwhile is not sent (its switch deletes its files). A file held back
      * ([PendingLogs.isHeld]: recorded before the relay consent) is never sent; it stays on the phone.
      */
     fun send(files: List<File>, wanted: (LogLevel) -> Boolean): LogRun {
@@ -228,6 +235,7 @@ class RelayLogQueue(private val senderFor: (LogLevel) -> LogSender) {
             when (val result = senderFor(level).send(file)) {
                 LogUploadResult.Sent -> { file.delete(); sent++ }
                 is LogUploadResult.Rejected -> { file.delete(); dropped++ }
+                LogUploadResult.TurnedOff -> turnedOff = true
                 is LogUploadResult.RateLimited, is LogUploadResult.Failed -> return LogRun(sent, dropped, result, turnedOff)
             }
         }
@@ -243,7 +251,7 @@ object LogSchedule {
     fun due(nextAt: Long, now: Long): Boolean = now >= nextAt
 
     fun nextAfter(run: LogRun, now: Long): Long = now + when (val stop = run.stoppedBy) {
-        null, LogUploadResult.Sent, is LogUploadResult.Rejected -> DAY_MS
+        null, LogUploadResult.Sent, is LogUploadResult.Rejected, LogUploadResult.TurnedOff -> DAY_MS
         is LogUploadResult.Failed -> HOUR_MS
         is LogUploadResult.RateLimited -> ((stop.retryAfterSeconds ?: 0L) * 1000L).coerceIn(HOUR_MS, DAY_MS)
     }

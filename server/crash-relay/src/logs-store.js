@@ -23,9 +23,9 @@ export async function ipKeyOf(salt, ip) {
 /**
  * Counts one stored file unless it is counted already or a daily limit is reached, in one statement,
  * so two requests at once cannot both take the last place. [key] is the file's R2 key: a retry of a
- * file already counted, with as many bytes, is a duplicate, stored again but counted once. The same
- * key with another size is a conflict, never stored: a small file replaced by a large one would
- * otherwise pass the byte caps.
+ * file already counted, with as many bytes, is a duplicate, counted once (logs-relay.js then writes it
+ * only if no object is there, and compares the content of one that is). The same key with another size
+ * is a conflict, never stored: a small file replaced by a large one would otherwise pass the byte caps.
  * @param {D1Database} db
  * @param {{key: string, installId: string, ipKey: string, day: string, received: number, bytes: number}} entry
  * @returns {Promise<{saved: true, duplicate?: true} | {saved: false, conflict: true} | {saved: false, limit: 'install' | 'ip' | 'global'}>}
@@ -64,9 +64,27 @@ export async function saveLogUpload(db, { key, installId, ipKey, day, received, 
   return { saved: false, limit: 'global' };
 }
 
-/** Forgets file [key] again: its R2 write failed, so it must not use up a place. */
-export async function dropLogUpload(db, key) {
-  await db.prepare('DELETE FROM log_uploads WHERE key = ?').bind(key).run();
+/**
+ * Forgets file [key] again: its R2 write failed, so it must not use up a place. Only the row counted at
+ * [received] by the request that failed: a request that stored the file since marked the row with its
+ * own time ([markLogStored]).
+ */
+export async function dropLogUpload(db, key, received) {
+  await db.prepare('DELETE FROM log_uploads WHERE key = ? AND received = ?').bind(key, received).run();
+}
+
+/**
+ * File [key] is stored: its row gets the storing request's time, so a failed request at once cannot take
+ * it back ([dropLogUpload]); when that request already did, the row is made again, outside the limits
+ * (the file is stored and must count).
+ */
+export async function markLogStored(db, { key, installId, ipKey, day, received, bytes }) {
+  const updated = await db.prepare('UPDATE log_uploads SET received = ? WHERE key = ?').bind(received, key).run();
+  if (updated.meta.changes > 0) return;
+  await db
+    .prepare('INSERT OR IGNORE INTO log_uploads (key, install_id, ip_key, received_day, received, bytes) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(key, installId, ipKey, day, received, bytes)
+    .run();
 }
 
 /** Deletes the rows of files received before [before] (ms); returns how many. */

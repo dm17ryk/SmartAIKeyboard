@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createRelay, LOG_DAYS, LOG_ROW_DAYS } from '../src/relay.js';
 import { LOG_LIMITS } from '../src/logs.js';
 import { fakeD1, brokenD1, fakeLimiter, fakeContext, fakeGithub, fakeR2 } from './fakes.js';
@@ -75,7 +75,9 @@ test('a gzipped log is stored in R2 under logs/<level>/<installId>/<day>/<file>'
   const stored = env.LOGS.objects.get(key);
   assert.equal(gunzipSync(stored.bytes).toString('utf8'), LOG_TEXT);
   assert.equal(stored.httpMetadata.contentType, 'application/gzip');
-  assert.deepEqual(stored.customMetadata, { appVersion: '1.0.0 (build 10000)', received: String(NOW) });
+  assert.deepEqual(stored.customMetadata, {
+    appVersion: '1.0.0 (build 10000)', received: String(NOW), sha256: createHash('sha256').update(stored.bytes).digest('hex'),
+  });
   const [row] = rows();
   assert.equal(row.key, key);
   assert.equal(row.install_id, INSTALL);
@@ -239,13 +241,122 @@ test('the per-minute limiter counts per install and per address, after the check
   assert.equal(rows().length, 2);
 });
 
-test('a retry of a file already stored is stored again and counted once', async () => {
+test('a retry of a file already stored is a 202, counted and written once', async () => {
   const { upload, rows, env } = setup();
   assert.equal((await upload()).status, 202);
   const again = await upload();
   assert.equal(again.status, 202);
   assert.equal(rows().length, 1);
   assert.equal(env.LOGS.objects.size, 1);
+  assert.equal(env.LOGS.puts, 1);
+});
+
+/** Two gzipped logs of the same size with different content. */
+function sameSizeBodies() {
+  const a = gzipSync(LOG_TEXT);
+  const b = gzipSync(LOG_TEXT.replace('"k":"a"', '"k":"b"'));
+  assert.equal(a.byteLength, b.byteLength);
+  assert.notDeepEqual(a, b);
+  return [a, b];
+}
+
+test('other content of the same size under a stored name is refused, and the stored file kept', async () => {
+  const { upload, env, rows } = setup();
+  const [a, b] = sameSizeBodies();
+  assert.equal((await upload({}, { body: a })).status, 202);
+  const replaced = await upload({}, { body: b });
+  assert.equal(replaced.status, 409);
+  assert.equal(replaced.json.code, 'conflict');
+  const [stored] = env.LOGS.objects.values();
+  assert.deepEqual(Buffer.from(stored.bytes), a);
+  assert.equal(env.LOGS.puts, 1);
+  assert.equal(rows().length, 1);
+});
+
+test('the content check lasts as long as the file, not only the counting rows', async () => {
+  const { upload, env, rows, cron, clock } = setup();
+  const [a, b] = sameSizeBodies();
+  const big = gzipSync(randomBytes(10_000));
+  assert.equal((await upload({}, { body: a })).status, 202);
+  const uploaded = [...env.LOGS.objects.values()][0].uploaded;
+  // The rows are gone after LOG_ROW_DAYS; the file stays for LOG_DAYS. The upload names the first day.
+  const day = dayOf(clock.now);
+  clock.now += (LOG_ROW_DAYS + 1) * DAY_MS;
+  await cron();
+  assert.equal(rows().length, 0);
+  clock.now = NOW + DAY_MS; // a time at which the request's day is still taken
+  for (const body of [b, big]) assert.equal((await upload({ day }, { body })).status, 409);
+  // The same file again is fine, and neither written again nor counted.
+  assert.equal((await upload({ day }, { body: a })).status, 202);
+  assert.equal(env.LOGS.puts, 1);
+  assert.equal([...env.LOGS.objects.values()][0].uploaded, uploaded);
+  assert.equal(rows().length, 0);
+});
+
+test('a file stored before its digest was kept is compared by its bytes', async () => {
+  const { upload, env } = setup();
+  const [a, b] = sameSizeBodies();
+  const key = `logs/anon/${INSTALL}/${dayOf(NOW)}/20261210-110000-000.jsonl.gz`;
+  env.LOGS.objects.set(key, { bytes: new Uint8Array(a), uploaded: NOW, httpMetadata: {}, customMetadata: { appVersion: '1.0.0 (build 10000)' } });
+  assert.equal((await upload({}, { body: b })).status, 409);
+  assert.equal((await upload({}, { body: a })).status, 202);
+  assert.equal(env.LOGS.puts, 0);
+  assert.deepEqual(Buffer.from(env.LOGS.objects.get(key).bytes), a);
+});
+
+test('two uploads of one file at once: one failing does not take back the count of the one stored', async () => {
+  const { upload, env, rows } = setup();
+  // The first request's write fails after the second one stored the file.
+  let second;
+  env.LOGS.beforePut = async () => {
+    env.LOGS.beforePut = null;
+    second = await upload();
+    throw new Error('R2 put failed');
+  };
+  assert.equal((await upload()).status, 503);
+  assert.equal(second.status, 202);
+  assert.equal(env.LOGS.objects.size, 1);
+  assert.equal(rows().length, 1);
+});
+
+test('two uploads of one file at once: a write that ends after the other failed still counts', async () => {
+  const { upload, env, rows } = setup();
+  // The first request's write fails while the second one's write is under way.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let reached;
+  const secondAtPut = new Promise((resolve) => { reached = resolve; });
+  let second;
+  let calls = 0;
+  env.LOGS.beforePut = async () => {
+    calls++;
+    if (calls === 1) {
+      second = upload();
+      await secondAtPut;
+      throw new Error('R2 put failed');
+    }
+    reached();
+    await gate;
+  };
+  assert.equal((await upload()).status, 503);
+  release();
+  assert.equal((await second).status, 202);
+  assert.equal(env.LOGS.objects.size, 1);
+  assert.equal(rows().length, 1);
+});
+
+test('two uploads at once with different content: the second write is refused and the first file kept', async () => {
+  const { upload, env } = setup();
+  const [a, b] = sameSizeBodies();
+  let second;
+  env.LOGS.beforePut = async () => {
+    env.LOGS.beforePut = null;
+    // The other request has counted its row already (same size) and gets to write first.
+    second = await upload({}, { body: b });
+  };
+  assert.equal((await upload({}, { body: a })).status, 409);
+  assert.equal(second.status, 202);
+  assert.deepEqual(Buffer.from([...env.LOGS.objects.values()][0].bytes), b);
 });
 
 test('a file name sent again with another body is refused, so replacements cannot pass the byte caps', async () => {

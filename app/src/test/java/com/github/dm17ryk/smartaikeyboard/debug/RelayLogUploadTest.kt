@@ -106,6 +106,28 @@ class RelayLogUploadTest {
     }
 
     @Test
+    fun `the sender asks right before posting, after the body is made, and posts nothing when told not to`() {
+        val order = mutableListOf<String>()
+        var answer: LogUploadResult? = null
+        val file = File(tmp.root, "20261212-101530-123_anon.jsonl").apply { writeText("{\"t\":1,\"e\":\"text\"}\n") }
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "1.0", ready = {
+            // The body is made: the file may be gone, the request not made yet.
+            order += "ready"
+            answer
+        }) { _, _, _ -> order += "post"; RelayAnswer(202, "{}") }
+        // The level turned off after the file was read and scrubbed: nothing is posted.
+        answer = LogUploadResult.TurnedOff
+        assertEquals(LogUploadResult.TurnedOff, sender.send(file))
+        // The network metered now: nothing is posted, the run is told to stop.
+        answer = LogUploadResult.Failed("the network is metered now")
+        assertEquals(LogUploadResult.Failed("the network is metered now"), sender.send(file))
+        assertEquals(listOf("ready", "ready"), order)
+        answer = null
+        assertEquals(LogUploadResult.Sent, sender.send(file))
+        assertEquals(listOf("ready", "ready", "ready", "post"), order)
+    }
+
+    @Test
     fun `a file goes under the day it began, so a retry on a later day lands on the same key`() {
         val urls = mutableListOf<String>()
         val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "1.0") { url, _, _ ->

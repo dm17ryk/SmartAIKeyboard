@@ -135,7 +135,13 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
             return Prev(pos, layout, t, Kind.LETTER)
         }
         val layoutNow = prev?.layout ?: return null
-        val kb = layouts.getValue(layoutNow)
+        // After a press without its letter (#336) the layout is not known: a key of the keyboard's own
+        // (MODE_NUM, LANG, CURSOR_LEFT...) only ends the move, as in a full log.
+        val kb = layouts[layoutNow] ?: return when (k) {
+            "SPACE" -> anonKey(ev, "space", t, prev)
+            "DELETE" -> anonKey(ev, "delete", t, prev)
+            else -> null
+        }
         return when (k) {
             "SPACE" -> {
                 if (recent?.kind == Kind.LETTER) interval(TO_SPACE, t - recent.t)
@@ -279,15 +285,22 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
          * cut, by an upload when the keyboard hides, comes after the keyboard dropped its undo and
          * finished the text it learns from (AutocorrectSession.reset, FinalEditLearner.finish): nothing
          * after it can take back or change a word before it.
+         *
+         * A file goes on with one in the same folder above its day's folder only: logs from the relay
+         * are kept as `<level>/<installId>/<day>/<file>` (#336), and the scrubbed `log_start` names only
+         * the maker and the Android version, so two phones alike would otherwise be joined.
          */
         fun readLogs(dir: File): List<List<Map<String, Any?>>> {
             require(dir.isDirectory) { "$dir is not a directory" }
             val logs = ArrayList<MutableList<Map<String, Any?>>>()
             var full = false
+            var owner: File? = null
             for (f in dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sortedBy { it.path }) {
                 val events = f.readLines(Charsets.UTF_8).mapNotNull(::parseLine)
-                if (full && goesOn(logs.last(), events)) logs.last() += events else logs += events.toMutableList()
+                val sameOwner = f.parentFile?.parentFile == owner
+                if (full && sameOwner && goesOn(logs.last(), events)) logs.last() += events else logs += events.toMutableList()
                 full = f.length() > DebugLog.MAX_FILE_BYTES
+                owner = f.parentFile?.parentFile
             }
             return logs
         }

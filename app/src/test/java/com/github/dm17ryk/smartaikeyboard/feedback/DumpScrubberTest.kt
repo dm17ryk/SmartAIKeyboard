@@ -351,7 +351,9 @@ class DumpScrubberTest {
     fun `an uncommon word, a name, a number, an address and a link become their length`() {
         listOf("zebrafish", "From", "Paris", "1234", "fr0m", "me@x.io", "x.io/the", "tHe", "the1").forEach { typed ->
             val out = words("""{"t":1,"e":"word","typed":"$typed","committed":"the","corrected":true,"lang":"en"}""")!!
-            assertEquals("$typed: $out", """{"t":1,"e":"word","typed":${typed.length},"committed":"the","corrected":true,"lang":"en"}""", out)
+            // A capital hides the event's other words too: "the" may stand for the name typed.
+            val committed = if (typed.any(Char::isUpperCase)) "3" else "\"the\""
+            assertEquals("$typed: $out", """{"t":1,"e":"word","typed":${typed.length},"committed":$committed,"corrected":true,"lang":"en"}""", out)
         }
         // A word common in another language is not common in this one; without a language, no word is.
         assertEquals("""{"t":2,"e":"undo","committed":6,"restored":4}""", words("""{"t":2,"e":"undo","committed":"привет","restored":"пока"}"""))
@@ -359,14 +361,59 @@ class DumpScrubberTest {
             """{"t":3,"e":"undo","committed":6,"restored":4,"lang":"en"}""",
             words("""{"t":3,"e":"undo","committed":"привет","restored":"пока","lang":"en"}"""),
         )
-        // Words split by spaces are judged one by one.
+        // Words split by spaces are judged one by one; a capital in one hides the others too.
         assertEquals(
-            """{"t":4,"e":"learn_undo","restored":["in",5],"lang":"en"}""",
+            """{"t":4,"e":"learn_undo","restored":["in",9],"lang":"en"}""",
+            words("""{"t":4,"e":"learn_undo","restored":"in zebrafish","lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":4,"e":"learn_undo","restored":[2,5],"lang":"en"}""",
             words("""{"t":4,"e":"learn_undo","restored":"in Paris","lang":"en"}"""),
         )
         assertEquals(
             """{"t":5,"e":"merge","parts":["in",2],"merged":"into","lang":"en"}""",
             words("""{"t":5,"e":"merge","parts":["in","tp"],"context":"they","merged":"into","lang":"en"}"""),
+        )
+    }
+
+    @Test
+    fun `an event with a capital, or the learner's flag for one, sends every word as its length`() {
+        // "Mark" edited to "Park": the learner logs its words in lower case, with the flag.
+        assertEquals(
+            """{"t":1,"e":"learn_fix","typed":4,"committed":4,"final":4,"corrected":false,"lang":"en"}""",
+            words("""{"t":1,"e":"learn_fix","typed":"then","committed":"then","final":"they","corrected":false,"capital":true,"lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":2,"e":"learn_revert","typed":4,"corrected":4,"lang":"en"}""",
+            words("""{"t":2,"e":"learn_revert","typed":"then","corrected":"they","capital":true,"lang":"en"}"""),
+        )
+        // A flag that is not plainly false counts as true; false leaves the common words.
+        assertEquals(
+            """{"t":3,"e":"learn_revert","typed":4,"corrected":4,"lang":"en"}""",
+            words("""{"t":3,"e":"learn_revert","typed":"then","corrected":"they","capital":"no","lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":4,"e":"learn_revert","typed":"then","corrected":"they","lang":"en"}""",
+            words("""{"t":4,"e":"learn_revert","typed":"then","corrected":"they","capital":false,"lang":"en"}"""),
+        )
+        // A capital typed hides the lower-case candidates and the committed word too ("mark" for "Mrak");
+        // the candidates' kinds, in capitals, are no capital of a word.
+        assertEquals(
+            """{"t":5,"e":"word","typed":4,"committed":4,"corrected":true,"candidates":[[4,"WORD",-1,1]],"lang":"en"}""",
+            words("""{"t":5,"e":"word","typed":"Tehn","committed":"then","corrected":true,"candidates":[["then","WORD",-1,1]],"lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":6,"e":"word","typed":"form","committed":"from","corrected":true,"candidates":[["from","WORD",-1,1]],"lang":"en"}""",
+            words("""{"t":6,"e":"word","typed":"form","committed":"from","corrected":true,"candidates":[["from","WORD",-1,1]],"lang":"en"}"""),
+        )
+        // The word number stays, at both levels.
+        assertEquals(
+            """{"t":7,"e":"learn_fix","typed":4,"committed":4,"final":4,"corrected":true,"n":12,"lang":"en"}""",
+            words("""{"t":7,"e":"learn_fix","typed":"then","committed":"they","final":"them","corrected":true,"capital":true,"n":12,"lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":7,"e":"learn_fix","corrected":true,"n":12,"lang":"en"}""",
+            DumpScrubber.event("""{"t":7,"e":"learn_fix","typed":"then","committed":"they","final":"them","corrected":true,"capital":true,"n":12,"lang":"en"}"""),
         )
     }
 
@@ -436,7 +483,7 @@ class DumpScrubberTest {
         // A list scrubbed before is still checked word by word: a name, a capital, a link or a nested
         // list never passes, and a word that is not a length or a lower-case word drops the field.
         assertEquals(
-            """{"t":2,"e":"word","committed":[5,"lot"],"corrected":true,"lang":"en"}""",
+            """{"t":2,"e":"word","committed":[5,3],"corrected":true,"lang":"en"}""",
             DumpScrubber.event("""{"t":2,"e":"word","committed":["Paris","lot"],"corrected":true,"lang":"en"}""", DumpScrubber.Mode.WORDS, everyWord),
         )
         for (bad in listOf("""["a b","lot"]""", """[["a"],"lot"]""", """[true,"lot"]""", """[12345,"lot"]""")) {

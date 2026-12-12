@@ -70,10 +70,13 @@ for a payment method on the account).
   dictionary words only). The app scrubs a file before it
   sends it; the relay never reads what a file says. No GitHub token.
 - **Stored in R2** (binding `LOGS`, bucket `typegrain-logs`) as `logs/<level>/<installId>/<day>/<file>`,
-  so each level has its own prefix, with the app version and the arrival time as metadata. A retry of
-  a file already stored, with as many bytes, is stored again and counted once; the same name with
-  another size is refused (409 `conflict`) and not stored, so a small file cannot be replaced by a
-  large one past the byte caps. The app drops a file the relay refuses so.
+  so each level has its own prefix, with the app version, the arrival time and the file's SHA-256 as
+  metadata. A file is written once and never replaced, for as long as it is kept: a retry of a file
+  already stored, with the same content, is a 202 with nothing written or counted again; the same
+  name with other content (of any size) is refused (409 `conflict`) and the stored file kept, so a
+  small file cannot be replaced by a large one past the byte caps. The write is conditional
+  (`If-None-Match: *`), so two uploads at once cannot both write. The app drops a file the relay
+  refuses so.
 - **No key in the app.** Abuse is bounded by caps, checked only for valid uploads:
   - the body at most 1 MB gzipped and 8 MB unpacked (a gzip bomb is refused);
   - per install id and UTC day: 60 files and 8 MB;

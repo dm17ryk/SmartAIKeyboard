@@ -100,8 +100,9 @@ object DumpScrubber {
         "emoji_after" to mapOf(LANG),
         "suggest" to mapOf("fragment" to B, LANG),
         "phrase" to mapOf(LANG),
-        // A suggestion picked (#336): the typed word's length and how far the pick is from it.
-        "pick" to mapOf("len" to N, "edits" to N, "slip" to ID, "slipAt" to N, LANG),
+        // A suggestion picked (#336): the typed word's length and how far the pick is from it. n: the
+        // word's number, which the learner's events about it carry too (AutocorrectSession.takeWordId).
+        "pick" to mapOf("len" to N, "edits" to N, "slip" to ID, "slipAt" to N, "n" to N, LANG),
         "emoticon" to mapOf("direction" to ID, "taken" to B, "undone" to B, LANG),
         "picture_art" to mapOf("action" to ID, "mode" to ID, "width" to N, "codeBlock" to B, "chars" to N),
         "picture_art_failed" to mapOf("error" to ID),
@@ -134,15 +135,15 @@ object DumpScrubber {
             "len" to N, "edits" to N, "corrected" to B, "why" to ID, "checked" to B, "known" to B,
             "typedScore" to N, "candidates" to Kind.COUNT, "ms" to N,
             // The kind of slip a correction fixed and where in the word (debug.WordFree, #336).
-            "slip" to ID, "slipAt" to N, LANG,
+            "slip" to ID, "slipAt" to N, "n" to N, LANG,
         ),
-        "contraction" to mapOf("len" to N, "slip" to ID, "slipAt" to N, LANG),
-        "merge" to mapOf("lens" to Kind.LENGTHS, "slip" to ID, "slipAt" to N, LANG),
-        "dash_join" to mapOf(LANG),
+        "contraction" to mapOf("len" to N, "slip" to ID, "slipAt" to N, "n" to N, LANG),
+        "merge" to mapOf("lens" to Kind.LENGTHS, "slip" to ID, "slipAt" to N, "n" to N, LANG),
+        "dash_join" to mapOf("n" to N, LANG),
         "learn_undo" to mapOf(LANG),
         "learn_word" to mapOf("count" to N, LANG),
-        "learn_revert" to mapOf("len" to N, LANG),
-        "learn_fix" to mapOf("corrected" to B, "forgotten" to B, "len" to N, "slip" to ID, "slipAt" to N, LANG),
+        "learn_revert" to mapOf("len" to N, "n" to N, LANG),
+        "learn_fix" to mapOf("corrected" to B, "forgotten" to B, "len" to N, "slip" to ID, "slipAt" to N, "n" to N, LANG),
         // The app version the file was written by: it is sent with the file, perhaps after an update.
         "log_start" to mapOf("maker" to ID, "android" to N, "app" to Kind.VERSION),
         "log_upload" to mapOf("files" to N, "sent" to N, "dropped" to N, "stop" to ID),
@@ -157,7 +158,9 @@ object DumpScrubber {
      * [Mode.WORDS] (#336): the word fields kept, only in the events where the engine acted or the
      * user disagreed with it: a correction made ([actedOn]), an undo, a learned word taken back or
      * fixed, a suggestion picked. Never kept: context words, field text, the strip's shown words,
-     * the clipboard, phrases, the app's package name.
+     * the clipboard, phrases, the app's package name; nor any word of an event with a capital in a
+     * word the user typed or kept, or with the learner's `capital` flag (its words are logged in lower
+     * case).
      */
     val WORD_FIELDS: Map<String, Map<String, WordKind>> = mapOf(
         "word" to mapOf("typed" to W, "committed" to W, "candidates" to WordKind.CANDIDATES),
@@ -224,12 +227,19 @@ object DumpScrubber {
         val allowed = FIELDS[name].orEmpty()
         val wordFields = if (mode == Mode.WORDS && actedOn(name, fields)) WORD_FIELDS[name].orEmpty() else emptyMap()
         val lang = (fields["lang"] as? JsonLine.Value.Text)?.text?.takeIf { NAME.matches(it) }
+        // A capital in a word the user typed or kept, or the learner's flag for one its lower-case words had
+        // ("Mark" edited to "Park" is logged "mark", "park"): every word of the event is sent as its
+        // length, the candidates' too (the corrector may give "mark" for "Mrak").
+        // A flag that is not plainly false counts as true.
+        val flagged = fields["capital"]?.let { (it as? JsonLine.Value.Raw)?.token != "false" } == true
+        val capital = wordFields.any { (key, kind) -> fields[key]?.let { capitalIn(kind, it) } == true }
+        val words = if (flagged || capital) CommonWords.NONE else common
         return buildString {
             append('{')
             (fields["t"] as? JsonLine.Value.Raw)?.takeIf { NUMBER.matches(it.token) }?.let { append("\"t\":").append(it.token).append(',') }
             append("\"e\":\"").append(name).append('"')
             fields.forEach { (key, value) ->
-                val kept = wordFields[key]?.let { keepWords(it, value, lang, common) }
+                val kept = wordFields[key]?.let { keepWords(it, value, lang, words) }
                     ?: allowed[key]?.let { keep(it, value) }
                     ?: return@forEach
                 append(",\"").append(key).append("\":").append(kept)
@@ -274,6 +284,22 @@ object DumpScrubber {
             }
         }?.joinToString(",", "[", "]")
         else -> null
+    }
+
+    /**
+     * A word the user typed or kept, in [value] (a word field of [kind]), has an upper-case or
+     * title-case letter. Not the candidates: they are the dictionary's words, written as it has them.
+     */
+    private fun capitalIn(kind: WordKind, value: JsonLine.Value): Boolean = when (kind) {
+        WordKind.WORD, WordKind.WORDS -> hasCapital(value)
+        WordKind.CANDIDATES -> false
+    }
+
+    /** [value] is text, or a list of texts, with an upper-case or title-case letter. */
+    private fun hasCapital(value: JsonLine.Value): Boolean = when (value) {
+        is JsonLine.Value.Text -> value.text.any { it.isUpperCase() || it.isTitleCase() }
+        is JsonLine.Value.Items -> value.items.any(::hasCapital)
+        else -> false
     }
 
     /** One word ([word]): kept when lower-case letters only and common in [lang], otherwise its length. */
@@ -445,6 +471,7 @@ object DumpScrubber {
             "cannot read the change notes",
             "cannot write the debug log",
             "logs not sent",
+            "relay consent not saved: a log from before it could not be held back",
             "update check failed",
             // TokenStore
             "Token key not usable \\($error\\); sealing with a new key",
