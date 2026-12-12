@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import android.app.ActivityManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
@@ -7,6 +8,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -40,6 +42,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.MainThreadWatch
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashState
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackRelay
+import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
 import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
@@ -149,7 +152,11 @@ class LlmKeyboardService : InputMethodService() {
 
     /** The editor connection; every edit sent through it makes [selStart] and [selEnd] stale. */
     private val connection: InputConnection?
-        get() = currentInputConnection?.let { EditTrackingConnection(it) { selectionFresh = false } }
+        get() = currentInputConnection?.let { EditTrackingConnection(it, keyTiming) { selectionFresh = false } }
+    /** Where a key's time goes, step by step, in debug mode (#292); see [timedKey]. */
+    private val keyTiming = KeyTiming()
+    /** The next slow key carries the phone's state: the first of a field or a show (#292). */
+    private var deviceStateDue = true
     /** The word the visible suggestions were computed for; null while they are outdated. */
     private var suggestionsWord: String? = null
     private val suggestionWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "suggestions") }
@@ -203,9 +210,9 @@ class LlmKeyboardService : InputMethodService() {
         CrashRelay.sendAtStart(this)
         // ...and the feedback messages that could not go when written (#278).
         FeedbackRelay.sendAtStart(this)
-        session.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        session.trace = { event, fields -> keyTiming.measure(KeyTiming.Phase.LOG) { DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) } }
         learner = FinalEditLearner { currentCorrector() }
-        learner.trace = { event, fields -> DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) }
+        learner.trace = { event, fields -> keyTiming.measure(KeyTiming.Phase.LOG) { DebugLog.event(event, *fields.toTypedArray(), "lang" to currentLangCode()) } }
         learner.onModelChanged = { correctors.savePersonal(it) }
         learner.usedElsewhere = { lang, word -> correctors.noteUsed(lang, word) }
         session.onCommitted = { learner.onCommitted(it) }
@@ -278,19 +285,53 @@ class LlmKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(keysCheck)
         mainHandler.postDelayed(keysCheck, KEYS_CHECK_MS)
         MainThreadWatch.update(DebugLog.enabled)
+        deviceStateDue = true
         watchClipboard(true)
         openPictureIfWaiting(currentInputEditorInfo)
     }
 
     /**
      * Handles a key and, in debug mode, notes one that took long enough to hold up the next touch:
-     * touches wait on the main thread while a key is handled (autocorrect, field edits).
+     * touches wait on the main thread while a key is handled (autocorrect, field edits). Debug mode
+     * also times the key step by step ([KeyTiming]), so a slow key tells which step was slow, and the
+     * first slow key of a field or a show tells the phone's state (#292).
      */
     private fun timedKey(ev: DynamicKeyboardView.KeyEvent) {
+        // A key sent while another is handled is part of that one's time.
+        if (keyTiming.active) return handleKeyEvent(ev)
         val start = SystemClock.uptimeMillis()
-        handleKeyEvent(ev)
+        val timed = DebugLog.enabled && !DebugLog.paused
+        if (timed) keyTiming.start()
+        try {
+            handleKeyEvent(ev)
+        } finally {
+            keyTiming.stop()
+        }
         val ms = SystemClock.uptimeMillis() - start
-        if (ms >= SLOW_KEY_MS) DebugLog.event("slow_key", "k" to (ev.text ?: ev.special?.name), "ms" to ms)
+        if (ms < SLOW_KEY_MS) return
+        val device = if (timed && deviceStateDue) deviceState().also { deviceStateDue = false } else null
+        val fields = SlowKeyReport.fields(
+            k = ev.text ?: ev.special?.name,
+            ms = ms,
+            waitMs = ev.upAt?.let { start - it },
+            timing = keyTiming.takeIf { timed },
+            device = device,
+        )
+        DebugLog.event("slow_key", *fields.toTypedArray())
+    }
+
+    /** The phone's state for a slow key (#292): throttled, battery saver, the keyboard in the background. */
+    private fun deviceState(): SlowKeyReport.DeviceState {
+        val power = getSystemService(PowerManager::class.java)
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus?.let(ThermalPolicy::name) else null
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        return SlowKeyReport.DeviceState(thermal = thermal, powerSave = power?.isPowerSaveMode, importance = process.importance)
+    }
+
+    /** Key events sent through the raw connection (cursor keys, Delete) are timed as edits too (#292). */
+    override fun sendDownUpKeyEvents(keyEventCode: Int) {
+        keyTiming.editorCall(read = false) { super.sendDownUpKeyEvents(keyEventCode) }
     }
 
     override fun onWindowHidden() {
@@ -327,7 +368,7 @@ class LlmKeyboardService : InputMethodService() {
         // tools (#303): they run on the phone, and nothing is learned or kept there.
         val noAi = info == null || !FieldPrivacy.of(info).aiTools
         aiAllowed = !noAi
-        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
+        if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse(); deviceStateDue = true }
         if (!restarting || noAi) { closeStyle(); closeTranslate(); quickFix?.fieldChanged() }
         // Draw me reads the field and may ask the model: it closes too, and its request is cancelled.
         if (noAi && artTool == Tool.DRAW_ME) closeArt()
@@ -857,7 +898,9 @@ class LlmKeyboardService : InputMethodService() {
      */
     private fun sessionEdit(ic: InputConnection, edit: () -> Unit) {
         ic.beginBatchEdit()
-        try { edit() } finally { ic.endBatchEdit() }
+        // The session's own work (recomposing on Delete, the corrector on Space) has its own step; its
+        // editor calls and the suggestions it asks for count as theirs (#292).
+        try { keyTiming.measure(KeyTiming.Phase.SESSION) { edit() } } finally { ic.endBatchEdit() }
         awaitingCursor = session.hasPendingEdit
     }
 
@@ -1013,12 +1056,14 @@ class LlmKeyboardService : InputMethodService() {
         val ic = connection ?: return
         val key = "k" to (ev.text ?: ev.special?.name)
         val touch = ev.touch
-        if (touch == null || ev.holdMs == null) {
-            DebugLog.event("key", key, "mode" to mode.name)
-        } else {
-            // Where the key was hit (key widths from its centre; the log keeps 2 decimals) and how
-            // long it was held: what the typing simulator (#98) is fitted to.
-            DebugLog.event("key", key, "mode" to mode.name, "dx" to touch.dx.toDouble(), "dy" to touch.dy.toDouble(), "hold" to ev.holdMs)
+        keyTiming.measure(KeyTiming.Phase.LOG) {
+            if (touch == null || ev.holdMs == null) {
+                DebugLog.event("key", key, "mode" to mode.name)
+            } else {
+                // Where the key was hit (key widths from its centre; the log keeps 2 decimals) and how
+                // long it was held: what the typing simulator (#98) is fitted to.
+                DebugLog.event("key", key, "mode" to mode.name, "dx" to touch.dx.toDouble(), "dy" to touch.dy.toDouble(), "hold" to ev.holdMs)
+            }
         }
         // A key that types or deletes ends the offer of a just-inserted emoji or a just-made swap (#288).
         val edits = ev.special == null || ev.special in EDIT_KEYS
@@ -1049,7 +1094,7 @@ class LlmKeyboardService : InputMethodService() {
             SpecialKey.MODE_SYM -> { mode = Mode.SYM; rerender() }
             SpecialKey.MODE_ALPHA -> { mode = Mode.ALPHA; rerender() }
             SpecialKey.MODE_PAD -> { mode = Mode.PAD; rerender() }
-            SpecialKey.EMOJI -> openEmoji()
+            SpecialKey.EMOJI -> keyTiming.measure(KeyTiming.Phase.DRAW) { openEmoji() }
 
             null -> {
                 val out = ev.text ?: return
@@ -1061,14 +1106,16 @@ class LlmKeyboardService : InputMethodService() {
         // With no word being typed the strip is not refreshed by the session: an emoticon just finished
         // (":)"), or one just deleted or typed on, is seen here (#288).
         if (edits && session.currentWord.isEmpty()) showSuggestions("")
-        if (ev.special != SpecialKey.SHIFT) updateAutoCaps()
+        if (ev.special != SpecialKey.SHIFT) keyTiming.measure(KeyTiming.Phase.DRAW) { updateAutoCaps() }
     }
 
     private fun rerender() {
-        // Building the keys replaces the emoji or the Translate & style panel; typing for Translate goes on.
-        leavePanels(keepTyping = true)
-        val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
-        renderCurrentLayout(container)
+        keyTiming.measure(KeyTiming.Phase.DRAW) {
+            // Building the keys replaces the emoji or the Translate & style panel; typing for Translate goes on.
+            leavePanels(keepTyping = true)
+            val container = inputRoot?.findViewById<LinearLayout>(R.id.keyboard_container) ?: return
+            renderCurrentLayout(container)
+        }
     }
 
     private fun switchLang(step: Int) {
@@ -1415,6 +1462,10 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Suggestions are computed off the main thread; only the newest request is shown. */
     private fun showSuggestions(word: String) {
+        keyTiming.measure(KeyTiming.Phase.SUGGEST) { requestSuggestions(word) }
+    }
+
+    private fun requestSuggestions(word: String) {
         val generation = suggestionGeneration.incrementAndGet()
         suggestionsWord = null // the visible suggestions are for an older word until the new ones arrive
         val s = strip ?: return
