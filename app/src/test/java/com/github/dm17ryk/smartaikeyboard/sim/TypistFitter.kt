@@ -62,7 +62,13 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
         val groups = presses.filter { it.layout != ANON }.groupBy { TypistModel.groupName(it.slot) }
             .filterValues { it.size >= MIN_LEVEL }.mapValues { offsets.of(it.value) }
         val keys = levels { "${it.layout}:${it.ch}" }.filterKeys { it != "$ANON:$ANON_KEY" }.mapValues { offsets.of(it.value) }
-        fun level(p: Press) = keys["${p.layout}:${p.ch}"] ?: groups[TypistModel.groupName(p.slot)] ?: rows[TypistModel.rowName(p.slot)] ?: global
+        // A press without its letter is centred on its row (or everyone's) offset only: its key and its
+        // place in the row are not known, whatever slot stands for it (anonSlot).
+        fun level(p: Press) = if (p.layout == ANON) {
+            rows[TypistModel.rowName(p.slot)] ?: global
+        } else {
+            keys["${p.layout}:${p.ch}"] ?: groups[TypistModel.groupName(p.slot)] ?: rows[TypistModel.rowName(p.slot)] ?: global
+        }
         val residuals = presses.map { p -> level(p).let { p.dx - it.mx to p.dy - it.my } }
         // A press without its letter has no move: it is no "start" of one either.
         val moves = presses.indices.filter { presses[it].layout != ANON }.groupBy { Moves.name(presses[it].move) }

@@ -37,6 +37,8 @@ object DumpScrubber {
         COUNT,
         /** A short list of word lengths, such as the parts of a merged word: dropped unless all are. */
         LENGTHS,
+        /** The app's own version, `1.2.3 (build 10203)` (CrashCatcher.version): nothing else passes. */
+        VERSION,
     }
 
     /** What a debug log keeps of the words (#336). */
@@ -141,7 +143,8 @@ object DumpScrubber {
         "learn_word" to mapOf("count" to N, LANG),
         "learn_revert" to mapOf("len" to N, LANG),
         "learn_fix" to mapOf("corrected" to B, "forgotten" to B, "len" to N, "slip" to ID, "slipAt" to N, LANG),
-        "log_start" to mapOf("maker" to ID, "android" to N),
+        // The app version the file was written by: it is sent with the file, perhaps after an update.
+        "log_start" to mapOf("maker" to ID, "android" to N, "app" to Kind.VERSION),
         "log_upload" to mapOf("files" to N, "sent" to N, "dropped" to N, "stop" to ID),
     )
 
@@ -259,13 +262,25 @@ object DumpScrubber {
      */
     private fun word(value: JsonLine.Value, lang: String?, common: CommonWords): String? = when (value) {
         is JsonLine.Value.Raw -> value.token.takeIf { LENGTH.matches(it) }
-        is JsonLine.Value.Text -> value.text.split(' ').map { w ->
-            if (lang != null && w.length <= MAX_WORD && WORD_SHAPE.matches(w) && w.none(Char::isUpperCase) && w.none(Char::isTitleCase) &&
-                common.isCommon(lang, w)
-            ) "\"$w\"" else w.length.toString()
-        }.let { if (it.size == 1) it[0] else it.joinToString(",", "[", "]") }
+        is JsonLine.Value.Text -> value.text.split(' ').map { oneWord(it, lang, common) }
+            .let { if (it.size == 1) it[0] else it.joinToString(",", "[", "]") }
+        // Several words as a line scrubbed before leaves them ("a lot": ["a","lot"]): each item is
+        // checked again, as one word or a length; anything else drops the whole field.
+        is JsonLine.Value.Items -> value.items.takeIf { it.isNotEmpty() }?.map { item ->
+            when (item) {
+                is JsonLine.Value.Raw -> item.token.takeIf { LENGTH.matches(it) } ?: return null
+                is JsonLine.Value.Text -> item.text.takeIf { ' ' !in it }?.let { oneWord(it, lang, common) } ?: return null
+                else -> return null
+            }
+        }?.joinToString(",", "[", "]")
         else -> null
     }
+
+    /** One word ([word]): kept when lower-case letters only and common in [lang], otherwise its length. */
+    private fun oneWord(w: String, lang: String?, common: CommonWords): String =
+        if (lang != null && w.length <= MAX_WORD && WORD_SHAPE.matches(w) && w.none(Char::isUpperCase) && w.none(Char::isTitleCase) &&
+            common.isCommon(lang, w)
+        ) "\"$w\"" else w.length.toString()
 
     /** The value as it is written in the dump, or null when it is not of [kind]. */
     private fun keep(kind: Kind, value: JsonLine.Value): String? = when (kind) {
@@ -277,6 +292,7 @@ object DumpScrubber {
         Kind.COUNT -> (value as? JsonLine.Value.Items)?.items?.size?.toString() ?: (value as? JsonLine.Value.Raw)?.token?.takeIf { COUNT_TOKEN.matches(it) }
         Kind.LENGTHS -> (value as? JsonLine.Value.Items)?.items?.takeIf { it.size <= MAX_LENGTHS }
             ?.map { (it as? JsonLine.Value.Raw)?.token?.takeIf(LENGTH::matches) ?: return null }?.joinToString(",", "[", "]")
+        Kind.VERSION -> (value as? JsonLine.Value.Text)?.text?.takeIf { APP_VERSION.matches(it) }?.let { "\"$it\"" }
     }
 
     /**
@@ -380,6 +396,8 @@ object DumpScrubber {
     /** A count ([Kind.COUNT]): a small whole number. */
     private val COUNT_TOKEN = Regex("0|[1-9]\\d{0,5}")
     private val NAME = Regex("[A-Za-z][A-Za-z0-9_.-]{0,39}")
+    /** [Kind.VERSION]: a version name of digits, letters, dots and dashes, then its build number. */
+    private val APP_VERSION = Regex("[0-9][0-9A-Za-z.+-]{0,39} \\(build [0-9]{1,12}\\)|unknown")
     private val NUMBER = Regex("-?(0|[1-9]\\d*)(\\.\\d+)?([eE][+-]?\\d+)?")
     /** A word's length, what a word not kept becomes. */
     private val LENGTH = Regex("0|[1-9]\\d{0,3}")

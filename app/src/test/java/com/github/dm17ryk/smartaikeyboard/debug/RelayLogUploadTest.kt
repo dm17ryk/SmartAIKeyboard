@@ -87,7 +87,7 @@ class RelayLogUploadTest {
     @Test
     fun `the sender posts the gzipped file with its type, and a file too big is never sent`() {
         val posts = mutableListOf<Triple<String, ByteArray, String>>()
-        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.FULL, install, "1.0 (build 1)", "2026-12-12") { url, body, type ->
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.FULL, install, "1.0 (build 1)") { url, body, type ->
             posts += Triple(url, body, type)
             RelayAnswer(202, "{}")
         }
@@ -106,8 +106,48 @@ class RelayLogUploadTest {
     }
 
     @Test
+    fun `a file goes under the day it began, so a retry on a later day lands on the same key`() {
+        val urls = mutableListOf<String>()
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "1.0") { url, _, _ ->
+            urls += url
+            RelayAnswer(202, "{}")
+        }
+        val file = File(tmp.root, "20261211-235930-001_anon.jsonl").apply { writeText("{\"t\":1,\"e\":\"text\"}\n") }
+        // Sent, its answer lost, sent again after midnight (the file's write time no longer matters).
+        sender.send(file)
+        file.setLastModified(System.currentTimeMillis() + 86_400_000L)
+        sender.send(file)
+        assertEquals(listOf("2026-12-11", "2026-12-11"), urls.map { query(it)["day"] })
+        assertEquals(1, urls.toSet().size)
+        // A name without its date (from before the stamp) goes under the day it was last written.
+        val old = File(tmp.root, "legacy.jsonl").apply { writeText("{}\n") }
+        val written = java.util.Calendar.getInstance().apply { set(2026, 10, 30, 12, 0) }.timeInMillis
+        old.setLastModified(written)
+        assertEquals("2026-11-30", RelayLogUpload.dayOf(old))
+        assertEquals("2026-11-30", RelayLogUpload.dayOf(old))
+        // Not a date: the write time again.
+        val odd = File(tmp.root, "20261399-000000-000_anon.jsonl").apply { writeText("{}\n"); setLastModified(written) }
+        assertEquals("2026-11-30", RelayLogUpload.dayOf(odd))
+    }
+
+    @Test
+    fun `a file goes with the app version that wrote it, even after an update`() {
+        val urls = mutableListOf<String>()
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "2.0 (build 20)") { url, _, _ ->
+            urls += url
+            RelayAnswer(202, "{}")
+        }
+        val old = File(tmp.root, "20261211-100000-000_anon.jsonl")
+            .apply { writeText("{\"t\":1,\"e\":\"log_start\",\"maker\":\"Google\",\"android\":35,\"app\":\"1.0 (build 10)\"}\n{\"t\":2,\"e\":\"text\"}\n") }
+        val bare = File(tmp.root, "20261211-110000-000_anon.jsonl").apply { writeText("{\"t\":2,\"e\":\"text\"}\n") }
+        sender.send(old)
+        sender.send(bare)
+        assertEquals(listOf("1.0 (build 10)", "2.0 (build 20)"), urls.map { query(it)["appVersion"] })
+    }
+
+    @Test
     fun `no network is a failed try, not a refusal`() {
-        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "1.0", "2026-12-12") { _, _, _ -> throw IOException("no route") }
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", LogLevel.ANON, install, "1.0") { _, _, _ -> throw IOException("no route") }
         val file = File(tmp.root, "a.jsonl").apply { writeText("{}\n") }
         assertEquals(LogUploadResult.Failed("no route"), sender.send(file))
     }
@@ -115,7 +155,7 @@ class RelayLogUploadTest {
     /** What a file of [lines] becomes when sent at [level]. */
     private fun sent(level: LogLevel, vararg lines: String): String {
         var body: ByteArray? = null
-        val sender = RelayLogSender("https://relay.example.dev/v1/logs", level, install, "1.0", "2026-12-12") { url, b, _ ->
+        val sender = RelayLogSender("https://relay.example.dev/v1/logs", level, install, "1.0") { url, b, _ ->
             assertEquals(level.wire, query(url)["level"])
             body = b
             RelayAnswer(202, "{}")

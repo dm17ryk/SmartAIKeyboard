@@ -417,4 +417,48 @@ class DumpScrubberTest {
         assertEquals(once, DumpScrubber.event(once, DumpScrubber.Mode.WORDS, DumpScrubber.CommonWords { _, _ -> true }))
         assertEquals("""{"t":1,"e":"word","corrected":true,"candidates":2,"lang":"en"}""", DumpScrubber.event(once))
     }
+
+    @Test
+    fun `a correction into several words keeps them through the second scrub, each checked again`() {
+        val line = """{"t":1,"e":"word","typed":"alot","committed":"a lot","corrected":true,""" +
+            """"candidates":[["a lot","SPLIT",-1,1],["a Paris","SPLIT",-2,1]],"lang":"en"}"""
+        val common = DumpScrubber.CommonWords { _, w -> w in setOf("a", "lot") }
+        val once = DumpScrubber.event(line, DumpScrubber.Mode.WORDS, common)!!
+        assertEquals(
+            """{"t":1,"e":"word","typed":4,"committed":["a","lot"],"corrected":true,""" +
+                """"candidates":[[["a","lot"],"SPLIT",-1,1],[["a",5],"SPLIT",-2,1]],"lang":"en"}""",
+            once,
+        )
+        // Sent: scrubbed again with every word taken as checked when written.
+        val everyWord = DumpScrubber.CommonWords { _, _ -> true }
+        assertEquals(once, DumpScrubber.event(once, DumpScrubber.Mode.WORDS, everyWord))
+        assertEquals(once, DumpScrubber.event(once, DumpScrubber.Mode.WORDS, common))
+        // A list scrubbed before is still checked word by word: a name, a capital, a link or a nested
+        // list never passes, and a word that is not a length or a lower-case word drops the field.
+        assertEquals(
+            """{"t":2,"e":"word","committed":[5,"lot"],"corrected":true,"lang":"en"}""",
+            DumpScrubber.event("""{"t":2,"e":"word","committed":["Paris","lot"],"corrected":true,"lang":"en"}""", DumpScrubber.Mode.WORDS, everyWord),
+        )
+        for (bad in listOf("""["a b","lot"]""", """[["a"],"lot"]""", """[true,"lot"]""", """[12345,"lot"]""")) {
+            assertEquals(
+                bad,
+                """{"t":3,"e":"word","corrected":true,"lang":"en"}""",
+                DumpScrubber.event("""{"t":3,"e":"word","committed":$bad,"corrected":true,"lang":"en"}""", DumpScrubber.Mode.WORDS, everyWord),
+            )
+        }
+        // A merge's parts, one of several words, the same.
+        val merge = DumpScrubber.event("""{"t":4,"e":"merge","parts":["a lot","in"],"merged":"alotin","lang":"en"}""", DumpScrubber.Mode.WORDS, common)!!
+        assertEquals(merge, DumpScrubber.event(merge, DumpScrubber.Mode.WORDS, everyWord))
+    }
+
+    @Test
+    fun `a file's start keeps the app version, and nothing that is not one`() {
+        assertEquals(
+            """{"t":1,"e":"log_start","maker":"Google","android":35,"app":"1.2.3 (build 10203)"}""",
+            DumpScrubber.event("""{"t":1,"e":"log_start","maker":"Google","model":"Pixel 9","android":35,"app":"1.2.3 (build 10203)"}"""),
+        )
+        for (bad in listOf("my secret", "1.0 (build 1) text", "Paris", "1.0\n(build 1)")) {
+            assertEquals(bad, """{"t":1,"e":"log_start"}""", DumpScrubber.event("""{"t":1,"e":"log_start","app":"${bad.replace("\n", "\\n")}"}"""))
+        }
+    }
 }

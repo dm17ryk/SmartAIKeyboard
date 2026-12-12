@@ -147,10 +147,10 @@ object RelayLogs {
                 return report(prefs, "No new logs")
             }
             val install = InstallId.of(context).getOrCreate()
-            val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val transport = HttpsRelayTransport()
             val version = CrashCatcher.version(context)
-            val queue = RelayLogQueue { level -> RelayLogSender(url, level, install, version, day, transport::postBody) }
+            // Each file goes under its own day (RelayLogUpload.dayOf), so a retry after midnight lands on the same key.
+            val queue = RelayLogQueue { level -> RelayLogSender(url, level, install, version, transport::postBody) }
             // Asked again before each file: a level turned off meanwhile is not sent, nor Debug mode's
             // full log before its relay consent; files held back at that consent are never sent.
             val result = queue.send(files) { it in sentLevels(context) }

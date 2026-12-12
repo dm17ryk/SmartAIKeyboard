@@ -145,7 +145,7 @@ class RelayLogQueueTest {
     private val taken = RelayAnswer(202, "{\"key\":\"k\"}")
 
     private fun queueTo(relay: Relay) =
-        RelayLogQueue { level -> RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", "2026-12-12", relay) }
+        RelayLogQueue { level -> RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", relay) }
 
     @Test
     fun `a relay that does not take logs yet (404) or no network keeps every file, and they go once it answers`() {

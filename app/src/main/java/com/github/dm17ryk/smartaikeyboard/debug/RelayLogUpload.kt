@@ -6,6 +6,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.zip.GZIPOutputStream
 
 // Debug logs through the crash relay (#336): the only way logs leave the phone by themselves, for
@@ -74,7 +77,31 @@ object RelayLogUpload {
         return base.removeSuffix(CRASH_PATH).trimEnd('/') + LOGS_PATH
     }
 
-    /** The address one file goes to: its level, the install, the app version, the phone's [day] and the file name with .gz. */
+    /**
+     * The day (yyyy-MM-dd) [file] is stored under: the date its name starts with ([PendingLogs]: the
+     * phone's day the file began), or for a name without one the day it was last written. Never the
+     * day it is sent: a file the relay stored but whose answer was lost is sent again, perhaps after
+     * midnight, and must land on the same key, or the relay would keep it twice.
+     */
+    fun dayOf(file: File): String {
+        STAMP_DAY.find(file.name)?.destructured?.let { (y, m, d) ->
+            if (m.toInt() in 1..12 && d.toInt() in 1..31) return "$y-$m-$d"
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(file.lastModified()))
+    }
+
+    /**
+     * The app version that wrote [file]: its first line's `log_start` names it (DebugLog), at every
+     * level. [installed] (the version now) only for a file without one: a file written before an
+     * update and sent after it is still the old version's.
+     */
+    fun versionOf(file: File, installed: String): String {
+        val first = file.bufferedReader(Charsets.UTF_8).use { it.readLine() } ?: return installed
+        if (!LOG_START.containsMatchIn(first)) return installed
+        return APP.find(first)?.groupValues?.get(1)?.replace(ESCAPE) { it.groupValues[1] } ?: installed
+    }
+
+    /** The address one file goes to: its level, the install, the app version, its [day] and the file name with .gz. */
     fun uploadUrl(logsUrl: String, level: LogLevel, installId: String, appVersion: String, day: String, fileName: String): String {
         val params = listOf("level" to level.wire, "installId" to installId, "appVersion" to appVersion(appVersion), "day" to day, "file" to "$fileName.gz")
         return "$logsUrl?" + params.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
@@ -125,6 +152,10 @@ object RelayLogUpload {
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private const val MAX_REASON_CHARS = 200
+    /** The date a log file's name starts with: `yyyyMMdd-HHmmss-SSS` (DebugLog's stamp). */
+    private val STAMP_DAY = Regex("^(\\d{4})(\\d{2})(\\d{2})-\\d{6}-")
+    private val LOG_START = Regex("\"e\"\\s*:\\s*\"log_start\"")
+    private val APP = Regex("\"app\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){1,200})\"")
     private val CODE = Regex("\"code\"\\s*:\\s*\"([a-z_]{1,40})\"")
     private val ERROR = Regex("\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
     private val ESCAPE = Regex("\\\\(.)")
@@ -132,15 +163,15 @@ object RelayLogUpload {
 
 /**
  * Sends files at [level] ([RelayLogUpload.linesAt]) to the relay's logs address [url] for install
- * [installId], the app at [appVersion], on the phone's [day] (yyyy-MM-dd). A file whose gzip is past
- * the relay's cap is not sent: the relay would refuse it anyway.
+ * [installId], each with the version that wrote it ([RelayLogUpload.versionOf]; [appVersion], the one
+ * installed, for a file that does not say) and under its own day ([RelayLogUpload.dayOf]). A file whose
+ * gzip is past the relay's cap is not sent: the relay would refuse it anyway.
  */
 class RelayLogSender(
     private val url: String,
     private val level: LogLevel,
     private val installId: String,
     private val appVersion: String,
-    private val day: String,
     private val transport: BodyPost,
 ) : LogSender {
 
@@ -154,7 +185,8 @@ class RelayLogSender(
         if (body.size > RelayLogUpload.MAX_BODY_BYTES) {
             LogUploadResult.Rejected(413, "larger than ${RelayLogUpload.MAX_BODY_BYTES} bytes gzipped")
         } else {
-            val target = RelayLogUpload.uploadUrl(url, level, installId, appVersion, day, file.name)
+            val version = RelayLogUpload.versionOf(file, appVersion)
+            val target = RelayLogUpload.uploadUrl(url, level, installId, version, RelayLogUpload.dayOf(file), file.name)
             RelayLogUpload.resultOf(transport.post(target, body, RelayLogUpload.CONTENT_TYPE))
         }
     } catch (e: IOException) {

@@ -293,6 +293,30 @@ class TypistFitterTest {
         assertEquals(full.slips.mapValues { it.value.count }, words.slips.mapValues { it.value.count })
     }
 
+    @Test
+    fun `a press without its letter is centred on its row, never on a place in the row it may not be in`() {
+        val lines = ArrayList<String>()
+        var t = 1_796_000_000_000L
+        fun press(k: String, dx: Double, extra: String = "") {
+            t += 2_000
+            lines += String.format(Locale.ROOT, """{"e":"key","k":"%s"%s,"mode":"ALPHA","dx":%.2f,"dy":0.05,"hold":80,"t":%d}""", k, extra, dx, t)
+        }
+        // Full logs: "a" (the left of the middle row) lands left, "g" (its middle) right; the row's
+        // offset is in between. Logs without letters: middle-row presses on the row's offset.
+        repeat(40) { i ->
+            val jitter = if (i % 2 == 0) 0.05 else -0.05
+            press("a", -0.3 + jitter)
+            press("g", 0.3 + jitter)
+            press("letter", jitter, ""","row":"middle"""")
+        }
+        val model = TypistFitter(layouts).fit(listOf(lines.mapNotNull(TypistFitter::parseLine)))
+        assertEquals(0.0, model.rows.getValue("middle").mx, 0.02)
+        assertTrue(model.groups.containsKey("middle:middle"))
+        // Every press sits 0.05 from its level: the "g" group's offset is not used for the others.
+        assertEquals(0.0, model.residual.mx, 0.02)
+        assertTrue("${model.residual.sx}", model.residual.sx < 0.1)
+    }
+
     /** Enough plain words for the fit, and nothing else. */
     private fun fillerLog() = LogWriter().apply {
         repeat(20) {
