@@ -138,7 +138,7 @@ android {
 // unless it is a new build: then pass -PllmNativeSha256=<its hash>).
 val llmVersion = rootProject.file("native/llm/VERSION").readText().trim()
 val llmZipName = "typegrain-llm-$llmVersion.zip"
-val llmZipUrl = "https://github.com/dm17ryk/SmartAIKeyboard/releases/download/native-llm-$llmVersion/$llmZipName"
+val llmZipUrl = "https://github.com/TypeGrain-SW/SmartAIKeyboard/releases/download/native-llm-$llmVersion/$llmZipName"
 val llmSha256 = (findProperty("llmNativeSha256") as String?)
     ?: rootProject.file("native/llm/release.sha256").readText().trim().substringBefore(' ')
 val llmLocalZip = findProperty("llmNativeZip") as String?

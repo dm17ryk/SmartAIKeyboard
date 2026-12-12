@@ -45,8 +45,8 @@ const ANON_KEY = 'anon';
 const GLOBAL_KEY = 'global';
 /** Seconds a refused phone should wait before it tries again. */
 const RETRY_AFTER = { 'retry-after': '60' };
-const DEFAULT_ISSUE_REPO = 'dm17ryk/SmartAIKeyboard';
-const DEFAULT_DUMP_REPO = 'dm17ryk/SmartAIKeyboard-debug';
+const DEFAULT_ISSUE_REPO = 'TypeGrain-SW/SmartAIKeyboard';
+const DEFAULT_DUMP_REPO = 'TypeGrain-SW/SmartAIKeyboard-debug';
 
 /**
  * The Worker's handlers. The parts that reach outside (GitHub's fetch, the clock, report ids, the

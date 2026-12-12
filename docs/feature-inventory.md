@@ -2,7 +2,7 @@
 
 Collected 2026-12-08 on an Android 16 emulator (1080x2400) by walking every settings screen of both apps.
 Section 3 and the "Ours" column were last updated for master d351eb3 (after PRs #15-#19). What is planned
-lives in the [issues and milestones](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
+lives in the [issues and milestones](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones).
 Versions: Bram's Keyboard 1.5.29 (`com.adrienmaciel.bramskeyboard`), Microsoft SwiftKey AI Keyboard
 9.13.21.4 (`com.touchtype.swiftkey`, installed from Play for this survey, no sign-in).
 Reference only: we implement our own versions, no assets copied.

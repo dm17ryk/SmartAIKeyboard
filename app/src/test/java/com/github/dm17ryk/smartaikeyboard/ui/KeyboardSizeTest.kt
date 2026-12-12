@@ -20,6 +20,81 @@ class KeyboardSizeTest {
         assertEquals(532, KeyboardSize.pageHeightPx(s, 2f))
     }
 
+    // ------------------------------------------------------------ every page as tall as the letters (#265)
+
+    /** A page's height: [keyRows] rows of keys, the bottom row, and a gap above every row but the first. */
+    private fun pagePx(rows: KeyboardSize.PageRows, keyRows: Int, gapPx: Int) =
+        keyRows * rows.keyRowPx + rows.bottomRowPx + keyRows * gapPx
+
+    @Test
+    fun `the digits and symbols pages share the letters page's height among their three rows`() {
+        val s = KeyboardStyle(heightPct = 100, gapDp = 4)
+        // 266dp: the three rows take the fourth's 48dp and its 6dp gap, each in proportion to its height.
+        val rows = KeyboardSize.pageRows(s, 1f, keyRows = 3)
+        assertEquals(KeyboardSize.PageRows(keyRowPx = 61, bottomRowPx = 65), rows)
+        assertEquals(266, pagePx(rows, 3, 6))
+        // At xxhdpi: 184 px keys (61dp) and a 192 px bottom row, in the letters page's 798 px.
+        val xx = KeyboardSize.pageRows(s, 3f, keyRows = 3)
+        assertEquals(KeyboardSize.PageRows(keyRowPx = 184, bottomRowPx = 192), xx)
+        assertEquals(KeyboardSize.pageHeightPx(s, 3f), pagePx(xx, 3, 18))
+    }
+
+    @Test
+    fun `the letters page keeps its rows as they are`() {
+        for (density in listOf(1f, 2f, 2.625f, 3f)) for (fit in listOf(1f, 0.8f)) {
+            val s = KeyboardStyle(heightPct = 115, gapDp = 6)
+            val own = KeyboardSize.PageRows(KeyboardSize.keyRowPx(s, density, fit), KeyboardSize.bottomRowPx(s, density, fit))
+            assertEquals(own, KeyboardSize.pageRows(s, density, fit, keyRows = KeyboardSize.LETTER_PAGE_KEY_ROWS))
+        }
+    }
+
+    @Test
+    fun `every page is exactly as tall as the letters page, with its keys in proportion`() {
+        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f, 4f)) {
+            for (gapDp in KeyboardStyle.GAP_RANGE) for (pct in listOf(70, 85, 100, 115, 140)) {
+                val s = KeyboardStyle(heightPct = pct, gapDp = gapDp)
+                for (windowDp in listOf(0, 300, 411, 600, 891)) {
+                    val fit = KeyboardSize.windowFit(s, density, (windowDp * density).toInt(), (52 * density).toInt())
+                    val letters = KeyboardSize.pageHeightPx(s, density, fit)
+                    val gap = KeyboardSize.rowGapPx(s, density)
+                    val key = KeyboardSize.keyRowPx(s, density, fit)
+                    val case = "$density, gap $gapDp, $pct%, $windowDp dp"
+                    for (keyRows in 1..KeyboardSize.LETTER_PAGE_KEY_ROWS) {
+                        val rows = KeyboardSize.pageRows(s, density, fit, keyRows)
+                        assertEquals("$case, $keyRows rows", letters, pagePx(rows, keyRows, gap))
+                        assertTrue("$case: the bottom row is never the shorter", rows.bottomRowPx >= rows.keyRowPx)
+                        assertTrue("$case: never shorter than the letters' keys", rows.keyRowPx >= key)
+                    }
+                    // The digits and symbols pages: every row stretched by about the same share (the bottom
+                    // row takes the rounding), at most 40% (about 28% at 100%), so the keys keep their shape.
+                    val three = KeyboardSize.pageRows(s, density, fit, keyRows = 3)
+                    val bottom = KeyboardSize.bottomRowPx(s, density, fit)
+                    val keyStretch = three.keyRowPx / key.toFloat()
+                    val bottomStretch = three.bottomRowPx / bottom.toFloat()
+                    assertTrue("$case: keys x$keyStretch", keyStretch <= 1.4f)
+                    assertEquals("$case: bottom row x$bottomStretch", keyStretch, bottomStretch, 4f / key)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a digit pad's equal rows fill the letters page exactly`() {
+        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f, 4f)) for (gapDp in KeyboardStyle.GAP_RANGE) {
+            val s = KeyboardStyle(heightPct = 100, gapDp = gapDp)
+            val gap = KeyboardSize.rowGapPx(s, density)
+            for (count in 1..5) {
+                val rows = KeyboardSize.padRowsPx(s, density, rows = count)
+                assertEquals(count, rows.size)
+                assertEquals("$density, gap $gapDp, $count rows", KeyboardSize.pageHeightPx(s, density), rows.sum() + (count - 1) * gap)
+                // The rounding's leftover pixels go to the last row only.
+                assertTrue(rows.dropLast(1).all { it == rows.first() } && rows.last() - rows.first() in 0 until count)
+            }
+        }
+        // 266dp, three 6dp gaps: four 62dp rows.
+        assertEquals(List(4) { 62 }, KeyboardSize.padRowsPx(KeyboardStyle(heightPct = 100, gapDp = 4), 1f, rows = 4))
+    }
+
     @Test
     fun `the area behind the keys takes in the case frame and the room for the navigation bar`() {
         val s = KeyboardStyle(heightPct = 100, gapDp = 4)
@@ -29,6 +104,24 @@ class KeyboardSizeTest {
         assertEquals(266 + 2 * KeyboardCase.WOOD.frameDp, KeyboardSize.backdropHeightPx(cased, 1f, 891, 0))
         // The keyboard's side padding is not behind the keys.
         assertEquals(1080 - 2 * 18, KeyboardSize.backdropWidthPx(1080, 3f))
+    }
+
+    @Test
+    fun `the case closes above the navigation bar, a whole frame below the keys (#323)`() {
+        val density = 3f
+        val cased = KeyboardStyle(case = KeyboardCase.ALUMINIUM)
+        val frame = KeyboardSize.caseFramePx(cased, density)
+        val nav = 48 * 3
+        val height = 900
+        // The keys stop where the service pads them: the bar's room and the frame above it.
+        val keysBottom = height - (nav + frame)
+        val caseBottom = KeyboardSize.caseBottomPx(top = 0, bottom = height, bottomInsetPx = nav)
+        assertEquals(height - nav, caseBottom)
+        assertEquals(frame, caseBottom - keysBottom)
+        // No bar: the case reaches the bottom, as before.
+        assertEquals(height, KeyboardSize.caseBottomPx(0, height, 0))
+        // A bar taller than the area never turns the case inside out.
+        assertEquals(10, KeyboardSize.caseBottomPx(10, 100, 500))
     }
 
     @Test

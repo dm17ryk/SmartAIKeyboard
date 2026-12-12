@@ -7,7 +7,7 @@
 # Typegrain
 > An Android keyboard that corrects and learns on the phone.
 
-[![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
+[![CI](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
@@ -23,7 +23,7 @@ Typegrain is a keyboard for every language, like any other keyboard on your phon
 Typing, autocorrect and learning all run **on the phone**. There is no account, and no cloud service of ours unless you send a crash report. What you type stays on the phone.
 The app is free, and its source code is public under the [PolyForm Noncommercial License](LICENSE): free for personal and other noncommercial use, while commercial use needs a [license from the author](COMMERCIAL.md). It is headed for Google Play.
 
-**[Wiki](https://github.com/dm17ryk/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
+**[Wiki](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
 
 ## Highlights
 
@@ -69,11 +69,11 @@ The app is free, and its source code is public under the [PolyForm Noncommercial
 </p>
 
 ## Install
-1. **Get the APK.** Download it from the [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) page, or use the link you were given. Open the file on the phone. If Android asks, allow your browser or file app to install unknown apps. The Google Play release is [planned](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
+1. **Get the APK.** Download it from the [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) page, or use the link you were given. Open the file on the phone. If Android asks, allow your browser or file app to install unknown apps. The Google Play release is [planned](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones).
 2. **Turn it on.** Open **Typegrain** from the app list and tap **Enable keyboard**. In the list that opens, switch on **Typegrain**. Android warns that a keyboard can collect what you type: it says this for every keyboard. See [Privacy](#privacy).
 3. **Choose it.** Back in Typegrain, tap **Switch keyboard** and pick **Typegrain**. In other apps, use the keyboard icon in the navigation bar to switch.
 
-The menu names differ a little between phones. More help: [Install and enable](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable).
+The menu names differ a little between phones. More help: [Install and enable](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable).
 
 ## First steps
 - Type in the **Try typing here** field on the Typegrain home page.
@@ -83,7 +83,7 @@ The menu names differ a little between phones. More help: [Install and enable](h
 - Tap the **grid button** above the keys to see all tools. Touch and hold a tool to pin it to the bar or take it off.
 - Pick a theme in **Settings > Themes**. The live keyboard under the page shows each change.
 
-The wiki page [First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps) has more.
+The wiki page [First steps](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps) has more.
 
 ## Privacy
 **In plain words:**
@@ -107,13 +107,13 @@ The wiki page [First steps](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Firs
 - **Crash relay.** In builds that have one, **Report** on the crash card sends the crash to the developer's crash relay, once you agree to what it holds, and **Send crash reports automatically** (off by default) sends new crashes at the next start. It sends the phone, the app version, the code frames and a small dump, never what you typed, in any mode (in Debug mode the dump also holds debug events, with every word taken out first). The relay opens a public GitHub issue without the dump; the dump goes only to the developer's private repository, where it is processed automatically and deleted, at the latest after 30 days. The relay stores no IP address and deletes its records of reports after 90 days.
 - **Debug mode** is for testers and is off by default. With Debug mode on and a tester's GitHub token saved, it uploads typing logs to the developer's private repository: keys, where each key was touched and for how long, corrections and field text, never from password fields. The check for test builds runs whenever a token is saved, even with Debug mode off; delete the token to stop it.
 
-More detail: the wiki page [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy) and the draft [Privacy Policy](docs/legal/privacy-policy.md).
+More detail: the wiki page [Privacy](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Privacy) and the draft [Privacy Policy](docs/legal/privacy-policy.md).
 
 ## Report a problem
 - In the app: **Settings > Help & feedback > Report a bug**. It opens a bug form on GitHub with the build and phone filled in.
-- Or open a [bug report](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) yourself. Say what you did, what you expected and what happened. The build number is in **Settings > About**.
+- Or open a [bug report](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) yourself. Say what you did, what you expected and what happened. The build number is in **Settings > About**.
 - If Typegrain stops unexpectedly, the Settings home page offers the crash report the next time it opens. Tap **Report on GitHub** to send it, or **Dismiss**. The report holds the build, the phone model and the lines of code where it failed, never anything you typed. In builds with the crash relay, **Report** sends it to the developer without a GitHub account, and **Open on GitHub** stays as the other choice.
-- Ideas and questions are welcome in [Discussions](https://github.com/dm17ryk/SmartAIKeyboard/discussions).
+- Ideas and questions are welcome in [Discussions](https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions).
 
 ## For developers
 
@@ -128,7 +128,7 @@ More detail: the wiki page [Privacy](https://github.com/dm17ryk/SmartAIKeyboard/
 
 **CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests, builds the debug APK and compares the screenshots for every pull request and every push to `master`, and attaches the APK and test reports to the run (and the image differences when a screenshot changed). Dependabot keeps the actions and Gradle dependencies up to date.
 
-**Releases.** Push a version tag to publish a signed APK on the [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) page ([`release.yml`](.github/workflows/release.yml)):
+**Releases.** Push a version tag to publish a signed APK on the [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) page ([`release.yml`](.github/workflows/release.yml)):
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
@@ -136,7 +136,7 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100 + patch`). Release notes come from the merged pull requests. Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Keep a backup of the keystore outside GitHub: Android installs an update only if it is signed with the same key.
 
-**Contributing.** Every change starts with an [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) that has labels and a milestone. Pull requests say `Closes #N`, pass CI and a code review, and are squash-merged. Details: [Building and contributing](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing). A contribution is accepted only under a contributor license agreement ([CONTRIBUTING.md](CONTRIBUTING.md)). Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch. [`docs/feature-inventory.md`](docs/feature-inventory.md) is the feature survey behind the roadmap.
+**Contributing.** Every change starts with an [issue](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) that has labels and a milestone. Pull requests say `Closes #N`, pass CI and a code review, and are squash-merged. Details: [Building and contributing](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing). A contribution is accepted only under a contributor license agreement ([CONTRIBUTING.md](CONTRIBUTING.md)). Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch. [`docs/feature-inventory.md`](docs/feature-inventory.md) is the feature survey behind the roadmap.
 
 **Legal.** Drafts for the Google Play release, to be reviewed by a lawyer before release: [Privacy Policy](docs/legal/privacy-policy.md), [Terms of Use](docs/legal/terms-of-use.md), and the [Google Play Data safety answers](docs/legal/data-safety.md), built from the [data inventory](docs/legal/data-inventory.md) of every network call and every piece of stored data.
 
