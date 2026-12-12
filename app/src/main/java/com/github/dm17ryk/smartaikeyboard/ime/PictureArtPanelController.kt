@@ -18,7 +18,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * clipboard (Copy), in a code block when that is on. The width and the code block are remembered per app,
  * the rest once ([ArtChoices]). The picture is kept only while the panel is open. While the width slider
  * is dragged the art is redrawn at most every [SLIDE_REDRAW_MS], and the width is kept when it is let go
- * (#236). Taller asks the keyboard for more height while the panel is open, for a larger preview.
+ * (#236). Taller asks the keyboard for more height while the panel is open, for a larger preview. The
+ * status line counts the characters and warns when the app can't take the art as it is ([ArtStatus], #300).
  *
  * "Draw me a rose" ([draw]) uses the same panel: the request picks an emoji ([DrawMe]: the table, the
  * keyboard's emoji hints, then the on-device model), which is drawn large ([EmojiPicture]) and shown as
@@ -45,8 +46,10 @@ class PictureArtPanelController(private val context: Context, private val host: 
     private val model by lazy { DrawMeModel(context) }
 
     private var picture: Luma? = null
-    /** The app the art goes into; null when unknown or private (then nothing is remembered). */
+    /** The app the choices are remembered for; null when unknown, private or incognito (nothing is remembered). */
     private var app: String? = null
+    /** The app the art goes into, also when nothing is remembered: its defaults and limits (#300). */
+    private var target: String? = null
     private var look = ArtChoices.Look()
     private var perApp = ArtChoices.PerApp()
     /** The art as drawn now, without the code block; empty for a blank picture. */
@@ -82,9 +85,12 @@ class PictureArtPanelController(private val context: Context, private val host: 
         v.feedback = { host.feedback(it) }
     }
 
-    /** Shows [picture] as art for [app] (null: unknown or a private field, where nothing is remembered). */
-    fun open(picture: Luma, app: String?) {
-        start(app, choices.look())
+    /**
+     * Shows [picture] as art for [app] (null: unknown). [remember]: the choices may be remembered for it
+     * (not in a private field or incognito, where the app's defaults are used and nothing is kept).
+     */
+    fun open(picture: Luma, app: String?, remember: Boolean) {
+        start(app, remember, choices.look())
         this.picture = picture
         redraw()
     }
@@ -102,13 +108,13 @@ class PictureArtPanelController(private val context: Context, private val host: 
 
     /**
      * "Draw me": the request at the end of [text] (the text before the cursor, or the selection) is drawn
-     * for [app] (null: unknown, nothing is remembered). [typed]: the text is the one before the cursor, so
+     * for [app] (null: unknown; [remember] as for [open]). [typed]: the text is the one before the cursor, so
      * Insert replaces the request; a selection is replaced by Insert anyway. [useModel]: the on-device
      * model may pick the emoji when nothing else does (never in a password field).
      */
-    fun draw(text: String, typed: Boolean, app: String?, useModel: Boolean) {
+    fun draw(text: String, typed: Boolean, app: String?, remember: Boolean, useModel: Boolean) {
         // Drawn emoji start in Braille: it keeps one width in most phone fonts; invert, contrast and taller stay.
-        start(app, choices.look().copy(mode = PictureArt.DEFAULT_MODE))
+        start(app, remember, choices.look().copy(mode = PictureArt.DEFAULT_MODE))
         val found = DrawMe.parse(text) { host.emojiHint(it) }
         if (found == null || found.query.isEmpty() && found.emoji == null) {
             logDrawn(DrawMe.Found.NONE)
@@ -146,10 +152,11 @@ class PictureArtPanelController(private val context: Context, private val host: 
     fun applyTheme(theme: KeyboardTheme) = view.applyTheme(theme)
 
     /** A fresh start for [app] with [look]; the keyboard takes the height the look asks for. */
-    private fun start(app: String?, look: ArtChoices.Look) {
+    private fun start(app: String?, remember: Boolean, look: ArtChoices.Look) {
         close()
-        this.app = app
-        perApp = choices.forApp(app)
+        this.app = app.takeIf { remember }
+        target = app
+        perApp = if (remember) choices.forApp(app) else ArtChoices.defaultsFor(app)
         this.look = look
         host.setTaller(look.taller)
     }
@@ -246,13 +253,10 @@ class PictureArtPanelController(private val context: Context, private val host: 
             view.showArt("The picture comes out blank. Try Invert or another contrast.", hint = true)
             view.showStatus("")
         } else {
-            view.showArt(if (perApp.codeBlock) PictureArt.codeBlock(art) else art)
-            val rows = art.count { it == '\n' } + 1
-            val widest = art.split('\n').maxOf { it.length }
-            view.showStatus(
-                subject.orEmpty().let { if (it.isEmpty()) "" else "$it · " } +
-                    "$widest × $rows characters · ${look.mode.label}" + if (perApp.codeBlock) " · in a code block" else "",
-            )
+            val shown = output()
+            view.showArt(shown)
+            val status = ArtStatus.line(art, shown, perApp.codeBlock, look.mode, subject, ArtStatus.limits(target))
+            view.showStatus(status.text, warn = status.warn)
         }
         view.setActions(canUse = art.isNotEmpty())
     }
@@ -260,7 +264,7 @@ class PictureArtPanelController(private val context: Context, private val host: 
     private fun copy() {
         if (art.isEmpty()) return
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("Picture art", if (perApp.codeBlock) PictureArt.codeBlock(art) else art))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Picture art", output()))
         log("copy")
         view.showStatus("Copied")
     }
@@ -301,10 +305,14 @@ class PictureArtPanelController(private val context: Context, private val host: 
         return true
     }
 
-    /** Only how the art was made, never the picture, the words typed or the art itself. */
+    /** The art as it goes in: in a code block when that is on. */
+    private fun output(): String = if (perApp.codeBlock) PictureArt.codeBlock(art) else art
+
+    /** Only how the art was made and how long it is, never the picture, the words typed or the art itself. */
     private fun log(action: String) = DebugLog.event(
         if (subject != null) "draw_me" else "picture_art",
         "action" to action, "mode" to look.mode.name, "width" to perApp.width, "codeBlock" to perApp.codeBlock,
+        "chars" to output().length,
     )
 
     /** "Draw me": how the emoji was found (table, hints, model, typed or none), never the words typed. */

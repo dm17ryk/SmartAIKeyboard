@@ -1914,7 +1914,7 @@ class LlmKeyboardService : InputMethodService() {
         if (artOpen && artTool == Tool.PICTURE_ART) return
         val picture = PictureInbox.take(info.packageName, SystemClock.elapsedRealtime()) ?: return
         // Nothing is remembered for private fields, nor in incognito.
-        showArtPanel(Tool.PICTURE_ART).open(picture, info.packageName.takeIf { rememberAllowed(info) })
+        showArtPanel(Tool.PICTURE_ART).open(picture, info.packageName, remember = rememberAllowed(info))
         showSuggestions(session.currentWord)
     }
 
@@ -1934,7 +1934,7 @@ class LlmKeyboardService : InputMethodService() {
         val text = if (!typed) selected.takeLast(DrawMe.LOOKBACK)
         else ic.getTextBeforeCursor(DrawMe.LOOKBACK, 0)?.toString().orEmpty().substringAfterLast('\n')
         // Nothing is remembered in incognito (#36), nor in a field that asks for no learning.
-        showArtPanel(Tool.DRAW_ME).draw(text, typed, info.packageName.takeIf { rememberAllowed(info) }, useModel = aiAllowed)
+        showArtPanel(Tool.DRAW_ME).draw(text, typed, info.packageName, remember = rememberAllowed(info), useModel = aiAllowed)
         showSuggestions(session.currentWord)
     }
 

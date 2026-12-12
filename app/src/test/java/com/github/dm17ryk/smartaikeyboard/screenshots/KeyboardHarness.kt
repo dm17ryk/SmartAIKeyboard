@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 
 import android.app.Activity
 import android.graphics.Color
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -16,8 +17,10 @@ import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
+import com.github.dm17ryk.smartaikeyboard.ime.PictureInbox
 import com.github.dm17ryk.smartaikeyboard.ime.RecentInstructions
 import com.github.dm17ryk.smartaikeyboard.ime.StylePanelController
+import com.github.dm17ryk.smartaikeyboard.translate.Luma
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
@@ -54,12 +57,12 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
     /** Where the keys are built, or a panel shown in their place. */
     val keysContainer: LinearLayout get() = input.findViewById(R.id.keyboard_container)
 
-    /** Starts the keyboard in a text field, in [language] (a layout code such as "en"). */
-    fun start(language: String, oneHanded: OneHandedMode = OneHandedMode.OFF) {
-        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+    /** Starts the keyboard in a text field of [app] (a package name), in [language] (a layout code such as "en"). */
+    fun start(language: String, oneHanded: OneHandedMode = OneHandedMode.OFF, app: String = NOTES_APP) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         // The language a new field opens in: the one used last (#147).
-        AppLanguages.of(app).remember(null, language)
-        TypingPrefs(app).oneHanded = oneHanded
+        AppLanguages.of(context).remember(null, language)
+        TypingPrefs(context).oneHanded = oneHanded
 
         val keyboardService = Robolectric.buildService(LlmKeyboardService::class.java)
         serviceController = keyboardService
@@ -76,7 +79,7 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
         val field = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
-            packageName = "com.example.notes"
+            packageName = app
         }
         editorInfo = field
         inputStarted = true
@@ -253,6 +256,18 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
         idle()
     }
 
+    /**
+     * Opens the Picture to art panel with [picture], as when a picked picture comes back to the field's
+     * app ([PictureInbox]); its choices start as that app's defaults.
+     */
+    fun openPictureArt(picture: Luma) {
+        val app = editorInfo?.packageName
+        PictureInbox.expect(app)
+        PictureInbox.deliver(picture, SystemClock.elapsedRealtime())
+        call("openPictureIfWaiting", editorInfo ?: error("start the keyboard first"))
+        idle()
+    }
+
     private fun showMode(name: String) {
         val mode = LlmKeyboardService::class.java.getDeclaredField("mode").apply { isAccessible = true }
         val value = mode.type.enumConstants.first { (it as Enum<*>).name == name }
@@ -274,6 +289,8 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
 
     companion object {
         /** The app behind the keyboard: plain, so the keyboard's own edges show. */
+        /** The app of the field [start] opens by default. */
+        const val NOTES_APP = "com.example.notes"
         private val APP_LIGHT = Color.rgb(0xEE, 0xEE, 0xEE)
         private val APP_DARK = Color.rgb(0x20, 0x20, 0x20)
     }

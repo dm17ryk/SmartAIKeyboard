@@ -63,10 +63,11 @@ class PicturePickActivity : ComponentActivity() {
 
     companion object {
         /**
-         * The longest side the picture is read at: 60 columns of Braille are 120 dots wide, so a few hundred
-         * pixels are plenty, and a small picture is quick to read and to redraw with every change.
+         * The longest side the picture is read at: the widest art, 256 columns of Braille, is 512 dots wide
+         * (#300), so 640 pixels give every dot a pixel of its own, and the picture stays quick to read and to
+         * redraw with every change.
          */
-        private const val MAX_SIDE = 480
+        private const val MAX_SIDE = 640
 
         private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "picture-art").apply { isDaemon = true } }
 
