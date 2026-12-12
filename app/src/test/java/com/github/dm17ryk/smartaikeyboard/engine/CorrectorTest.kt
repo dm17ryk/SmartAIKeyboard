@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -275,6 +276,111 @@ class CorrectorTest {
         // No word changes "ы" for "в" or "s" for "d" after these letters: still typos of the word.
         assertEquals("хризантемы", ru.correct("хризантемв").autoCorrection)
         assertEquals("flowers", en.correct("flowerd").autoCorrection)
+    }
+
+    // ------------------------------------------------------------ a word one key away (#197, #244)
+
+    @Test
+    fun `a plausible-looking non-word loses to the real word one slip away (#197)`() {
+        // "мегала" is made of common pieces, so the letter model rated it above "мешала" (г and ш
+        // are neighbours): the unknown word scored -11.60, "мешала" -16.68, and the typo stayed.
+        val megala = ru.correct("мегала")
+        assertTrue(megala.suggestions.toString(), megala.typedScore - megala.suggestions.first().score > 4.0)
+        assertEquals(megala.suggestions.toString(), "мешала", megala.autoCorrection)
+        assertNull(megala.kept)
+        // "тюрьмя": я and ы are neighbours.
+        assertEquals("тюрьмы", ru.correct("тюрьмя").autoCorrection)
+        // The same in English and Hebrew: a neighbouring key, and a letter left out.
+        assertEquals("wheel", en.correct("wheek").autoCorrection)
+        assertEquals("wheel", en.correct("wheek", "the").autoCorrection)
+        assertEquals("sudden", en.correct("dudden").autoCorrection)
+        assertEquals("פריחה", he.correct("פרילה").autoCorrection)
+        assertEquals("הטיפול", he.correct("הטילול").autoCorrection)
+    }
+
+    @Test
+    fun `an unknown word stays when the word one slip away is not the clear reading (#197, #108)`() {
+        // Context can prefer another word: after "она", "смешала" (two slips) leads "мешала".
+        assertNull(ru.correct("мегала", "она").autoCorrection)
+        // A capital letter inside a sentence or all capitals: a name or an acronym.
+        assertNull(ru.correct("Мегала", "и").autoCorrection)
+        assertNull(ru.correct("МЕГАЛА", BigramModel.START).autoCorrection)
+        // A form the dictionary lacks of a word it has is no slip (#284).
+        assertNull(ru.correct("хризантема").autoCorrection)
+        // A different attached prefix letter makes another form, not a slip (#108).
+        assertEquals(false, he.isKnown("ישוסף"))
+        assertNull(he.correct("ישוסף").autoCorrection)
+        // Two letters are one slip from too many words.
+        assertEquals(Corrector.Kept.TYPED, en.correct("xq").kept)
+    }
+
+    @Test
+    fun `a rare dictionary word gives way to a far more common one the user types (#244)`() {
+        // "Ана" at the start of a message: "ага" (Н and Г are neighbours) is 80 times as common, and
+        // more likely there too. The user types "ага" and never wrote "ана".
+        val c = TestData.corrector("ru")
+        c.personal = PersonalModel("ru").apply { repeat(3) { learnWord(BigramModel.START, "ага"); learnWord(null, "на") } }
+        assertEquals("Ага", c.correct("Ана", BigramModel.START).autoCorrection)
+        // "га" with no word before it to judge it by (the word before was not a dictionary word).
+        assertEquals("на", c.correct("га").autoCorrection)
+        assertEquals("на", c.correct("га", "и").autoCorrection)
+        // Gentle autocorrect keeps the rare word: the user's words do not override the setting.
+        c.strength = AutocorrectStrength.GENTLE.boldness
+        assertNull(c.correct("Ана", BigramModel.START).autoCorrection)
+        c.strength = AutocorrectStrength.STRONG.boldness
+        assertEquals("Ага", c.correct("Ана", BigramModel.START).autoCorrection)
+    }
+
+    @Test
+    fun `a rare dictionary word stays unless the user's own words point to the common one (#244, #108)`() {
+        // With no word of the user's to go by, the common word only leads the strip: in the evals,
+        // bigram context alone changed about as many correct words as it fixed typos.
+        val ana = ru.correct("Ана", BigramModel.START)
+        assertNull(ana.autoCorrection)
+        assertEquals(ana.suggestions.toString(), "Ага", ana.suggestions.first().text)
+        assertNull(ru.correct("га").autoCorrection)
+        assertNull(he.correct("מושא", "את").autoCorrection) // #108: "מושא" is a word ("מושג" is far more common)
+
+        val c = TestData.corrector("ru")
+        val model = PersonalModel("ru").apply { repeat(3) { learnWord(BigramModel.START, "ага") } }
+        c.personal = model
+        // A capital inside a sentence: a name. All capitals: an acronym.
+        assertNull(c.correct("Ана", "и").autoCorrection)
+        assertNull(c.correct("АНА", BigramModel.START).autoCorrection)
+        // Another reading as likely as the common word ("анна", one more letter) makes it a close
+        // call for the user, as for any typo: the common word only takes the typed word's place.
+        val close = c.correct("ана", "и")
+        val anna = close.suggestions.first { it.text == "анна" }
+        val aga = close.suggestions.first { it.text == "ага" }
+        assertTrue(close.suggestions.toString(), kotlin.math.abs(anna.score - aga.score) < Corrector.Config().autoMargin)
+        assertNull(close.autoCorrection)
+        // Personal suggestions off: the user's words do not count.
+        c.usePersonal = false
+        assertNull(c.correct("Ана", BigramModel.START).autoCorrection)
+        c.usePersonal = true
+        // A word the user has written before, or kept as typed, stays.
+        model.learnWord(BigramModel.START, "ана")
+        assertNull(c.correct("Ана", BigramModel.START).autoCorrection)
+        val kept = TestData.corrector("ru")
+        kept.personal = PersonalModel("ru").apply { repeat(3) { learnWord(BigramModel.START, "ага") } }
+        kept.addUserWord("ана")
+        assertNull(kept.correct("Ана", BigramModel.START).autoCorrection)
+        // Context that favours the rare word: "i ate" is likelier than "i are".
+        val e = TestData.corrector("en")
+        e.personal = PersonalModel("en").apply { repeat(3) { learnWord("we", "are") } }
+        assertNull(e.correct("ate", "i").autoCorrection)
+    }
+
+    @Test
+    fun `one slip is one letter typed for another or one left out`() {
+        assertTrue(Corrector.isOneSlip("мегала", "мешала"))
+        assertTrue(Corrector.isOneSlip("oston", "boston"))
+        assertTrue(Corrector.isOneSlip("днй", "дней"))
+        assertTrue(Corrector.isOneSlip("можн", "можно"))
+        assertEquals(false, Corrector.isOneSlip("teh", "the"))
+        assertEquals(false, Corrector.isOneSlip("мешала", "мешала"))
+        assertEquals(false, Corrector.isOneSlip("мгла", "мешала"))
+        assertEquals(false, Corrector.isOneSlip("bostons", "boston"))
     }
 
     @Test

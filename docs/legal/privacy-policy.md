@@ -7,7 +7,7 @@
 
 ## Typegrain in one paragraph
 
-Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free, and its source code is public: anyone can read the code at <https://github.com/dm17ryk/SmartAIKeyboard>.
+Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free, and its source code is public: anyone can read the code at <https://github.com/TypeGrain-SW/SmartAIKeyboard>.
 
 This policy covers the Typegrain app as published on Google Play by `[developer name exactly as shown on the Google Play listing]` ("we"). **The Google Play version has no Debug mode.** This policy describes the Google Play version, except for one section near the end, [Test builds with Debug mode](#test-builds-with-debug-mode). Test builds that the developer gives to testers outside Google Play can include Debug mode, which records typing and can send it to the developer. That section describes it.
 
@@ -236,6 +236,6 @@ When the app changes how it handles data, we update this policy first, change th
 
 ## Contact
 
-Questions about this policy or about privacy in Typegrain: open an issue at <https://github.com/dm17ryk/SmartAIKeyboard/issues>. GitHub issues are public, so please do not post private information there.
+Questions about this policy or about privacy in Typegrain: open an issue at <https://github.com/TypeGrain-SW/SmartAIKeyboard/issues>. GitHub issues are public, so please do not post private information there.
 
 `[DECISION: a private contact channel for matters that should not be public, for example GitHub private reporting or the contact address shown on the Google Play listing.]`

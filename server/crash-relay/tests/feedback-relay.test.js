@@ -25,8 +25,8 @@ function setup({ github = fakeGithub(), env = {}, now = NOW } = {}) {
     GLOBAL_LIMITER: fakeLimiter(),
     GITHUB_TOKEN: 'public-token',
     DUMP_TOKEN: 'private-token',
-    ISSUE_REPO: 'dm17ryk/SmartAIKeyboard',
-    DUMP_REPO: 'dm17ryk/SmartAIKeyboard-debug',
+    ISSUE_REPO: 'TypeGrain-SW/SmartAIKeyboard',
+    DUMP_REPO: 'TypeGrain-SW/SmartAIKeyboard-debug',
     ...env,
   };
   async function send(body, { method = 'POST', url = URL_FEEDBACK, headers = {} } = {}) {
@@ -57,7 +57,7 @@ test('a valid message of each kind is stored and filed in the private repo with 
     assert.equal(json.id, message.messageId);
     assert.deepEqual(Object.keys(json), ['id']);
     const [call] = github.of('issue');
-    assert.equal(call.path, '/repos/dm17ryk/SmartAIKeyboard-debug/issues');
+    assert.equal(call.path, '/repos/TypeGrain-SW/SmartAIKeyboard-debug/issues');
     assert.deepEqual(call.body.labels, ['feedback', `feedback: ${kind}`]);
     assert.match(call.body.title, /The space bar stops working$/);
     assert.match(call.body.body, /After a long press on the space bar/);
@@ -71,15 +71,15 @@ test('the private issue uses the private token, never the public one', async () 
   const { send, github } = setup();
   await send(feedbackMessage());
   assert.equal(github.of('issue')[0].headers.get('authorization'), 'Bearer private-token');
-  const own = setup({ env: { FEEDBACK_TOKEN: 'feedback-token', FEEDBACK_REPO: 'dm17ryk/inbox' } });
+  const own = setup({ env: { FEEDBACK_TOKEN: 'feedback-token', FEEDBACK_REPO: 'TypeGrain-SW/inbox' } });
   await own.send(feedbackMessage());
   const [call] = own.github.of('issue');
   assert.equal(call.headers.get('authorization'), 'Bearer feedback-token');
-  assert.equal(call.path, '/repos/dm17ryk/inbox/issues');
+  assert.equal(call.path, '/repos/TypeGrain-SW/inbox/issues');
 });
 
 test('feedback is never filed in the public repo, even when configured so', async () => {
-  const { send, github, rows, logs } = setup({ env: { FEEDBACK_REPO: 'dm17ryk/SmartAIKeyboard' } });
+  const { send, github, rows, logs } = setup({ env: { FEEDBACK_REPO: 'TypeGrain-SW/SmartAIKeyboard' } });
   assert.equal((await send(feedbackMessage())).status, 202);
   assert.equal(github.of('issue').length, 0);
   assert.notEqual(rows()[0].payload, null);

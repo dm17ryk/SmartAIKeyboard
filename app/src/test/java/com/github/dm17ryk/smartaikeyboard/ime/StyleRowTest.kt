@@ -14,6 +14,7 @@ class StyleRowTest {
     private val russianSlangs = listOf(Style.FENYA, Style.ODESSA, Style.PADONKI, Style.PUSHKIN, Style.MAYAKOVSKY, Style.YESENIN, Style.POOH)
     private val englishSlangs = listOf(
         Style.COCKNEY, Style.THIEVES_CANT, Style.POLARI, Style.SCOTS, Style.AUSSIE, Style.JAZZ, Style.ELIZABETHAN, Style.HIP_HOP,
+        Style.STREET_TALK,
     )
     private val hebrewSlangs = listOf(Style.ARMY, Style.YIDDISH)
     private val playful = listOf(Style.YODA, Style.PIRATE, Style.SHAKESPEARE)
@@ -85,6 +86,14 @@ class StyleRowTest {
         assertEquals("Hip-hop", Style.HIP_HOP.label)
         assertEquals("ru", StyleMenu.targetAfterStyle(Style.PUSHKIN, "en"))
         assertEquals("en", StyleMenu.targetAfterStyle(Style.HIP_HOP, "ru"))
+    }
+
+    @Test
+    fun `street talk sits right after hip-hop under English (#325)`() {
+        assertEquals("Street talk", Style.STREET_TALK.label)
+        assertEquals("en", StyleMenu.targetAfterStyle(Style.STREET_TALK, "ru"))
+        val items = items(StyleMenu.rows())
+        assertEquals(items.indexOf(Style.HIP_HOP) + 1, items.indexOf(Style.STREET_TALK))
     }
 
     // ------------------------------------------------------------------ a slang sets the language

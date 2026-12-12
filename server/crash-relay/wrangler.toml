@@ -10,17 +10,17 @@ compatibility_date = "2026-12-01"
 enabled = false
 
 # Where issues and dumps go. Secrets are not set here but with `npx wrangler secret put <NAME>`:
-#   GITHUB_TOKEN  fine-grained token: Issues read/write on dm17ryk/SmartAIKeyboard (required)
-#   DUMP_TOKEN    fine-grained token: Contents read/write on dm17ryk/SmartAIKeyboard-debug
+#   GITHUB_TOKEN  fine-grained token: Issues read/write on TypeGrain-SW/SmartAIKeyboard (required)
+#   DUMP_TOKEN    fine-grained token: Contents read/write on TypeGrain-SW/SmartAIKeyboard-debug
 #                 (optional; without it dumps use GITHUB_TOKEN, which then needs that access too)
-#   FEEDBACK_TOKEN fine-grained token: Issues read/write on dm17ryk/SmartAIKeyboard-debug, for the
+#   FEEDBACK_TOKEN fine-grained token: Issues read/write on TypeGrain-SW/SmartAIKeyboard-debug, for the
 #                 feedback form's private issues (#278) (optional; without it feedback uses DUMP_TOKEN,
 #                 then GITHUB_TOKEN, which then need that access too)
 # Feedback goes only to FEEDBACK_REPO (a private repo); the Worker refuses to file it in ISSUE_REPO.
 [vars]
-ISSUE_REPO = "dm17ryk/SmartAIKeyboard"
-DUMP_REPO = "dm17ryk/SmartAIKeyboard-debug"
-FEEDBACK_REPO = "dm17ryk/SmartAIKeyboard-debug"
+ISSUE_REPO = "TypeGrain-SW/SmartAIKeyboard"
+DUMP_REPO = "TypeGrain-SW/SmartAIKeyboard-debug"
+FEEDBACK_REPO = "TypeGrain-SW/SmartAIKeyboard-debug"
 
 # The D1 database (schema.sql). Paste the database_id that `npx wrangler d1 create crash-relay` prints.
 [[d1_databases]]

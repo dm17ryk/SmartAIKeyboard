@@ -8,7 +8,7 @@ import java.net.URLEncoder
  * own page, from the user's own account. Nothing here needs a token.
  */
 object GithubLinks {
-    const val REPO = "https://github.com/dm17ryk/SmartAIKeyboard"
+    const val REPO = "https://github.com/TypeGrain-SW/SmartAIKeyboard"
 
     /** Longer links risk being cut by a browser or refused by GitHub. */
     const val MAX_URL = 7000

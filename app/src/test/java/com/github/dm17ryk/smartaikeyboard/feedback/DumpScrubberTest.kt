@@ -98,6 +98,19 @@ class DumpScrubberTest {
     }
 
     @Test
+    fun `a slow key keeps its steps and the phone's state (#292)`() {
+        val line = """{"t":7,"e":"slow_key","k":"Q","ms":97,"wait":4,"ic_read":81,"commit":2,"session":0,"suggest":5,"draw":3,""" +
+            """"log":1,"rest":4,"ic_reads":3,"ic_writes":4,"ic_max":40,"thermal":"moderate","powerSave":false,""" +
+            """"importance":125,"foreground":true,"app":"com.whatsapp"}"""
+        assertEquals(
+            """{"t":7,"e":"slow_key","k":"letter","ms":97,"wait":4,"ic_read":81,"commit":2,"session":0,"suggest":5,"draw":3,""" +
+                """"log":1,"rest":4,"ic_reads":3,"ic_writes":4,"ic_max":40,"thermal":"moderate","powerSave":false,""" +
+                """"importance":125,"foreground":true}""",
+            DumpScrubber.event(line),
+        )
+    }
+
+    @Test
     fun `an event not on the list keeps only its time and name`() {
         assertEquals("""{"t":1016,"e":"new_event"}""", DumpScrubber.event(events[16]))
         assertEquals("""{"t":5,"e":"tool_translate"}""", DumpScrubber.event("""{"t":5,"e":"tool_translate"}"""))

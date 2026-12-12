@@ -7,7 +7,7 @@
 # Typegrain
 > Клавиатура для Android, которая исправляет ошибки и учится прямо на телефоне.
 
-[![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
+[![CI](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
@@ -23,7 +23,7 @@ Typegrain — клавиатура для любого языка, как и л�
 Набор, автозамена и обучение работают **прямо на телефоне**. Нет ни учётной записи, ни нашего облачного сервиса, если только вы не отправляете отчёт о сбое. Всё, что вы набираете, остаётся на телефоне.
 Приложение бесплатное, а его исходный код открыт для чтения по лицензии [PolyForm Noncommercial](LICENSE): некоммерческое и личное использование бесплатно, для коммерческого нужна [лицензия от автора](COMMERCIAL.md). Приложение готовится к выходу в Google Play.
 
-**[Вики](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Home-ru)** · **[Первые шаги](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-ru)** · **[Сообщить о проблеме](#сообщить-о-проблеме)** · **[Планы](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
+**[Вики](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Home-ru)** · **[Первые шаги](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-ru)** · **[Сообщить о проблеме](#сообщить-о-проблеме)** · **[Планы](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
 
 ## Главное
 
@@ -69,11 +69,11 @@ Typegrain — клавиатура для любого языка, как и л�
 </p>
 
 ## Установка
-1. **Скачайте APK.** Загрузите файл со страницы [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) или по ссылке, которую вам прислали. Откройте файл на телефоне. Если Android спросит, разрешите браузеру или файловому менеджеру устанавливать неизвестные приложения. Выход в Google Play [запланирован](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
+1. **Скачайте APK.** Загрузите файл со страницы [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) или по ссылке, которую вам прислали. Откройте файл на телефоне. Если Android спросит, разрешите браузеру или файловому менеджеру устанавливать неизвестные приложения. Выход в Google Play [запланирован](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones).
 2. **Включите клавиатуру.** Откройте **Typegrain** из списка приложений и нажмите **Enable keyboard** («Включить клавиатуру»). В открывшемся списке включите **Typegrain**. Android предупредит, что клавиатура может собирать вводимый текст: так он пишет про любую клавиатуру. Подробнее — в разделе [Конфиденциальность](#конфиденциальность).
 3. **Выберите её.** Вернитесь в Typegrain, нажмите **Switch keyboard** («Сменить клавиатуру») и выберите **Typegrain**. В других приложениях клавиатуру переключают значком клавиатуры на панели навигации.
 
-Названия пунктов меню на разных телефонах немного отличаются. Подробнее: [Установка и включение](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable-ru).
+Названия пунктов меню на разных телефонах немного отличаются. Подробнее: [Установка и включение](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable-ru).
 
 ## Первые шаги
 - Попробуйте печатать в поле **Try typing here** («Попробуйте набрать здесь») на главной странице Typegrain.
@@ -83,7 +83,7 @@ Typegrain — клавиатура для любого языка, как и л�
 - Нажмите **кнопку-сетку** над клавишами, чтобы увидеть все инструменты. Нажмите на инструмент и удерживайте, чтобы закрепить его на панели или убрать с неё.
 - Выберите тему в **Settings > Themes**. Живая клавиатура внизу страницы сразу показывает каждое изменение.
 
-Больше — на странице вики [Первые шаги](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-ru).
+Больше — на странице вики [Первые шаги](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-ru).
 
 ## Конфиденциальность
 **Если коротко:**
@@ -107,13 +107,13 @@ Typegrain — клавиатура для любого языка, как и л�
 - **Ретранслятор отчётов о сбоях.** В сборках, где он есть, кнопка **Report** на карточке сбоя отправляет сбой на ретранслятор разработчика, после того как вы один раз согласитесь с тем, что в нём есть, а **Send crash reports automatically** («Отправлять отчёты о сбоях автоматически», по умолчанию выключено) отправляет новые сбои при следующем запуске. Отправляются телефон, версия приложения, строки кода и небольшой дамп — и никогда не то, что вы набирали, ни в каком режиме (в режиме отладки в дампе есть и отладочные события, но из них сначала убираются все слова). Ретранслятор открывает публичный issue на GitHub без дампа; дамп попадает только в закрытый репозиторий разработчика, где он автоматически обрабатывается и удаляется, не позже чем через 30 дней. IP-адрес не сохраняется, записи об отчётах удаляются через 90 дней.
 - **Debug mode** (режим отладки) нужен тестировщикам и по умолчанию выключен. Если режим отладки включён и сохранён GitHub-токен тестировщика, клавиатура загружает журналы набора в закрытый репозиторий разработчика: нажатые клавиши, место и длительность каждого касания, исправления и текст полей, но никогда — из полей для паролей. Проверка тестовых сборок работает всегда, когда сохранён токен, даже при выключенном режиме отладки; чтобы её остановить, удалите токен.
 
-Подробнее: страница вики [Конфиденциальность](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy-ru) и черновик [Политики конфиденциальности](docs/legal/privacy-policy.md).
+Подробнее: страница вики [Конфиденциальность](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Privacy-ru) и черновик [Политики конфиденциальности](docs/legal/privacy-policy.md).
 
 ## Сообщить о проблеме
 - В приложении: **Settings > Help & feedback > Report a bug** («Сообщить об ошибке»). Откроется форма отчёта на GitHub, в которой уже указаны сборка и телефон.
-- Или откройте [отчёт об ошибке](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) сами. Напишите, что вы делали, чего ожидали и что произошло. Номер сборки есть в **Settings > About**.
+- Или откройте [отчёт об ошибке](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) сами. Напишите, что вы делали, чего ожидали и что произошло. Номер сборки есть в **Settings > About**.
 - Если Typegrain неожиданно закроется, при следующем открытии главная страница настроек предложит отчёт о сбое. Нажмите **Report on GitHub**, чтобы отправить его, или **Dismiss**, чтобы закрыть. В отчёте есть сборка, модель телефона и строки кода, где произошёл сбой, — и никогда ничего из того, что вы набирали. В сборках с ретранслятором **Report** отправляет отчёт разработчику без учётной записи GitHub, а **Open on GitHub** остаётся вторым вариантом.
-- Идеи и вопросы ждём в [Discussions](https://github.com/dm17ryk/SmartAIKeyboard/discussions).
+- Идеи и вопросы ждём в [Discussions](https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions).
 
 ## Разработчикам
 
@@ -128,7 +128,7 @@ Typegrain — клавиатура для любого языка, как и л�
 
 **CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) запускает модульные тесты, собирает отладочный APK и сравнивает скриншоты для каждого pull request и каждого push в `master`, а затем прикладывает APK и отчёты о тестах к запуску (и различия изображений, если скриншот изменился). Dependabot следит, чтобы actions и зависимости Gradle были свежими.
 
-**Релизы.** Отправьте тег версии, чтобы опубликовать подписанный APK на странице [Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
+**Релизы.** Отправьте тег версии, чтобы опубликовать подписанный APK на странице [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
@@ -136,7 +136,7 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 Тег задаёт `versionName` (`0.2.0`) и `versionCode` (`major*10000 + minor*100 + patch`). Примечания к релизу собираются из влитых pull request. Для подписи используются секреты репозитория `ANDROID_KEYSTORE_BASE64` (файл `.jks` в base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните резервную копию хранилища ключей вне GitHub: Android устанавливает обновление, только если оно подписано тем же ключом.
 
-**Участие.** Любое изменение начинается с [issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) с метками и вехой (milestone). В pull request пишут `Closes #N`, он проходит CI и код-ревью и вливается через squash merge. Подробнее: [Сборка и участие](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-ru). Вклад принимается только по лицензионному соглашению с участником (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). Идеи из других клавиатур приветствуются, а их код, ресурсы и тексты — нет: здесь всё написано с нуля. [`docs/feature-inventory.md`](docs/feature-inventory.md) — обзор функций, на котором основаны планы.
+**Участие.** Любое изменение начинается с [issue](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) с метками и вехой (milestone). В pull request пишут `Closes #N`, он проходит CI и код-ревью и вливается через squash merge. Подробнее: [Сборка и участие](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing-ru). Вклад принимается только по лицензионному соглашению с участником (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). Идеи из других клавиатур приветствуются, а их код, ресурсы и тексты — нет: здесь всё написано с нуля. [`docs/feature-inventory.md`](docs/feature-inventory.md) — обзор функций, на котором основаны планы.
 
 **Юридические документы.** Черновики для выхода в Google Play; до релиза их проверит юрист: [Политика конфиденциальности](docs/legal/privacy-policy.md), [Условия использования](docs/legal/terms-of-use.md) и [ответы для раздела «Безопасность данных» в Google Play](docs/legal/data-safety.md). Они составлены по [описи данных](docs/legal/data-inventory.md), где перечислены все сетевые запросы и все хранимые данные.
 

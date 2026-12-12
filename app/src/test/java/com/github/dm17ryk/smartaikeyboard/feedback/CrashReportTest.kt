@@ -89,7 +89,7 @@ class CrashReportTest {
     fun `the link opens the crash form with build, phone and trace filled in`() {
         val trace = CrashReport.traceOf(error())
         val url = CrashReport.issueUrl(info(trace))
-        assertTrue(url.startsWith("https://github.com/dm17ryk/SmartAIKeyboard/issues/new?template=crash.yml&"))
+        assertTrue(url.startsWith("https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new?template=crash.yml&"))
         val p = params(url)
         assertEquals("crash.yml", p["template"])
         assertEquals("Crash: IllegalStateException", p["title"])
