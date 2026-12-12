@@ -410,6 +410,22 @@ class CorrectorTest {
         assertNull(ru.tryMerge("как", "дела"))
     }
 
+    @Test
+    fun `a word is not glued to fragments that make a word of their own (#109)`() {
+        // "No o e": the space hit instead of "n" broke "one", not "noone".
+        assertNull(en.tryMerge(listOf("No", "o", "e")))
+        assertEquals("one", en.tryMerge(listOf("o", "e"), "No"))
+        // "не т о": "не то" with an extra space in "то", not "нечто".
+        assertNull(ru.tryMerge(listOf("не", "т", "о")))
+        assertEquals("то", ru.tryMerge(listOf("т", "о"), "не"))
+    }
+
+    @Test
+    fun `fragments of one word are still merged across three tokens (#109)`() {
+        assertEquals("привет", ru.tryMerge(listOf("при", "в", "ет")))
+        assertEquals("hello", en.tryMerge(listOf("he", "l", "lo")))
+    }
+
     // ------------------------------------------------------------ personal words
 
     @Test

@@ -84,8 +84,9 @@ internal class FittedTypist(
         if (rnd.nextDouble() < model.missedSpace.rate) return Touches.LOST
         val x = keyboard.space.first + (rnd.nextDouble() * 2 - 1) * SPACE_AIM
         if (rnd.nextDouble() < model.letterForSpace.rate) {
-            val low = SimKeyboard.EDGE_KEYS_WIDTH + EDGE_MARGIN
-            return Touches(x.coerceIn(low, keyboard.width - low) to lastRowY + LETTER_FOR_SPACE_DY)
+            // On the letters of the last row, not on Shift or Delete beside them.
+            val low = keyboard.lastRowStart + EDGE_MARGIN
+            return Touches(x.coerceIn(low, keyboard.lastRowEnd - EDGE_MARGIN) to lastRowY + LETTER_FOR_SPACE_DY)
         }
         return Touches(x to keyboard.space.second)
     }
