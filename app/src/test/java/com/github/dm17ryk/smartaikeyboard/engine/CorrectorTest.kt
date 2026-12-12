@@ -241,6 +241,49 @@ class CorrectorTest {
         assertTrue(texts.toString(), "спасибо" in texts)
     }
 
+    // ------------------------------------------------------------ forms the dictionary lacks (#284)
+
+    @Test
+    fun `the typed ending picks the form of the word the dictionary lacks (#284)`() {
+        // The dictionary has "хризантемы" but not "хризантема": a typo ending in "а" (е -> н) is
+        // the form in "а", and that form typed right stays.
+        assertTrue(ru.isKnown("хризантемы"))
+        assertEquals(false, ru.isKnown("хризантема"))
+        assertEquals("хризантема", ru.correct("хризантнма").autoCorrection)
+        assertEquals("хризантема", ru.correct("хризантнма", "белая").autoCorrection)
+        assertNull(ru.correct("хризантема").autoCorrection)
+        assertNull(ru.correct("хризантема", "одна").autoCorrection)
+    }
+
+    @Test
+    fun `the typed ending picks the form in english and hebrew too (#284)`() {
+        // "ruminate" is listed, "ruminated" is not: a slip in its ending (e -> w) is the past tense,
+        // not the base form, and the past tense typed right stays.
+        assertTrue(en.isKnown("ruminate"))
+        assertEquals(false, en.isKnown("ruminated"))
+        assertEquals("ruminated", en.correct("ruminatwd").autoCorrection)
+        assertEquals("innovated", en.correct("innovatwd").autoCorrection)
+        assertNull(en.correct("ruminated").autoCorrection)
+        // Only the plural "נוירונים" is listed: the singular typed right stays.
+        assertEquals(false, he.isKnown("נוירון"))
+        assertTrue(he.isKnown("נוירונים"))
+        assertNull(he.correct("נוירון").autoCorrection)
+    }
+
+    @Test
+    fun `an ending the dictionary's words do not take makes no form (#284)`() {
+        // No word changes "ы" for "в" or "s" for "d" after these letters: still typos of the word.
+        assertEquals("хризантемы", ru.correct("хризантемв").autoCorrection)
+        assertEquals("flowers", en.correct("flowerd").autoCorrection)
+    }
+
+    @Test
+    fun `endings are joined with the letter written as at the end of a word`() {
+        assertEquals("מלך", Inflections.join("מלכ", ""))
+        assertEquals("מלכים", Inflections.join("מלך", "ים"))
+        assertEquals("хризантема", Inflections.join("хризантем", "а"))
+    }
+
     // ------------------------------------------------------------ space errors
 
     @Test

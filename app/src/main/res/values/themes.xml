@@ -11,17 +11,18 @@
         <item name="colorOnSecondary">@color/black</item>
         <!-- Status bar color. -->
         <!-- Цвет статус-бара (уже задан в исходной теме) -->
-        <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>:contentReference[oaicite:4]{index=4}
+        <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
 
         <!-- **Новые настройки для полноэкранной клавиатуры:** -->
 
         <!-- Фон области навигации = цвет фона клавиатуры -->
         <item name="android:navigationBarColor">@color/keyboard_background</item>
 
-        <!-- Светлые значки навигации при светлой теме (переопределяется в night-теме) -->
-        <item name="android:windowLightNavigationBar">true</item>
+        <!-- Светлые значки навигации при светлой теме (переопределяется в night-теме).
+             tools:targetApi: Android before 8.1 (API 27) and 10 (API 29) skips theme attributes it does not know (#94) -->
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <!-- Не накладывать «контрастный» чёрный слой на навбар (Android 10+) -->
-        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
 
         <!-- Гарантируем, что можем красить системные бары -->
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>

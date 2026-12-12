@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
@@ -262,6 +263,8 @@ class PanelSlider(
  * The button of a drop-down: its choice and "▾", outlined, the outline in the accent color while its
  * list is open. TalkBack reads it as a drop-down list with [description] and the choice.
  */
+// A framework TextView like every keyboard view: the IME window has no AppCompat theme, and colors are set by hand.
+@SuppressLint("AppCompatCustomView")
 class DropDownButton(context: Context, private val description: String) : TextView(context) {
 
     private var colors = PanelColors.DEFAULT
