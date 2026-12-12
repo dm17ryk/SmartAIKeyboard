@@ -1,5 +1,5 @@
 title: No Shift key on Hebrew letters, which have no capitals
-issue: 272
+issue: 272, 297
 ---
 Hebrew (and any layout whose letters have no capital form) no longer shows a Shift key: its bottom letter row lines up with the rows above, and Delete stays at the right.
 
@@ -11,3 +11,4 @@ Test:
 
 Watch for:
 - Shift + Delete (delete forward) is not available on the Hebrew page, which has no Shift.
+- Hebrew autocorrect of slips on the bottom row (ז ס ב ... ץ), whose keys moved.

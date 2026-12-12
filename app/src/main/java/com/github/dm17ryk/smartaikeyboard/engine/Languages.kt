@@ -48,6 +48,8 @@ object Languages {
         lang: String,
         lexicon: Lexicon,
         letterRows: List<List<String>>,
+        /** Whether the layout's letter page shows Shift ([KeyGeometry]); false where letters have no case. */
+        shiftKey: Boolean,
         config: Corrector.Config = Corrector.Config(),
         /** null: [charModel] of [lexicon] and [misspellings]. */
         charModel: CharModel? = null,
@@ -57,7 +59,7 @@ object Languages {
         misspellings: Misspellings = Misspellings.EMPTY,
     ): Corrector = Corrector(
         lexicon = lexicon,
-        geometry = KeyGeometry(letterRows),
+        geometry = KeyGeometry(letterRows, shiftKey),
         config = config,
         charModel = charModel ?: charModel(lexicon, misspellings),
         wordPrefixes = wordPrefixes(lang),
