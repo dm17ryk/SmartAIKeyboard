@@ -136,7 +136,10 @@ class LlmKeyboardService : InputMethodService() {
             h.onChanged = { if (!emojiOpen && !styleOpen && !translateOpen && !toolsOpen && !clipOpen && !editOpen && !artOpen) rerender() }
         }
     }
-    /** False in password and private fields: their text never goes to the model. */
+    /**
+     * False in password fields: their text never goes to the tools that read it. Fields that only ask for
+     * no learning keep them, since every tool runs on the phone (#303, [FieldPrivacy]).
+     */
     private var aiAllowed = true
     /** The editor's selection as onUpdateSelection last reported it; the panel rewrites from it. */
     private var selStart = -1
@@ -319,14 +322,17 @@ class LlmKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        // Text from password and private fields never goes to the model, so the panel closes when the
-        // field becomes private too, even on a restart of the same field.
-        val noAi = info == null || isPrivateField(info)
+        // Text from password fields never goes to the model, so the panel closes when the field becomes
+        // a password too, even on a restart of the same field. Fields that ask for no learning keep the
+        // tools (#303): they run on the phone, and nothing is learned or kept there.
+        val noAi = info == null || !FieldPrivacy.of(info).aiTools
         aiAllowed = !noAi
         if (!restarting) { closeEmoji(); closeTools(); closeClipboard(); closeEdit(); closeArt(); toolbar?.collapse() }
         if (!restarting || noAi) { closeStyle(); closeTranslate(); quickFix?.fieldChanged() }
         // Draw me reads the field and may ask the model: it closes too, and its request is cancelled.
         if (noAi && artTool == Tool.DRAW_ME) closeArt()
+        // An art panel left open by a restart into a private field remembers nothing from now on.
+        if (restarting && !rememberAllowed(info)) artPanel?.stopRemembering()
         toolbar?.setAiVisible(!noAi)
         toolbar?.setGrouped(typingPrefs.groupTools)
         reloadPinnedTools()
@@ -488,7 +494,7 @@ class LlmKeyboardService : InputMethodService() {
         // EXTRA_IS_SENSITIVE (Android 13): set by password managers and code generators. In password
         // and private fields the chip is masked too, since copies from older apps carry no such mark.
         val sensitive = desc?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true ||
-            currentInputEditorInfo?.let { isPrivateField(it) } == true
+            currentInputEditorInfo?.let { !FieldPrivacy.of(it).remembers } == true
         // The history (#22) keeps every copy it sees, fresh or not, but never a sensitive one; see
         // ClipHistory.action for phones without clip times.
         val eventKey = if (clipTime != null) text?.let { ClipHistory.eventKey(clipTime, it.length) } else null
@@ -509,7 +515,7 @@ class LlmKeyboardService : InputMethodService() {
         clipText = text.takeIf { label != null }
         clipKey = key.takeIf { label != null }
         clipEventKey = eventKey.takeIf { label != null }
-        toolbar?.showClip(label)
+        toolbar?.showClip(label, if (label != null && text != null) ClipChip.describe(text, sensitive) else null)
         if (label != null) mainHandler.postDelayed(clipExpiry, window - (now - copiedAt))
     }
 
@@ -522,7 +528,7 @@ class LlmKeyboardService : InputMethodService() {
         clipKey = null
         clipEventKey = null
         mainHandler.removeCallbacks(clipExpiry)
-        toolbar?.showClip(null)
+        toolbar?.showClip(null, null)
     }
 
     private fun pasteClip() {
@@ -535,20 +541,6 @@ class LlmKeyboardService : InputMethodService() {
         DebugLog.event("clip_paste", "chars" to text.length)
         updateAutoCaps()
         emojiInserted() // a pasted emoji offers its text form (#288)
-    }
-
-    /** Password fields, and fields that ask the keyboard not to learn (incognito tabs). */
-    private fun isPrivateField(info: EditorInfo): Boolean {
-        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
-        val type = info.inputType
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        return when (type and InputType.TYPE_MASK_CLASS) {
-            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            else -> false
-        }
     }
 
     /** The action the Enter key performs in this editor, or IME_ACTION_NONE for a plain new line. */
@@ -720,7 +712,10 @@ class LlmKeyboardService : InputMethodService() {
         if (!restarting) fieldHadIncognito = false
         applyLearning(attribute)
         fieldText = null
-        DebugLog.event("field", "app" to attribute?.packageName, "inputType" to attribute?.inputType, "restarting" to restarting)
+        DebugLog.event(
+            "field", "app" to attribute?.packageName, "inputType" to attribute?.inputType,
+            "imeOptions" to attribute?.imeOptions, "restarting" to restarting,
+        )
     }
 
     /**
@@ -743,7 +738,7 @@ class LlmKeyboardService : InputMethodService() {
 
     /** Whether the keyboard may remember anything about [info]'s field apart from learning (see [Incognito.rememberAllowed]). */
     private fun rememberAllowed(info: EditorInfo?): Boolean =
-        Incognito.rememberAllowed(privateField = info != null && isPrivateField(info), incognito = typingPrefs.incognito)
+        Incognito.rememberAllowed(privateField = !FieldPrivacy.of(info).remembers, incognito = typingPrefs.incognito)
 
     /** The switch tools that are on, for the toolbar and the tools panel to highlight. */
     private fun switchedOnTools(): Set<Tool> = if (typingPrefs.incognito) setOf(Tool.INCOGNITO) else emptySet()
@@ -1800,12 +1795,12 @@ class LlmKeyboardService : InputMethodService() {
 
     /**
      * Fix errors or Punctuation at once, on the selection or the whole field, in its own language. As
-     * Fix & style, never in a password or private field. Any panel gives way to the keys first: the text
-     * under it is about to change.
+     * Fix & style, never in a password field (#303: a field that asks for no learning keeps it). Any panel
+     * gives way to the keys first: the text under it is about to change.
      */
     private fun quickFix(tool: Tool) {
         val info = currentInputEditorInfo
-        if (inputRoot == null || info == null || isPrivateField(info)) return
+        if (inputRoot == null || info == null || !FieldPrivacy.of(info).aiTools) return
         val fix = quickFix ?: QuickFixController(this, QuickFixHost()).also { quickFix = it }
         if (fix.running != tool && (openPanelView() != null || styleSearching || translateTyping)) {
             if (styleSearching || translateTyping) leavePanels()
@@ -1874,19 +1869,20 @@ class LlmKeyboardService : InputMethodService() {
 
     /**
      * "Draw me a rose" (#217): the request typed before the cursor on its line (or the selection) picks an
-     * emoji, drawn as art in the art panel. Insert puts the art in place of the request. Never in a private
-     * field: the tool reads the field's text, and the on-device model may pick the emoji.
+     * emoji, drawn as art in the art panel. Insert puts the art in place of the request. Never in a password
+     * field: the tool reads the field's text, and the on-device model may pick the emoji. A field that asks
+     * for no learning keeps it (#303): it runs on the phone, and nothing is remembered there.
      */
     private fun drawMe() {
         val info = currentInputEditorInfo ?: return
-        if (inputRoot == null || isPrivateField(info)) return
+        if (inputRoot == null || !FieldPrivacy.of(info).aiTools) return
         StyleHost().finishWord()
         val ic = connection ?: return
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         val typed = selected.isBlank()
         val text = if (!typed) selected.takeLast(DrawMe.LOOKBACK)
         else ic.getTextBeforeCursor(DrawMe.LOOKBACK, 0)?.toString().orEmpty().substringAfterLast('\n')
-        // Nothing is remembered in incognito (#36).
+        // Nothing is remembered in incognito (#36), nor in a field that asks for no learning.
         showArtPanel(Tool.DRAW_ME).draw(text, typed, info.packageName.takeIf { rememberAllowed(info) }, useModel = aiAllowed)
         showSuggestions(session.currentWord)
     }
@@ -2136,7 +2132,7 @@ class LlmKeyboardService : InputMethodService() {
     /** Shows the Translate & style panel (#133) in place of the keys. */
     private fun openStyle() {
         val info = currentInputEditorInfo
-        if (inputRoot == null || info == null || isPrivateField(info)) return
+        if (inputRoot == null || info == null || !FieldPrivacy.of(info).aiTools) return
         leavePanels()
         val panel = stylePanel ?: StylePanelController(this, StyleHost()).also { p ->
             p.applyTheme(dyn.style.theme)
@@ -2261,10 +2257,10 @@ class LlmKeyboardService : InputMethodService() {
 
     // ------------------------------------------------------------------ Translate panel (#149)
 
-    /** Shows the Translate panel in place of the keys; never in password and private fields. */
+    /** Shows the Translate panel in place of the keys; never in password fields (#303). */
     private fun openTranslate() {
         val info = currentInputEditorInfo
-        if (inputRoot == null || info == null || isPrivateField(info)) return
+        if (inputRoot == null || info == null || !FieldPrivacy.of(info).aiTools) return
         leavePanels()
         val panel = translatePanel ?: TranslatePanelController(this, TranslateHost()).also { p ->
             p.applyTheme(dyn.style.theme)
@@ -2336,7 +2332,8 @@ class LlmKeyboardService : InputMethodService() {
         override fun openAiSettings() = shared.openAiSettings()
         override fun feedback(v: View) = tapFeedback(v)
         override fun close() = closeTranslate()
-        override val remembers get() = !typingPrefs.incognito
+        // Never in incognito, nor in a field that asks for no learning (#303).
+        override val remembers get() = rememberAllowed(currentInputEditorInfo)
 
         override fun startTyping() {
             // The panel gives way to the keys and keeps its state; the keys type into its line.

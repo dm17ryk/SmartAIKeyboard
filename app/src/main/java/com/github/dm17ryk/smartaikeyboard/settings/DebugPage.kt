@@ -30,7 +30,7 @@ fun debugPage(host: SettingsHost): PageContent {
     val prefs = DebugPrefs(ctx)
     // The field is never filled with the saved token: its hint shows only the last characters.
     fun tokenHint(saved: String) = if (saved.isEmpty()) "GitHub token" else "Saved ${TokenStore.masked(saved)}; type a new one to replace it"
-    val token = EditText(ctx).apply {
+    val token = EditText(ctx).typedText().apply {
         hint = tokenHint("")
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
@@ -182,13 +182,18 @@ private val tokenWork = Executors.newSingleThreadExecutor { r -> Thread(r, "debu
  * Every data set and library, with its author and license, is on the Open source page (#115).
  */
 private const val LICENSES_TEXT =
-    "Typegrain is open source under the Apache License 2.0. The name and logo are not covered by it. " +
-        "The data and libraries it is built with keep their own licenses: see Open source below.\n\n" +
+    "Typegrain's source code is public under the PolyForm Noncommercial License 1.0.0: it is free for " +
+        "noncommercial use, such as personal study, research and hobby projects, or by charities, schools and " +
+        "public institutions. Commercial use needs a separate license from the author. Earlier versions " +
+        "published under the Apache License 2.0 stay under it. The name and logo are not covered by the " +
+        "code license. The data and libraries it is built with keep their own licenses: see Open source below.\n\n" +
         "Translation and language detection: Google ML Kit, under the ML Kit Terms of Service (developers.google.com/ml-kit/terms). " +
         "THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, " +
         "EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, " +
         "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\n\n" +
-        "Source code and the full notices: github.com/dm17ryk/SmartAIKeyboard"
+        "Source code, the full notices and how to ask for a commercial license: github.com/dm17ryk/SmartAIKeyboard\n\n" +
+        "License text: polyformproject.org/licenses/noncommercial/1.0.0\n" +
+        "Required Notice: Copyright dm17ryk (https://github.com/dm17ryk)"
 
 fun aboutPage(host: SettingsHost): PageContent {
     val ctx = host.activity

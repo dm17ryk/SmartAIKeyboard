@@ -8,11 +8,15 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeColors.rgb
 /**
  * Our theme collections. Each theme is a few anchor colors; sides, legends, hints, the strip and
  * the popup are derived so every text stays readable (KeyboardThemeTest checks all of them).
+ * The other side of each theme, for the light or dark mode (#311), is in [ThemeSides].
  */
 object ThemeCatalog {
 
-    /** Builds a theme from anchor colors. [letters] are extra letter tops (or palettes) spread by [spread]. */
-    private fun theme(
+    /**
+     * Builds a theme from anchor colors. [letters] are extra letter tops (or palettes) spread by [spread].
+     * Light or dark follows the [deck].
+     */
+    internal fun theme(
         id: String, name: String, collection: String,
         deck: Long, letter: Long, function: Long, accent: Long,
         letterLegend: Long? = null, functionLegend: Long? = null, accentLegend: Long? = null,
@@ -36,25 +40,54 @@ object ThemeCatalog {
         )
     }
 
-    private fun tops(vararg c: Long) = c.map { key(rgb(it)) }
+    internal fun tops(vararg c: Long) = c.map { key(rgb(it)) }
 
-    /** One hue for the whole keyboard. */
-    private fun mono(id: String, name: String, hue: Float, sat: Float = 0.62f) = KeyboardTheme(
-        id = id, name = name, dark = true,
-        deck = hsl(hue, sat * 0.55f, 0.24f),
-        letter = key(hsl(hue, sat, 0.58f)),
-        function = key(hsl(hue, sat * 0.8f, 0.42f)),
-        accent = key(hsl(hue, sat, 0.82f)),
+    /** A theme of one hue: its id, name, hue (degrees) and saturation. */
+    private class Hue(val id: String, val name: String, val hue: Float, val sat: Float = 0.62f)
+
+    /** One hue for the whole keyboard: mid-tone keys on a deep deck, the palest tone on Enter. */
+    private fun mono(h: Hue) = KeyboardTheme(
+        id = h.id, name = h.name, dark = true,
+        deck = hsl(h.hue, h.sat * 0.55f, 0.24f),
+        letter = key(hsl(h.hue, h.sat, 0.58f)),
+        function = key(hsl(h.hue, h.sat * 0.8f, 0.42f)),
+        accent = key(hsl(h.hue, h.sat, 0.82f)),
+        hint = 0, stripText = 0, popup = 0, popupText = 0, collection = "Monocolor",
+    ).let { finish(it) }
+
+    /**
+     * The light side of [mono] (#311): the same hue, still one color everywhere, but light keys on a
+     * pale deck, deeper function keys, and the deepest tone on Enter (the dark side's palest).
+     */
+    private fun monoLight(h: Hue) = KeyboardTheme(
+        id = h.id, name = h.name, dark = false,
+        deck = hsl(h.hue, h.sat * 0.55f, 0.86f),
+        letter = key(hsl(h.hue, h.sat, 0.74f), sideDarken = 0.18f),
+        function = key(hsl(h.hue, h.sat * 0.8f, 0.62f), sideDarken = 0.2f),
+        accent = key(hsl(h.hue, h.sat, 0.3f)),
         hint = 0, stripText = 0, popup = 0, popupText = 0, collection = "Monocolor",
     ).let { finish(it) }
 
     /** Soft pastel keys on a light deck. */
-    private fun pastel(id: String, name: String, hue: Float) = KeyboardTheme(
-        id = id, name = name, dark = false,
-        deck = hsl(hue, 0.45f, 0.86f),
-        letter = key(hsl(hue, 0.6f, 0.95f), sideDarken = 0.12f),
-        function = key(hsl(hue, 0.42f, 0.8f), sideDarken = 0.15f),
-        accent = key(hsl(hue, 0.5f, 0.42f)),
+    private fun pastel(h: Hue) = KeyboardTheme(
+        id = h.id, name = h.name, dark = false,
+        deck = hsl(h.hue, 0.45f, 0.86f),
+        letter = key(hsl(h.hue, 0.6f, 0.95f), sideDarken = 0.12f),
+        function = key(hsl(h.hue, 0.42f, 0.8f), sideDarken = 0.15f),
+        accent = key(hsl(h.hue, 0.5f, 0.42f)),
+        hint = 0, stripText = 0, popup = 0, popupText = 0, collection = "Pastel",
+    ).let { finish(it) }
+
+    /**
+     * The dark side of [pastel] (#311): the pastel turns into the legends and Enter, on keys of a deep,
+     * quiet tone of the same hue.
+     */
+    private fun pastelDark(h: Hue) = KeyboardTheme(
+        id = h.id, name = h.name, dark = true,
+        deck = hsl(h.hue, 0.22f, 0.12f),
+        letter = key(hsl(h.hue, 0.2f, 0.22f), legend = hsl(h.hue, 0.6f, 0.9f)),
+        function = key(hsl(h.hue, 0.18f, 0.17f), legend = hsl(h.hue, 0.45f, 0.8f)),
+        accent = key(hsl(h.hue, 0.5f, 0.76f)),
         hint = 0, stripText = 0, popup = 0, popupText = 0, collection = "Pastel",
     ).let { finish(it) }
 
@@ -81,18 +114,25 @@ object ThemeCatalog {
         theme("tide", "Tide", "Signature", 0x182430, 0x24384A, 0x1E2E3D, 0xF06FA4),
     )
 
-    private val MONOCOLOR = listOf(
-        mono("ruby", "Ruby", 350f), mono("coral", "Coral", 10f), mono("tangerine", "Tangerine", 27f),
-        mono("honey", "Honey", 42f), mono("lime", "Lime", 82f, 0.55f), mono("fern", "Fern", 132f, 0.45f),
-        mono("jade", "Jade", 162f, 0.5f), mono("lagoon", "Lagoon", 186f, 0.55f), mono("azure", "Azure", 204f),
-        mono("cobalt", "Cobalt", 224f), mono("iris", "Iris", 252f, 0.55f), mono("grape", "Grape", 280f, 0.5f),
-        mono("orchid", "Orchid", 305f, 0.5f), mono("flamingo", "Flamingo", 333f),
+    private val MONO_HUES = listOf(
+        Hue("ruby", "Ruby", 350f), Hue("coral", "Coral", 10f), Hue("tangerine", "Tangerine", 27f),
+        Hue("honey", "Honey", 42f), Hue("lime", "Lime", 82f, 0.55f), Hue("fern", "Fern", 132f, 0.45f),
+        Hue("jade", "Jade", 162f, 0.5f), Hue("lagoon", "Lagoon", 186f, 0.55f), Hue("azure", "Azure", 204f),
+        Hue("cobalt", "Cobalt", 224f), Hue("iris", "Iris", 252f, 0.55f), Hue("grape", "Grape", 280f, 0.5f),
+        Hue("orchid", "Orchid", 305f, 0.5f), Hue("flamingo", "Flamingo", 333f),
     )
 
-    private val PASTEL = listOf(
-        pastel("bubblegum", "Bubblegum", 330f), pastel("lavender", "Lavender", 262f), pastel("peach", "Peach", 20f),
-        pastel("mint", "Mint", 150f), pastel("sky", "Sky", 200f), pastel("butter", "Butter", 48f),
+    private val PASTEL_HUES = listOf(
+        Hue("bubblegum", "Bubblegum", 330f), Hue("lavender", "Lavender", 262f), Hue("peach", "Peach", 20f),
+        Hue("mint", "Mint", 150f), Hue("sky", "Sky", 200f), Hue("butter", "Butter", 48f),
     )
+
+    private val MONOCOLOR = MONO_HUES.map(::mono)
+
+    private val PASTEL = PASTEL_HUES.map(::pastel)
+
+    /** The other sides of the Monocolor and Pastel themes, made by the same rule for every hue (#311). */
+    internal val GENERATED_SIDES: List<KeyboardTheme> = MONO_HUES.map(::monoLight) + PASTEL_HUES.map(::pastelDark)
 
     private val MULTICOLOR = listOf(
         theme("candy", "Candy", "Multicolor", 0xF3EEE6, 0xFBF8F3, 0xE2DCD2, 0x3B6FB6,
