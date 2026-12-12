@@ -14,11 +14,11 @@ D1 database, no R2 (#103).
   without addresses, offsets and build ids, and with the library's file name only (the install
   folder has random parts).
 - **GitHub:**
-  - The first report of a signature opens an issue in `dm17ryk/SmartAIKeyboard`, labelled
+  - The first report of a signature opens an issue in `TypeGrain-SW/SmartAIKeyboard`, labelled
     `type: bug` and `area: release`. It holds the device line, the app version and the stack.
   - A known signature in a new app version adds one comment to its issue. If GitHub refuses the
     comment, the version waits in D1 and the next report of that signature posts it.
-  - The dump, if the phone sent one, goes to the private `dm17ryk/SmartAIKeyboard-debug` repo as
+  - The dump, if the phone sent one, goes to the private `TypeGrain-SW/SmartAIKeyboard-debug` repo as
     `crashes/relay/<signature>/<report id>.txt`.
 - **Order:** the report is stored first, then the Worker answers, then it calls GitHub in the
   background. If GitHub fails, nothing is lost: the report stays in D1, and a missing issue is
@@ -36,7 +36,7 @@ D1 database, no R2 (#103).
 - **`POST /v1/feedback`** takes one message from the app's feedback form (schema 1, below): a bug,
   a feature request, an idea or a question, from someone without a GitHub account.
 - **Private only.** Each message becomes an issue in the **private** repo (`FEEDBACK_REPO`,
-  `dm17ryk/SmartAIKeyboard-debug`), labelled `feedback` and `feedback: <kind>`. Nothing goes to
+  `TypeGrain-SW/SmartAIKeyboard-debug`), labelled `feedback` and `feedback: <kind>`. Nothing goes to
   the public repo by itself; the Worker refuses to file feedback when `FEEDBACK_REPO` names the
   public `ISSUE_REPO`. Good items are moved to the public repo by hand, without the contact.
 - **Order:** checks, then the limits and the store in one D1 statement, then the answer `202`,

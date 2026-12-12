@@ -25,7 +25,7 @@ commercial operating system or device, a Linux distribution sold by a company in
 ## How to ask
 
 - Open a GitHub issue titled **Commercial license** at
-  <https://github.com/dm17ryk/SmartAIKeyboard/issues/new>. Say who you are, what you want to build
+  <https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new>. Say who you are, what you want to build
   and how the code would be used. Do not put confidential details in the issue: it is public. Ask in
   it for a private channel if you need one.
 - Or contact the author through his GitHub profile: <https://github.com/dm17ryk>.

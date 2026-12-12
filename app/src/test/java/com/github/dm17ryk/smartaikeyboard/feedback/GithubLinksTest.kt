@@ -31,7 +31,7 @@ class GithubLinksTest {
     fun `an issue form names its template and fills fields by id`() {
         val url = GithubLinks.issueForm("bug.yml", listOf("build" to "1.0 (build 7)", "device" to "Pixel 9, Android 16"))
         assertEquals(
-            "https://github.com/dm17ryk/SmartAIKeyboard/issues/new?template=bug.yml&build=1.0%20%28build%207%29&device=Pixel%209%2C%20Android%2016",
+            "https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new?template=bug.yml&build=1.0%20%28build%207%29&device=Pixel%209%2C%20Android%2016",
             url,
         )
     }
@@ -40,7 +40,7 @@ class GithubLinksTest {
     fun `a bug report fills in only the build and the phone`() {
         val url = GithubLinks.bugReport("1.2.3 (build 10203)", "Google Pixel 9, Android 16 (API 36)")
         assertEquals(
-            "https://github.com/dm17ryk/SmartAIKeyboard/issues/new?template=bug.yml" +
+            "https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new?template=bug.yml" +
                 "&build=1.2.3%20%28build%2010203%29&device=Google%20Pixel%209%2C%20Android%2016%20%28API%2036%29",
             url,
         )
@@ -48,20 +48,20 @@ class GithubLinksTest {
 
     @Test
     fun `a feature request opens the feature form empty`() {
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/issues/new?template=feature.yml", GithubLinks.featureRequest())
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new?template=feature.yml", GithubLinks.featureRequest())
     }
 
     @Test
     fun `ideas and questions open a new discussion in their category`() {
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/discussions/new?category=ideas", GithubLinks.newDiscussion(GithubLinks.IDEAS))
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/discussions/new?category=q-a", GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions/new?category=ideas", GithubLinks.newDiscussion(GithubLinks.IDEAS))
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions/new?category=q-a", GithubLinks.newDiscussion(GithubLinks.QUESTIONS))
     }
 
     @Test
     fun `wiki pages link to the wiki, Home to its front page`() {
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/wiki", GithubLinks.wikiPage("Home"))
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable", GithubLinks.wikiPage("Install-and-enable"))
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/wiki/_pages", GithubLinks.ALL_WIKI_PAGES)
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki", GithubLinks.wikiPage("Home"))
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable", GithubLinks.wikiPage("Install-and-enable"))
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/_pages", GithubLinks.ALL_WIKI_PAGES)
     }
 
     @Test
@@ -76,8 +76,8 @@ class GithubLinksTest {
 
     @Test
     fun `the legal documents come from one folder in the repository`() {
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/blob/master/docs/legal/privacy-policy.md", GithubLinks.PRIVACY_POLICY)
-        assertEquals("https://github.com/dm17ryk/SmartAIKeyboard/blob/master/docs/legal/terms-of-use.md", GithubLinks.TERMS_OF_USE)
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/blob/master/docs/legal/privacy-policy.md", GithubLinks.PRIVACY_POLICY)
+        assertEquals("https://github.com/TypeGrain-SW/SmartAIKeyboard/blob/master/docs/legal/terms-of-use.md", GithubLinks.TERMS_OF_USE)
     }
 
     @Test
