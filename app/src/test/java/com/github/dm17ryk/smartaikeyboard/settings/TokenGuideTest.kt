@@ -11,10 +11,19 @@ import java.net.URLDecoder
 
 /**
  * The Debug page's texts and the token guide (#307) come from the debug repository's one name: they
- * read right for today's repository and for the one it is moving to.
+ * read right for any owner: the one it has now and the one it had before.
  */
 class TokenGuideTest {
-    private val repos = listOf(DebugRepo.REPO, MOVED)
+    private val repos = listOf(MOVED, FORMER)
+
+    @Test
+    fun `the debug repository is the organization's`() {
+        assertEquals(MOVED, DebugRepo.REPO)
+        assertEquals("TypeGrain-SW", DebugRepo.ownerOf())
+        assertEquals("SmartAIKeyboard-debug", DebugRepo.nameOf())
+        assertEquals("https://api.github.com/repos/TypeGrain-SW/SmartAIKeyboard-debug", DebugRepo.API)
+        assertFalse(allText(TokenGuide()).contains("dm17ryk"))
+    }
 
     /** Every word of the guide and the Debug page for [repo], pictures included. */
     private fun allText(guide: TokenGuide): String = (
@@ -114,7 +123,10 @@ class TokenGuideTest {
     }
 
     private companion object {
-        /** Where the debug repository is moving (#307). */
+        /** Where the debug repository is now (#307). */
         const val MOVED = "TypeGrain-SW/SmartAIKeyboard-debug"
+
+        /** Where it was before the move. */
+        const val FORMER = "dm17ryk/SmartAIKeyboard-debug"
     }
 }

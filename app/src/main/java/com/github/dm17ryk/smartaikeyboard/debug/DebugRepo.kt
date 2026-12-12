@@ -6,12 +6,12 @@ import java.net.URLEncoder
 
 /**
  * The private debug repository (#307): every name, link and guide text about it comes from [REPO],
- * so moving it to another owner is a change of that one line. Until the app has the new name, GitHub
- * answers the old one with a redirect, which [GithubRedirect] follows.
+ * so moving it to another owner is a change of that one line. It moved from dm17ryk to the TypeGrain-SW
+ * organization; GitHub answers a former name with a redirect, which [GithubRedirect] follows.
  */
 object DebugRepo {
     /** owner/name of the repository the logs go to and the dev builds come from. */
-    const val REPO = "dm17ryk/SmartAIKeyboard-debug"
+    const val REPO = "TypeGrain-SW/SmartAIKeyboard-debug"
 
     /** Its REST API root. */
     const val API = "https://api.github.com/repos/$REPO"
