@@ -10,6 +10,7 @@ import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
 import com.github.dm17ryk.smartaikeyboard.ime.ClipStore
+import com.github.dm17ryk.smartaikeyboard.ime.StylePanelController
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.ui.theme.BackdropPhoto
 import org.junit.Assert.assertEquals
@@ -49,6 +50,8 @@ class BackupRulesTest {
         // Feedback messages waiting to be sent, and the form's random id (#278).
         "file:${FeedbackOutbox.DIR}",
         "sharedpref:${FeedbackPrefs.FILE}.xml",
+        // The recent own instructions typed in Fix & style (#328).
+        "sharedpref:${StylePanelController.OWN_PREFS}.xml",
     )
 
     @Test

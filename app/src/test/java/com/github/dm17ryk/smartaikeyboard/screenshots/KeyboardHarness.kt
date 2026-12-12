@@ -16,6 +16,8 @@ import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
 import com.github.dm17ryk.smartaikeyboard.ime.AppLanguages
 import com.github.dm17ryk.smartaikeyboard.ime.LlmKeyboardService
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
+import com.github.dm17ryk.smartaikeyboard.ime.RecentInstructions
+import com.github.dm17ryk.smartaikeyboard.ime.StylePanelController
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
 import com.github.dm17ryk.smartaikeyboard.settings.TypingPrefs
 import com.github.dm17ryk.smartaikeyboard.ui.ToolbarView
@@ -208,11 +210,34 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
      * it is set here, for this call only.
      */
     fun quickFix(tool: Tool) {
+        setEditorInfo()
+        call("quickFix", tool)
+        idle()
+    }
+
+    /**
+     * The Fix & style panel (#133) with "Your own" chosen (#328), as it opens when it was chosen last: the
+     * field asking what to do with the text, and [recent] instructions as chips. The panel needs the
+     * field's EditorInfo, as [quickFix] does.
+     */
+    fun openStyleOwn(recent: List<String>) {
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        app.getSharedPreferences(StylePanelController.PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString(StylePanelController.KEY_STYLE, StylePanelController.OWN)
+            .commit()
+        app.getSharedPreferences(StylePanelController.OWN_PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString(StylePanelController.KEY_OWN_RECENT, RecentInstructions.format(recent))
+            .commit()
+        setEditorInfo()
+        call("openStyle")
+        idle()
+    }
+
+    /** The field's EditorInfo, which the system sets before onStartInput; the harness calls that itself. */
+    private fun setEditorInfo() {
         val info = android.inputmethodservice.InputMethodService::class.java
             .getDeclaredField("mInputEditorInfo").apply { isAccessible = true }
         if (info.get(service) == null) info.set(service, editorInfo)
-        call("quickFix", tool)
-        idle()
     }
 
     /** The strip offering [offer] (#288), as the service shows it for the text before the cursor. */

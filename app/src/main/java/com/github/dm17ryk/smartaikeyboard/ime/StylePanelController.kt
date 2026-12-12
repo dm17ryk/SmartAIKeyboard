@@ -4,11 +4,13 @@ import android.content.Context
 import android.view.View
 import android.view.inputmethod.InputConnection
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Edit
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Pick
 import com.github.dm17ryk.smartaikeyboard.ime.RewriteEdit.Scope
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
+import com.github.dm17ryk.smartaikeyboard.llm.OwnPrompt
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
 import com.github.dm17ryk.smartaikeyboard.translate.TranslateLogic
@@ -20,7 +22,9 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * style on the on-device model, streams the answer into the panel, and puts it into the field (Insert
  * replaces the text, Add goes after it, Undo takes the last one back). Everything runs on the phone.
  * A hot phone (#148, ThermalPolicy) slows the model down or pauses it. The answer language and the style
- * are chosen in two drop-down menus (#207, [StylePanelMenus]).
+ * are chosen in two drop-down menus (#207, [StylePanelMenus]). "Your own" (#328) runs the user's own
+ * instruction instead of a style ([OwnPrompt]), on the same text and into the same language; the recent
+ * instructions are offered as chips and kept only where the keyboard may remember things.
  */
 class StylePanelController(
     private val context: Context,
@@ -47,12 +51,20 @@ class StylePanelController(
         fun startTyping()
         /** Puts the panel back in place of the keys, as it was. */
         fun stopTyping()
+        /**
+         * Whether the keyboard may keep things for this field (Incognito.rememberAllowed): false in
+         * incognito and in a field that asks for no learning. The recent own instructions (#328) are
+         * kept only then.
+         */
+        val remembers: Boolean
     }
 
     private class Applied(val edit: Edit, val original: String, val scopeBefore: Scope)
 
     private val model = runner.model
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** The recent own instructions (#328): words the user typed, so a file of their own, left out of backups. */
+    private val ownPrefs = context.getSharedPreferences(OWN_PREFS, Context.MODE_PRIVATE)
 
     private var targets = listOf(StylePanelLogic.SAME_LANGUAGE)
     private var target = 0
@@ -64,12 +76,27 @@ class StylePanelController(
         private set
     private var applied: Applied? = null
 
+    /** "Your own" is chosen (#328): the panel runs [instruction], not [style]. */
+    private var own = false
+    /** The user's own instruction, as typed; kept only in memory, and only while the panel is open. */
+    private var instruction = ""
+    /** The keys type [instruction] now, through [inputBar]; [typedBefore] comes back on Cancel. */
+    private var typingOwn = false
+    private var typedBefore = ""
+    /** The instruction about to run came from a recent chip: for the log. */
+    private var fromRecent = false
+    /** The recent own instructions, newest first ([RecentInstructions]). */
+    private var recent = emptyList<String>()
+
     val view = StylePanelView(context).also { v ->
         v.onAbc = { host.close() }
         v.onAction = { if (running) stop("Stopped") else run() }
         v.onInsert = { put { s, text -> RewriteEdit.insert(s, text) } }
         v.onAdd = { put { s, text -> RewriteEdit.add(s, text) } }
         v.onUndo = { undo() }
+        v.onOwnField = { startOwnTyping() }
+        v.onRecent = { i -> recent.getOrNull(i)?.let { runRecent(it) } }
+        v.onForgetRecent = { i -> recent.getOrNull(i)?.let { forgetRecent(it) } }
         v.feedback = { host.feedback(it) }
     }
 
@@ -81,26 +108,47 @@ class StylePanelController(
     }).also { m ->
         m.currentTarget = { targets[target] }
         m.currentStyle = { style }
+        m.currentOwn = { own }
         m.onTarget = { t -> chooseTarget(t) }
         m.onStyle = { s -> chooseStyle(s) }
+        m.onOwn = { chooseOwn() }
     }
 
-    /** The line the menus' search is typed into, over the suggestions while the keys type it. */
-    val inputBar get() = menus.inputBar
+    /**
+     * The line the menus' search and the own instruction (#328) are typed into, over the suggestions while
+     * the keys type it. Its buttons serve the one being typed.
+     */
+    val inputBar = menus.inputBar.also { bar ->
+        val searchCancel = bar.onCancel
+        val searchDone = bar.onDone
+        val searchMatch = bar.onMatch
+        bar.onCancel = { if (typingOwn) cancelOwnTyping() else searchCancel() }
+        bar.onDone = { if (typingOwn) doneOwnTyping() else searchDone() }
+        bar.onMatch = { i -> if (!typingOwn) searchMatch(i) }
+    }
 
-    /** The keys type into the language search (see [StylePanelMenus]). */
-    val searching get() = menus.searching
+    /** The keys type into the language search (see [StylePanelMenus]) or the own instruction. */
+    val searching get() = typingOwn || menus.searching
 
-    fun type(text: String) = menus.type(text)
-    fun backspace() = menus.backspace()
-    fun deleteWord() = menus.deleteWord()
-    fun doneTyping() = menus.doneTyping()
+    fun type(text: String) = if (typingOwn) editInstruction { it + text } else menus.type(text)
+    fun backspace() = if (typingOwn) editInstruction { TranslateLogic.backspace(it) } else menus.backspace()
+    fun deleteWord() = if (typingOwn) editInstruction { TranslateLogic.deleteWord(it) } else menus.deleteWord()
+    fun doneTyping() = if (typingOwn) doneOwnTyping() else menus.doneTyping()
 
-    /** Back: ends the search or closes an open menu; false when there was none. */
-    fun back(): Boolean = menus.back()
+    /** Whether the own instruction being typed starts a sentence, for the keys' Shift: only when it is empty. */
+    fun startsSentence() = typingOwn && instruction.isBlank()
 
-    /** Whether Back has something to close here: the search or an open menu. */
-    val canGoBack get() = menus.searching || view.openMenu != null
+    /** Back: ends the typing or the search, or closes an open menu; false when there was none. */
+    fun back(): Boolean {
+        if (typingOwn) {
+            cancelOwnTyping()
+            return true
+        }
+        return menus.back()
+    }
+
+    /** Whether Back has something to close here: the typing, the search or an open menu. */
+    val canGoBack get() = typingOwn || menus.searching || view.openMenu != null
 
     /** Called each time the panel opens: [keyboardCodes] are the keyboard's languages ("en", "ru"…). */
     fun open(keyboardCodes: List<String>) {
@@ -110,8 +158,14 @@ class StylePanelController(
         // Saved as the code; older versions saved the English name.
         val saved = prefs.getString(KEY_TARGET, null)
         target = targets.indexOfFirst { it.code == saved || (it.code != null && it.language == saved) }.coerceAtLeast(0)
-        val savedStyle = Style.entries.firstOrNull { it.name == prefs.getString(KEY_STYLE, null) } ?: Style.DEFAULT
+        val savedName = prefs.getString(KEY_STYLE, null)
+        val savedStyle = Style.entries.firstOrNull { it.name == savedName } ?: Style.DEFAULT
         style = StyleMenu.styleAfterTarget(savedStyle, targets[target].code)
+        // "Your own" comes back chosen, with an empty field: the instruction itself is never saved.
+        own = savedName == OWN
+        typingOwn = false
+        instruction = ""
+        recent = RecentInstructions.parse(ownPrefs.getString(KEY_OWN_RECENT, null))
         showChoices()
         answer = ""
         applied = null
@@ -127,6 +181,11 @@ class StylePanelController(
     /** The panel is going away: stop a running style, close the menus. */
     fun close() {
         if (running) stop(null)
+        // The keyboard puts its keys back itself; the instruction being typed is dropped.
+        if (typingOwn) {
+            typingOwn = false
+            instruction = typedBefore
+        }
         menus.close()
     }
 
@@ -179,6 +238,7 @@ class StylePanelController(
 
     /** A pick only selects; the main button runs it. A slang brings its own answer language (#207). */
     private fun chooseStyle(chosen: Style) {
+        own = false
         style = chosen
         val code = StyleMenu.targetAfterStyle(chosen, targets[target].code)
         if (code != targets[target].code) {
@@ -189,30 +249,125 @@ class StylePanelController(
     }
 
     private fun saveChoices() {
-        prefs.edit().putString(KEY_TARGET, targets[target].code).putString(KEY_STYLE, style.name).apply()
+        prefs.edit().putString(KEY_TARGET, targets[target].code).putString(KEY_STYLE, if (own) OWN else style.name).apply()
         showChoices()
     }
 
-    /** The two drop-down buttons: "Same language ▾" or "🇷🇺 Русский ▾", and "Fix errors ▾". */
+    /**
+     * The two drop-down buttons: "Same language ▾" or "🇷🇺 Русский ▾", and "Fix errors ▾" or "✎ Your own ▾";
+     * for "Your own" also its field and the recent instructions (#328).
+     */
     private fun showChoices() {
         val t = targets[target]
         val language = t.code?.let { "${TranslateLogic.flag(it)} ${t.label}" } ?: t.label
-        view.setChoices(language, StylePanelLogic.chipLabel(style))
+        val styleLabel = if (own) "✎ ${context.getString(R.string.style_own)}" else StylePanelLogic.chipLabel(style)
+        view.setChoices(language, styleLabel)
+        showOwn()
     }
 
-    /** The language the prompt asks for (null: a rewrite in the text's language); see [StylePanelLogic.promptTarget]. */
+    private fun showOwn() = view.showOwn(instruction.takeIf { own }, recent)
+
+    /**
+     * The language the prompt asks for (null: a rewrite in the text's language); see [StylePanelLogic.promptTarget].
+     * An own instruction answers in the To language as chosen.
+     */
     private fun promptTarget(text: String?): String? =
-        StylePanelLogic.promptTarget(style, targets[target], StylePanelLogic.guessLanguage(text))
+        if (own) targets[target].language
+        else StylePanelLogic.promptTarget(style, targets[target], StylePanelLogic.guessLanguage(text))
+
+    // ------------------------------------------------------------------ your own instruction (#328)
+
+    /** "Your own" picked: its field shows; with no recent instruction to tap, the keys come up to type one. */
+    private fun chooseOwn() {
+        own = true
+        saveChoices()
+        when {
+            instruction.isNotBlank() -> rerunIfShown()
+            recent.isEmpty() -> startOwnTyping()
+            running -> refresh()
+            else -> {
+                // The last style's answer goes: Insert must not put it in under "Your own".
+                answer = ""
+                scope?.let { view.showAnswer(it.text, hint = true) }
+                refresh()
+            }
+        }
+    }
+
+    /** The keys type the instruction, on the line over them; the field is not touched. */
+    private fun startOwnTyping() {
+        if (typingOwn) return
+        menus.close()
+        typingOwn = true
+        typedBefore = instruction
+        inputBar.showInstruction(instruction)
+        host.startTyping()
+    }
+
+    private fun editInstruction(change: (String) -> String) {
+        if (!typingOwn) return
+        // One line: Enter runs it, so a line break never gets here.
+        instruction = change(instruction).take(OwnPrompt.MAX_CHARS)
+        inputBar.showInstruction(instruction)
+    }
+
+    /** Done or Enter: back to the panel, and the instruction runs. */
+    private fun doneOwnTyping() {
+        if (!typingOwn) return
+        typingOwn = false
+        instruction = OwnPrompt.clean(instruction)
+        host.stopTyping()
+        showOwn()
+        if (instruction.isNotEmpty()) run() else refresh()
+    }
+
+    /** Cancel or Back: back to the panel with the instruction as it was. */
+    private fun cancelOwnTyping() {
+        if (!typingOwn) return
+        typingOwn = false
+        instruction = typedBefore
+        host.stopTyping()
+        showOwn()
+        refresh()
+    }
+
+    /** A recent instruction tapped: it runs at once. */
+    private fun runRecent(chosen: String) {
+        instruction = chosen
+        fromRecent = true
+        showOwn()
+        run()
+    }
+
+    private fun forgetRecent(chosen: String) {
+        recent = RecentInstructions.forget(recent, chosen)
+        ownPrefs.edit().putString(KEY_OWN_RECENT, RecentInstructions.format(recent)).apply()
+        showOwn()
+    }
+
+    /** After an answer: the instruction joins the recent ones, unless the keyboard may not keep it. */
+    private fun rememberInstruction(used: String) {
+        recent = RecentInstructions.remember(recent, used)
+        ownPrefs.edit().putString(KEY_OWN_RECENT, RecentInstructions.format(recent)).apply()
+        showOwn()
+    }
 
     /** With an answer on screen (or on its way), a new choice runs at once, so answers are easy to compare. */
     private fun rerunIfShown() {
-        if (running || answer.isNotEmpty()) run() else refresh()
+        // "Your own" with no instruction yet waits for one: a new language does not bring up the keys.
+        val waiting = own && instruction.isBlank()
+        if (!waiting && (running || answer.isNotEmpty())) run() else refresh()
     }
 
     private fun run() {
         // No usable text when the panel opened (empty, or too long): the user may have selected a part since.
         if (scope == null) readScope()
         val chosen = style
+        // Only this run came from a recent chip, also when it stops before it starts.
+        val tappedRecent = fromRecent
+        fromRecent = false
+        // "Your own" with nothing typed yet: the keys come up to type it.
+        val ownInstruction = if (own) instruction.takeIf { it.isNotBlank() } ?: return startOwnTyping() else null
         val text = scope?.text ?: return
         if (!runner.modelReady) {
             host.openAiSettings()
@@ -220,6 +375,8 @@ class StylePanelController(
         }
         if (running) stop(null)
         val into = promptTarget(text)
+        // Incognito when the run began counts too: switching it off meanwhile keeps the instruction unsaved.
+        val mayRemember = host.remembers
         // Running before the start: when the model process cannot be reached, the runner ends the run
         // (onError) before start returns, and nothing after it may show the panel running again.
         val previous = answer
@@ -230,7 +387,7 @@ class StylePanelController(
         refresh()
         // The runner sees only the latest run's callbacks: a stopped one is never shown here.
         var run = 0
-        val started = runner.start(chosen, into, text, object : LlmClient.Listener {
+        val listener = object : LlmClient.Listener {
             override fun onLoading() = view.showStatus("Loading the model…")
 
             override fun onLoaded(device: String, millis: Long) = view.showStatus(onPhone(device))
@@ -246,6 +403,7 @@ class StylePanelController(
              */
             override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) {
                 running = false
+                if (ownInstruction != null && mayRemember && host.remembers) rememberInstruction(ownInstruction)
                 refresh()
                 runner.status { s ->
                     if (!runner.isCurrent(run)) return@status
@@ -253,7 +411,7 @@ class StylePanelController(
                     val warm = if (slowed) " · slower: the phone is warm" else ""
                     val cut = if (cutOff) " · cut short: the answer reached its length limit" else ""
                     // A playful style or slang (#150): a small model knows it poorly, so say so.
-                    val funNote = if (chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
+                    val funNote = if (ownInstruction == null && chosen.forFun) "${context.getString(R.string.fun_note)} · " else ""
                     view.showStatus(funNote + onPhone(s.loadedDevice) + seconds + warm + cut)
                 }
             }
@@ -268,7 +426,14 @@ class StylePanelController(
                 view.showStatus(message)
                 refresh()
             }
-        })
+        }
+        val started = if (ownInstruction != null) {
+            // Debug mode: that an own instruction ran, and its length, never its words.
+            DebugLog.event("style_own", "chars" to ownInstruction.length, "recent" to tappedRecent, "translate" to (into != null))
+            runner.startOwn(ownInstruction, into, text, listener)
+        } else {
+            runner.start(chosen, into, text, listener)
+        }
         if (started == null) {
             // Too hot to start: nothing runs, and the listener hears nothing. The panel shows what it
             // showed before, and a new target or style must still show its own button label.
@@ -350,7 +515,8 @@ class StylePanelController(
         canUndo = applied != null,
     )
 
-    private fun actionLabel() = style.action(translating = promptTarget(scope?.text) != null)
+    private fun actionLabel() =
+        if (own) context.getString(R.string.style_own_action) else style.action(translating = promptTarget(scope?.text) != null)
 
     private fun onPhone(device: String): String {
         val engine = StylePanelLogic.engineName(device)
@@ -362,5 +528,13 @@ class StylePanelController(
         const val PREFS = "style_panel"
         const val KEY_TARGET = "target"
         const val KEY_STYLE = "style"
+        /**
+         * The recent own instructions (#328), one per line, in a file of their own: left out of backups
+         * (backup_rules.xml), and kept by Restore defaults, as Translate's recent pairs are.
+         */
+        const val OWN_PREFS = "own_instructions"
+        const val KEY_OWN_RECENT = "recent"
+        /** [KEY_STYLE] when "Your own" is chosen. */
+        const val OWN = "OWN"
     }
 }

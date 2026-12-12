@@ -88,6 +88,15 @@ class DumpScrubberTest {
         assertEquals("""{"t":1015,"e":"keys_back","shown":"TOOLS","panelOpen":true,"typing":false}""", out[15])
     }
 
+    /** #328: an own instruction is kept as its length, never its words, even if a field held them. */
+    @Test
+    fun `an own instruction keeps only its length`() {
+        assertEquals(
+            """{"t":7,"e":"style_own","chars":15,"recent":true,"translate":false}""",
+            DumpScrubber.event("""{"t":7,"e":"style_own","chars":15,"recent":true,"translate":false,"instruction":"make it shorter"}"""),
+        )
+    }
+
     @Test
     fun `an event not on the list keeps only its time and name`() {
         assertEquals("""{"t":1016,"e":"new_event"}""", DumpScrubber.event(events[16]))

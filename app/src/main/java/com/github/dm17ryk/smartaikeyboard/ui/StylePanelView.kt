@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -20,7 +21,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * The Fix & style panel shown in place of the keys (#127, #133, #137): two drop-down buttons at the top,
  * the answer language and the style (#207), each opening its menu over the rest of the panel; under
  * them the answer as it streams in, where it runs, and a bottom bar with ABC, Undo, Add, Insert and the
- * main action (Translate / Fix / Rewrite, Stop while running). An open menu closes on its Close, on its
+ * main action (Translate / Fix / Rewrite / Run, Stop while running). For "Your own" (#328) a one-line
+ * field with the user's instruction and the recent instructions as chips sit over the answer. An open menu closes on its Close, on its
  * button tapped again, and on Back. The panel only shows things; StylePanelController decides.
  */
 class StylePanelView(context: Context) : LinearLayout(context) {
@@ -36,6 +38,12 @@ class StylePanelView(context: Context) : LinearLayout(context) {
     var onUndo: () -> Unit = {}
     var onAdd: () -> Unit = {}
     var onInsert: () -> Unit = {}
+    /** The own instruction's field was tapped (#328): type it on the keys. */
+    var onOwnField: () -> Unit = {}
+    /** A recent instruction was tapped, by its index in [showOwn]'s list: run it. */
+    var onRecent: (Int) -> Unit = {}
+    /** A recent instruction's ✕ was tapped: delete it. */
+    var onForgetRecent: (Int) -> Unit = {}
     /** Plays the tap vibration if the keyboard's vibration is on. */
     var feedback: (View) -> Unit = {}
 
@@ -73,6 +81,37 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    /** The own instruction (#328): the one-line field, then the recent ones as chips. Shown for "Your own". */
+    private val ownField = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        textAlignment = TEXT_ALIGNMENT_VIEW_START
+        setPaddingRelative(dp(14), 0, dp(14), 0)
+        contentDescription = context.getString(R.string.style_own_field_desc)
+        isFocusable = false
+        setOnClickListener { feedback(it); onOwnField() }
+    }
+    private val recentRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val recentScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        addView(recentRow, ViewGroup.LayoutParams(WRAP, MATCH))
+    }
+    private val ownSection = LinearLayout(context).apply {
+        orientation = VERTICAL
+        visibility = GONE
+        setPadding(dp(4), 0, dp(4), 0)
+        addView(ownField, LayoutParams(MATCH, dp(OWN_FIELD_DP)))
+        addView(recentScroll, LayoutParams(MATCH, dp(RECENT_DP)))
+    }
+    private var ownInstruction: String? = null
+    private var recent = emptyList<String>()
+
     /** The answer, the status line and the bar: under an open menu. */
     private val content = LinearLayout(context).apply { orientation = VERTICAL }
 
@@ -98,6 +137,7 @@ class StylePanelView(context: Context) : LinearLayout(context) {
             addView(View(context), LayoutParams(0, MATCH, 1f))
             for (b in listOf(undo, add, insert, action)) addView(b, LayoutParams(WRAP, MATCH))
         }
+        content.addView(ownSection, LayoutParams(MATCH, WRAP))
         content.addView(answerScroll, LayoutParams(MATCH, 0, 1f))
         content.addView(status, LayoutParams(MATCH, dp(STATUS_DP)))
         content.addView(bar, LayoutParams(MATCH, dp(BAR_DP)))
@@ -143,6 +183,70 @@ class StylePanelView(context: Context) : LinearLayout(context) {
     }
 
     /**
+     * The own instruction (#328): [instruction] in its field (blank: the question "What should I do with
+     * the text?"), and the [recent] ones as chips, each with a ✕ that deletes it. A null [instruction]
+     * hides it all: a ready style is chosen.
+     */
+    fun showOwn(instruction: String?, recent: List<String>) {
+        ownInstruction = instruction
+        this.recent = recent
+        ownSection.visibility = if (instruction == null) GONE else VISIBLE
+        if (instruction == null) return
+        ownField.text = instruction.ifBlank { context.getString(R.string.style_own_hint) }
+        recentScroll.visibility = if (recent.isEmpty()) GONE else VISIBLE
+        recentRow.removeAllViews()
+        recent.forEachIndexed { i, label -> recentRow.addView(recentChip(i, label), LayoutParams(WRAP, MATCH)) }
+        // The newest first in sight: on the left, or on the right in a right-to-left layout.
+        recentScroll.post {
+            val end = (recentRow.width - recentScroll.width).coerceAtLeast(0)
+            recentScroll.scrollTo(if (layoutDirection == LAYOUT_DIRECTION_RTL) end else 0, 0)
+        }
+        paintOwn()
+    }
+
+    /** One recent instruction: its words (tap: run it) and a ✕ (tap: delete it). */
+    private fun recentChip(index: Int, label: String) = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = InsetDrawable(
+            GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setStroke(dp(1), hintColor) },
+            dp(2), dp(4), dp(2), dp(4),
+        )
+        addView(TextView(context).apply {
+            text = label
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(RECENT_MAX_DP)
+            setPaddingRelative(dp(12), 0, dp(4), 0)
+            contentDescription = context.getString(R.string.style_own_recent_desc, label)
+            isFocusable = false
+            setOnClickListener { feedback(it); onRecent(index) }
+        }, LayoutParams(WRAP, MATCH))
+        addView(TextView(context).apply {
+            text = "✕"
+            setTextColor(hintColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPaddingRelative(dp(6), 0, dp(10), 0)
+            contentDescription = context.getString(R.string.style_own_forget_desc, label)
+            isFocusable = false
+            setOnClickListener { feedback(it); onForgetRecent(index) }
+        }, LayoutParams(WRAP, MATCH))
+    }
+
+    /** The field's outline and text in the theme's colors; the chips are drawn again in them. */
+    private fun paintOwn() {
+        ownField.setTextColor(if (ownInstruction.isNullOrBlank()) hintColor else textColor)
+        ownField.background = InsetDrawable(
+            GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), accent) },
+            dp(2), dp(4), dp(2), dp(4),
+        )
+    }
+
+    /**
      * Which bar buttons work now. The main button shows [actionLabel] (Translate, Fix or Rewrite), or Stop
      * while the model writes; Undo shows only when it can work.
      */
@@ -175,6 +279,7 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         languageButton.applyColors(colors)
         styleButton.applyColors(colors)
         paintButtons()
+        showOwn(ownInstruction, recent)
     }
 
     /** The drop-down buttons (#236): the one whose menu is open is outlined in the accent color. */
@@ -209,6 +314,10 @@ class StylePanelView(context: Context) : LinearLayout(context) {
         const val ROW_DP = PanelControl.TOUCH_DP
         const val STATUS_DP = 20
         const val BAR_DP = 44
+        const val OWN_FIELD_DP = 44
+        const val RECENT_DP = 38
+        /** The widest a recent instruction's chip shows its words; longer ones end in "…". */
+        const val RECENT_MAX_DP = 200
         const val DISABLED_ALPHA = 0.35f
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

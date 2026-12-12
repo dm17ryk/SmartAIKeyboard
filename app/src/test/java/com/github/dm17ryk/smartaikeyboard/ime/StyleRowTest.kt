@@ -27,8 +27,15 @@ class StyleRowTest {
         assertEquals(Style.entries.size, items(rows).size)
         val headings = rows.filterIsInstance<Row.Heading>().map { it.group }
         assertEquals(listOf(StyleGroup.BASIC, StyleGroup.TONE, StyleGroup.FUN, StyleGroup.SLANG), headings)
-        assertEquals(Row.Heading(StyleGroup.BASIC), rows.first())
-        assertEquals(Row.Item(Style.FIX), rows[1])
+        assertEquals(Row.Heading(StyleGroup.BASIC), rows[1])
+        assertEquals(Row.Item(Style.FIX), rows[2])
+    }
+
+    @Test
+    fun `Your own comes first in the menu, once (#328)`() {
+        val rows = StyleMenu.rows()
+        assertEquals(Row.Own, rows.first())
+        assertEquals(1, rows.count { it == Row.Own })
     }
 
     @Test

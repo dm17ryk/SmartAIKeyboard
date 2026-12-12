@@ -151,6 +151,9 @@ class StyleRunStartTest {
             return run
         }
 
+        override fun startOwn(instruction: String, into: String?, text: String, listener: LlmClient.Listener): Int? =
+            start(Style.DEFAULT, into, text, listener, null)
+
         override fun stop() {
             generation++
         }
@@ -200,6 +203,7 @@ class StyleRunStartTest {
         override val selStart = text.length
         override val selEnd = text.length
         override val multiLine = false
+        override val remembers = true
 
         override fun finishWord() = Unit
         override fun openAiSettings() = Unit

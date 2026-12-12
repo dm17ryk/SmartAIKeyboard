@@ -18,11 +18,16 @@ object StyleMenu {
         data class Language(val code: String) : Row
         /** A style to pick. */
         data class Item(val style: Style) : Row
+        /** "Your own" (#328): the user writes what to do with the text. */
+        data object Own : Row
     }
 
-    /** Every style under its group heading, in the table's order; the slangs also under their language. */
+    /**
+     * "Your own" first (#328), then every style under its group heading, in the table's order; the slangs
+     * also under their language.
+     */
     fun rows(): List<Row> {
-        val rows = ArrayList<Row>()
+        val rows = arrayListOf<Row>(Row.Own)
         for (group in StyleGroup.entries) {
             val styles = Style.entries.filter { it.group == group }
             if (styles.isEmpty()) continue

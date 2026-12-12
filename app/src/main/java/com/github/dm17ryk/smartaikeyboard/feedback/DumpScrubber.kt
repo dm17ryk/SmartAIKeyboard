@@ -65,6 +65,8 @@ object DumpScrubber {
         ),
         "llm_end" to mapOf("tool" to ID, "outcome" to ID, "thermal" to ID, "tokens" to N, "ms" to N),
         "llm_unload" to mapOf("thermal" to ID),
+        // The own instruction of #328: its length only, never its words.
+        "style_own" to mapOf("chars" to N, "recent" to B, "translate" to B),
         "quick_fix" to mapOf("tool" to ID, "outcome" to ID, LANG),
         "quick_fix_undo" to mapOf("outcome" to ID),
         "translate" to mapOf("engine" to ID, "from" to ID, "to" to ID, "chars" to N),
