@@ -56,9 +56,9 @@ object DumpScrubber {
         "phrase" to mapOf(LANG),
         "pick" to mapOf(LANG),
         "emoticon" to mapOf("direction" to ID, "taken" to B, "undone" to B, LANG),
-        "picture_art" to mapOf("action" to ID, "mode" to ID, "width" to N, "codeBlock" to B),
+        "picture_art" to mapOf("action" to ID, "mode" to ID, "width" to N, "codeBlock" to B, "chars" to N),
         "picture_art_failed" to mapOf("error" to ID),
-        "draw_me" to mapOf("action" to ID, "found" to ID, "mode" to ID, "width" to N, "codeBlock" to B),
+        "draw_me" to mapOf("action" to ID, "found" to ID, "mode" to ID, "width" to N, "codeBlock" to B, "chars" to N),
         "llm_run" to mapOf(
             "tool" to ID, "style" to ID, "translate" to B, "chars" to N,
             "thermal" to ID, "threads" to N, "maxTokens" to N,

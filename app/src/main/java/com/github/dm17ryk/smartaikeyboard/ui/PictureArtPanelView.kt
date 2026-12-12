@@ -20,8 +20,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
 /**
  * The Picture to art panel (#217), shown in place of the keys once a picture is picked. Its choices use
  * the shared panel controls (#236): on the first row the style and the contrast as drop-downs, then the
- * Invert and Taller switches; on the second the width as a slider (12 to 60 columns) and the Code block
- * switch. Then a live preview of the art and a status line; at the bottom ABC, Picture (pick another),
+ * Invert and Taller switches; on the second the width as a slider (12 to 256 columns, every column up to
+ * 40 and coarser steps above, #300) and the Code block switch. Then a live preview of the art and a status line; at the bottom ABC, Picture (pick another),
  * Copy and Insert. A drop-down's list opens over everything under the first row. The panel only shows
  * things; PictureArtPanelController decides.
  */
@@ -53,6 +53,7 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         setPadding(dp(10), dp(6), dp(10), dp(6))
     }
     private var previewIsHint = true
+    private var statusWarns = false
     private val previewScroll = ScrollView(context).apply {
         overScrollMode = OVER_SCROLL_NEVER
         addView(preview, ViewGroup.LayoutParams(MATCH, WRAP))
@@ -72,7 +73,7 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
     private val insert = barButton("Insert", "Put the art in at the cursor") { onInsert() }
         .apply { typeface = Typeface.DEFAULT_BOLD }
 
-    private val widthSlider = PanelSlider(context, SliderSteps.of(PictureArt.WIDTHS), "Width in columns") { "Width $it" }.also { s ->
+    private val widthSlider = PanelSlider(context, SliderSteps(PictureArt.WIDTHS), "Width in columns") { "Width $it" }.also { s ->
         s.onChange = { value, done -> onWidth(value, done) }
         s.feedback = { feedback(it) }
     }
@@ -165,8 +166,11 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         previewScroll.scrollTo(0, 0)
     }
 
-    fun showStatus(text: String) {
+    /** The status line; [warn]: the app can't take the art as it is (#300), so it shows in the accent color. */
+    fun showStatus(text: String, warn: Boolean = false) {
         status.text = text
+        statusWarns = warn
+        status.setTextColor(if (warn) colors.accent else colors.hint)
     }
 
     /** Copy and Insert work only while there is art. */
@@ -179,7 +183,7 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         setBackgroundColor(theme.deck)
         colors = PanelColors.of(theme)
         preview.setTextColor(if (previewIsHint) colors.hint else colors.text)
-        status.setTextColor(colors.hint)
+        status.setTextColor(if (statusWarns) colors.accent else colors.hint)
         for (b in listOf(abc, picture, copy)) b.setTextColor(colors.text)
         // Insert is the one filled button: it is what the panel is for.
         insert.setTextColor(colors.accentText)
@@ -202,9 +206,17 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         val paint = TextPaint(preview.paint).apply {
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MAX_PREVIEW_SP, resources.displayMetrics)
         }
-        val widest = text.split('\n').maxOf { paint.measureText(it) }
-        val scale = if (widest > room) room / widest else 1f
-        preview.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize * scale)
+        val rows = text.split('\n')
+        // Text does not shrink exactly in step with its size, and the laid-out row can come out a few
+        // pixels wider than measured here (hinting, more so at the small sizes of wide art, #300): so the
+        // rows aim a little under the room, and are measured again at the new size.
+        val target = room * FIT_ROOM
+        for (attempt in 1..FIT_TRIES) {
+            val widest = rows.maxOf { paint.measureText(it) }
+            if (widest <= target) break
+            paint.textSize *= target / widest
+        }
+        preview.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize)
     }
 
     /**
@@ -253,6 +265,10 @@ class PictureArtPanelView(context: Context) : LinearLayout(context) {
         const val BAR_DP = 44
         const val MAX_PREVIEW_SP = 14f
         const val HINT_SP = 14f
+        /** How often the preview's size is measured again to fit its widest row. */
+        const val FIT_TRIES = 3
+        /** The share of the preview's width a row shrunk to fit aims at, so rounding never leaves it too wide. */
+        const val FIT_ROOM = 0.98f
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 

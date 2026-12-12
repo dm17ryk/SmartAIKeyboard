@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.translate
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -71,16 +72,31 @@ object PictureArt {
 
     /** The narrowest art the width slider offers, in columns (#236). */
     const val MIN_WIDTH = 12
-    /** The widest art the width slider offers, in columns (#236): wider rows wrap in every chat app. */
-    const val MAX_WIDTH = 60
+    /**
+     * The widest art the width slider offers, in columns (#300). Rows this wide only stay whole in a code
+     * block, which keeps every line and scrolls sideways (Telegram); elsewhere they wrap.
+     */
+    const val MAX_WIDTH = 256
+    /** Up to this width the slider stops at every column (#300): the widths that fit a chat bubble. */
+    const val FINE_WIDTH = 40
 
     /**
-     * The widths offered, in columns: any from [MIN_WIDTH] to [MAX_WIDTH] (#236). A phone's chat bubble
-     * holds about 30, a Telegram bubble with a large font about 26 (#232). The widths of the older fixed
-     * list (20, 24, 30, 40, 60) are all in it, so the widths people kept stay valid.
+     * The widths the slider offers, narrowest first (#300): every column from [MIN_WIDTH] to [FINE_WIDTH],
+     * where a phone's chat bubble is (about 30; a Telegram bubble with a large font about 26, #232), then
+     * steps of 4 to 64, of 8 to 128 and of 16 to [MAX_WIDTH]. So the slider has about as many stops as the
+     * 12-to-60 one before it, and the small widths keep the most room. The widths of the older fixed list
+     * (20, 24, 30, 40, 60) are all in it, so the widths people kept stay valid.
      */
-    val WIDTHS: IntRange = MIN_WIDTH..MAX_WIDTH
+    val WIDTHS: List<Int> = buildList {
+        addAll(MIN_WIDTH..FINE_WIDTH)
+        addAll(FINE_WIDTH + 4..64 step 4)
+        addAll(72..128 step 8)
+        addAll(144..MAX_WIDTH step 16)
+    }
     const val DEFAULT_WIDTH = 30
+
+    /** The width offered nearest to [width] (the narrower of two as near), e.g. for a width kept before #300. */
+    fun nearestWidth(width: Int): Int = WIDTHS.minBy { abs(it - width) }
     val DEFAULT_MODE = Mode.BRAILLE
 
     /** The contrast steps offered, softest first; 1 is the picture as it is (after the levels are stretched). */
@@ -185,7 +201,12 @@ object PictureArt {
     /** Whether a Braille dot at ([x], [y]) of the dot grid is drawn for [ink]: ordered dithering. */
     fun dot(ink: Float, x: Int, y: Int): Boolean = ink > (BAYER[y and 3][x and 3] + 0.5f) / 16f
 
-    /** The art in a code block (```), on lines of its own: chat apps show it in a monospace font. */
+    /**
+     * The art in a code block (```), on lines of its own: chat apps show it in a monospace font. No
+     * language (#300): Telegram reads the text between the opening fence and the line's end as one, so the
+     * art always starts on the next line. Telegram makes the fences a code block when the message is sent
+     * from its field, and its expanded editor turns them into a Code block that keeps every line whole.
+     */
     fun codeBlock(art: String): String = "```\n$art\n```"
 
     /**
