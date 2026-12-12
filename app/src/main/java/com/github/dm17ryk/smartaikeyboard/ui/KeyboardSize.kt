@@ -27,6 +27,13 @@ object KeyboardSize {
     fun caseFramePx(style: KeyboardStyle, density: Float): Int = px(style.case.frameDp, density)
 
     /**
+     * The case's bottom edge in an area from [top] to [bottom] whose lowest [bottomInsetPx] lie behind
+     * the navigation bar (#323): the case closes above the bar, so its bottom rim stays in sight.
+     */
+    fun caseBottomPx(top: Int, bottom: Int, bottomInsetPx: Int): Int =
+        (bottom - bottomInsetPx.coerceAtLeast(0)).coerceAtLeast(top)
+
+    /**
      * What the keyboard takes besides the page of keys, as [windowFit] counts it: the padding above and
      * below, the toolbar row and the case frame above and below. The navigation bar's room is left out:
      * the keyboard knows it only once it is laid out, and the keys must not change height then.

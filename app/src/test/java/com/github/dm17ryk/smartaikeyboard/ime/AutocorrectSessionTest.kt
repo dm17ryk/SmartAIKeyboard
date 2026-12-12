@@ -607,6 +607,15 @@ class AutocorrectSessionTest {
     }
 
     @Test
+    fun `a word stays apart from the fragments after it that make a word of their own (#109)`() {
+        val en = TestData.corrector("en")
+        val english = FakeEditor()
+        val session = AutocorrectSession(english) { en }
+        for (ch in "No o e ") if (ch == ' ') session.onSpace() else session.onLetter(ch.toString())
+        assertEquals("No one ", english.toString())
+    }
+
+    @Test
     fun `context decides when both halves are words`() {
         type("мне на до идти ")
         assertEquals("мне надо идти ", editor.toString())

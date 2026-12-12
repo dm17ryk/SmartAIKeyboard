@@ -25,12 +25,12 @@ import java.util.concurrent.Executors
  * and installs a newer development build when one is published as a release tagged `dev-<versionCode>`.
  */
 object DebugSync {
-    const val REPO = "dm17ryk/SmartAIKeyboard-debug"
     private const val TAG = "DebugSync"
-    private const val API = "https://api.github.com/repos/$REPO"
+    private const val API = DebugRepo.API
     private const val UPLOAD_EVERY_MS = 2 * 60 * 1000L
     private const val CHECK_EVERY_MS = 15 * 60 * 1000L
     private const val TIMEOUT_MS = 20_000
+    private const val GITHUB_JSON = "application/vnd.github+json"
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "debug-sync") }
 
@@ -149,20 +149,15 @@ object DebugSync {
         }
     }
 
-    /** Release assets redirect to storage that must not see the token. */
+    /** Release assets redirect to storage, which gets the request without the token ([GithubRedirect.sendsToken]). */
     private fun download(assetId: Long, token: String, to: File) {
-        val first = open("GET", "$API/releases/assets/$assetId", token).apply {
-            setRequestProperty("Accept", "application/octet-stream")
-            instanceFollowRedirects = false
+        val conn = exchange("GET", "$API/releases/assets/$assetId", token, accept = "application/octet-stream")
+        try {
+            if (conn.responseCode != 200) throw IOException("download answered ${conn.responseCode}")
+            conn.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } }
+        } finally {
+            conn.disconnect()
         }
-        val conn = if (first.responseCode in 300..399) {
-            val location = first.getHeaderField("Location") ?: throw IOException("redirect without a location")
-            first.disconnect()
-            (URL(location).openConnection() as HttpURLConnection).apply { connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS }
-        } else first
-        if (conn.responseCode != 200) throw IOException("download answered ${conn.responseCode}")
-        conn.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } }
-        conn.disconnect()
     }
 
     private fun install(context: Context, apk: File) {
@@ -181,23 +176,54 @@ object DebugSync {
         }
     }
 
-    private fun open(method: String, url: String, token: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+    /**
+     * A connection to [url] that follows no redirect by itself. The token and GitHub's headers go only
+     * to the API ([GithubRedirect.sendsToken]); any other host gets a plain request.
+     */
+    private fun open(method: String, url: URL, token: String, accept: String) = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = method
         connectTimeout = TIMEOUT_MS
         readTimeout = TIMEOUT_MS
-        setRequestProperty("Authorization", "Bearer $token")
-        setRequestProperty("Accept", "application/vnd.github+json")
-        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        instanceFollowRedirects = false
+        if (GithubRedirect.sendsToken(url)) {
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", accept)
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+    }
+
+    /**
+     * Sends [method] with [body] to [url] and answers with the connection, its answer not yet read
+     * (the caller disconnects it). GitHub's redirects (#307) are followed by hand, the same request
+     * sent again to the new address: a repository moved to another owner keeps working under its old
+     * name, and the token never leaves api.github.com.
+     */
+    private fun exchange(method: String, url: String, token: String, body: String? = null, accept: String = GITHUB_JSON): HttpURLConnection {
+        var target = URL(url)
+        repeat(GithubRedirect.MAX + 1) {
+            val conn = open(method, target, token, accept)
+            val code = try {
+                if (body != null) {
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+                conn.responseCode
+            } catch (e: IOException) {
+                conn.disconnect()
+                throw e
+            }
+            if (!GithubRedirect.isRedirect(code)) return conn
+            val next = GithubRedirect.next(target, conn.getHeaderField("Location"))
+            conn.disconnect()
+            target = next ?: throw IOException("GitHub answered $code without a new address")
+        }
+        throw IOException("GitHub redirected more than ${GithubRedirect.MAX} times")
     }
 
     private fun request(method: String, url: String, token: String, body: String? = null): Pair<Int, String> {
-        val conn = open(method, url, token)
+        val conn = exchange(method, url, token, body)
         try {
-            if (body != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             return code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())

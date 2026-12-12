@@ -6,9 +6,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import com.github.dm17ryk.smartaikeyboard.ui.KeyboardSize
 import kotlin.math.sin
 
 /** The body around the keys, like the case of a desktop mechanical keyboard. */
@@ -43,13 +45,34 @@ class CaseDrawable(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
+    /**
+     * The lowest px of the bounds that lie behind the navigation bar (#323): the case closes above
+     * them, and they keep the keyboard's deck color, like its padding around the case.
+     */
+    var bottomInsetPx: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateSelf()
+        }
+
+    /** Where the case is drawn: the bounds less the strip behind the navigation bar. */
+    private val box = Rect()
+
     override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty) return
+        if (bounds.isEmpty) return
+        box.set(bounds)
+        box.bottom = KeyboardSize.caseBottomPx(bounds.top, bounds.bottom, bottomInsetPx)
+        val b = box
         val frame = case.frameDp * density
 
-        // The space behind the case.
+        // The strip behind the navigation bar, then the space behind the case.
         paint.shader = null
+        if (b.bottom < bounds.bottom) {
+            paint.color = deck
+            canvas.drawRect(bounds.left.toFloat(), b.bottom.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
+        }
+        if (b.isEmpty) return
         paint.color = ThemeColors.darken(deck, 0.35f)
         canvas.drawRect(b, paint)
         if (case == KeyboardCase.WOOD) { drawWood(canvas); return }
@@ -93,7 +116,7 @@ class CaseDrawable(
      * Walnut on a dark theme, maple on a light one.
      */
     private fun drawWood(canvas: Canvas) {
-        val b = bounds
+        val b = box
         val corner = WOOD_CORNER_DP * density
         rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         val (top, bottom) = if (dark) WOOD_LIGHT to WOOD_DARK else MAPLE_LIGHT to MAPLE_DARK
@@ -144,7 +167,7 @@ class CaseDrawable(
 
     /** Fine horizontal streaks of brushed metal, the same on every draw (no random state). */
     private fun drawBrushing(canvas: Canvas, corner: Float) {
-        val b = bounds
+        val b = box
         paint.strokeWidth = density * 0.6f
         var y = b.top + corner * 0.3f
         var i = 0
