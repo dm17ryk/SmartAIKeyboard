@@ -23,10 +23,12 @@ export async function ipKeyOf(salt, ip) {
 /**
  * Counts one stored file unless it is counted already or a daily limit is reached, in one statement,
  * so two requests at once cannot both take the last place. [key] is the file's R2 key: a retry of a
- * file already counted is a duplicate, stored again but counted once.
+ * file already counted, with as many bytes, is a duplicate, stored again but counted once. The same
+ * key with another size is a conflict, never stored: a small file replaced by a large one would
+ * otherwise pass the byte caps.
  * @param {D1Database} db
  * @param {{key: string, installId: string, ipKey: string, day: string, received: number, bytes: number}} entry
- * @returns {Promise<{saved: true, duplicate?: true} | {saved: false, limit: 'install' | 'ip' | 'global'}>}
+ * @returns {Promise<{saved: true, duplicate?: true} | {saved: false, conflict: true} | {saved: false, limit: 'install' | 'ip' | 'global'}>}
  */
 export async function saveLogUpload(db, { key, installId, ipKey, day, received, bytes }) {
   const L = LOG_LIMITS;
@@ -50,8 +52,8 @@ export async function saveLogUpload(db, { key, installId, ipKey, day, received, 
     )
     .run();
   if (inserted.meta.changes === 1) return { saved: true };
-  const known = await db.prepare('SELECT 1 AS known FROM log_uploads WHERE key = ?').bind(key).first();
-  if (known) return { saved: true, duplicate: true };
+  const known = await db.prepare('SELECT bytes FROM log_uploads WHERE key = ?').bind(key).first();
+  if (known) return known.bytes === bytes ? { saved: true, duplicate: true } : { saved: false, conflict: true };
   const mine = await db
     .prepare('SELECT count(*) AS n, coalesce(sum(bytes), 0) AS total FROM log_uploads WHERE install_id = ? AND received_day = ?')
     .bind(installId, day)

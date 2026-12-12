@@ -248,6 +248,25 @@ test('a retry of a file already stored is stored again and counted once', async 
   assert.equal(env.LOGS.objects.size, 1);
 });
 
+test('a file name sent again with another body is refused, so replacements cannot pass the byte caps', async () => {
+  const { upload, rows, env } = setup();
+  const tiny = gzipSync('{"t":1,"e":"log_start"}\n');
+  // Random bytes do not compress: about 1,000,000 bytes each.
+  const big = gzipSync(randomBytes(1_000_000));
+  const files = Math.ceil(LOG_LIMITS.maxBytesPerInstallPerDay / big.byteLength) + 2;
+  for (let i = 0; i < files; i++) assert.equal((await upload({ file: `f${i}.jsonl.gz` }, { body: tiny })).status, 202);
+  for (let i = 0; i < files; i++) {
+    const replaced = await upload({ file: `f${i}.jsonl.gz` }, { body: big });
+    assert.equal(replaced.status, 409, `file ${i}`);
+    assert.equal(replaced.json.code, 'conflict');
+  }
+  // Only the tiny files are stored and counted: the install stays far under its cap.
+  const stored = [...env.LOGS.objects.values()].reduce((n, o) => n + o.bytes.byteLength, 0);
+  assert.equal(stored, files * tiny.byteLength);
+  assert.equal(rows().reduce((n, r) => n + r.bytes, 0), files * tiny.byteLength);
+  assert.ok(stored <= LOG_LIMITS.maxBytesPerInstallPerDay);
+});
+
 test('when R2 fails, nothing is counted and the app may try again', async () => {
   const r2 = fakeR2({ now: () => NOW, failing: ['put'] });
   const { upload, rows } = setup({ r2 });

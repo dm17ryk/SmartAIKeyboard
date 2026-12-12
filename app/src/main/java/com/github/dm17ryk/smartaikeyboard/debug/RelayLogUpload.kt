@@ -36,7 +36,7 @@ sealed interface LogUploadResult {
     /** A limit ([code]: install_limit, ip_limit, daily_cap, rate_limited); try after [retryAfterSeconds]. */
     data class RateLimited(val code: String?, val retryAfterSeconds: Long?) : LogUploadResult
 
-    /** The relay will never take this file as it is ([status] 400, 413, 415): it is dropped. */
+    /** The relay will never take this file as it is ([status] 400, 409, 413, 415): it is dropped. */
     data class Rejected(val status: Int, val reason: String) : LogUploadResult
 
     /** No answer, or the relay could not store it now: a later run tries again. */
@@ -108,11 +108,14 @@ object RelayLogUpload {
         return out.toByteArray()
     }
 
-    /** The relay's answer as a result: 2xx sent, 429 later, 400/413/415 never, the rest later. */
+    /**
+     * The relay's answer as a result: 2xx sent, 429 later, 400/409/413/415 never (409: another file is
+     * stored under this name), the rest later.
+     */
     fun resultOf(answer: RelayAnswer): LogUploadResult = when (answer.status) {
         in 200..299 -> LogUploadResult.Sent
         429 -> LogUploadResult.RateLimited(CODE.find(answer.body)?.groupValues?.get(1), answer.retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 })
-        400, 413, 415 -> LogUploadResult.Rejected(answer.status, errorOf(answer.body) ?: "HTTP ${answer.status}")
+        400, 409, 413, 415 -> LogUploadResult.Rejected(answer.status, errorOf(answer.body) ?: "HTTP ${answer.status}")
         else -> LogUploadResult.Failed(errorOf(answer.body)?.let { "HTTP ${answer.status}: $it" } ?: "HTTP ${answer.status}")
     }
 
@@ -175,7 +178,7 @@ class RelayLogQueue(private val senderFor: (LogLevel) -> LogSender) {
     constructor(sender: LogSender) : this({ _: LogLevel -> sender })
 
     /**
-     * Sends [files] in order. A file the relay took or will never take (400, 413, 415) is deleted;
+     * Sends [files] in order. A file the relay took or will never take (400, 409, 413, 415) is deleted;
      * a limit or a failure (no network, a 404 from a relay without the logs path yet, a 5xx) stops
      * the run and every file stays for the next one. [wanted] is asked for a file's level before it
      * goes: a level turned off meanwhile is not sent (its switch deletes its files).

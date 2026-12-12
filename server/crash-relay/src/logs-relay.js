@@ -77,6 +77,7 @@ async function upload(request, url, env, deps) {
     deps.log.warn(`crash-relay: counting a log failed: ${e?.message ?? e}`);
     return codedError(503, 'unavailable', 'storage unavailable, try later', RETRY_AFTER);
   }
+  if (saved.conflict) return codedError(409, 'conflict', 'another file is stored under this name');
   if (!saved.saved) return limited(saved.limit, now);
   try {
     await env.LOGS.put(key, read.bytes, {

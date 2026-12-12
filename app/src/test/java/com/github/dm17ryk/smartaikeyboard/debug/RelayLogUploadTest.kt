@@ -75,6 +75,11 @@ class RelayLogUploadTest {
         assertEquals(LogUploadResult.RateLimited(null, null), RelayLogUpload.resultOf(RelayAnswer(429, "", "soon")))
         assertEquals(LogUploadResult.Rejected(400, "body is not gzip"), RelayLogUpload.resultOf(RelayAnswer(400, "{\"error\":\"body is not gzip\",\"code\":\"invalid\"}")))
         assertEquals(LogUploadResult.Rejected(413, "HTTP 413"), RelayLogUpload.resultOf(RelayAnswer(413, "")))
+        // Another file is stored under its name: the relay will never take this one, so it does not block the rest.
+        assertEquals(
+            LogUploadResult.Rejected(409, "another file is stored under this name"),
+            RelayLogUpload.resultOf(RelayAnswer(409, "{\"error\":\"another file is stored under this name\",\"code\":\"conflict\"}")),
+        )
         assertEquals(LogUploadResult.Failed("HTTP 503: storage unavailable"), RelayLogUpload.resultOf(RelayAnswer(503, "{\"error\":\"storage unavailable\"}")))
         assertEquals(LogUploadResult.Failed("HTTP 404"), RelayLogUpload.resultOf(RelayAnswer(404, "")))
     }
