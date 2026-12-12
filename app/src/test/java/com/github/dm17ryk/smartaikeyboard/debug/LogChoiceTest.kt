@@ -42,16 +42,23 @@ class LogChoiceTest {
     }
 
     @Test
-    fun `a lower level deletes what is waiting, a higher one keeps it`() {
-        // Lines written at a level are only ever sent at that level or a higher one.
-        assertTrue(LogChoice.deletesPending(from = LogLevel.FULL, to = LogLevel.WORDS))
-        assertTrue(LogChoice.deletesPending(from = LogLevel.FULL, to = null))
-        assertTrue(LogChoice.deletesPending(from = LogLevel.WORDS, to = LogLevel.ANON))
-        assertTrue(LogChoice.deletesPending(from = LogLevel.ANON, to = null))
-        assertFalse(LogChoice.deletesPending(from = LogLevel.ANON, to = LogLevel.WORDS))
-        assertFalse(LogChoice.deletesPending(from = LogLevel.WORDS, to = LogLevel.FULL))
-        assertFalse(LogChoice.deletesPending(from = null, to = LogLevel.ANON))
-        assertFalse(LogChoice.deletesPending(from = LogLevel.ANON, to = LogLevel.ANON))
+    fun `each switch keeps only its own level's waiting logs`() {
+        val all = setOf(LogLevel.FULL, LogLevel.ANON, LogLevel.WORDS)
+        assertEquals(all, LogChoice.kept(debugMode = true, stats = true, words = true, relay = true))
+        // The stats turned off (and the words with them) while Debug mode is on: its full log stays.
+        assertEquals(setOf(LogLevel.FULL), LogChoice.kept(debugMode = true, stats = false, words = false, relay = true))
+        // Debug mode turned off: its full log goes, the stats' logs stay.
+        assertEquals(setOf(LogLevel.ANON, LogLevel.WORDS), LogChoice.kept(debugMode = false, stats = true, words = true, relay = true))
+        // The corrected words turned off: only their logs go.
+        assertEquals(setOf(LogLevel.ANON), LogChoice.kept(debugMode = false, stats = true, words = false, relay = true))
+        assertEquals(emptySet<LogLevel>(), LogChoice.kept(debugMode = false, stats = false, words = false, relay = true))
+        // Without a relay the stats record nothing; Debug mode's log stays for Share logs.
+        assertEquals(setOf(LogLevel.FULL), LogChoice.kept(debugMode = true, stats = true, words = true, relay = false))
+        // What is recorded is always among what is kept.
+        for (d in listOf(true, false)) for (s in listOf(true, false)) for (w in listOf(true, false)) for (r in listOf(true, false)) {
+            val level = LogChoice.level(d, s, w, r) ?: continue
+            assertTrue("$d $s $w $r", level in LogChoice.kept(d, s, w, r))
+        }
     }
 
     /** The switch's choices, in memory. */

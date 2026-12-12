@@ -76,9 +76,10 @@ private class PrefsSlots(private val prefs: SharedPreferences) : SecretSlots {
  * through [DumpScrubber], no words) and "Also send corrected words" ([DumpScrubber.Mode.WORDS], common
  * words of corrections only, checked against the loaded dictionary through [commonWords]). Nothing is
  * written at no level, and nothing while [paused] (password and private fields, incognito). The files
- * waiting there stay under [PendingLogs.MAX_BYTES], oldest dropped first. [RelayLogs] sends the
- * finished files through the crash relay and deletes them; [LogShare] zips them for the share sheet.
- * A step down to a lower level, or off, deletes them ([LogChoice.deletesPending], #231).
+ * waiting there stay under [PendingLogs.MAX_BYTES], oldest dropped first, each named with its level.
+ * [RelayLogs] sends the finished files through the crash relay, each at its own level, and deletes
+ * them once taken; a failed try keeps them. [LogShare] zips them for the share sheet. A switch turned
+ * off deletes its level's files only ([refresh], [LogChoice.kept], #231).
  */
 object DebugLog {
     private const val TAG = "DebugLog"
@@ -133,40 +134,40 @@ object DebugLog {
     }
 
     /**
-     * Turns debug mode on or off. Turning it off also deletes the logs waiting on the phone and any
-     * zip made to share them (#231), as the level steps down ([refresh]); the kept crash reports stay,
-     * they belong to the crash card.
+     * Turns debug mode on or off. Turning it off also deletes its full logs waiting on the phone and
+     * any zip made to share them (#231, [refresh]); the stats' logs stay while their switch is on, and
+     * the kept crash reports stay, they belong to the crash card.
      */
     fun setEnabled(context: Context, on: Boolean) {
         DebugPrefs(context).enabled = on
         ensureInit(context)
         debugMode = on
-        if (!on) recent.clear()
+        if (!on) {
+            recent.clear()
+            LogShare.clear(context)
+        }
         refresh(context)
     }
 
     /**
      * Reads the level again after a switch changed (Debug mode, "Anonymous typing stats", "Also send
-     * corrected words"); a step down deletes the logs waiting ([LogChoice.deletesPending]), so no line
-     * is ever sent at a lower level than it was written at.
+     * corrected words"), and deletes the waiting files of every level no longer on ([LogChoice.kept]):
+     * the stats turned off delete their own files and the corrected words', Debug mode turned off its
+     * full log; the others stay. While any level is on, the install id its files go under exists.
      */
     fun refresh(context: Context) {
         ensureInit(context)
-        val before = level
         val now = RelayLogs.level(context)
         level = now
-        if (LogChoice.deletesPending(before, now)) deletePending(context)
-    }
-
-    /** Deletes the logs waiting on the phone and any zip made to share them. */
-    fun deletePending(context: Context) {
-        ensureInit(context)
+        if (now != null) InstallId.of(context).getOrCreate()
+        val drop = LogLevel.entries.toSet() - RelayLogs.keptLevels(context)
+        if (drop.isEmpty()) return
+        val app = context.applicationContext
         // Queued after the events logged so far, so none of them is written after the delete.
         writer.execute {
-            current = null
-            logs?.deleteAll()
+            if (current?.let { PendingLogs.levelOf(it) } in drop) current = null
+            if ((logs?.deleteLevels(drop) ?: 0) > 0) LogShare.clear(app)
         }
-        LogShare.clear(context)
     }
 
     /**
@@ -221,7 +222,9 @@ object DebugLog {
         val pending = logs ?: return
         val kept = scrubbed(raw, at) ?: return
         try {
-            val file = current ?: pending.startFile(STAMP.get()!!.format(Date()), MAX_FILE_BYTES).also {
+            // A file holds one level: a level changed since starts a new file.
+            if (current?.let { PendingLogs.levelOf(it) } != at) current = null
+            val file = current ?: pending.startFile(STAMP.get()!!.format(Date()), at, MAX_FILE_BYTES).also {
                 current = it
                 scrubbed(line("log_start", startFields), at)?.let { start -> it.appendText(start + "\n", Charsets.UTF_8) }
             }

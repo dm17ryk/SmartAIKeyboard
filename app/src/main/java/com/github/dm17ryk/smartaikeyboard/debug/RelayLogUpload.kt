@@ -89,8 +89,9 @@ object RelayLogUpload {
      * The lines of a file as they leave at [level]. Lines are scrubbed when they are written
      * (DebugLog); here the level's allowlist is applied once more, so a line never leaves with more
      * than its level allows. At [LogLevel.WORDS] the dictionary check was made when the line was
-     * written (with the dictionary then loaded): a word still there keeps passing it, and a lower level
-     * deletes the lines waiting ([LogChoice.deletesPending]), so no line of a higher level is sent here.
+     * written (with the dictionary then loaded): a word still there keeps passing it. A file is sent
+     * only at the level it was written at ([PendingLogs.levelOf]), and only while that level is on
+     * ([LogChoice.kept]), so no line of a higher level is sent here.
      */
     fun linesAt(level: LogLevel, lines: List<String>): List<String> = when (level) {
         LogLevel.FULL -> lines
@@ -164,27 +165,36 @@ class RelayLogSender(
 /** One run's outcome: files taken, files dropped as never takeable, and what stopped it (null: it went through). */
 data class LogRun(val sent: Int, val dropped: Int, val stoppedBy: LogUploadResult?, val turnedOff: Boolean = false)
 
-/** Sends finished log files one at a time, oldest first, through [sender]. */
-class RelayLogQueue(private val sender: LogSender) {
+/**
+ * Sends finished log files one at a time, oldest first, each at the level it was written at
+ * ([PendingLogs.levelOf]) through [senderFor] that level.
+ */
+class RelayLogQueue(private val senderFor: (LogLevel) -> LogSender) {
+
+    /** One sender for every level (tests). */
+    constructor(sender: LogSender) : this({ _: LogLevel -> sender })
 
     /**
-     * Sends [files] in order. A file the relay took or will never take is deleted; a limit or a
-     * failure stops the run, the rest stay for the next one. [wanted] is asked before each file:
-     * turned off meanwhile, nothing more goes (and the switch deletes what is left).
+     * Sends [files] in order. A file the relay took or will never take (400, 413, 415) is deleted;
+     * a limit or a failure (no network, a 404 from a relay without the logs path yet, a 5xx) stops
+     * the run and every file stays for the next one. [wanted] is asked for a file's level before it
+     * goes: a level turned off meanwhile is not sent (its switch deletes its files).
      */
-    fun send(files: List<File>, wanted: () -> Boolean): LogRun {
+    fun send(files: List<File>, wanted: (LogLevel) -> Boolean): LogRun {
         var sent = 0
         var dropped = 0
+        var turnedOff = false
         for (file in files) {
-            if (!wanted()) return LogRun(sent, dropped, null, turnedOff = true)
+            val level = PendingLogs.levelOf(file)
+            if (!wanted(level)) { turnedOff = true; continue }
             if (!file.exists()) continue
-            when (val result = sender.send(file)) {
+            when (val result = senderFor(level).send(file)) {
                 LogUploadResult.Sent -> { file.delete(); sent++ }
                 is LogUploadResult.Rejected -> { file.delete(); dropped++ }
-                is LogUploadResult.RateLimited, is LogUploadResult.Failed -> return LogRun(sent, dropped, result)
+                is LogUploadResult.RateLimited, is LogUploadResult.Failed -> return LogRun(sent, dropped, result, turnedOff)
             }
         }
-        return LogRun(sent, dropped, null)
+        return LogRun(sent, dropped, null, turnedOff)
     }
 }
 
@@ -220,10 +230,18 @@ object LogChoice {
         relay && level(debugMode, stats, words, relay) != null
 
     /**
-     * Whether going [from] a level [to] another deletes the logs waiting: any step down, so lines are
-     * never sent at a lower level than they were written at.
+     * The levels whose files waiting on the phone may stay and be sent, each at its own level: Debug
+     * mode's full log while Debug mode is on; "Anonymous typing stats" while it is on (with a relay);
+     * "Also send corrected words" while it is on too. Each switch turned off deletes only its own
+     * files, and a line is never sent at another level than it was written at.
      */
-    fun deletesPending(from: LogLevel?, to: LogLevel?): Boolean = from != null && (to == null || to < from)
+    fun kept(debugMode: Boolean, stats: Boolean, words: Boolean, relay: Boolean): Set<LogLevel> = buildSet {
+        if (debugMode) add(LogLevel.FULL)
+        if (stats && relay) {
+            add(LogLevel.ANON)
+            if (words) add(LogLevel.WORDS)
+        }
+    }
 }
 
 /** Where "Anonymous typing stats" keeps its choices and its next upload time. */
@@ -237,10 +255,11 @@ interface LogUploadStore {
 
 /**
  * "Anonymous typing stats" (#336): on makes the install id the logs go under (the switch's
- * explanation names it) and waits a day, so the first upload holds a day of typing; off deletes the
- * logs not sent yet ([deletePending]) and turns "Also send corrected words" off with it.
+ * explanation names it) and waits a day, so the first upload holds a day of typing; off turns "Also
+ * send corrected words" off with it and then calls [dropOff], which deletes the files of the levels
+ * no longer on ([LogChoice.kept]): its own and the corrected words', never Debug mode's full log.
  */
-class RelayLogSwitch(private val store: LogUploadStore, private val installId: InstallId, private val deletePending: () -> Unit) {
+class RelayLogSwitch(private val store: LogUploadStore, private val installId: InstallId, private val dropOff: () -> Unit) {
 
     /** Turns it on at [now]; returns the install id the logs go under. */
     fun turnOn(now: Long): String {
@@ -253,6 +272,6 @@ class RelayLogSwitch(private val store: LogUploadStore, private val installId: I
     fun turnOff() {
         store.autoSend = false
         store.words = false
-        deletePending()
+        dropOff()
     }
 }

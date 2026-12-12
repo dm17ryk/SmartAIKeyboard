@@ -11,6 +11,8 @@ Test:
 - Check that the install id shows under the switches, and that turning the stats off turns the corrected words off too.
 - Turn on Debug mode and read its dialog: it says the full log, with the words you type, is sent through the crash relay.
 - On the Debug page, tap Send logs now and read the status line.
+- With Debug mode and Anonymous typing stats both on, turn the stats off: Send logs now still sends Debug mode's full log.
+- With the stats on and no network, type a while, tap Send logs now (it says what failed), then again on Wi-Fi: the logs go.
 - Save a token and tap Check for update: it says Up to date or Installing build; the token page link asks for Contents: Read-only.
 
 Watch for:
@@ -18,3 +20,4 @@ Watch for:
 - Any letter, word or field text in a log sent with Anonymous typing stats only.
 - A word that is not a common dictionary word, a name or a number in a log with corrected words.
 - Logs still sent after their switch, or Debug mode, was turned off.
+- Logs lost after a failed send, or Debug mode's log deleted when only the stats were turned off.

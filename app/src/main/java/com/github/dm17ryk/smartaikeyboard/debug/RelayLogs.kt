@@ -44,6 +44,12 @@ object RelayLogs {
         return LogChoice.level(DebugPrefs(context).enabled, relay.logsAutoSend, relay.logsWords, available)
     }
 
+    /** The levels whose waiting files may stay and be sent now ([LogChoice.kept]). */
+    fun keptLevels(context: Context): Set<LogLevel> {
+        val relay = RelayPrefs(context)
+        return LogChoice.kept(DebugPrefs(context).enabled, relay.logsAutoSend, relay.logsWords, available)
+    }
+
     /** Whether logs leave by themselves now ([LogChoice.uploads]). */
     fun uploads(context: Context): Boolean = available && level(context) != null
 
@@ -62,18 +68,16 @@ object RelayLogs {
 
     /**
      * Turns "Anonymous typing stats" on or off. On returns the install id the logs go under; off
-     * turns the corrected words off too, deletes the logs not sent yet and returns null (with Debug
-     * mode on, its full log goes on).
+     * turns the corrected words off too, deletes their logs not sent yet and returns null. Debug
+     * mode's full log is not touched: it stays and goes while Debug mode is on.
      */
     fun setStats(context: Context, on: Boolean): String? {
         val app = context.applicationContext
-        val switch = RelayLogSwitch(store(app), InstallId.of(app)) { DebugLog.deletePending(app) }
-        val id = if (on) switch.turnOn(System.currentTimeMillis()) else { switch.turnOff(); null }
-        DebugLog.refresh(app)
-        return id
+        val switch = RelayLogSwitch(store(app), InstallId.of(app)) { DebugLog.refresh(app) }
+        return if (on) switch.turnOn(System.currentTimeMillis()).also { DebugLog.refresh(app) } else { switch.turnOff(); null }
     }
 
-    /** Turns "Also send corrected words" on or off; off deletes the logs not sent yet (they may hold words). */
+    /** Turns "Also send corrected words" on or off; off deletes its logs not sent yet (they may hold words). */
     fun setWords(context: Context, on: Boolean) {
         val app = context.applicationContext
         RelayPrefs(app).logsWords = on
@@ -100,14 +104,15 @@ object RelayLogs {
     }
 
     /**
-     * Sends every finished log file, oldest first; a file is deleted once the relay took it. Asked
-     * again before each file: a switch turned off meanwhile stops the rest.
-     * Returns a short status, also kept for the Debug page.
+     * Sends every finished log file, oldest first, each at the level it was written at, all under
+     * this install's id; a file is deleted once the relay took it, and kept when the try failed (no
+     * network, or a relay that does not take logs yet). Asked again before each file: a level turned
+     * off meanwhile is not sent. Returns a short status, also kept for the Debug page.
      */
     private fun run(context: Context): String {
         val prefs = DebugPrefs(context)
         if (!available) return report(prefs, "This build has no crash relay: logs cannot be sent, use Share logs")
-        val at = level(context) ?: return report(prefs, "Logs are off: turn on Debug mode or Anonymous typing stats to send them")
+        if (keptLevels(context).isEmpty()) return report(prefs, "Logs are off: turn on Debug mode or Anonymous typing stats to send them")
         return try {
             DebugLog.ensureInit(context)
             val files = DebugLog.closeAndList()
@@ -118,9 +123,10 @@ object RelayLogs {
             val install = InstallId.of(context).getOrCreate()
             val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val transport = HttpsRelayTransport()
-            val sender = RelayLogSender(url, at, install, CrashCatcher.version(context), day, transport::postBody)
-            // Asked again before each file: a switch turned off, or down a level, meanwhile stops the rest.
-            val result = RelayLogQueue(sender).send(files) { level(context)?.let { it >= at } == true }
+            val version = CrashCatcher.version(context)
+            val queue = RelayLogQueue { level -> RelayLogSender(url, level, install, version, day, transport::postBody) }
+            // Asked again before each file: a level turned off meanwhile is not sent.
+            val result = queue.send(files) { it in keptLevels(context) }
             RelayPrefs(context).logsNextUploadAt = LogSchedule.nextAfter(result, System.currentTimeMillis())
             DebugLog.event("log_upload", "files" to files.size, "sent" to result.sent, "dropped" to result.dropped, "stop" to stopName(result))
             report(prefs, statusOf(result, files.size))

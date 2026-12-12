@@ -45,8 +45,8 @@ class PendingLogsTest {
         file("20261209-100000-000.jsonl", 4 * mb)
         file("20261210-100000-000.jsonl", 4 * mb)
         file("20261211-100000-000.jsonl.part", 3 * mb)
-        val next = logs.startFile("20261211-120000-000", fileBytes = 256 * 1024)
-        assertEquals("20261211-120000-000.jsonl.part", next.name)
+        val next = logs.startFile("20261211-120000-000", LogLevel.ANON, fileBytes = 256 * 1024)
+        assertEquals("20261211-120000-000_anon.jsonl.part", next.name)
         assertEquals(listOf("20261210-100000-000.jsonl", "20261211-100000-000.jsonl.part"), logs.logFiles().map { it.name })
         assertTrue(logs.logFiles().sumOf { it.length() } + 256 * 1024 <= PendingLogs.MAX_BYTES)
     }
@@ -71,6 +71,35 @@ class PendingLogsTest {
     @Test
     fun `deleting with no folder yet does nothing`() {
         assertEquals(0, logs.deleteAll())
+        assertEquals(0, logs.deleteLevels(LogLevel.entries.toSet()))
         assertEquals(emptyList<File>(), logs.finishAll())
+    }
+
+    @Test
+    fun `a file's name tells the level it was written at, and one from before levels is Debug mode's`() {
+        assertEquals(LogLevel.ANON, PendingLogs.levelOf(File("20261211-120000-000_anon.jsonl")))
+        assertEquals(LogLevel.WORDS, PendingLogs.levelOf(File("20261211-120000-000_words.jsonl.part")))
+        assertEquals(LogLevel.FULL, PendingLogs.levelOf(File("20261211-120000-000_full.jsonl")))
+        assertEquals(LogLevel.FULL, PendingLogs.levelOf(File("20261211-120000-000.jsonl")))
+        // The relay takes the name as it is (server/crash-relay/src/logs.js FILE).
+        val relayName = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.jsonl\\.gz$")
+        LogLevel.entries.forEach { level ->
+            val name = logs.startFile("20261211-120000-000", level, fileBytes = 1).name.removeSuffix(".part")
+            assertTrue(name, relayName.matches("$name.gz"))
+            assertEquals(level, PendingLogs.levelOf(File(name)))
+        }
+    }
+
+    @Test
+    fun `a switch turned off deletes only its own level's files, finished or not`() {
+        file("20261210-120000-000_full.jsonl", 3)
+        file("20261210-130000-000_anon.jsonl", 3)
+        file("20261210-140000-000_words.jsonl", 3)
+        file("20261211-120000-000_anon.jsonl.part", 3)
+        file("20261209-120000-000.jsonl", 3) // from before levels: Debug mode's
+        assertEquals(3, logs.deleteLevels(setOf(LogLevel.ANON, LogLevel.WORDS)))
+        assertEquals(listOf("20261209-120000-000.jsonl", "20261210-120000-000_full.jsonl"), logs.logFiles().map { it.name })
+        assertEquals(2, logs.deleteLevels(setOf(LogLevel.FULL)))
+        assertEquals(emptyList<File>(), logs.logFiles())
     }
 }

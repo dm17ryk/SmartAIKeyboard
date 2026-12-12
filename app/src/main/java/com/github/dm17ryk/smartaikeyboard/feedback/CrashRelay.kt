@@ -103,11 +103,16 @@ object CrashRelay {
     }
 
     /**
-     * The install id (#231), only while Debug mode is on: it exists only after the user agreed to
-     * Debug mode's consent, which names it. It is never made here; without it, reports go without one.
+     * The install id on a crash report (#231), only while Debug mode is on: Debug mode's consent is
+     * the one that names it for crash reports. "Anonymous typing stats" makes the id too (#336), for
+     * its logs only: its consent says nothing of crash reports, so they go without it then
+     * ([idOnReport]). It is never made here.
      */
     fun installId(context: Context): String? =
-        if (DebugPrefs(context).enabled) InstallId.of(context).current() else null
+        idOnReport(DebugPrefs(context).enabled) { InstallId.of(context).current() }
+
+    /** The id a crash report carries: [current]'s only in [debugMode], whatever else is on. */
+    internal fun idOnReport(debugMode: Boolean, current: () -> String?): String? = if (debugMode) current() else null
 
     /**
      * Sends [crash] now (the card's Report, after the consent) and calls [done] with the result on

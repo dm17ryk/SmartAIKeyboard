@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.debug
 
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayAnswer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +9,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 
 /** Sending the finished log files one by one (#336): what is deleted, and where it stops. */
 class RelayLogQueueTest {
@@ -75,6 +78,86 @@ class RelayLogQueueTest {
         assertEquals(1, run.sent)
         assertTrue(run.turnedOff)
         assertTrue(logs[1].exists())
+    }
+
+    @Test
+    fun `each file goes at the level it was written at, and a level turned off is not sent`() {
+        val logs = files("1_anon.jsonl", "2_full.jsonl", "3_words.jsonl", "4.jsonl")
+        val sent = mutableListOf<Pair<LogLevel, String>>()
+        val queue = RelayLogQueue { level -> LogSender { sent += level to it.name; LogUploadResult.Sent } }
+        val run = queue.send(logs) { it != LogLevel.WORDS }
+        assertEquals(listOf(LogLevel.ANON to "1_anon.jsonl", LogLevel.FULL to "2_full.jsonl", LogLevel.FULL to "4.jsonl"), sent)
+        assertEquals(3, run.sent)
+        assertTrue(run.turnedOff)
+        assertTrue("a level turned off is left for its switch to delete", logs[2].exists())
+    }
+
+    /** A relay answering [answers] in turn (an IOException is thrown), recording each address asked. */
+    private class Relay(vararg answers: Any) : BodyPost {
+        val queue = ArrayDeque(answers.toList())
+        val urls = mutableListOf<String>()
+        override fun post(url: String, body: ByteArray, contentType: String): RelayAnswer {
+            urls += url
+            return when (val next = queue.removeFirst()) {
+                is IOException -> throw next
+                else -> next as RelayAnswer
+            }
+        }
+    }
+
+    private val notDeployed = RelayAnswer(404, "{\"error\":\"not found\"}")
+    private val taken = RelayAnswer(202, "{\"key\":\"k\"}")
+
+    private fun queueTo(relay: Relay) =
+        RelayLogQueue { level -> RelayLogSender("https://relay.test/v1/logs", level, "install-1", "1.0", "2026-12-12", relay) }
+
+    @Test
+    fun `a relay that does not take logs yet (404) or no network keeps every file, and they go once it answers`() {
+        for (failure in listOf<Any>(notDeployed, IOException("no route"), RelayAnswer(503, "{\"error\":\"try later\"}"))) {
+            tmp.root.listFiles().orEmpty().forEach { it.delete() }
+            val logs = files("1_anon.jsonl", "2_words.jsonl", "3_full.jsonl")
+            val first = queueTo(Relay(failure)).send(logs) { true }
+            assertEquals("$failure", 0, first.sent)
+            assertEquals(0, first.dropped)
+            assertTrue("$failure", first.stoppedBy is LogUploadResult.Failed)
+            assertTrue("$failure keeps them all", logs.all { it.exists() })
+            assertEquals(3_600_000L, LogSchedule.nextAfter(first, 0L))
+            // Later, the relay takes logs: everything waiting goes.
+            val relay = Relay(taken, taken, taken)
+            val later = queueTo(relay).send(logs) { true }
+            assertEquals(3, later.sent)
+            assertTrue(logs.none { it.exists() })
+            assertEquals(listOf("anon", "words", "full"), relay.urls.map { Regex("level=([a-z]+)").find(it)!!.groupValues[1] })
+        }
+    }
+
+    @Test
+    fun `every level's upload carries the install id`() {
+        val relay = Relay(taken, taken, taken)
+        queueTo(relay).send(files("1_anon.jsonl", "2_words.jsonl", "3_full.jsonl")) { true }
+        assertEquals(3, relay.urls.size)
+        relay.urls.forEach { assertTrue(it, it.contains("installId=install-1")) }
+    }
+
+    @Test
+    fun `while the relay keeps failing, the waiting logs stay under the cap, oldest dropped first`() {
+        val pending = PendingLogs(File(tmp.root, "pending"))
+        val mb = 1024L * 1024
+        val stamps = (10..17).map { "20261212-1${it}000-000" }
+        for (stamp in stamps) {
+            // A day of typing: a new 3 MB file, then a try that fails.
+            pending.startFile(stamp, LogLevel.FULL, fileBytes = 3 * mb).let { RandomAccessFile(it, "rw").use { raf -> raf.setLength(3 * mb) } }
+            val run = queueTo(Relay(notDeployed)).send(pending.finishAll()) { true }
+            assertEquals(0, run.sent)
+            assertTrue(pending.logFiles().sumOf { it.length() } <= PendingLogs.MAX_BYTES)
+        }
+        // The newest stay, the oldest went to make room.
+        val kept = pending.logFiles().map { it.name.substringBefore('_') }
+        assertEquals(stamps.takeLast(kept.size), kept)
+        assertEquals(3, kept.size)
+        val relay = Relay(taken, taken, taken)
+        assertEquals(3, queueTo(relay).send(pending.finishAll()) { true }.sent)
+        assertEquals(emptyList<File>(), pending.logFiles())
     }
 
     @Test
