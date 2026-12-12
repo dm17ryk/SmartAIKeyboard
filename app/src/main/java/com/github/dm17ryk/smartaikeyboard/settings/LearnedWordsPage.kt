@@ -51,7 +51,7 @@ private class LearnedWordsScreen(private val ctx: Context) {
 
     private val words: LearnedWords get() = stores.getValue(lang)
 
-    private val search = EditText(ctx).apply {
+    private val search = EditText(ctx).typedText().apply {
         hint = "Search"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         isSingleLine = true
@@ -172,7 +172,7 @@ private class LearnedWordsScreen(private val ctx: Context) {
      * stays open), or null when it was used.
      */
     private fun wordDialog(title: String, start: String, action: String, onDone: (String) -> String?) {
-        val field = EditText(ctx).apply {
+        val field = EditText(ctx).typedText().apply {
             setText(start)
             setSelection(start.length)
             hint = "Word"
@@ -238,7 +238,7 @@ private fun Context.twoLineRow(title: String, detail: String) = LinearLayout(thi
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     minimumHeight = dp(48)
-    setPadding(dp(4), dp(6), 0, dp(6))
+    setPaddingRelative(dp(4), dp(6), 0, dp(6))
     addView(column {
         addView(TextView(context).apply {
             text = title

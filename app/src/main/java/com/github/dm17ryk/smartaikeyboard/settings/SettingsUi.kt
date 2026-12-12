@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
@@ -19,6 +20,20 @@ import com.google.android.material.slider.Slider
 // Small view builders shared by the settings pages. Everything is built in code, no XML.
 
 internal fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+/** The phone's language runs right to left (Hebrew, Arabic, Persian...): the screen is mirrored. */
+internal val Context.isRtl: Boolean get() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+/**
+ * A field the user types in. The rest of the screen runs the way the phone's language does (see
+ * SettingsActivity), but typed text runs the way its own first letter does, so English typed on a
+ * Hebrew phone keeps its period at the end; without a letter, it follows the screen. Like the rest of
+ * the screen, it starts at the screen's start side.
+ */
+internal fun <T : EditText> T.typedText(): T = apply {
+    textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+}
 
 /** A vertical column, the body of every page. */
 internal fun Context.column(build: LinearLayout.() -> Unit = {}) = LinearLayout(this).apply {
@@ -154,7 +169,10 @@ internal fun Context.navRow(glyph: String, title: String, description: String, o
         })
     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     addView(TextView(context).apply {
-        text = "›"
+        // Points the way the row leads, to the screen's end side: left on a right-to-left screen.
+        // Pinned left to right, so the glyph is never mirrored a second time by the text's direction.
+        text = if (context.isRtl) "‹" else "›"
+        textDirection = View.TEXT_DIRECTION_LTR
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
         alpha = 0.5f
     })

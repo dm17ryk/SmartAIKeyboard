@@ -48,10 +48,9 @@ private fun Context.tableRow(from: String, to: String, textFirst: Boolean): View
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     setPadding(dp(4), dp(6), dp(4), dp(6))
-    val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
     addView(cell(from, text = textFirst), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     addView(TextView(context).apply {
-        text = if (rtl) "←" else "→"
+        text = if (isRtl) "←" else "→"
         gravity = Gravity.CENTER
         alpha = 0.6f
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
