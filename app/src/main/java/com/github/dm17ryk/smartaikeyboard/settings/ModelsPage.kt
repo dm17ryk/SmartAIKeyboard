@@ -1,115 +1,205 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
-import android.content.Context
-import android.util.TypedValue
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
+import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelImporter
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogQuery
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogStore
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.PhonePicks
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.SortBy
+import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadItem
+import com.github.dm17ryk.smartaikeyboard.llm.download.ModelDownloads
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-// "Models" (#327): the default model, the user's own, which one the panel runs, and adding a GGUF file.
+// "Models" (#327): the catalogue from Hugging Face (search, sort, filters, For this phone), the default
+// and the user's own models, which one the panel runs, and Add your own. Refresh and Downloads are in
+// the header.
 
 fun modelsPage(host: SettingsHost): PageContent {
     val ctx = host.activity
     val registry = ModelRegistry(ctx)
     // Lets the model process drop the old model at once (its memory, a deleted file); closed with the page.
     val client = LlmClient(ctx)
-    val list = ctx.column()
     val notice = ctx.note("")
+    val status = ctx.note("")
+    val controls = ctx.column()
+    val filterBox = ctx.column()
+    val defaultBox = ctx.column()
+    val picksBox = ctx.column()
+    val yoursBox = ctx.column()
+    val listBox = ctx.column()
     val importState = ctx.note("")
-    val progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+    val progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = PROGRESS_MAX }
     val cancel = ctx.button("Cancel") { ModelImporter.cancel() }
-    val add = ctx.button("Add a model file") { host.pickModelFile() }
     var shownImport: ModelImporter.State? = null
+    val refresh = ctx.headerAction("⟳", "Refresh the list") { CatalogStore.load(ctx, force = true) }
+    val downloads = ctx.headerAction("⬇", "Downloads") { host.open(SettingsPage.DOWNLOADS) }
 
-    fun render() {
+    fun downloadDefault() {
+        host.askForNotifications()
+        val state = ModelStore(ctx).download(LlmModel.GEMMA4_E4B)
+        if (state is ModelStore.State.Failed) Toast.makeText(ctx, state.reason, Toast.LENGTH_LONG).show() else host.open(SettingsPage.DOWNLOADS)
+    }
+
+    fun renderInstalled() {
         notice.text = registry.notice.orEmpty()
         notice.visibility = if (registry.notice == null) View.GONE else View.VISIBLE
-        list.removeAllViews()
         val active = registry.active()
-        registry.all().forEach { entry ->
-            list.addView(modelCard(ctx, registry, entry, inUse = entry.id == active.id, onChange = { client.unload(); render() }) {
-                host.open(SettingsPage.AI)
-            }, navRowParams(ctx))
+        val onChange = { client.unload(); host.reload() }
+        defaultBox.removeAllViews()
+        defaultBox.addView(installedCard(ctx, registry, ModelEntry.DEFAULT, active.builtIn, onChange, ::downloadDefault), navRowParams(ctx))
+        yoursBox.removeAllViews()
+        registry.users().forEach { entry ->
+            yoursBox.addView(installedCard(ctx, registry, entry, entry.id == active.id, onChange, ::downloadDefault), navRowParams(ctx))
         }
+        if (registry.users().isEmpty()) yoursBox.addView(ctx.note("None yet: download one from the list below, or add your own."))
+    }
+
+    lateinit var renderCatalog: () -> Unit
+    fun renderControls() {
+        controls.removeAllViews()
+        val filtersLit = CatalogUi.filters.active
+        val sort = ctx.outlinedButton("${CatalogUi.sort.label} ▾") { pickSort(host) { renderCatalog() } }
+        val filters = (if (filtersLit) ctx.button("Filters") {} else ctx.outlinedButton("Filters") {}).apply {
+            setOnClickListener {
+                CatalogUi.filtersOpen = !CatalogUi.filtersOpen
+                if (!CatalogUi.filtersOpen) CatalogUi.expanded = null
+                renderCatalog()
+            }
+            contentDescription = if (filtersLit) "Filters, on" else "Filters"
+        }
+        controls.addView(ctx.row(sort, filters, ctx.outlinedButton("Add your own") { addYourOwn(host) }))
+    }
+
+    renderCatalog = {
+        renderControls()
+        val view = CatalogStore.view
+        status.text = catalogStatus(view, CatalogStore.loading, CatalogStore.clock())
+        val all = view?.models.orEmpty()
+        filterBox.removeAllViews()
+        if (CatalogUi.filtersOpen) filterBox.addView(filterPanel(ctx, all) { renderCatalog() })
+        val shown = CatalogQuery.apply(all, CatalogUi.query, CatalogUi.filters, CatalogUi.sort)
+        val phone = ModelImporter.phone(ctx)
+        picksBox.removeAllViews()
+        picksBox.addView(picksSection(ctx, PhonePicks.picks(shown, phone, CatalogUi.filters.quant), phone, all.isEmpty()) { pick ->
+            downloadQuant(host, pick.model, pick.quant)
+        })
+        listBox.removeAllViews()
+        if (all.isNotEmpty()) listBox.addView(modelCards(ctx, shown, phone, onOpen = { model ->
+            CatalogUi.openRepo = model.repo
+            host.open(SettingsPage.MODEL)
+        }) {
+            CatalogUi.shown += CatalogUi.PAGE
+            renderCatalog()
+        })
     }
 
     fun showImport() {
         val state = ModelImporter.state
         if (state == shownImport) return
         shownImport = state
+        importState.visibility = if (state == ModelImporter.State.Idle) View.GONE else View.VISIBLE
+        progress.visibility = View.GONE
+        cancel.visibility = if (state is ModelImporter.State.Copying) View.VISIBLE else View.GONE
         when (state) {
-            ModelImporter.State.Idle -> {
-                importState.visibility = View.GONE
-                progress.visibility = View.GONE
-                cancel.visibility = View.GONE
-                add.isEnabled = true
-            }
+            ModelImporter.State.Idle -> Unit
             is ModelImporter.State.Copying -> {
-                importState.visibility = View.VISIBLE
-                importState.text = if (state.total > 0) {
-                    "Copying ${state.name}: ${ModelStore.size(state.done)} of ${ModelStore.size(state.total)}"
-                } else {
-                    "Copying ${state.name}: ${ModelStore.size(state.done)}"
+                val of = if (state.total > 0) " of ${ModelStore.size(state.total)}" else ""
+                importState.text = "Copying ${state.name}: ${ModelStore.size(state.done)}$of"
+                if (state.total > 0) {
+                    progress.visibility = View.VISIBLE
+                    progress.progress = (state.done * PROGRESS_MAX / state.total).toInt()
                 }
-                progress.visibility = if (state.total > 0) View.VISIBLE else View.GONE
-                if (state.total > 0) progress.progress = (state.done * 1000 / state.total).toInt()
-                cancel.visibility = View.VISIBLE
-                add.isEnabled = false
             }
             is ModelImporter.State.Ended -> {
-                importState.visibility = View.VISIBLE
                 importState.text = state.message
-                progress.visibility = View.GONE
-                cancel.visibility = View.GONE
-                add.isEnabled = true
-                if (state.added) render()
+                if (state.added) renderInstalled()
             }
         }
     }
 
-    render()
+    val search = EditText(ctx).typedText().apply {
+        hint = "Search models"
+        setSingleLine()
+        setText(CatalogUi.query)
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (s.toString() == CatalogUi.query) return
+                CatalogUi.query = s.toString()
+                CatalogUi.shown = CatalogUi.PAGE
+                renderCatalog()
+            }
+        })
+    }
+
+    CatalogStore.load(ctx)
+    renderInstalled()
+    renderCatalog()
     showImport()
     val root = ctx.column {
         addView(ctx.note(
             "The Fix & style panel, the one-tap tools and AI translation run the model chosen here. " +
-                "${ModelEntry.DEFAULT.name} is the default: the keyboard's styles were tuned on it. " +
+                "${ModelEntry.DEFAULT.name} is the default: the keyboard's styles were tuned on it. Text models only. " +
                 "Every model runs on this phone; nothing you write leaves it."
         ))
         addView(notice)
-        addView(ctx.section("Models"))
-        addView(list, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(ctx.button("Reset to default") {
-            registry.resetToDefault()
-            client.unload()
-            render()
-        })
-        addView(ctx.section("Add your own"))
-        addView(ctx.note(
-            "Pick a .gguf file on this phone: an instruct or chat model with a chat template, such as a small " +
-                "Qwen, Llama or Phi. It is copied into the app; you can delete the file you picked afterwards."
-        ))
-        addView(add)
+        addView(status)
+        addView(search, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(filterBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(ctx.section("Default"))
+        addView(defaultBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(picksBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(ctx.section("Your models"))
+        addView(yoursBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(importState)
         addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(cancel)
+        addView(ctx.button("Reset to default") {
+            registry.resetToDefault()
+            client.unload()
+            renderInstalled()
+        })
+        addView(ctx.section("More models"))
+        addView(listBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.note(
             "The NPU runs Q4_0 and Q8_0 files; other quantisations run on the GPU or CPU, slower. A model must " +
-                "fit in the phone's memory and leave 1 GB of storage free."
+                "fit in the phone's memory and leave 1 GB of storage free. Sizes in the list are estimates; " +
+                "a model's page shows each file's exact size."
         ))
     }
 
+    var seenCatalog = -1
+    var seenDownloads = -1
     val poll = object : Runnable {
         override fun run() {
             showImport()
+            if (CatalogStore.version != seenCatalog) {
+                seenCatalog = CatalogStore.version
+                renderCatalog()
+            }
+            // A finished download is a new model on the phone; progress alone redraws nothing here.
+            val finished = ModelDownloads.queue(ctx).items().count { it.state == DownloadItem.State.DONE }
+            if (finished != seenDownloads) {
+                seenDownloads = finished
+                renderInstalled()
+            }
+            downloads.setBadge(runningDownloads(ctx), "Downloads")
             root.postDelayed(this, POLL_MS)
         }
     }
@@ -122,67 +212,35 @@ fun modelsPage(host: SettingsHost): PageContent {
             client.close()
         }
     })
-    return PageContent(root, onStart = { render() })
+    return PageContent(root, onStart = { renderInstalled() }, actions = listOf(refresh, downloads))
 }
 
-/** "386 MB · Q8_0 · ChatML · trained for 8,192 tokens": what the Models page says about [entry]. */
-internal fun modelDetails(entry: ModelEntry): String = buildList {
-    add(ModelStore.size(entry.sizeBytes))
-    add(entry.quantisation)
-    add(entry.format.label)
-    if (entry.contextLength > 0) add("trained for %,d tokens".format(entry.contextLength))
-}.joinToString(" · ")
+/** Downloads running or waiting, the default's own download included: the Downloads badge. */
+internal fun runningDownloads(ctx: android.content.Context): Int {
+    val default = if (ModelStore(ctx).state(LlmModel.GEMMA4_E4B) is ModelStore.State.Downloading) 1 else 0
+    return ModelDownloads.queue(ctx).activeCount() + default
+}
 
-/** One model: its name, marks, details and source; Use, and Delete for the user's own. */
-private fun modelCard(
-    ctx: Context, registry: ModelRegistry, entry: ModelEntry, inUse: Boolean, onChange: () -> Unit, openAi: () -> Unit,
-): View {
-    val ready = registry.ready(entry)
-    val marks = listOfNotNull("Default".takeIf { entry.builtIn }, "In use".takeIf { inUse }).joinToString(" · ")
-    return ctx.column {
-        setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(8))
-        background = ctx.outline()
-        addView(TextView(ctx).apply {
-            text = entry.name
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-        })
-        if (marks.isNotEmpty()) addView(TextView(ctx).apply {
-            text = marks
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        })
-        val from = if (entry.builtIn) "From ${entry.source}, ${entry.license}" else "From ${entry.source}"
-        // Sizes, names and file names in their own order also on a right-to-left screen: "4.8 GB" must
-        // not become "GB … 4.8". They still start at the screen's start side.
-        listOf(modelDetails(entry), if (ready) from else if (entry.builtIn) "$from. Not downloaded yet." else "$from. The file is missing.")
-            .forEach { line ->
-                addView(ctx.note(line).apply {
-                    textDirection = View.TEXT_DIRECTION_LTR
-                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                })
-            }
-        val use = ctx.button(if (inUse) "In use" else "Use") {
-            registry.choose(entry.id)
-            onChange()
-        }.apply { isEnabled = ready && !inUse }
-        val buttons = if (entry.builtIn) {
-            if (ready) listOf(use) else listOf(ctx.button("Download") { openAi() })
-        } else {
-            listOf(use, ctx.button("Delete") { confirmDelete(ctx, registry, entry, onChange) })
-        }
-        addView(ctx.row(*buttons.toTypedArray()))
+/** An outlined button: a choice that is not on. */
+internal fun android.content.Context.outlinedButton(text: String, onClick: () -> Unit) =
+    MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        this.text = text
+        isAllCaps = false
+        setOnClickListener { onClick() }
     }
-}
 
-private fun confirmDelete(ctx: Context, registry: ModelRegistry, entry: ModelEntry, onDone: () -> Unit) {
-    MaterialAlertDialogBuilder(ctx)
-        .setTitle("Delete ${entry.name}?")
-        .setMessage("Its file (${ModelStore.size(entry.sizeBytes)}) is deleted from this phone. If the panel uses it, ${ModelEntry.DEFAULT.name} comes back.")
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Delete") { _, _ ->
-            registry.delete(entry.id)
-            onDone()
+private fun pickSort(host: SettingsHost, onPick: () -> Unit) {
+    val sorts = SortBy.entries
+    MaterialAlertDialogBuilder(host.activity)
+        .setTitle("Sort by")
+        .setSingleChoiceItems(sorts.map { it.label }.toTypedArray(), sorts.indexOf(CatalogUi.sort)) { dialog, which ->
+            CatalogUi.sort = sorts[which]
+            CatalogUi.shown = CatalogUi.PAGE
+            dialog.dismiss()
+            onPick()
         }
         .show()
 }
 
 private const val POLL_MS = 500L
+private const val PROGRESS_MAX = 1000

@@ -1,7 +1,10 @@
 package com.github.dm17ryk.smartaikeyboard.settings
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -46,6 +49,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
 
     private lateinit var back: TextView
     private lateinit var heading: TextView
+    /** The open page's header buttons ([PageContent.actions]), at the header's end side. */
+    private lateinit var actions: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var preview: LinearLayout
     private val previewKeyboard by lazy { DynamicKeyboardView(this) { } }
@@ -145,6 +150,18 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         modelPicker.launch(arrayOf("*/*"))
     }
 
+    /** Android 13+ shows a download's notification only with this permission (#327); asked once per screen. */
+    private val notificationAsk = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var askedForNotifications = false
+
+    override fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || askedForNotifications) return
+        askedForNotifications = true
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationAsk.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     /**
      * Copies the picked photo into the app's own files off the main thread, then puts it behind the
      * keys. The result does not depend on this screen: turning the phone recreates it meanwhile.
@@ -238,6 +255,11 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             setPaddingRelative(dp(4), dp(12), dp(16), dp(4))
             addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+            actions = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            addView(actions, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         scroll = ScrollView(this).apply { isFillViewport = true }
         preview = LinearLayout(this).apply {
@@ -282,6 +304,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         content = built
         scroll.removeAllViews()
         scroll.addView(built.root.apply { setPadding(dp(16), dp(8), dp(16), dp(32)) })
+        actions.removeAllViews()
+        built.actions.forEach { actions.addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48))) }
         scroll.post { scroll.scrollTo(0, if (target == null) homeScrollY else 0) }
 
         back.visibility = if (target == null) View.GONE else View.VISIBLE

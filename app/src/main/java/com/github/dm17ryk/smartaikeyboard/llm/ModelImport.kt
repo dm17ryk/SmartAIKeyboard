@@ -74,7 +74,10 @@ object ModelImport {
      * Lists a model whose file is already in [registry]'s folder as [file] (a finished download): read,
      * checked and moved to its own name. The file is deleted when the model is refused.
      */
-    fun fromFile(registry: ModelRegistry, file: File, fileName: String, source: String, totalRamBytes: Long): Result {
+    fun fromFile(
+        registry: ModelRegistry, file: File, fileName: String, source: String, totalRamBytes: Long,
+        tags: List<String> = emptyList(),
+    ): Result {
         val info = try {
             file.inputStream().buffered().use { Gguf.read(it) }
         } catch (e: IOException) {
@@ -92,12 +95,12 @@ object ModelImport {
             file.delete()
             return Result.Failed(Gguf.DAMAGED)
         }
-        return register(registry, file, fileName, file.length(), sha, source, info, format, totalRamBytes)
+        return register(registry, file, fileName, file.length(), sha, source, info, format, totalRamBytes, tags)
     }
 
     private fun register(
         registry: ModelRegistry, file: File, fileName: String, size: Long, sha: String, source: String,
-        info: GgufInfo, format: ChatFormat, totalRamBytes: Long,
+        info: GgufInfo, format: ChatFormat, totalRamBytes: Long, tags: List<String> = emptyList(),
     ): Result {
         ModelLimits.memoryProblem(size, totalRamBytes)?.let {
             file.delete()
@@ -117,6 +120,7 @@ object ModelImport {
             id = id, name = info.name ?: fileName.removeSuffix(".gguf"), fileName = target.name, sizeBytes = size,
             quantisation = Gguf.quantisation(info.fileType, fileName), contextLength = info.contextLength,
             architecture = info.architecture, source = source, sha256 = sha, format = format,
+            addedAt = System.currentTimeMillis(), tags = tags,
         )
         registry.add(entry)
         return Result.Added(entry)
