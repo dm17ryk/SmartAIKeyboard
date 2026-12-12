@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  DEBUG_REPO: dm17ryk/SmartAIKeyboard-debug
+  DEBUG_REPO: TypeGrain-SW/SmartAIKeyboard-debug
   # Older dev releases beyond this many are deleted.
   KEEP_RELEASES: 30
 
