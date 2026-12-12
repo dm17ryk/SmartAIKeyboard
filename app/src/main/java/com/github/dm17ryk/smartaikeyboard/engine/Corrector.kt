@@ -448,6 +448,8 @@ class Corrector(
         val nameLike = looksLikeName(typed, previous)
         // A dictionary word one key away and far more common than the typed rare word (#244).
         val common = if (!known || kept || nameLike) null else lexicon.rank(lower)?.let { commonNeighbour(lower, it, ranked, ::lp) }
+        // Swapping a correct word for its ё spelling is not a correction.
+        val otherWords = ranked.filter { spellingKey(it.text) != spellingKey(lower) }
         val pick = when {
             misspelled != null -> Pick(misspelled)
             hyphenated != null && hyphenReplaces(lower, hyphenated, boldness) -> Pick(hyphenated)
@@ -465,13 +467,11 @@ class Corrector(
             // A real word can still be a typo, but only the context (or the user's own habit) can tell.
             (context != null || me?.fixesOf(lower)?.isNotEmpty() == true) && lower !in keptWords ->
                 lexicon.rank(lower)?.let { id ->
-                    // Swapping a correct word for its ё spelling is not a correction.
-                    val pool = ranked.filter { spellingKey(it.text) != spellingKey(lower) }
                     val typedReal = lp(id) + personalBonus(lower)
-                    pickAutoCorrection(lower, pool, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
+                    pickAutoCorrection(lower, otherWords, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
                         afterOtherScript = afterOtherScript)
-                }.let { usual -> commonPick(lower, common, usual ?: Pick(null, Kept.KNOWN)) }
-            else -> commonPick(lower, common, Pick(null, Kept.KNOWN))
+                }.let { usual -> commonPick(lower, common, usual ?: Pick(null, Kept.KNOWN), otherWords, search.maxCost, afterOtherScript) }
+            else -> commonPick(lower, common, Pick(null, Kept.KNOWN), otherWords, search.maxCost, afterOtherScript)
         }
         val auto = pick.text
         // A far more common word one key away leads the strip even where it does not replace the word.
@@ -572,11 +572,24 @@ class Corrector(
     /**
      * [common] ([commonNeighbour]) in place of the typed rare word [typed] when the user's own words
      * agree: they type [common] and have never written [typed] (#244). Otherwise [usual].
+     *
+     * The user's words only lower the bar the typed word sets, to [common]'s own score: [common]
+     * must still win over every other reading in [pool] as any correction does ([pickAutoCorrection]).
+     * Another word as likely ("анна" for "ана" after "и") makes a close call the user settles.
      */
-    private fun commonPick(typed: String, common: Suggestion?, usual: Pick): Pick {
+    private fun commonPick(
+        typed: String,
+        common: Suggestion?,
+        usual: Pick,
+        pool: List<Suggestion>,
+        maxCost: Double,
+        afterOtherScript: Boolean,
+    ): Pick {
         val me = habits
         if (usual.text != null || common == null || me == null) return usual
-        return if (me.wordCount(common.text) >= 1.0 && me.wordCount(typed) == 0.0) Pick(common.text) else usual
+        if (me.wordCount(common.text) < 1.0 || me.wordCount(typed) > 0.0) return usual
+        val pick = pickAutoCorrection(typed, pool, maxCost, common.score - config.oovMargin, afterOtherScript = afterOtherScript)
+        return pick.takeIf { it.text == common.text } ?: Pick(null, pick.kept ?: usual.kept)
     }
 
     /**

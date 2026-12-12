@@ -341,6 +341,13 @@ class CorrectorTest {
         // A capital inside a sentence: a name. All capitals: an acronym.
         assertNull(c.correct("Ана", "и").autoCorrection)
         assertNull(c.correct("АНА", BigramModel.START).autoCorrection)
+        // Another reading as likely as the common word ("анна", one more letter) makes it a close
+        // call for the user, as for any typo: the common word only takes the typed word's place.
+        val close = c.correct("ана", "и")
+        val anna = close.suggestions.first { it.text == "анна" }
+        val aga = close.suggestions.first { it.text == "ага" }
+        assertTrue(close.suggestions.toString(), kotlin.math.abs(anna.score - aga.score) < Corrector.Config().autoMargin)
+        assertNull(close.autoCorrection)
         // Personal suggestions off: the user's words do not count.
         c.usePersonal = false
         assertNull(c.correct("Ана", BigramModel.START).autoCorrection)
