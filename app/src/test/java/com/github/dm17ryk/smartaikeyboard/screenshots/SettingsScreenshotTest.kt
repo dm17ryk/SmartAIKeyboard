@@ -27,6 +27,10 @@ import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
 import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeMode
+import com.github.dm17ryk.smartaikeyboard.update.ReleaseAsset
+import com.github.dm17ryk.smartaikeyboard.update.UpdateOffer
+import com.github.dm17ryk.smartaikeyboard.update.UpdatePrefs
+import com.github.dm17ryk.smartaikeyboard.update.Version
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,11 +58,17 @@ enum class SettingsScreen(
     val mode: ThemeMode? = null,
     /** A model of the user's own is added and chosen first (#327). */
     val ownModel: Boolean = false,
+    /** The catalogue's state for the picture (#327): a saved list, a model's page, downloads. */
+    val catalog: CatalogShot? = null,
+    /** A newer release was found by an earlier check (#335): About shows it with its notes. */
+    val updateOffer: Boolean = false,
 ) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
     HELP("help", SettingsPage.HELP),
     ABOUT("about", SettingsPage.ABOUT),
+    /** About with a new version to install (#335): its card under the build info. */
+    ABOUT_UPDATE("about_update", SettingsPage.ABOUT, updateOffer = true),
     /** The first-run step, "Help make Typegrain better" (#260). */
     HELP_US("help_us", SettingsPage.HELP_US),
     /** Help & feedback with "Send crash reports automatically" pointed out. */
@@ -82,8 +92,19 @@ enum class SettingsScreen(
     THEMES_LIGHT("themes_mode_light", SettingsPage.THEMES, mode = ThemeMode.LIGHT),
     THEMES_DARK("themes_mode_dark", SettingsPage.THEMES, mode = ThemeMode.DARK),
     THEMES_AMOLED("themes_mode_amoled", SettingsPage.THEMES, mode = ThemeMode.AMOLED),
-    /** Models (#327): the default, not downloaded, and a small model of the user's own, in use. */
-    MODELS("models", SettingsPage.MODELS, ownModel = true),
+    /**
+     * Models (#327): the catalogue from a saved list, the default (not downloaded), For this phone, a
+     * small model of the user's own in use, and the list with greyed models.
+     */
+    MODELS("models", SettingsPage.MODELS, ownModel = true, catalog = CatalogShot.LIST),
+    /** The end of Models' list: a model too big for the phone and one without a chat template, greyed. */
+    MODELS_LIST("models_list", SettingsPage.MODELS, ownModel = true, atEnd = true, catalog = CatalogShot.LIST),
+    /** Models with the Filters row open at Org, one maker chosen. */
+    MODELS_FILTERS("models_filters", SettingsPage.MODELS, ownModel = true, catalog = CatalogShot.FILTERS),
+    /** A model's page: its files, one on the phone and one downloading. */
+    MODEL("model", SettingsPage.MODEL, catalog = CatalogShot.MODEL),
+    /** Downloads: one running with its speed, one failed, one finished, then the models on the phone. */
+    DOWNLOADS("downloads", SettingsPage.DOWNLOADS, ownModel = true, catalog = CatalogShot.DOWNLOADS),
     /**
      * Keys & look's font gallery (#324), as with Play services: each built-in font's card in its own
      * font, the cloud fonts' cards with the placeholder while their previews are on the way.
@@ -109,6 +130,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
     @get:Rule
     val fontPreviews = FontPreviewsPending()
 
+    @get:Rule
+    val updates = UpdatesShown()
+
     @Test
     fun settings() {
         applyScreen(case.device, case.look)
@@ -117,7 +141,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         FirstRunHelp.step(app).markShown()
         if (case.screen.crash) CrashCatcher.store(app).save(CRASH)
         case.screen.mode?.let { StylePrefs.save(app, KeyboardStyle(themeMode = it)) }
+        CatalogScreens.prepare(app, case.screen.catalog)
         if (case.screen.ownModel) addOwnModel(app)
+        if (case.screen.updateOffer) UpdatePrefs(app).offer = UPDATE
         // The form's draft lives as long as the process: each image starts from a new, empty one.
         FeedbackDraft.startWith(FeedbackKind.BUG)
         FeedbackDraft.clearMessage()
@@ -129,6 +155,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             draw(controller.setup().get())
         }
         idle()
+        CatalogScreens.clear()
     }
 
     private fun draw(activity: SettingsActivity) {
@@ -200,6 +227,15 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
 
         private const val SPOTLIGHT_SETTLE_S = 6L
 
+        /** A newer release as a check finds it (#335): above the test build's 0.1.0-dev. */
+        private val UPDATE = UpdateOffer(
+            version = Version(0, 2, 0),
+            tag = "v0.2.0",
+            notes = "## What's Changed\n* Release builds find, check and install new versions\n* Beta versions on About",
+            apk = ReleaseAsset(1, "Typegrain-0.2.0.apk", 52_000_000),
+            checksum = ReleaseAsset(2, "Typegrain-0.2.0.apk.sha256", 85),
+        )
+
         /**
          * A small model as the user would add it, chosen. Its file has the model's full size but is
          * sparse: no disk space is taken for the image.
@@ -251,12 +287,18 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val debugRtl = listOf(SettingsScreen.DEBUG, SettingsScreen.TOKEN_GUIDE).map { SettingsCase(it, Device.PHONE, Look.RTL) }
             val guideSteps = listOf(SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END)
                 .flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
-            // Models (#327): the phone, light, dark and Hebrew.
-            val models = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.MODELS, Device.PHONE, it) }
+            // Models, its Filters row, a model's page and Downloads (#327): the phone, light, dark and Hebrew.
+            val catalogScreens = listOf(
+                SettingsScreen.MODELS, SettingsScreen.MODELS_LIST, SettingsScreen.MODELS_FILTERS, SettingsScreen.MODEL, SettingsScreen.DOWNLOADS,
+            )
+            val models = catalogScreens.flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
             // The font gallery: the phone, light, dark and Hebrew (#324).
             val fonts = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.KEYS_FONTS, Device.PHONE, it) }
+            // A new version on About (#335): the phone, light, dark and Hebrew.
+            val update = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.ABOUT_UPDATE, Device.PHONE, it) }
             val own = setOf(
-                SettingsScreen.MODELS,
+                SettingsScreen.MODELS, SettingsScreen.MODELS_LIST, SettingsScreen.MODELS_FILTERS, SettingsScreen.MODEL, SettingsScreen.DOWNLOADS,
+                SettingsScreen.ABOUT_UPDATE,
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
                 SettingsScreen.THEMES, SettingsScreen.THEMES_LIGHT, SettingsScreen.THEMES_DARK, SettingsScreen.THEMES_AMOLED,
@@ -267,7 +309,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
             // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
             val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
-            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps + models + fonts
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps + models + fonts + update
         }
     }
 }

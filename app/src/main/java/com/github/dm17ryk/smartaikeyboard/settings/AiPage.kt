@@ -11,11 +11,11 @@ import android.widget.Spinner
 import android.widget.TextView
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelCheck
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
-import java.util.concurrent.Executors
 
 /**
  * On-device AI (#131): whether this phone can run the model, the model download, and a Try it box that
@@ -33,7 +33,6 @@ fun aiPage(host: SettingsHost): PageContent {
     val delete = ctx.button("Delete") {}
     var requestId = 0
     var running = false
-    var verifying = false
 
     val input = EditText(ctx).typedText().apply {
         setText("Yesterday I went to a party, it was a lot of fun, but later I felt ashamed of what I did.")
@@ -72,15 +71,9 @@ fun aiPage(host: SettingsHost): PageContent {
         delete.isEnabled = state !is ModelStore.State.Missing
         run.isEnabled = state is ModelStore.State.Ready && !running
         stop.isEnabled = running
-        if (state is ModelStore.State.Checking && !verifying) {
-            verifying = true
-            verifier.execute {
-                val ok = store.verify(model)
-                ctx.runOnUiThread {
-                    verifying = false
-                    if (ok) showModel() else modelState.text = "The download was damaged and was deleted. Download it again."
-                }
-            }
+        // The one check Models and Downloads share: never two reads of the gigabytes at once.
+        ModelCheck.whenChecking(store, state, model) { ok ->
+            ctx.runOnUiThread { if (ok) showModel() else modelState.text = DAMAGED_DEFAULT }
         }
     }
 
@@ -208,4 +201,3 @@ internal fun describeDevices(devices: List<String>): String {
 }
 
 private const val POLL_MS = 1000L
-private val verifier = Executors.newSingleThreadExecutor { r -> Thread(r, "llm-verify").apply { isDaemon = true } }

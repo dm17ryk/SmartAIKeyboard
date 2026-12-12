@@ -64,11 +64,15 @@ class LlmClient(context: Context) {
     private var service: Messenger? = null
     private var bound = false
 
+    /** Closed while an unload waits for the service: unbind once it is sent. */
+    private var closing = false
+
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = Messenger(binder)
             pending.forEach { sendNow(it) }
             pending.clear()
+            if (closing) unbind()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -113,13 +117,30 @@ class LlmClient(context: Context) {
     /** Frees the model's memory now instead of after the idle timeout. */
     fun unload() = send(Message.obtain(null, LlmProtocol.UNLOAD, 0, 0))
 
+    /**
+     * Lets the service go; requests still waiting for it are dropped. An unload still waiting is not: a
+     * page that unloads and reloads at once (Use, Delete) closes before the service connects, and the
+     * keyboard's model (several GB) would stay until the idle release. The client then stays bound
+     * until it is sent.
+     */
     fun close() {
         listeners.clear()
         statusCallbacks.clear()
+        val unload = pending.firstOrNull { it.what == LlmProtocol.UNLOAD }
         pending.clear()
+        if (unload != null && bound && service == null) {
+            pending += unload
+            closing = true
+            return
+        }
+        unbind()
+    }
+
+    private fun unbind() {
         if (bound) app.unbindService(connection)
         bound = false
         service = null
+        closing = false
     }
 
     private fun send(msg: Message) {

@@ -52,6 +52,7 @@ import com.github.dm17ryk.smartaikeyboard.translate.DrawMe
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import com.github.dm17ryk.smartaikeyboard.update.ReleaseUpdates
 import java.text.BreakIterator
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -346,6 +347,7 @@ class LlmKeyboardService : InputMethodService() {
         learner.finish(fieldText)
         DebugSync.onKeyboardHidden(this)
         RelayLogs.onKeyboardHidden(this)
+        ReleaseUpdates.onKeyboardHidden(this) // release builds: at most once a day (#335)
         closeEmoji() // the keyboard comes back with its keys
         closeStyle() // and stops a running style
         stylePanel?.keyboardHidden() // a hot phone also unloads the model (#148)

@@ -18,6 +18,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.RelayLogs
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
+import com.github.dm17ryk.smartaikeyboard.update.ReleaseUpdates
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.Executors
 
@@ -203,15 +204,18 @@ private const val LICENSES_TEXT =
 
 fun aboutPage(host: SettingsHost): PageContent {
     val ctx = host.activity
+    // Release builds update themselves from the published releases (#335); development builds through Debug mode.
+    val updates = if (ReleaseUpdates.enabled) UpdatesSection(ctx) else null
     val root = ctx.column {
         addView(ctx.section(ctx.getString(R.string.app_name)))
         addView(buildInfo(host))
         addView(ctx.note("A keyboard that corrects and learns on the phone. English, Russian and Hebrew come first; more languages are on the way."))
+        updates?.let { addView(it.view) }
 
         addView(ctx.section("Licenses"))
         addView(ctx.note(LICENSES_TEXT))
 
         addView(legalLinks(host))
     }
-    return PageContent(root)
+    return PageContent(root, onStart = { updates?.refresh() })
 }

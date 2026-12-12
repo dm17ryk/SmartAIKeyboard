@@ -97,7 +97,10 @@ object Gguf {
      * name it, "…-Q4_K_M.gguf"), else "unknown".
      */
     fun quantisation(fileType: Int, fileName: String): String =
-        FILE_TYPES[fileType] ?: QUANT_IN_NAME.find(fileName)?.value?.uppercase() ?: "unknown"
+        FILE_TYPES[fileType] ?: quantInName(fileName) ?: "unknown"
+
+    /** The quantisation a file's name gives ("…-Q4_K_M.gguf" is "Q4_K_M"), or null when it names none. */
+    fun quantInName(fileName: String): String? = QUANT_IN_NAME.find(fileName)?.value?.uppercase()
 
     /** llama.cpp's llama_ftype numbers (include/llama.h). */
     private val FILE_TYPES = mapOf(

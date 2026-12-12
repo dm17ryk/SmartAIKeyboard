@@ -51,6 +51,12 @@ val crashRelayUrl = ((findProperty("crashRelayUrl") as String?) ?: "").trim().al
     }
 }
 
+// Release builds look for, check and install newer releases themselves (#335). A Play build (#180) passes
+// -PreleaseUpdates=false: Play forbids an app to update itself.
+val releaseUpdates = ((findProperty("releaseUpdates") as String?) ?: "true").let { value ->
+    value.toBooleanStrictOrNull() ?: throw GradleException("releaseUpdates must be true or false, got: $value")
+}
+
 android {
     namespace = "com.github.dm17ryk.smartaikeyboard"
     compileSdk = 36
@@ -73,6 +79,9 @@ android {
         // The crash relay (#248): -PcrashRelayUrl=https://.../v1/crash. Empty by default: the app then
         // offers only GitHub's form, and no relay choice shows anywhere.
         buildConfigField("String", "CRASH_RELAY_URL", "\"$crashRelayUrl\"")
+        // Updates from this repository's Releases (#335): on in release builds only (below). Development
+        // builds update through Debug mode instead.
+        buildConfigField("boolean", "RELEASE_UPDATES", "false")
     }
 
     signingConfigs {
@@ -101,6 +110,7 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("release")
+            buildConfigField("boolean", "RELEASE_UPDATES", "$releaseUpdates")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

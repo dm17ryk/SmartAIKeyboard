@@ -160,4 +160,26 @@
     <string name="debug_off_title">לכבות מצב ניפוי באגים?</string>
     <string name="debug_off_text">ההקלטה נעצרת, והיומנים שעוד לא נשלחו נמחקים מהטלפון. יומנים ששיתפתם כבר נשארים במקום שאליו הגיעו; יומנים שכבר נשלחו נמחקים אחרי 30 יום. דיווחי קריסה נשארים בכרטיס הקריסה.</string>
     <string name="debug_off_yes">לכבות ולמחוק</string>
+
+    <!-- עדכונים לגרסאות רשמיות (#335) -->
+    <string name="updates_title">עדכונים</string>
+    <string name="updates_available">‏Typegrain %1$s יצאה</string>
+    <string name="updates_available_beta">‏Typegrain %1$s (בטא) יצאה</string>
+    <string name="updates_install">הורדה והתקנה</string>
+    <string name="updates_check">בדיקת עדכונים</string>
+    <string name="updates_checking">בודק…</string>
+    <string name="updates_downloading">מוריד ובודק…</string>
+    <string name="updates_note">‏Typegrain מחפשת גרסה חדשה בדף ה־GitHub שלה פעם ביום, בלי חשבון. היא מורידה גרסה רק כשמקישים על הורדה והתקנה, ומתקינה אותה רק אם היא תואמת לסכום הביקורת SHA-256 שפורסם לה. ההגדרות, המילונים והמודלים שלכם נשארים.</string>
+    <string name="updates_betas">גרסאות בטא</string>
+    <string name="updates_betas_note">להציע גם גרסאות ניסיון (בטא) לפני שהן יוצאות. גרסת בטא שכבר מותקנת מקבלת את הבאות בכל מקרה.</string>
+    <string name="updates_status_never">עדיין לא נבדק</string>
+    <string name="updates_status_up_to_date">הגרסה עדכנית (%1$s). נבדק %2$s</string>
+    <string name="updates_status_found">נמצאה גרסה %1$s. נבדק %2$s</string>
+    <string name="updates_status_check_failed">לא ניתן לבדוק עדכונים: %1$s</string>
+    <string name="updates_status_download_failed">ההורדה נכשלה: %1$s</string>
+    <string name="updates_status_mismatch">הקובץ שהורד לא תאם לסכום הביקורת שלו, ולכן נמחק ולא הותקן. נסו שוב מאוחר יותר.</string>
+    <string name="updates_status_installing">מתקין את %1$s…</string>
+    <string name="updates_status_install_failed">לא הותקן: %1$s</string>
+    <string name="updates_channel">עדכונים</string>
+    <string name="updates_notification_text">הקישו כדי לראות מה חדש ולהתקין</string>
 </resources>

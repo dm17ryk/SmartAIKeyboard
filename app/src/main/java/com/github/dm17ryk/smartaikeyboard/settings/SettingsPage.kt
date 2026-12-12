@@ -40,6 +40,10 @@ enum class SettingsPage(
     LEARNED_WORDS("📝", "Learned words", "See, edit and delete the words the keyboard learned", false, parent = DICTIONARY),
     /** The models the keyboard can run (#327): the default, the user's own, which one is used; opened from On-device AI. */
     MODELS("🧩", "Models", "The default model, your own, and which one the panel uses", false, parent = AI),
+    /** One catalogue model's page (#327): its files, license and link; opened from Models. */
+    MODEL("📦", "Model", "A model's files, license and page on Hugging Face", false, parent = MODELS),
+    /** Downloads running and the models on this phone (#327); opened from Models' top bar. */
+    DOWNLOADS("⬇️", "Downloads", "Models downloading, and the ones on this phone", false, parent = MODELS),
     /** How a friend makes a GitHub token for Debug mode (#307), opened from the Debug page. */
     TOKEN_GUIDE("🔑", "Get a GitHub token", "Step by step, with pictures of GitHub's pages", false, parent = DEBUG),
     /** The first-run step (#260): opened once by itself after setup, and from Help & feedback. */
@@ -90,6 +94,8 @@ interface SettingsHost {
     fun pickPhoto()
     /** Opens the system file picker; a picked GGUF file is added as a model (ModelImporter, #327). */
     fun pickModelFile()
+    /** Asks once for the notification permission (Android 13+), so a download shows its progress (#327). */
+    fun askForNotifications() {}
     /** Opens [page] (a page of this one, see [SettingsPage.parent]). */
     fun open(page: SettingsPage)
     /** Opens the page of [target] and points out its setting ([Highlight], #260). */
@@ -100,9 +106,16 @@ interface SettingsHost {
 
 /**
  * A built page: its views, how it follows a style change (to re-mark the chosen card, ...), and what
- * it does each time Settings comes back to the screen (look for a new crash, ...).
+ * it does each time Settings comes back to the screen (look for a new crash, ...). [actions] go in the
+ * header, at its end side (Models' Refresh and Downloads, #327).
  */
-class PageContent(val root: View, val onStart: () -> Unit = {}, val onStyle: (KeyboardStyle) -> Unit = {})
+class PageContent(
+    val root: View,
+    val onStart: () -> Unit = {},
+    val actions: List<View> = emptyList(),
+    // Last, so a page can pass it as a trailing lambda: PageContent(root) { style -> ... }.
+    val onStyle: (KeyboardStyle) -> Unit = {},
+)
 
 /** Builds the body of [page]. */
 fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page) {
@@ -123,6 +136,8 @@ fun buildPage(page: SettingsPage, host: SettingsHost): PageContent = when (page)
     SettingsPage.ABOUT -> aboutPage(host)
     SettingsPage.LEARNED_WORDS -> learnedWordsPage(host)
     SettingsPage.MODELS -> modelsPage(host)
+    SettingsPage.MODEL -> modelPage(host)
+    SettingsPage.DOWNLOADS -> downloadsPage(host)
     SettingsPage.TOKEN_GUIDE -> tokenGuidePage(host)
     SettingsPage.HELP_US -> helpUsPage(host)
     SettingsPage.EMOTICONS -> emoticonsPage(host)

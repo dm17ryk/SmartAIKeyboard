@@ -43,7 +43,8 @@ All of this is kept in the app's private storage on your phone. Other apps canno
 | **Crash reports**: what went wrong in the app's code, the app version, and your phone's maker, model and Android version. Never what you typed. Each one also keeps a small dump: free memory, the phone's temperature level, how long the app ran, the keyboard language, the last tool used, and whether Debug mode and incognito were on. Only in Debug mode does the dump also hold the last debug events and the app's own log lines (see [Test builds with Debug mode](#test-builds-with-debug-mode)). | So you can report a crash if you want to | Dismiss it on the crash card. Only the last 3 are kept. (In a test build with Debug mode on, see [Test builds with Debug mode](#test-builds-with-debug-mode).) |
 | **Feedback messages waiting to be sent**: a message from the feedback form that could not go yet (no connection, or the daily limit reached), exactly as its preview showed it; at most 10 | So it goes later by itself instead of being lost | It is deleted once it is sent, or 30 days after you first tapped **Send** if it could not go by then; the form then says that a message was deleted, without showing it. The form lists the waiting messages, each with **Delete**. |
 | **The feedback form's random id**: a random number made the first time you preview a message | The relay's limit on messages per phone per day | Uninstall the app or clear its storage. |
-| **Downloaded files**: the AI model, translation packs, fonts | So these features work offline | Settings > On-device AI: delete the model and each translation pack. |
+| **Downloaded files**: the AI models, translation packs, fonts, and the list of models from Hugging Face | So these features work offline | Settings > On-device AI: delete each model (Models or Downloads) and each translation pack. The list of models is replaced each time it is fetched again. |
+| **Your Hugging Face token**, only if you save one | To download models whose maker asks you to accept their terms | Downloads > **Delete the token**. It is kept encrypted and never backed up. |
 | **Settings** and recent emoji | Your choices | Change them in Settings. |
 
 **Backups.** If you turned on Android backup to your Google account, Android may back up your Typegrain **settings and recent emoji** there. Your learned words, per-app languages, clipboard history, photo, crash reports, waiting feedback messages, the feedback form's id and downloads are **never** included. Google stores that backup for you, and we cannot see it.
@@ -58,6 +59,12 @@ The keyboard works without the internet. It goes online only in the cases below.
 - **From whom:** Hugging Face (`huggingface.co`), a public site that hosts AI models.
 - **What is sent:** an ordinary download request. Like any website, Hugging Face can see your IP address and the time. Nothing about you or your typing is sent.
 - **When:** only when you tap **Download** in Settings > On-device AI. Android shows the download in a notification.
+
+#### Other models from Hugging Face
+
+- **The list of models.** Settings > On-device AI > Models shows public models from Hugging Face (`huggingface.co`). The app asks Hugging Face for that list when you open the page and the list saved on your phone is more than a day old, or when you tap Refresh. Opening a model's page asks for its files. These requests are the same for everyone: they name the kind of models wanted, or the model you opened. **Nothing personal is sent**: no text you typed, no settings, no identifier. Like any website, Hugging Face can see your IP address and the time. Offline, the app shows the list it saved and says so.
+- **Downloading a model.** Only when you tap **Download** (or paste a download link under Add your own). The file comes from Hugging Face or from the site of your link, over an encrypted (https) connection. A notification shows the download; by default it waits for Wi-Fi, unless you turn on **Use mobile data** on the Downloads page. Before a downloaded model is listed, the app checks it on your phone; nothing about it is sent.
+- **Your Hugging Face token (optional).** Some models need you to accept their maker's terms on Hugging Face. For those you can save a Hugging Face token on the Downloads page. It is kept encrypted on your phone, never shown again or written to any log, and sent only to `huggingface.co`, never to another site. **Delete the token** removes it.
 
 ### 2. Google ML Kit for Translate
 
