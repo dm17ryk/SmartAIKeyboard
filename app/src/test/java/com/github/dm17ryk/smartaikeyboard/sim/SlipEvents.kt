@@ -37,6 +37,7 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `art_taller` | IGNORED | the picture-art panel's Taller switch: the keyboard grows or shrinks, the text is not touched (the art itself goes in as `picture_art`) |
  * | `stall`, `llm_run`, `llm_end`, `llm_unload`, `llm_fallback`, `mlkit_start`, `translate_download` | IGNORED | app health and tools |
  * | `catalog_refresh`, `model_download` | IGNORED | the models catalogue fetched and model files downloaded (#327): outside typing |
+ * | `style_own` | IGNORED | the Fix & style panel ran the user's own instruction (#328): its answer is only shown; Insert or Add puts it in later, with the panel in place of the keys |
  * | `entrance_stall` | IGNORED | the keyboard's entrance animation had to be ended (#286): app health, the keys are in place after it |
  * | `picture_art_failed`, `font_download_failed`, `font_read_failed`, `backdrop_work_failed`, `backdrop_photo_failed` | IGNORED | failures outside typing |
  * | `settings_*` | IGNORED | a Settings page opened, outside any text field |
@@ -71,6 +72,7 @@ internal object SlipEvents {
         listOf(
             "log_start", "undo_kept", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
             "gap", "slow_key", "art_taller", "stall", "entrance_stall", "llm_run", "llm_end", "llm_unload", "llm_fallback", "mlkit_start", "translate_download",
+            "style_own",
             "picture_art_failed", "font_download_failed", "font_read_failed", "backdrop_work_failed", "backdrop_photo_failed",
             "catalog_refresh", "model_download",
         ).forEach { put(it, Use.IGNORED) }

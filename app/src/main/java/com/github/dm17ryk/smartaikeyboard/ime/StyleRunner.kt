@@ -3,10 +3,12 @@ package com.github.dm17ryk.smartaikeyboard.ime
 import android.content.Context
 import android.os.SystemClock
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
+import com.github.dm17ryk.smartaikeyboard.llm.OwnPrompt
 import com.github.dm17ryk.smartaikeyboard.llm.Style
 import com.github.dm17ryk.smartaikeyboard.llm.StylePrompt
 import com.github.dm17ryk.smartaikeyboard.llm.ThermalPolicy
@@ -32,6 +34,9 @@ interface StyleEngine {
      * [tool] names the one-tap tool that asked, for the log; null for the panel.
      */
     fun start(style: Style, into: String?, text: String, listener: LlmClient.Listener, tool: String? = null): Int?
+
+    /** Starts the user's own [instruction] (#328) on [text], as [start] does a style ([OwnPrompt]). */
+    fun startOwn(instruction: String, into: String?, text: String, listener: LlmClient.Listener): Int?
 
     /** Stops the running task: its callbacks are not passed on any more. */
     fun stop()
@@ -64,7 +69,17 @@ class StyleRunner(private val context: Context) : StyleEngine {
 
     override fun isCurrent(run: Int) = run == generation
 
-    override fun start(style: Style, into: String?, text: String, listener: LlmClient.Listener, tool: String?): Int? {
+    override fun start(style: Style, into: String?, text: String, listener: LlmClient.Listener, tool: String?): Int? =
+        run(style.name, into, text, listener, tool) { format -> StylePrompt.prompt(format, style, into, text) }
+
+    /** Its `llm_run` names the style OWN; the instruction's words are never logged. */
+    override fun startOwn(instruction: String, into: String?, text: String, listener: LlmClient.Listener): Int? =
+        run(OWN, into, text, listener, null) { format -> OwnPrompt.prompt(format, instruction, into, text) }
+
+    /** [styleName] is for the log; [prompt] is built only when the run may start. */
+    private fun run(
+        styleName: String, into: String?, text: String, listener: LlmClient.Listener, tool: String?, prompt: (ChatFormat) -> String,
+    ): Int? {
         // The model process applies the limits, read again when the model has loaded; checking here too
         // keeps a hot phone from even starting it. The request asks for the full answer, so the service
         // can give it if the phone cooled down meanwhile; these limits are only this check and the log.
@@ -75,7 +90,7 @@ class StyleRunner(private val context: Context) : StyleEngine {
         val m = model
         // Debug mode only (#327): which model ran, so runs of different models can be compared.
         DebugLog.event(
-            "llm_run", "tool" to tool, "style" to style.name, "translate" to (into != null), "into" to into,
+            "llm_run", "tool" to tool, "style" to styleName, "translate" to (into != null), "into" to into,
             "model" to m.id, "sha" to m.shaPrefix, "quant" to m.quantisation,
             "chars" to text.length, "thermal" to ThermalPolicy.name(heat),
             "threads" to limits.threads, "maxTokens" to limits.maxTokens,
@@ -87,10 +102,9 @@ class StyleRunner(private val context: Context) : StyleEngine {
             logEnd("hot", null, tool, m, timing)
             return null
         }
-        val prompt = StylePrompt.prompt(m.format, style, into, text)
         val c = client ?: LlmClient(context).also { client = it }
         requestId = c.generate(
-            registry.file(m).path, NativeLlm.Device.AUTO, prompt, maxTokens, TEMPERATURE,
+            registry.file(m).path, NativeLlm.Device.AUTO, prompt(m.format), maxTokens, TEMPERATURE,
             contextTokens = m.contextLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             listener = object : LlmClient.Listener {
                 override fun onLoading() {
@@ -197,5 +211,8 @@ class StyleRunner(private val context: Context) : StyleEngine {
     private companion object {
         /** Varied enough for styles, steady enough for translation (the bake-off of #127 ran at 0.7). */
         const val TEMPERATURE = 0.7f
+
+        /** The `style` of an own instruction's `llm_run` (#328). */
+        const val OWN = "OWN"
     }
 }

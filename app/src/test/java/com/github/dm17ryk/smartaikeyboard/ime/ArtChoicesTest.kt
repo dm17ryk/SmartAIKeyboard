@@ -28,19 +28,57 @@ class ArtChoicesTest {
         choices.rememberForApp("com.discord", PerApp(60, codeBlock = true))
         assertEquals(PerApp(20, codeBlock = false), choices.forApp("com.whatsapp"))
         assertEquals(PerApp(60, codeBlock = true), choices.forApp("com.discord"))
-        assertEquals(PerApp(), choices.forApp("org.telegram"))
+        assertEquals(PerApp(), choices.forApp("org.telegram")) // not a prefix match of "org.telegram."
     }
 
     @Test
-    fun `telegram and its clients start narrower, and a chosen width still wins (#232)`() {
+    fun `telegram and its clients start narrower and in a code block, and a chosen width still wins (#232, #300)`() {
         for (app in listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "tw.nekomimi.nekogram")) {
-            assertEquals(app, PerApp(24, codeBlock = false), choices.forApp(app))
+            assertEquals(app, PerApp(24, codeBlock = true), choices.forApp(app))
         }
-        assertEquals(30, choices.forApp("org.telegramx.fake").width) // not a prefix match of "org.telegram."
-        choices.rememberForApp("org.telegram.messenger", PerApp(30, codeBlock = false))
-        assertEquals(30, choices.forApp("org.telegram.messenger").width)
-        saved["width:org.telegram.messenger.web"] = "70" // wider than the slider goes: back to the app's own default
+        assertEquals(PerApp(30, codeBlock = false), choices.forApp("org.telegramx.fake")) // not a prefix match of "org.telegram."
+        choices.rememberForApp("org.telegram.messenger", PerApp(30, codeBlock = true))
+        assertEquals(PerApp(30, codeBlock = true), choices.forApp("org.telegram.messenger"))
+        saved["width:org.telegram.messenger.web"] = "300" // wider than the slider goes: back to the app's own default
         assertEquals(24, choices.forApp("org.telegram.messenger.web").width)
+    }
+
+    @Test
+    fun `the code block can be switched off in telegram, and stays off (#300)`() {
+        choices.rememberForApp("org.telegram.messenger", PerApp(24, codeBlock = false))
+        assertEquals("0", saved["code:org.telegram.messenger"])
+        assertEquals(PerApp(24, codeBlock = false), choices.forApp("org.telegram.messenger"))
+        // A width chosen later keeps it off.
+        choices.rememberForApp("org.telegram.messenger", PerApp(40, codeBlock = false))
+        assertEquals(PerApp(40, codeBlock = false), choices.forApp("org.telegram.messenger"))
+        // And on again is kept as on.
+        choices.rememberForApp("org.telegram.messenger", PerApp(40, codeBlock = true))
+        assertEquals("1", saved["code:org.telegram.messenger"])
+    }
+
+    @Test
+    fun `a code block kept before #300 stays as it was kept`() {
+        saved["code:org.telegram.messenger"] = "0" // switched off, or a width chosen, before the default turned on
+        saved["code:com.whatsapp"] = "1"
+        assertEquals(false, choices.forApp("org.telegram.messenger").codeBlock)
+        assertEquals(true, choices.forApp("com.whatsapp").codeBlock)
+    }
+
+    @Test
+    fun `a width alone does not pin the code block, so the app keeps its default`() {
+        choices.rememberForApp("org.telegram.messenger", PerApp(28, codeBlock = true))
+        choices.rememberForApp("com.whatsapp", PerApp(28, codeBlock = false))
+        assertEquals(null, saved["code:org.telegram.messenger"])
+        assertEquals(null, saved["code:com.whatsapp"])
+        assertEquals(PerApp(28, codeBlock = true), choices.forApp("org.telegram.messenger"))
+        assertEquals(PerApp(28, codeBlock = false), choices.forApp("com.whatsapp"))
+    }
+
+    @Test
+    fun `where nothing is remembered the app's defaults are used`() {
+        assertEquals(PerApp(24, codeBlock = true), ArtChoices.defaultsFor("org.telegram.messenger"))
+        assertEquals(PerApp(30, codeBlock = false), ArtChoices.defaultsFor("com.whatsapp"))
+        assertEquals(PerApp(), ArtChoices.defaultsFor(null))
     }
 
     @Test
@@ -50,11 +88,19 @@ class ArtChoicesTest {
     }
 
     @Test
-    fun `any width on the slider is kept for the app (#236)`() {
-        for (width in listOf(PictureArt.MIN_WIDTH, 25, 33, PictureArt.MAX_WIDTH)) {
+    fun `any width on the slider is kept for the app (#236, #300)`() {
+        for (width in PictureArt.WIDTHS) {
             choices.rememberForApp("com.whatsapp", PerApp(width, codeBlock = false))
             assertEquals(width, choices.forApp("com.whatsapp").width)
         }
+    }
+
+    @Test
+    fun `an odd width kept over 40 before #300 goes to the nearest stop`() {
+        saved["width:com.whatsapp"] = "45"
+        assertEquals(44, choices.forApp("com.whatsapp").width)
+        saved["width:com.whatsapp"] = "59"
+        assertEquals(60, choices.forApp("com.whatsapp").width)
     }
 
     @Test

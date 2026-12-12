@@ -1,8 +1,10 @@
 package com.github.dm17ryk.smartaikeyboard.screenshots
 
 import com.github.dm17ryk.smartaikeyboard.engine.Emoticons
+import com.github.dm17ryk.smartaikeyboard.ime.ArtChoices
 import com.github.dm17ryk.smartaikeyboard.ime.OneHandedMode
 import com.github.dm17ryk.smartaikeyboard.ime.Tool
+import com.github.dm17ryk.smartaikeyboard.translate.Luma
 import com.github.dm17ryk.smartaikeyboard.ui.ToolsGridView
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -12,7 +14,13 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
 /** What the keyboard shows in an image, and in which layout language. */
-enum class KeyboardScreen(val id: String, val language: String = "en", val keys: Boolean = true) {
+enum class KeyboardScreen(
+    val id: String,
+    val language: String = "en",
+    val keys: Boolean = true,
+    /** The app of the field the keyboard opens in. */
+    val app: String = KeyboardHarness.NOTES_APP,
+) {
     LETTERS_EN("letters_en"),
     LETTERS_HE("letters_he", language = "he"),
     LETTERS_RU("letters_ru", language = "ru"),
@@ -28,6 +36,12 @@ enum class KeyboardScreen(val id: String, val language: String = "en", val keys:
     EDIT_PANEL("edit_panel", keys = false),
     /** The strip offering the text forms of 🙂 on the Hebrew keys: ":)" reads left to right (#288). */
     EMOTICON_OFFER_HE("emoticon_offer_he", language = "he"),
+    /** The Fix & style panel with "Your own" chosen (#328): the field and the recent instructions. */
+    STYLE_OWN("style_own", keys = false),
+    /** Picture to art in Telegram (#300): its defaults, 24 columns in a code block, and the width slider. */
+    PICTURE_ART("picture_art", keys = false, app = "org.telegram.messenger"),
+    /** Picture to art 128 columns wide without a code block (#300): the status line warns the lines may wrap. */
+    PICTURE_ART_WIDE("picture_art_wide", keys = false),
 }
 
 data class KeyboardCase(val screen: KeyboardScreen, val device: Device, val look: Look) {
@@ -59,6 +73,7 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
         keyboard.start(
             language = case.screen.language,
             oneHanded = if (case.screen == KeyboardScreen.ONE_HANDED) OneHandedMode.RIGHT else OneHandedMode.OFF,
+            app = case.screen.app,
         )
         when (case.screen) {
             KeyboardScreen.DIGITS -> keyboard.showDigits()
@@ -69,6 +84,15 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             KeyboardScreen.EDIT_PANEL -> keyboard.useTool(Tool.EDIT)
             KeyboardScreen.EMOTICON_OFFER_HE ->
                 keyboard.showSwapOffer(Emoticons.offerFor("🙂", fieldStart = true, emojiJustPut = true)!!)
+            KeyboardScreen.STYLE_OWN -> keyboard.openStyleOwn(
+                if (case.look == Look.RTL) listOf("תקצר ותהיה מנומס", "turn into a haiku", "explain like to a child")
+                else listOf("make it shorter and polite", "turn into a haiku", "explain like to a child", "write a reply that says no"),
+            )
+            KeyboardScreen.PICTURE_ART -> keyboard.openPictureArt(smiley())
+            KeyboardScreen.PICTURE_ART_WIDE -> {
+                ArtChoices.of(keyboard.service).rememberForApp(case.screen.app, ArtChoices.PerApp(WIDE_ART, codeBlock = false))
+                keyboard.openPictureArt(smiley())
+            }
             else -> Unit
         }
         val density = keyboard.input.resources.displayMetrics.density
@@ -104,6 +128,24 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
     }
 
     companion object {
+        /** The width of [KeyboardScreen.PICTURE_ART_WIDE]: a stop of the slider's coarse part. */
+        private const val WIDE_ART = 128
+
+        /** A smiling face drawn in black lines on white: a picture that draws the same everywhere. */
+        fun smiley(): Luma {
+            val w = 200
+            val h = 160
+            fun inside(x: Int, y: Int, cx: Int, cy: Int, r: Int) = (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r
+            return Luma(w, h, FloatArray(w * h) { i ->
+                val x = i % w
+                val y = i / w
+                val outline = inside(x, y, 100, 80, 76) && !inside(x, y, 100, 80, 64)
+                val eye = inside(x, y, 75, 60, 11) || inside(x, y, 125, 60, 11)
+                val mouth = inside(x, y, 100, 84, 44) && !inside(x, y, 100, 80, 34) && y > 92
+                if (outline || eye || mouth) 0f else 1f
+            })
+        }
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases(): List<KeyboardCase> {
@@ -113,7 +155,7 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
                     KeyboardCase(KeyboardScreen.LETTERS_HE, d, Look.RTL)
             }
             // The rest on fewer devices, light and dark, so the images stay reviewable.
-            val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE)
+            val own = setOf(KeyboardScreen.LETTERS_EN, KeyboardScreen.LETTERS_HE, KeyboardScreen.EMOTICON_OFFER_HE, KeyboardScreen.STYLE_OWN)
             val rest = KeyboardScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
             // The tools grid follows the window (#267): also the shortest window, right to left, and a
@@ -127,7 +169,9 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             )
             // The strip's emoticon offer, where it could turn around: Hebrew, right to left.
             val emoticonOffer = KeyboardCase(KeyboardScreen.EMOTICON_OFFER_HE, Device.PHONE, Look.RTL)
-            return letters + rest + tools + emoticonOffer
+            // The Fix & style panel's own instruction (#328): light, dark and Hebrew, right to left.
+            val styleOwn = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { KeyboardCase(KeyboardScreen.STYLE_OWN, Device.PHONE, it) }
+            return letters + rest + tools + emoticonOffer + styleOwn
         }
     }
 }

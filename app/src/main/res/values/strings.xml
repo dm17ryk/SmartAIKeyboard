@@ -38,6 +38,17 @@
     <string name="style_group_tone">Tone</string>
     <string name="style_group_fun">For fun ✨</string>
     <string name="style_group_slang">Slangs ✨</string>
+    <!-- Fix & style panel: your own instruction for the text (#328) -->
+    <string name="style_own">Your own</string>
+    <string name="style_own_menu">✎  Your own: write what to do</string>
+    <string name="style_own_hint">What should I do with the text?</string>
+    <string name="style_own_field_desc">Your instruction for the text. Tap to type it</string>
+    <string name="style_own_action">Run</string>
+    <string name="style_own_done">Run</string>
+    <string name="style_own_done_desc">Run your instruction on the text</string>
+    <string name="style_own_cancel_desc">Cancel typing the instruction</string>
+    <string name="style_own_recent_desc">Use “%1$s”</string>
+    <string name="style_own_forget_desc">Delete “%1$s” from the recent instructions</string>
     <string name="menu_close">Close</string>
     <string name="menu_close_desc">Close the list</string>
 

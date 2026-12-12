@@ -21,7 +21,8 @@ import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardTheme
  * old text; Translate (or Enter) goes back and translates the typed one.
  *
  * The language search (#198) types here the same way: the line shows the query and, as it is typed, the
- * languages that match it. Tapping one picks it; Done (or Enter) goes back to the list, filtered.
+ * languages that match it. Tapping one picks it; Done (or Enter) goes back to the list, filtered. The
+ * Fix & style panel's own instruction (#328) is typed here too ([showInstruction]).
  */
 class TranslateInputBar(context: Context) : LinearLayout(context) {
 
@@ -83,6 +84,21 @@ class TranslateInputBar(context: Context) : LinearLayout(context) {
         this.typed = typed
         pair.text = pairLabel
         text.text = if (typed.isEmpty()) "Type the text to translate" else "$typed▏"
+        text.setTextColor(if (typed.isEmpty()) hintColor else textColor)
+    }
+
+    /**
+     * The Fix & style panel's own instruction (#328): [typed] with a cursor at its end, or the question
+     * "What should I do with the text?". Done (or Enter) runs it.
+     */
+    fun showInstruction(typed: String) {
+        layOut(withMatches = false)
+        cancel.contentDescription = context.getString(R.string.style_own_cancel_desc)
+        done.text = context.getString(R.string.style_own_done)
+        done.contentDescription = context.getString(R.string.style_own_done_desc)
+        this.typed = typed
+        pair.text = "✎"
+        text.text = if (typed.isEmpty()) context.getString(R.string.style_own_hint) else "$typed▏"
         text.setTextColor(if (typed.isEmpty()) hintColor else textColor)
     }
 

@@ -86,6 +86,10 @@ class SettingsResetTest {
             mapOf(StylePanelController.KEY_TARGET to "ru"),
             restored(StylePanelController.PREFS, mapOf(StylePanelController.KEY_TARGET to "ru", StylePanelController.KEY_STYLE to "FORMAL")),
         )
+        // "Your own" goes back to the default style; the recent own instructions (#328) stay, as Translate's recent pairs do.
+        assertEquals(emptyMap<String, String>(), restored(StylePanelController.PREFS, mapOf(StylePanelController.KEY_STYLE to StylePanelController.OWN)))
+        val instructions = mapOf(StylePanelController.KEY_OWN_RECENT to "make it shorter")
+        assertEquals(instructions, restored(StylePanelController.OWN_PREFS, instructions))
         val translateKept = mapOf(
             TranslatePanelController.KEY_PAIR to "en>he",
             TranslatePanelController.KEY_RECENT to "he,ru",

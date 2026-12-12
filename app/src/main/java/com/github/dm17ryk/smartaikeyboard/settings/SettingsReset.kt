@@ -81,6 +81,7 @@ object SettingsReset {
         ),
         // The style panel's target language stays; its style goes back to the default.
         StylePanelController.PREFS to Reset(keep = setOf(StylePanelController.KEY_TARGET)),
+        StylePanelController.OWN_PREFS to Keep("the recent own instructions of Fix & style (#328), each deleted with its ✕"),
         // The translate languages and whether ML Kit ever ran (it lists the downloaded packs) stay;
         // the engine and "Wi-Fi only" go back to their defaults.
         TranslatePanelController.PREFS to Reset(
