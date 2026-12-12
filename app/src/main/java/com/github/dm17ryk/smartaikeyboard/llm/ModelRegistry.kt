@@ -1,0 +1,121 @@
+package com.github.dm17ryk.smartaikeyboard.llm
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONException
+import java.io.File
+
+/**
+ * The models the keyboard can run (#327): the built-in default first, then the ones the user added,
+ * and which of them the Fix & style panel and the one-tap tools use. Kept in [ModelStore.PREFS] (out of
+ * backup, kept by Restore defaults), the user's files in [USER_DIR] of the models folder.
+ *
+ * The chosen model falls back to the default when its file is gone, and when it failed to load or took
+ * the model process down ([fallBack]); [notice] then says why, once.
+ */
+class ModelRegistry(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(ModelStore.PREFS, Context.MODE_PRIVATE)
+    private val store by lazy { ModelStore(app) }
+
+    /** Where the user's models are stored. */
+    val userDir: File get() = File(ModelStore.dir(app), USER_DIR)
+
+    /** The user's models, oldest first. */
+    fun users(): List<ModelEntry> {
+        val saved = prefs.getString(KEY_USERS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(saved)
+            (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelEntry::fromJson) }
+        } catch (e: JSONException) {
+            emptyList()
+        }
+    }
+
+    /** The default, then the user's models. */
+    fun all(): List<ModelEntry> = listOf(ModelEntry.DEFAULT) + users()
+
+    fun byId(id: String?): ModelEntry? = all().firstOrNull { it.id == id }
+
+    fun file(entry: ModelEntry): File =
+        if (entry.builtIn) store.file(LlmModel.GEMMA4_E4B) else File(userDir, entry.fileName)
+
+    /** Whether [entry]'s file is on the phone, whole (the default's also checked: [ModelStore.State.Ready]). */
+    fun ready(entry: ModelEntry): Boolean =
+        if (entry.builtIn) store.state(LlmModel.GEMMA4_E4B) == ModelStore.State.Ready else file(entry).length() == entry.sizeBytes
+
+    /** The model the panel runs: the chosen one while its file is there, else the default. */
+    fun active(): ModelEntry {
+        val chosen = byId(prefs.getString(KEY_ACTIVE, null)) ?: return ModelEntry.DEFAULT
+        return if (chosen.builtIn || ready(chosen)) chosen else ModelEntry.DEFAULT
+    }
+
+    /** Makes [id] the model the panel runs; false when there is no such model. */
+    fun choose(id: String): Boolean = synchronized(LOCK) {
+        if (byId(id) == null) return false
+        prefs.edit().putString(KEY_ACTIVE, id).remove(KEY_NOTICE).apply()
+        return true
+    }
+
+    fun resetToDefault() = choose(ModelEntry.DEFAULT.id)
+
+    /** Adds [entry] (its file already in [userDir]), or replaces the one with its id. */
+    fun add(entry: ModelEntry) {
+        require(!entry.builtIn) { "the default model is not added" }
+        synchronized(LOCK) {
+            val kept = users().filter { it.id != entry.id } + entry
+            prefs.edit().putString(KEY_USERS, JSONArray(kept.map { it.toJson() }).toString()).apply()
+        }
+    }
+
+    /** Deletes a user's model and its file; the default comes back if it was the chosen one. */
+    fun delete(id: String) {
+        val entry = synchronized(LOCK) {
+            val all = users()
+            val entry = all.firstOrNull { it.id == id } ?: return
+            val edit = prefs.edit().putString(KEY_USERS, JSONArray(all.filter { it.id != id }.map { it.toJson() }).toString())
+            if (prefs.getString(KEY_ACTIVE, null) == id) edit.remove(KEY_ACTIVE)
+            edit.apply()
+            entry
+        }
+        file(entry).delete()
+    }
+
+    /**
+     * [failed] could not run ([why]: it did not load, or the model process stopped with it): the default
+     * is chosen again and [notice] says so. The default's own failures change nothing. Returns the
+     * notice, or null when nothing changed.
+     */
+    fun fallBack(failed: ModelEntry, why: String): String? = synchronized(LOCK) {
+        if (failed.builtIn || prefs.getString(KEY_ACTIVE, null) != failed.id) return null
+        val text = fallbackNotice(failed.name, why)
+        prefs.edit().remove(KEY_ACTIVE).putString(KEY_NOTICE, text).apply()
+        return text
+    }
+
+    /** Why the chosen model went back to the default, until the user chooses again or [clearNotice]. */
+    val notice: String? get() = prefs.getString(KEY_NOTICE, null)
+
+    fun clearNotice() = prefs.edit().remove(KEY_NOTICE).apply()
+
+    /** Whether a file with [sha256] was added already. */
+    fun hasFile(sha256: String) = users().any { it.sha256 == sha256 }
+
+    companion object {
+        /** The folder for the user's models, inside the models folder. */
+        const val USER_DIR = "user"
+
+        /**
+         * Every change to the list or the chosen model reads and rewrites whole values; one lock for all
+         * registries (the Models page, an import's worker, the keyboard) keeps two changes from losing one.
+         */
+        private val LOCK = Any()
+        private const val KEY_USERS = "user_models"
+        private const val KEY_ACTIVE = "active_model"
+        private const val KEY_NOTICE = "fallback_notice"
+
+        /** "Qwen could not run, so the keyboard is back on Gemma 4 E4B. The model did not load. …" */
+        fun fallbackNotice(name: String, why: String) =
+            "$name could not run, so the keyboard is back on ${ModelEntry.DEFAULT.name}. ${why.trim()}".trim()
+    }
+}

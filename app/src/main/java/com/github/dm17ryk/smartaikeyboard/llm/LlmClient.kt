@@ -42,6 +42,12 @@ class LlmClient(context: Context) {
         fun onError(message: String) {}
 
         /**
+         * The model itself failed (#327): it did not load, or the model process stopped while running it
+         * (a driver fault, a memory kill, a damaged file). By default it is [onError].
+         */
+        fun onModelFailed(message: String) = onError(message)
+
+        /**
          * The phone was too hot (#148): the run did not start, or the heat stopped it (what was written so
          * far stays). The service sends this as a flag, not as text, so the screen chooses the words; by
          * default it is an error with ThermalPolicy.HOT_MESSAGE.
@@ -67,7 +73,7 @@ class LlmClient(context: Context) {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            failAll("The model stopped (the phone may have run out of memory). Try again.")
+            failAll(PROCESS_STOPPED, modelFailed = true)
         }
     }
 
@@ -83,12 +89,14 @@ class LlmClient(context: Context) {
      */
     fun generate(
         modelPath: String, device: NativeLlm.Device, prompt: String, maxTokens: Int, temperature: Float, listener: Listener,
+        contextTokens: Int = 0,
     ): Int {
         val id = RequestIds.next()
         listeners[id] = listener
         send(Message.obtain(null, LlmProtocol.GENERATE, id, 0).apply {
             data = Bundle().apply {
                 putString(LlmProtocol.KEY_MODEL_PATH, modelPath)
+                putInt(LlmProtocol.KEY_N_CTX, contextTokens)
                 putInt(LlmProtocol.KEY_DEVICE_CHOICE, device.ordinal)
                 putString(LlmProtocol.KEY_PROMPT, prompt)
                 putInt(LlmProtocol.KEY_MAX_TOKENS, maxTokens)
@@ -159,18 +167,27 @@ class LlmClient(context: Context) {
             }
             LlmProtocol.ERROR -> {
                 listeners.remove(id)
-                if (data.getBoolean(LlmProtocol.KEY_HOT)) listener.onHot()
-                else listener.onError(data.getString(LlmProtocol.KEY_TEXT).orEmpty().ifBlank { "The model failed." })
+                val text = data.getString(LlmProtocol.KEY_TEXT).orEmpty().ifBlank { "The model failed." }
+                when {
+                    data.getBoolean(LlmProtocol.KEY_HOT) -> listener.onHot()
+                    data.getBoolean(LlmProtocol.KEY_MODEL_FAILED) -> listener.onModelFailed(text)
+                    else -> listener.onError(text)
+                }
             }
         }
     }
 
-    private fun failAll(message: String) {
+    /** Ends every open request with [message]; [modelFailed] when the model process went down with them. */
+    private fun failAll(message: String, modelFailed: Boolean = false) {
         val waiting = listeners.values.toList()
         listeners.clear()
-        waiting.forEach { it.onError(message) }
+        waiting.forEach { if (modelFailed) it.onModelFailed(message) else it.onError(message) }
         val statuses = statusCallbacks.values.toList()
         statusCallbacks.clear()
         statuses.forEach { it(Status(false, emptyList(), "")) }
+    }
+
+    companion object {
+        const val PROCESS_STOPPED = "The model stopped (the phone may have run out of memory). Try again."
     }
 }

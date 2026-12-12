@@ -44,7 +44,13 @@ object DumpScrubber {
      */
     val FIELDS: Map<String, Map<String, Kind>> = mapOf(
         "key" to mapOf("k" to Kind.KEY, "mode" to ID, "dx" to N, "dy" to N, "hold" to N),
-        "slow_key" to mapOf("k" to Kind.KEY, "ms" to N),
+        // Where a slow key's time went, and the phone's state on the first one (#292): numbers and names only.
+        "slow_key" to mapOf(
+            "k" to Kind.KEY, "ms" to N, "wait" to N,
+            "ic_read" to N, "commit" to N, "session" to N, "suggest" to N, "draw" to N, "log" to N, "rest" to N,
+            "ic_reads" to N, "ic_writes" to N, "ic_max" to N,
+            "thermal" to ID, "powerSave" to B, "importance" to N, "foreground" to B,
+        ),
         "keys_back" to mapOf("shown" to ID, "panelOpen" to B, "typing" to B),
         "clip_paste" to mapOf("chars" to N),
         "clip_history_paste" to mapOf("chars" to N, "pinned" to B),
