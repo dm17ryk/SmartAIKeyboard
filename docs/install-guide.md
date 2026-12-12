@@ -1,0 +1,74 @@
+**English** · [Русский](install-guide.ru.md) · [עברית](install-guide.he.md)
+
+# How to install Typegrain
+
+Typegrain is an Android keyboard for every language. English, Russian and Hebrew are the first languages with their own keys and dictionaries, and more are on the way. This page shows how to install it, turn it on, keep it up to date and tell the developer about a problem. You need Android 7.0 or newer.
+
+Most Settings pages are in English for now. The first-run page and the feedback form follow the phone's language.
+
+## 1. Download and install
+
+1. On the phone, open the [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) page. Under the newest release, in **Assets**, tap `Typegrain-<version>.apk`, for example `Typegrain-0.2.0.apk`.
+2. Optional: check the file. Next to the APK is `Typegrain-<version>.apk.sha256` with the file's SHA-256 checksum. On a computer, put both files in one folder and run:
+   - Linux: `sha256sum -c Typegrain-0.2.0.apk.sha256`
+   - macOS: `shasum -a 256 -c Typegrain-0.2.0.apk.sha256`
+   - Windows: `certutil -hashfile Typegrain-0.2.0.apk SHA256`, then compare the result with the number in the `.sha256` file.
+
+   If they differ, do not install the file. Download it again.
+3. Open the downloaded file, from the browser's downloads or from the Files app.
+4. Android may say that this app cannot install unknown apps. Tap **Settings**, turn on **Allow from this source**, go back and tap **Install**. Google Play Protect may also say it does not know the app; you can choose to install it anyway. The names differ a little between phones.
+
+## 2. Turn it on and choose it
+
+1. Open **Typegrain** from the app list and tap **Enable keyboard**.
+2. In the list that opens, turn on **Typegrain**.
+3. Android warns that a keyboard may be able to collect all the text you type, including passwords and card numbers. Android shows this warning for every keyboard you add. Tap **OK**.
+4. Back in Typegrain, tap **Switch keyboard** and pick **Typegrain**. In other apps, switch keyboards with the keyboard icon in the navigation bar.
+5. Type in the **Try typing here** field to try it.
+
+**What Typegrain does with your typing:** typing, autocorrect and learning run on the phone. There is no account. What you type is not sent anywhere, and nothing is learned in password fields. The app goes online only for what you start yourself, such as a translation pack, the on-device AI model or a report. Details: [Privacy](../README.md#privacy) and the draft [Privacy Policy](legal/privacy-policy.md).
+
+## 3. The first run: crash reports
+
+Once Typegrain is turned on and chosen, Settings opens **Help make Typegrain better** once by itself. It explains how crash reports help. Nothing is turned on until you say so.
+
+- **Turn it on** opens **Help & feedback** and points to the switch **Send crash reports automatically**. Tap it, read what a report holds, and tap **Turn on**. A crash is then sent the next time the app or the keyboard starts.
+- **Skip** or **Done** leaves it off. If the keyboard crashes, Settings shows the card **Typegrain stopped unexpectedly** the next time it opens. **Report** sends that one crash (it asks once first), **Open on GitHub** posts it from your own GitHub account, and **Dismiss** deletes it.
+
+A crash report holds the phone model, the Android version, the app version, the lines of code that failed and a small dump (memory, temperature, keyboard language). It never holds anything you typed. It needs no account: it goes through the developer's crash relay, which opens a public GitHub issue without the dump. The dump goes only to the developer's private repository and is deleted within 30 days. The relay keeps no IP address.
+
+**To change it later:** **Settings > Help & feedback**, section **Crash reports**:
+- **Send crash reports automatically**: off by default.
+- **Offer to report crashes**: shows the crash card after a crash. On by default.
+
+**Help make Typegrain better** can be opened again from the same page.
+
+## 4. Updates
+
+- **A newer version installs over the old one.** Download the new APK from [Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases), open it and tap **Update**. Do not uninstall first: your settings, learned words and downloaded models stay. Uninstalling deletes them.
+- Your version is shown in **Settings > About**.
+- **Coming soon: updates from inside the app** ([#335](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/335)). Typegrain will check this project's latest release once a day, and in **Settings > About** when you ask. When a new version is out, a notification and a card on the About page show it with its notes. One tap downloads it, checks its checksum and installs it. Beta versions are offered only if you already have a beta, or if you turn them on.
+- If Android says **App not installed**, the copy on the phone came from another build, such as a test build. Uninstall it first, then install the new one. This deletes your learned words.
+
+## 5. Report a problem
+
+**Write to the developer.** **Settings > Help & feedback > Report a bug**. The same page also has **Request a feature**, **Post an idea** and **Ask a question**.
+- A form opens: write a title and what happened. A contact is optional, only if you want a reply.
+- The switch **Add the build, phone model and Android version** is on for a bug. **Preview** shows exactly what will be sent.
+- Tap **Send**. No GitHub account is needed, and the message goes privately to the developer. Without a connection, it is kept on the phone and sent later by itself.
+- **Open on GitHub instead** posts it in public from your own GitHub account.
+
+**Send logs.** Logs help with wrong corrections or keys that miss. They are recorded only while Debug mode is on.
+1. **Settings > Debug**: turn on **Debug mode**. A dialog says what is recorded: the keys you press and where you touched them, the suggestions and corrections, the app you type in, and the text of fields where the keyboard may learn. Password, e-mail and web address fields, incognito fields and private fields are never recorded. Tap **Turn on**.
+2. Use the keyboard until the problem happens again.
+3. On the Debug page, tap **Share logs** and pick an app, such as e-mail or a chat, to send the file to the developer. Say what went wrong and when.
+4. Turn **Debug mode** off when you are done. This deletes the logs on the phone.
+
+**Coming soon: logs sent for you** ([#336](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/336)). Logs will go to the developer through the same relay as crash reports, with no GitHub account or token.
+- With Debug mode on, turning it on also means you agree to send its logs.
+- Without Debug mode, a separate switch, off by default, lets you send logs.
+- Turning either one off deletes the logs not sent yet.
+
+Until then, use **Share logs** as above.
+
+**Crashes** are covered in [section 3](#3-the-first-run-crash-reports).
