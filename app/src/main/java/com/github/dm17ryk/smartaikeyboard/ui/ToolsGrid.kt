@@ -34,6 +34,19 @@ data class ToolsGrid(val columns: Int, val rows: Int, val tileHeight: Int) {
         /** A tile is at most this tall: in a tall panel the rows stop growing and leave room under them. */
         const val MAX_TILE_HEIGHT_DP = 84
 
+        /** The space round the shape a tile draws, which keeps neighbouring tiles apart. */
+        const val TILE_MARGIN_DP = 4
+
+        /** The outline a pinned tile draws inside its shape. */
+        const val TILE_OUTLINE_DP = 2
+
+        /**
+         * The room a tile keeps between the edges of its cell and its icon and label: the margin, the
+         * outline and a little space inside it. A tile is its padding, so the height its content needs
+         * (and so the smallest row) counts it, and the icon and label stay inside the drawn shape.
+         */
+        const val TILE_PADDING_DP = TILE_MARGIN_DP + TILE_OUTLINE_DP + 2
+
         /**
          * The grid for [count] tiles in a space [width] wide and [height] tall (the panel above its bottom
          * bar). A tile is at least [minTileWidth] wide where the width allows it, and between
