@@ -3,6 +3,8 @@ package com.github.dm17ryk.smartaikeyboard.screenshots
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.ScrollView
 import android.widget.TextView
@@ -53,6 +55,8 @@ enum class SettingsScreen(
     EMOTICONS_END("emoticons_end", SettingsPage.EMOTICONS, atEnd = true),
     /** The feedback form (#278), new and empty, a bug chosen. */
     FEEDBACK("feedback", SettingsPage.FEEDBACK),
+    /** Themes, with the live keyboard under the page: its hints as the keyboard draws them, also in Hebrew. */
+    THEMES("themes", SettingsPage.THEMES),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -113,9 +117,26 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         }
         capture(activity, case.image)
 
+        // The header (back arrow and page title) and the page; not the live keyboard, which is the
+        // keyboard's own, left to right.
+        val back = descendants(activity.window.decorView).filterIsInstance<TextView>().first { it.contentDescription == "Back" }
+        val header = back.parent as View
+        if (back.isShown) {
+            // It points to the side it sits at, the way Back goes (#274): right on a right-to-left screen.
+            val atRight = back.left + back.width / 2 > header.width / 2
+            assertEquals("${case.image}: the back arrow points away from its side", if (atRight) "→" else "←", back.text.toString())
+        }
+        val mirrored = LayoutChecks.rightToLeft(header) + LayoutChecks.rightToLeft(scroll)
+        // The live keyboard beside the page keeps its own direction: "[" stays "[" on a Hebrew page
+        // (#296 review). Hidden on a page without it, so it adds nothing there.
+        val screen = scroll.parent as ViewGroup
+        val keyboard = (0 until screen.childCount).map { screen.getChildAt(it) }
+            .filter { it !== header && it !== scroll }
+            .flatMap { LayoutChecks.keyboardText(it) }
+
         // After the image: the check scrolls the page.
         val density = activity.resources.displayMetrics.density
-        val problems = LayoutChecks.page(scroll, density)
+        val problems = mirrored + keyboard + LayoutChecks.page(scroll, density)
         assertEquals("layout problems in ${case.image}", emptyList<String>(), problems)
     }
 
@@ -151,13 +172,18 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val emoticons = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS, Device.PHONE, it) } +
                 listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS_END, Device.PHONE, it) }
             val feedback = FEEDBACK_LOOKS.map { SettingsCase(SettingsScreen.FEEDBACK, Device.PHONE, it) }
+            // A page with the live keyboard, English and Hebrew: its "[ ]" and "( )" hints are not mirrored.
+            val themes = listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.THEMES, Device.PHONE, it) }
             val own = setOf(
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
+                SettingsScreen.THEMES,
             )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
-            return home + rest + helpUs + spotlight + emoticons + feedback
+            // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
+            val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes
         }
     }
 }

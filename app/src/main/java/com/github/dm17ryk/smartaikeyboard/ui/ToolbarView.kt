@@ -4,10 +4,14 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Space
@@ -59,7 +63,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     /** The suggestion strip, shown while a word is typed; see [setSuggestions]. */
     private var suggestions: View? = null
 
-    /** The last copied text, in the middle; one tap pastes it. Hidden when there is none. */
+    /**
+     * The last copied text, in the middle; one tap pastes it. Hidden when there is none. Its label, the
+     * start of the copy, stays away from accessibility services (#187), as the clipboard cards' previews
+     * do: the description gives only the length ([showClip]). On Android 14 and later the chip is marked
+     * sensitive, so only accessibility tools (screen readers and the like) see it, label included; before
+     * that no service can be told apart, so its label reaches none of them.
+     */
     private val clip = TextView(context).apply {
         gravity = Gravity.CENTER
         maxLines = 1
@@ -69,6 +79,11 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         isFocusable = false
         visibility = INVISIBLE
         setOnClickListener { feedback(it); onPasteClip() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+        } else {
+            accessibilityDelegate = LabelHidden
+        }
     }
 
     /** The emoji for the word just typed (#42), before Hide; one tap puts it after the word. Gone when there is none. */
@@ -169,10 +184,13 @@ class ToolbarView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
-    /** Shows the clipboard chip with [label], or hides it when [label] is null. */
-    fun showClip(label: String?) {
+    /**
+     * Shows the clipboard chip with [label], read as [description] (which never holds the copied text,
+     * see [com.github.dm17ryk.smartaikeyboard.ime.ClipChip.describe]), or hides it when [label] is null.
+     */
+    fun showClip(label: String?, description: String?) {
         clip.text = label.orEmpty()
-        clip.contentDescription = label?.let { "Paste: $it" }
+        clip.contentDescription = description.takeIf { label != null }
         clip.visibility = if (label == null) INVISIBLE else VISIBLE
     }
 
@@ -285,4 +303,30 @@ class ToolbarView(context: Context) : LinearLayout(context) {
     }
 
     private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+}
+
+/**
+ * Before Android 14 (#187): the clipboard chip's node and events carry its description but never its
+ * label, the start of a copy that every accessibility service could read. It is still announced and
+ * still taps; reading it by character or word, which would walk the label, is taken away.
+ */
+private object LabelHidden : View.AccessibilityDelegate() {
+    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        info.text = null
+        info.movementGranularities = 0
+        info.removeAction(AccessibilityAction.ACTION_NEXT_AT_MOVEMENT_GRANULARITY)
+        info.removeAction(AccessibilityAction.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY)
+        info.removeAction(AccessibilityAction.ACTION_SET_SELECTION)
+        // The places of the label's characters on screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.availableExtraData = emptyList()
+    }
+
+    /** A TextView adds its text to the events it sends (a tap, a hover); here only the description goes. */
+    override fun onPopulateAccessibilityEvent(host: View, event: AccessibilityEvent) = Unit
+
+    override fun onInitializeAccessibilityEvent(host: View, event: AccessibilityEvent) {
+        super.onInitializeAccessibilityEvent(host, event)
+        event.beforeText = null
+    }
 }

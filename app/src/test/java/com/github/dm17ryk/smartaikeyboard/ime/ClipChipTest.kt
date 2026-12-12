@@ -18,6 +18,19 @@ class ClipChipTest {
     }
 
     @Test
+    fun `the chip's description gives the length, never the text`() {
+        assertEquals("Paste the newest copy, 11 characters", ClipChip.describe("hello world", sensitive = false))
+        assertEquals("Paste the newest copy, 1 character", ClipChip.describe("a", sensitive = false))
+        // An emoji is one character, as the clipboard cards count it.
+        assertEquals("Paste the newest copy, 3 characters", ClipChip.describe("ab😀", sensitive = false))
+    }
+
+    @Test
+    fun `a sensitive copy's description does not give its length`() {
+        assertEquals("Paste the newest copy, hidden", ClipChip.describe("open sesame", sensitive = true))
+    }
+
+    @Test
     fun `the chip shows the copied text on one line`() {
         assertEquals("Привет, как дела?", ClipChip.label("  Привет,\n  как   дела?\t", sensitive = false))
     }
