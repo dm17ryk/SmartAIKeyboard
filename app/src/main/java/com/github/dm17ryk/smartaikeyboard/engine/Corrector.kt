@@ -209,6 +209,9 @@ class Corrector(
     /** Built with the corrector (on the loader thread in the app), so no typed word waits for it. */
     private val hyphens = Hyphens(lexicon, hyphenParticles)
 
+    /** How the dictionary's words change their endings, for the forms it lacks (#284). */
+    private val inflections = Inflections(lexicon)
+
     /**
      * The dictionary's hyphenated word for [parts] joined by hyphens, each letter in the case typed
      * ("Кто", "то" -> "Кто-то"); null when the dictionary has none or prefers the joined spelling.
@@ -372,6 +375,18 @@ class Corrector(
         }
         if (!known) splits(lower).forEach(::offer)
 
+        // An unknown word after this context is as (un)likely as any word never seen after it.
+        val unseenContext = context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0
+        // A form the dictionary lacks of a word it has, with the ending that was typed (#284): the
+        // typed word itself ("хризантема", only "хризантемы" listed) or a correction of it.
+        var typedAsForm = Double.NEGATIVE_INFINITY
+        if (!known) {
+            for (form in missingForms(lower, typing, best.values.toList())) {
+                if (form.text == lower) typedAsForm = maxOf(typedAsForm, form.score + unseenContext)
+                else offer(form.copy(score = form.score + unseenContext + personalBonus(form.text)))
+            }
+        }
+
         // A known misspelling ("вобщем" -> "в общем", #205) is put right, unless the user kept it
         // as typed: its right form leads the suggestions and replaces it.
         val kept = lower in keptWords || lower in userWords
@@ -398,9 +413,7 @@ class Corrector(
         val ranked = best.values.sortedByDescending { it.score }.let { byScore ->
             if (lead == null) byScore else listOf(lead) + byScore.filter { it.text != lead.text }
         }
-        // An unknown word after this context is as (un)likely as any word never seen after it.
-        val typedScore = outOfDictionaryScore(lower) +
-            (context?.let { config.unseenContextWeight * bigrams!!.unseenLogWeight(it) } ?: 0.0)
+        val typedScore = maxOf(outOfDictionaryScore(lower) + unseenContext, typedAsForm)
         val boldness = (me?.boldness ?: 0.0) + strength
         // A word only the user's dictionary has (perhaps learned on its own after being kept a few
         // times) that the user keeps fixing by hand is a typo after all: judge it as an unknown word.
@@ -707,6 +720,44 @@ class Corrector(
     private fun split(left: String, right: String, logProb: Double, cost: Double) =
         Suggestion("$left $right", logProb - config.alpha * cost, cost, Kind.SPLIT)
 
+    /**
+     * Forms the dictionary lacks of the best dictionary words among [found], with the ending of
+     * [typed] (#284): each word's last letters (up to [MAX_ENDING]) swapped for the typed word's
+     * last letters, when that matches what was typed better and the dictionary's words change their
+     * endings that way often ([Inflections.reliability]). Scored as an unseen word
+     * ([Inflections.unseenLogProb]) without context; the typed word itself may be one of them.
+     */
+    private fun missingForms(typed: String, typing: Typing, found: Collection<Suggestion>): List<Suggestion> {
+        val sources = found.filter { it.kind != Kind.SPLIT && lexicon.contains(it.text) }
+            .sortedByDescending { it.score }.take(FORM_SOURCES)
+        val out = ArrayList<Suggestion>()
+        for (source in sources) {
+            val word = source.text
+            val seenLogProb = lexicon.logProb(word) ?: continue
+            // A completion's cost covers only the letters typed; its ending is what differs here.
+            val sourceCost = if (source.kind == Kind.COMPLETION) weightedCost(word, typing) else source.cost
+            for (cut in 0..minOf(MAX_ENDING, word.length - Inflections.MIN_STEM)) {
+                val stem = word.substring(0, word.length - cut)
+                val from = word.substring(stem.length)
+                for (keep in 0..minOf(MAX_ENDING, typed.length)) {
+                    val to = typed.substring(typed.length - keep)
+                    if (to == from) continue
+                    val form = Inflections.join(stem, to)
+                    // A known misspelling ("прийди") is left out of the dictionary, not missing from it.
+                    if (form == word || lexicon.contains(form) || form in userWords || misspellings.fixOf(form) != null ||
+                        !isPlausibleSpelling(form)) continue
+                    val cost = weightedCost(form, typing)
+                    if (cost >= sourceCost) continue
+                    val reliability = inflections.reliability(stem.last(), from, to)
+                    if (reliability < MIN_FORM_RELIABILITY) continue
+                    val logProb = inflections.unseenLogProb(seenLogProb, reliability)
+                    out += Suggestion(form, logProb - config.alpha * cost, cost, Kind.CORRECTION)
+                }
+            }
+        }
+        return out
+    }
+
     // ---------------------------------------------------------------- costs
 
     private val lettersNearSpace: List<Char> =
@@ -909,6 +960,16 @@ class Corrector(
         private const val OFFERED_AT = 1
         /** Bottom-row letters sit about 1.45 key widths above the space bar. */
         private const val NEAR_SPACE = 2.0
+        /** Best dictionary candidates whose missing forms are looked for ([missingForms]). */
+        private const val FORM_SOURCES = 8
+        /** Longest ending swapped for the typed one ("ами" for "а"). */
+        private const val MAX_ENDING = 3
+        /**
+         * Least [Inflections.reliability] of an ending swap that makes a missing form. Real endings
+         * are far above it (Russian "мы" -> "ма" 0.83, English "rs" -> "r" 0.97, Hebrew "רים" -> "ר"
+         * 0.91); below it are words that only look alike ("ла" -> "лы" 0.12: past tenses have no "ы").
+         */
+        private const val MIN_FORM_RELIABILITY = 0.3
 
         private val ALL_LETTERS: List<Char> =
             ('a'..'z') + ('а'..'я') + 'ё' + ('א'..'ת')
