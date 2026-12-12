@@ -85,6 +85,13 @@ class StylePanelController(
     private var typedBefore = ""
     /** The instruction about to run came from a recent chip: for the log. */
     private var fromRecent = false
+    /**
+     * [instruction] was typed, all or in part, where the keyboard may not remember (incognito, a no-learning
+     * field): it never joins the recent ones, also when it runs after that ends. [privateBefore] comes back
+     * with [typedBefore] on Cancel.
+     */
+    private var instructionPrivate = false
+    private var privateBefore = false
     /** The recent own instructions, newest first ([RecentInstructions]). */
     private var recent = emptyList<String>()
 
@@ -165,7 +172,8 @@ class StylePanelController(
         own = savedName == OWN
         typingOwn = false
         instruction = ""
-        recent = RecentInstructions.parse(ownPrefs.getString(KEY_OWN_RECENT, null))
+        instructionPrivate = false
+        recent =RecentInstructions.parse(ownPrefs.getString(KEY_OWN_RECENT, null))
         showChoices()
         answer = ""
         applied = null
@@ -185,6 +193,7 @@ class StylePanelController(
         if (typingOwn) {
             typingOwn = false
             instruction = typedBefore
+            instructionPrivate = privateBefore
         }
         menus.close()
     }
@@ -281,17 +290,17 @@ class StylePanelController(
     private fun chooseOwn() {
         own = true
         saveChoices()
-        when {
-            instruction.isNotBlank() -> rerunIfShown()
-            recent.isEmpty() -> startOwnTyping()
-            running -> refresh()
-            else -> {
-                // The last style's answer goes: Insert must not put it in under "Your own".
-                answer = ""
-                scope?.let { view.showAnswer(it.text, hint = true) }
-                refresh()
-            }
+        if (instruction.isNotBlank()) {
+            rerunIfShown()
+            return
         }
+        // Nothing to run yet: the last style's answer, or the one on its way, goes, so Insert cannot
+        // put it in under "Your own".
+        if (running) stop(null)
+        answer = ""
+        scope?.let { view.showAnswer(it.text, hint = true) }
+        refresh()
+        if (recent.isEmpty()) startOwnTyping()
     }
 
     /** The keys type the instruction, on the line over them; the field is not touched. */
@@ -300,12 +309,15 @@ class StylePanelController(
         menus.close()
         typingOwn = true
         typedBefore = instruction
+        privateBefore = instructionPrivate
+        if (!host.remembers) instructionPrivate = true
         inputBar.showInstruction(instruction)
         host.startTyping()
     }
 
     private fun editInstruction(change: (String) -> String) {
         if (!typingOwn) return
+        if (!host.remembers) instructionPrivate = true
         // One line: Enter runs it, so a line break never gets here.
         instruction = change(instruction).take(OwnPrompt.MAX_CHARS)
         inputBar.showInstruction(instruction)
@@ -326,6 +338,7 @@ class StylePanelController(
         if (!typingOwn) return
         typingOwn = false
         instruction = typedBefore
+        instructionPrivate = privateBefore
         host.stopTyping()
         showOwn()
         refresh()
@@ -334,6 +347,8 @@ class StylePanelController(
     /** A recent instruction tapped: it runs at once. */
     private fun runRecent(chosen: String) {
         instruction = chosen
+        // Already among the recent ones: it was kept where the keyboard could remember.
+        instructionPrivate = false
         fromRecent = true
         showOwn()
         run()
@@ -376,7 +391,8 @@ class StylePanelController(
         if (running) stop(null)
         val into = promptTarget(text)
         // Incognito when the run began counts too: switching it off meanwhile keeps the instruction unsaved.
-        val mayRemember = host.remembers
+        // So does incognito while it was typed.
+        val mayRemember = host.remembers && !(ownInstruction != null && instructionPrivate)
         // Running before the start: when the model process cannot be reached, the runner ends the run
         // (onError) before start returns, and nothing after it may show the panel running again.
         val previous = answer

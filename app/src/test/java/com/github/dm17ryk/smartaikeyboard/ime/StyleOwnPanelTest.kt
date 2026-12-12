@@ -182,6 +182,52 @@ class StyleOwnPanelTest {
     }
 
     @Test
+    fun aStyleAnswerIsNotInsertedUnderYourOwnWithNoRecentOnes() {
+        // No recent instruction: the keys come up at once, and the style's answer must still go.
+        val host = PanelHost()
+        val panel = open(host, FakeEngine(answer = "Formal answer."))
+        panel.view.onAction()
+        assertTrue(find(panel, "Replace the text with the answer")!!.isEnabled)
+
+        pickOwn(panel)
+        panel.back()
+
+        assertFalse("Insert still offers the style's answer", find(panel, "Replace the text with the answer")!!.isEnabled)
+        assertFalse("Formal answer." in texts(panel))
+    }
+
+    @Test
+    fun aStyleAnswerOnItsWayIsStoppedWhenYourOwnIsPicked() {
+        ownPrefs.edit().putString(StylePanelController.KEY_OWN_RECENT, "make it polite").commit()
+        // Answers nothing: the style's run is still going when "Your own" is picked.
+        val engine = FakeEngine()
+        val panel = open(PanelHost(), engine)
+        panel.view.onAction()
+        val stopsBefore = engine.stops
+
+        pickOwn(panel)
+
+        assertTrue("the style's run was not stopped", engine.stops > stopsBefore)
+        assertFalse(find(panel, "Replace the text with the answer")!!.isEnabled)
+    }
+
+    @Test
+    fun anInstructionTypedInIncognitoIsNotKeptAfterIt() {
+        val host = PanelHost(remembers = false)
+        val engine = FakeEngine(answer = "ok")
+        val panel = open(host, engine)
+        pickOwn(panel)
+        "turn into a haiku".forEach { panel.type(it.toString()) }
+        // Incognito ends before Done: the instruction was still typed in it.
+        host.remembers = true
+        panel.doneTyping()
+
+        assertEquals(1, engine.ownRuns.size)
+        assertNull(ownPrefs.getString(StylePanelController.KEY_OWN_RECENT, null))
+        assertNull(find(panel, useDescription("turn into a haiku")))
+    }
+
+    @Test
     fun yourOwnIsTheStyleNextTime() {
         ownPrefs.edit().putString(StylePanelController.KEY_OWN_RECENT, "make it polite").commit()
         val first = open(PanelHost())
@@ -262,7 +308,10 @@ class StyleOwnPanelTest {
             return run
         }
 
+        var stops = 0
+
         override fun stop() {
+            stops++
             generation++
         }
 
@@ -283,7 +332,7 @@ class StyleOwnPanelTest {
         }
     }
 
-    private inner class PanelHost(override val remembers: Boolean = true) : StylePanelController.Host {
+    private inner class PanelHost(override var remembers: Boolean = true) : StylePanelController.Host {
         val field = Field(context)
         var typingStarts = 0
         var typingStops = 0

@@ -70,6 +70,18 @@ class OwnPromptTest {
         assertEquals("one line", OwnPrompt.clean("one line"))
         assertEquals("one line", OwnPrompt.clean("one \r\nline"))
         assertEquals("‹b›bold‹/b›", OwnPrompt.clean("<b>bold</b>"))
+        // Unicode's own breaks and spaces: line separator, no-break space, ideographic space.
+        assertEquals("one line two three", OwnPrompt.clean("one line two　three"))
+    }
+
+    @Test
+    fun `no regex in the app uses the inline Unicode flag Android rejects`() {
+        // Android's regex engine (ICU) refuses "(?U)", which the JVM in these tests accepts: such a
+        // pattern would only fail on a phone, as the keyboard crashes.
+        val sources = java.io.File("src/main/java").walk().filter { it.extension == "kt" }.toList()
+        assertTrue(sources.isNotEmpty())
+        val flagged = sources.filter { "(?U)" in it.readText() }.map { it.name }
+        assertEquals(emptyList<String>(), flagged)
     }
 
     @Test

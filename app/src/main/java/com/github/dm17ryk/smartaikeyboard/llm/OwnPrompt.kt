@@ -18,7 +18,7 @@ object OwnPrompt {
 
     /** The instruction as it goes into the prompt and the recent list: one line, no tags, at most [MAX_CHARS]. */
     fun clean(typed: String): String =
-        typed.replace('<', '‹').replace('>', '›').replace(SPACES, " ").trim().take(MAX_CHARS).trim()
+        oneLine(typed.replace('<', '‹').replace('>', '›')).trim().take(MAX_CHARS).trim()
 
     /** The fixed task around the instruction; [targetLanguage] the To language (English name), null: the text's own. */
     fun task(targetLanguage: String?): String {
@@ -33,6 +33,20 @@ object OwnPrompt {
     fun prompt(format: ChatFormat, instruction: String, targetLanguage: String?, text: String) =
         format.prompt(StylePrompt.SYSTEM, user(instruction, targetLanguage, text))
 
-    /** Any run of spaces and line breaks, Unicode's too (U+2028, no-break space). */
-    private val SPACES = Regex("(?U)\\s+")
+    /**
+     * [s] with every run of spaces and line breaks, Unicode's too (U+2028, no-break space), as one space.
+     * Not a regex: Android's regex engine refuses the inline Unicode flag (U) that would make "\s" cover them.
+     */
+    private fun oneLine(s: String): String = buildString(s.length) {
+        var inSpace = false
+        for (c in s) {
+            if (c.isWhitespace()) {
+                if (!inSpace) append(' ')
+                inSpace = true
+            } else {
+                append(c)
+                inSpace = false
+            }
+        }
+    }
 }
