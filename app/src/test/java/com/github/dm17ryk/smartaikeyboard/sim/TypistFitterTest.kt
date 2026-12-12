@@ -1,7 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.sim
 
 import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
+import com.github.dm17ryk.smartaikeyboard.debug.WordFree
 import com.github.dm17ryk.smartaikeyboard.engine.TestData
+import com.github.dm17ryk.smartaikeyboard.feedback.DumpScrubber
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -116,6 +118,83 @@ class TypistFitterTest {
         @Suppress("UNCHECKED_CAST")
         val again = Json.write(TypistModel.fromJson(Json.parse(json) as Map<String, Any?>).toJson())
         assertEquals(json, again)
+    }
+
+    /**
+     * [lines] as "Anonymous typing stats" ([DumpScrubber.Mode.ANON]) or "Also send corrected words"
+     * ([DumpScrubber.Mode.WORDS], with [common] the common words) send them (#336): first what the
+     * app adds when it logs an event (the typed length of a word or pick, AutocorrectSession and
+     * LlmKeyboardService; the word-free stand-ins, [WordFree.extra]), then the scrubber's cut.
+     */
+    private fun sentAs(lines: List<String>, mode: DumpScrubber.Mode, common: Set<String> = emptySet()): List<String> {
+        val layout = WordFree.Layout(TestData.letterRows("en"), TestData.shiftKey("en"))
+        val words = DumpScrubber.CommonWords { _, word -> word in common }
+        return lines.mapNotNull { line ->
+            val ev = TypistFitter.parseLine(line) ?: return@mapNotNull null
+            val name = ev.str("e") ?: return@mapNotNull null
+            val logged = LinkedHashMap(ev)
+            if (name == "word" || name == "pick") ev.str("typed")?.let { logged["len"] = it.length }
+            WordFree.extra(name, ev, layout).forEach { (k, v) -> logged[k] = v }
+            DumpScrubber.event(oneLine(logged), mode, words)
+        }
+    }
+
+    /** [value] as one line of JSON, as the app logs it. */
+    private fun oneLine(value: Any?): String = when (value) {
+        null -> "null"
+        is String -> "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        is Boolean -> value.toString()
+        is Number -> value.toDouble().let { if (it == Math.rint(it) && abs(it) < 1e15) it.toLong().toString() else it.toString() }
+        is List<*> -> value.joinToString(",", "[", "]") { oneLine(it) }
+        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (k, v) -> oneLine(k.toString()) + ":" + oneLine(v) }
+        else -> error("not JSON: $value")
+    }
+
+    private fun fitOf(lines: List<String>) = TypistFitter(layouts).fit(listOf(lines.mapNotNull(TypistFitter::parseLine)))
+
+    @Test
+    fun `logs without letters still fit the touch spread, hold and gap times and slip rates`() {
+        val (_, log) = syntheticLogs()
+        // A correction of a common word into another: only "Also send corrected words" keeps it as words.
+        listOf("t", "h", "e", "n", "SPACE").forEach { log.key(it) }
+        log.word("then", "them", corrected = true)
+        repeat(3) { log.event("""{"e":"gap","dx":0.5,"dy":0.1}""") }
+        val full = fitOf(log.lines)
+        val anonLines = sentAs(log.lines, DumpScrubber.Mode.ANON)
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, setOf("then", "them"))
+        // No letter at level 1; at level 1.5 only the common pair.
+        for (word in listOf("cat", "teh", "the", "hllo", "hello", "abc", "abd", "xyz", "xaz", "then", "them")) {
+            assertFalse(word, anonLines.any { it.contains("\"$word\"") })
+            if (word != "then" && word != "them") assertFalse(word, wordsLines.any { it.contains("\"$word\"") })
+        }
+        assertTrue(wordsLines.any { it.contains("\"typed\":\"then\"") && it.contains("\"committed\":\"them\"") })
+        assertTrue(anonLines.none { it.contains("\"k\":\"") && !Regex("\"k\":\"(letter|space|delete|symbol)\"").containsMatchIn(it) })
+
+        val anon = fitOf(anonLines)
+        val words = fitOf(wordsLines)
+        for ((name, m) in listOf("level 1" to anon, "level 1.5" to words)) {
+            // Every touch point, hold and key time is still there; where they sit is the row only.
+            assertEquals(name, full.global, m.global)
+            assertEquals(name, full.rows, m.rows)
+            assertEquals(name, full.hold.getValue("all"), m.hold.getValue("all"))
+            assertEquals(name, full.interval.getValue("all"), m.interval.getValue("all"))
+            assertEquals(name, full.interval.getValue(TypistFitter.TO_SPACE), m.interval.getValue(TypistFitter.TO_SPACE))
+            assertEquals(name, full.gapPresses, m.gapPresses)
+            assertEquals(name, log.letters, m.source["letterPresses"])
+            // The keyboard's corrections and picks give their slips, the undone ones none; the lost
+            // press keeps its key times. A slip fixed by hand with Delete needs the letters.
+            assertEquals(name, 1, m.slips.getValue(SlipKind.OMISSION).count)
+            assertEquals(name, 1, m.slips.getValue(SlipKind.TRANSPOSITION).count)
+            assertEquals(name, 1, m.slips.getValue(SlipKind.NEIGHBOUR).count)
+            assertEquals(name, full.lostGapRatio!!, m.lostGapRatio!!, 1e-9)
+            assertTrue(name, m.keys.isEmpty())
+            assertEquals(name, emptyList<String>(), FitPrivacy.problems(Json.parse(Json.write(m.toJson()))))
+        }
+        assertEquals(2, full.slips.getValue(SlipKind.NEIGHBOUR).count)
+        // Where a substitution went needs its letters: the common pair gives one, level 1 none.
+        assertEquals(mapOf("E" to 1, "W" to 1), full.substitutionDirections)
+        assertEquals(mapOf("W" to 1), words.substitutionDirections)
+        assertEquals(emptyMap<String, Int>(), anon.substitutionDirections)
     }
 
     /**

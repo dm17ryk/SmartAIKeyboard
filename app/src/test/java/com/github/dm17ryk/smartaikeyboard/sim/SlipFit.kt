@@ -32,6 +32,14 @@ import kotlin.math.min
  * it and its Delete run unjudged. [SlipEvents] says what every event of the app does here.
  *
  * Only counts and times leave this class; the words themselves are compared and dropped.
+ *
+ * Logs without words ("Anonymous typing stats", #336) carry, instead of the words of a correction,
+ * pick, merge or finished-text edit, its `slip` kind and `slipAt` position, worked out on the phone
+ * (debug.WordFree), and the typed length `len`. Such a claim is counted by its kind; an `undo` takes
+ * back the latest correction, and a `learn_revert` or `learn_fix` names the earliest open claim of
+ * the same typed length. What such a log cannot give: slips fixed by hand with Delete (the letters
+ * are needed to compare), the direction of a substitution, a merge taking back the corrections of
+ * its first part, and a pick-up taking a correction back.
  */
 internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
@@ -67,7 +75,12 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
     private class Claim(
         val typed: String, var kept: String, val keys: List<Key>?, val at: Int, val byKeyboard: Boolean,
         val shown: String = kept,
+        /** In a log without words: the slip the phone worked out, and the typed length. */
+        var slip: Edit? = null,
+        var space: String? = null,
+        val len: Int? = null,
     ) {
+        val wordFree: Boolean get() = slip != null || space != null || (typed.isEmpty() && len != null)
         /** What the word became when it was claimed: the finished-text events name it so. */
         val committed = kept
         var gone = false
@@ -134,7 +147,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
         fun key(k: String, mode: String?, t: Long) {
             when (SlipEvents.keyUse(k, mode)) {
-                SlipEvents.KeyUse.LETTER -> letter(k.single().lowercaseChar(), t)
+                // A key logged as its class only (#336) is a letter no one knows.
+                SlipEvents.KeyUse.LETTER -> letter(k.singleOrNull()?.lowercaseChar() ?: UNKNOWN, t)
                 SlipEvents.KeyUse.DELETE -> delete()
                 SlipEvents.KeyUse.END -> { if (k == "SPACE") spaces++; boundary() }
                 SlipEvents.KeyUse.RESET -> reset()
@@ -184,6 +198,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             beforeDelete = null
             val deleted = before.size - shortest
             if (deleted !in 1..MAX_DELETED || word.isEmpty()) return
+            // Keys logged without their letters (#336): what was fixed cannot be told.
+            if (before.any { it.ch == UNKNOWN } || word.any { it.ch == UNKNOWN }) return
             val typed = before.text()
             val now = word.text()
             if (now.startsWith(typed)) return
@@ -197,11 +213,30 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             }
         }
 
+        /**
+         * A claim of a log without words (#336) from [ev]'s `slip`, `slipAt` and `len`; the keys of the
+         * word are those of [keys] when there are as many as its length.
+         */
+        fun wordFreeClaim(ev: Map<String, Any?>, keys: List<Key>?, at: Int, byKeyboard: Boolean): Claim? {
+            val kind = ev.str("slip") ?: return null
+            val len = ev.num("len")?.toInt()
+            val claim = Claim("", "", keys?.takeIf { len != null && it.size == len }, at, byKeyboard, len = len)
+            applySlip(claim, kind, ev.num("slipAt")?.toInt())
+            return claim
+        }
+
         fun wordEvent(ev: Map<String, Any?>, at: Int) {
-            val typed = ev.str("typed") ?: return
+            val typed = ev.str("typed") ?: run {
+                if (!ev.containsKey("slip") && !ev.containsKey("len") && !ev.containsKey("corrected")) return
+                words++
+                val keys = lastWord
+                lastWord = null
+                if (ev["corrected"] == true) wordFreeClaim(ev, keys, at, byKeyboard = true)?.let { claims += it }
+                return
+            }
             val committed = ev.str("committed") ?: return
             words++
-            val keys = lastWord?.takeIf { it.text() == typed.lowercase() }
+            val keys = lastWord?.takeIf { typedOn(it, typed) }
             lastWord = null
             if (ev["corrected"] == true && committed.lowercase() != typed.lowercase()) claims += Claim(typed, committed, keys, at, byKeyboard = true)
         }
@@ -261,13 +296,51 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          */
         fun takeBack(committed: String?, now: Int): Claim? {
             val word = committed?.let(::wordPart) ?: return null
+            if (word.isEmpty()) return null
             return claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS && wordPart(it.shown) == word }
                 ?.also { it.gone = true }
         }
 
-        /** An `undo`: [takeBack], remembering the claim for the `learn_undo` that may follow. */
+        /**
+         * An `undo`: [takeBack], remembering the claim for the `learn_undo` that may follow. Without its
+         * words (#336), the latest correction soon before it: an undo only ever takes back the last one.
+         */
         fun undo(committed: String?, now: Int) {
-            undone = takeBack(committed, now)
+            undone = if (committed != null) {
+                takeBack(committed, now)
+            } else {
+                claims.lastOrNull { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS }?.also { it.gone = true }
+            }
+        }
+
+        /** A `learn_revert` without its words (#336): the earliest open claim of the same typed length. */
+        fun learnRevertWordFree(len: Int?) {
+            val claim = openWordFree(len) ?: return
+            claim.settled = true
+            claim.gone = true
+        }
+
+        /**
+         * A `learn_fix` without its words (#336): the earliest open claim of the same typed length now
+         * shows the slip from the typed word to the final one; with none, a new claim.
+         */
+        fun learnFixWordFree(ev: Map<String, Any?>, at: Int) {
+            val len = ev.num("len")?.toInt()
+            val claim = openWordFree(len)
+            if (claim != null) {
+                claim.settled = true
+                claim.gone = false
+                claim.slip = null
+                claim.space = null
+                ev.str("slip")?.let { applySlip(claim, it, ev.num("slipAt")?.toInt()) }
+            } else {
+                wordFreeClaim(ev, null, at, byKeyboard = false)?.let { it.settled = true; claims += it }
+            }
+        }
+
+        private fun openWordFree(len: Int?): Claim? {
+            val open = claims.filter { it.wordFree && !it.settled && !it.dropped && it.at >= checkedBefore && it.len == len }
+            return open.firstOrNull { it.gone } ?: open.firstOrNull()
         }
 
         /** The learner dropped the word the last undo took back (`learn_undo`, or undone text picked up and retyped). */
@@ -282,7 +355,10 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          * corrections of the earlier parts ("пр" to "по" before "ивет") are taken back.
          */
         fun merged(ev: Map<String, Any?>, now: Int) {
-            val parts = ev.list("parts")?.filterIsInstance<String>() ?: return
+            val parts = ev.list("parts")?.filterIsInstance<String>()?.takeIf { it.size == ev.list("parts")?.size } ?: run {
+                wordFreeClaim(ev, null, now, byKeyboard = true)?.let { claims += it }
+                return
+            }
             val merged = ev.str("merged") ?: return
             // The merged word replaces the parts in the learner's journal too.
             for (part in parts.dropLast(1)) {
@@ -295,7 +371,7 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         /** Counts what every claim not taken back finally became. */
         fun finish() {
             boundary()
-            claims.filter { !it.gone }.forEach { compare(it.typed, it.kept, it.keys) }
+            claims.filter { !it.gone }.forEach { if (it.wordFree) countWordFree(it) else compare(it.typed, it.kept, it.keys) }
             claims.clear()
         }
 
@@ -313,7 +389,29 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
         }
 
         /** The keys of [typed], copied: the word being typed is cleared when it ends. */
-        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { it.text() == typed.lowercase() }?.toList()
+        private fun keysOf(typed: String) = (word.takeIf { it.isNotEmpty() } ?: lastWord)?.takeIf { typedOn(it, typed) }?.toList()
+
+        /** Whether [keys] typed [typed]: its letters, or as many keys whose letters were not logged (#336). */
+        private fun typedOn(keys: List<Key>, typed: String) =
+            keys.text() == typed.lowercase() || (keys.size == typed.length && keys.all { it.ch == UNKNOWN })
+    }
+
+    /** Sets [claim]'s slip from the phone's [kind] (debug.WordFree) at [pos]. */
+    private fun applySlip(claim: Claim, kind: String, pos: Int?) {
+        val letterKind = SlipKind.entries.firstOrNull { it.name == kind }
+        if (letterKind != null && pos != null) claim.slip = Edit(letterKind, pos) else claim.space = kind
+    }
+
+    /** A word-free claim, counted by the kind the phone gave it. */
+    private fun countWordFree(claim: Claim) {
+        claim.slip?.let { record(it, claim.keys); return }
+        when (claim.space) {
+            null -> Unit // edited back to what was typed
+            "SPACE_FOR_LETTER" -> spaceForLetter++
+            "LETTER_FOR_SPACE" -> letterForSpace++
+            "MISSED_SPACE" -> missedSpace++
+            else -> otherChanges++
+        }
     }
 
     /** Walks one log's events as [SlipEvents] says. */
@@ -326,11 +424,18 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             when (name) {
                 "key" -> w.key(ev.str("k") ?: "", ev.str("mode"), ev.num("t")?.toLong() ?: 0L)
                 "word" -> w.wordEvent(ev, i)
-                "contraction" -> w.contraction(ev.str("typed"), ev.str("committed"), i)
+                "contraction" -> if (ev.str("typed") != null) w.contraction(ev.str("typed"), ev.str("committed"), i)
+                    else w.wordFreeClaim(ev, null, i, byKeyboard = true)?.let { w.claims += it }
                 // A picked suggestion is committed with its own space: no Space key closes the word.
-                "pick" -> { w.pick(ev.str("typed"), ev.str("picked"), i); w.boundary() }
-                "learn_fix" -> w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
-                "learn_revert" -> w.learnRevert(ev.str("typed"), ev.str("corrected"))
+                "pick" -> {
+                    if (ev.str("typed") != null) w.pick(ev.str("typed"), ev.str("picked"), i)
+                    else w.wordFreeClaim(ev, w.word.toList(), i, byKeyboard = false)?.let { w.claims += it }
+                    w.boundary()
+                }
+                "learn_fix" -> if (ev.str("typed") != null && ev.str("final") != null) w.learnFix(ev.str("typed"), ev.str("committed"), ev.str("final"), i)
+                    else w.learnFixWordFree(ev, i)
+                "learn_revert" -> if (ev.str("typed") != null && ev.str("corrected") != null) w.learnRevert(ev.str("typed"), ev.str("corrected"))
+                    else w.learnRevertWordFree(ev.num("len")?.toInt())
                 "undo" -> w.undo(ev.str("committed"), i)
                 // Undone text picked up: the word committed next replaces the undone one in the journal.
                 "pick_up" -> { w.takeBack(ev.str("word"), i); if (ev["undone"] == true) w.dropUndone(); w.reset() }
@@ -432,6 +537,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
     private fun wordPart(text: String) = text.trimEnd { !it.isLetterOrDigit() }.lowercase()
 
     companion object {
+        /** A letter of a log without letters (#336). */
+        const val UNKNOWN = '\u0000'
         /** Letters further apart than this are not one burst of typing. */
         const val MAX_INTERVAL_MS = 1500L
         /** Longer Delete runs rewrite rather than fix one slip. */

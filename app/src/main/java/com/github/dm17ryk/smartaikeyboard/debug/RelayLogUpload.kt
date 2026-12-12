@@ -1,0 +1,258 @@
+package com.github.dm17ryk.smartaikeyboard.debug
+
+import com.github.dm17ryk.smartaikeyboard.feedback.DumpScrubber
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayAnswer
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.zip.GZIPOutputStream
+
+// Debug logs through the crash relay (#336): the only way logs leave the phone by themselves, for
+// Debug mode and for "Anonymous typing stats" alike. No GitHub token: the relay's /v1/logs takes one
+// gzipped file per request and keeps it 30 days under its level and the install id. Pure logic over
+// java.io, so it is tested on the JVM; RelayLogs is the Android side.
+
+/**
+ * What a debug log holds, and the relay's prefix for it ([wire]). Ordered: a higher level holds
+ * everything a lower one does, so lines written at a level may go at a higher one, never a lower one.
+ */
+enum class LogLevel(val wire: String) {
+    /** "Anonymous typing stats": no words at all, the events through [DumpScrubber] ([DumpScrubber.Mode.ANON]). */
+    ANON("anon"),
+
+    /** "Also send corrected words": [ANON] plus the words of corrections and undos, common dictionary words only. */
+    WORDS("words"),
+
+    /** Debug mode's whole log, the words and text typed included; never password or private fields, nor incognito. */
+    FULL("full"),
+}
+
+/** What became of one log file sent to the relay. */
+sealed interface LogUploadResult {
+    /** Stored by the relay: the file can go from the phone. */
+    data object Sent : LogUploadResult
+
+    /** A limit ([code]: install_limit, ip_limit, daily_cap, rate_limited); try after [retryAfterSeconds]. */
+    data class RateLimited(val code: String?, val retryAfterSeconds: Long?) : LogUploadResult
+
+    /** The relay will never take this file as it is ([status] 400, 413, 415): it is dropped. */
+    data class Rejected(val status: Int, val reason: String) : LogUploadResult
+
+    /** No answer, or the relay could not store it now: a later run tries again. */
+    data class Failed(val reason: String) : LogUploadResult
+}
+
+/** Sends one log file somewhere the developer reads it. Tests give their own. */
+fun interface LogSender {
+    /** Blocks: never on the main thread. */
+    fun send(file: File): LogUploadResult
+}
+
+/** One HTTPS POST of a body with its content type. Tests give a fake one, so no test touches the network. */
+fun interface BodyPost {
+    @Throws(IOException::class)
+    fun post(url: String, body: ByteArray, contentType: String): RelayAnswer
+}
+
+object RelayLogUpload {
+    const val LOGS_PATH = "/v1/logs"
+    private const val CRASH_PATH = "/v1/crash"
+    /** The relay's cap on one gzipped body (server/crash-relay/src/logs.js LOG_LIMITS.maxBodyBytes). */
+    const val MAX_BODY_BYTES = 1024 * 1024
+    const val CONTENT_TYPE = "application/gzip"
+    private const val MAX_VERSION_CHARS = 100
+    private const val UNKNOWN = "unknown"
+
+    /**
+     * The logs address for the crash relay at [crashUrl] (the build's -PcrashRelayUrl, which ends in
+     * /v1/crash): the same Worker, path /v1/logs. Empty when there is no relay.
+     */
+    fun logsUrl(crashUrl: String): String {
+        val base = crashUrl.trim()
+        if (base.isEmpty()) return ""
+        return base.removeSuffix(CRASH_PATH).trimEnd('/') + LOGS_PATH
+    }
+
+    /** The address one file goes to: its level, the install, the app version, the phone's [day] and the file name with .gz. */
+    fun uploadUrl(logsUrl: String, level: LogLevel, installId: String, appVersion: String, day: String, fileName: String): String {
+        val params = listOf("level" to level.wire, "installId" to installId, "appVersion" to appVersion(appVersion), "day" to day, "file" to "$fileName.gz")
+        return "$logsUrl?" + params.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
+    }
+
+    /** [version] as the relay takes it: one line of printable ASCII, at most 100 characters, never empty. */
+    fun appVersion(version: String): String = version
+        .map { c -> if (c == '\n' || c == '\r' || c == '\t') ' ' else if (c in ' '..'~') c else '?' }
+        .joinToString("").trim().take(MAX_VERSION_CHARS).trim().ifEmpty { UNKNOWN }
+
+    /**
+     * The lines of a file as they leave at [level]. Lines are scrubbed when they are written
+     * (DebugLog); here the level's allowlist is applied once more, so a line never leaves with more
+     * than its level allows. At [LogLevel.WORDS] the dictionary check was made when the line was
+     * written (with the dictionary then loaded): a word still there keeps passing it, and a lower level
+     * deletes the lines waiting ([LogChoice.deletesPending]), so no line of a higher level is sent here.
+     */
+    fun linesAt(level: LogLevel, lines: List<String>): List<String> = when (level) {
+        LogLevel.FULL -> lines
+        LogLevel.ANON -> lines.mapNotNull { DumpScrubber.event(it) }
+        LogLevel.WORDS -> lines.mapNotNull { DumpScrubber.event(it, DumpScrubber.Mode.WORDS, CHECKED_WHEN_WRITTEN) }
+    }
+
+    /** Words already checked against the dictionary when their line was written. */
+    private val CHECKED_WHEN_WRITTEN = DumpScrubber.CommonWords { _, _ -> true }
+
+    fun gzip(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(bytes.size / 4 + 64)
+        GZIPOutputStream(out).use { it.write(bytes) }
+        return out.toByteArray()
+    }
+
+    /** The relay's answer as a result: 2xx sent, 429 later, 400/413/415 never, the rest later. */
+    fun resultOf(answer: RelayAnswer): LogUploadResult = when (answer.status) {
+        in 200..299 -> LogUploadResult.Sent
+        429 -> LogUploadResult.RateLimited(CODE.find(answer.body)?.groupValues?.get(1), answer.retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 })
+        400, 413, 415 -> LogUploadResult.Rejected(answer.status, errorOf(answer.body) ?: "HTTP ${answer.status}")
+        else -> LogUploadResult.Failed(errorOf(answer.body)?.let { "HTTP ${answer.status}: $it" } ?: "HTTP ${answer.status}")
+    }
+
+    private fun errorOf(body: String): String? =
+        ERROR.find(body)?.groupValues?.get(1)?.replace(ESCAPE) { it.groupValues[1] }?.take(MAX_REASON_CHARS)
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private const val MAX_REASON_CHARS = 200
+    private val CODE = Regex("\"code\"\\s*:\\s*\"([a-z_]{1,40})\"")
+    private val ERROR = Regex("\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+    private val ESCAPE = Regex("\\\\(.)")
+}
+
+/**
+ * Sends files at [level] ([RelayLogUpload.linesAt]) to the relay's logs address [url] for install
+ * [installId], the app at [appVersion], on the phone's [day] (yyyy-MM-dd). A file whose gzip is past
+ * the relay's cap is not sent: the relay would refuse it anyway.
+ */
+class RelayLogSender(
+    private val url: String,
+    private val level: LogLevel,
+    private val installId: String,
+    private val appVersion: String,
+    private val day: String,
+    private val transport: BodyPost,
+) : LogSender {
+
+    override fun send(file: File): LogUploadResult = try {
+        val raw = if (level == LogLevel.FULL) {
+            file.readBytes()
+        } else {
+            RelayLogUpload.linesAt(level, file.readLines(Charsets.UTF_8)).joinToString("") { "$it\n" }.toByteArray(Charsets.UTF_8)
+        }
+        val body = RelayLogUpload.gzip(raw)
+        if (body.size > RelayLogUpload.MAX_BODY_BYTES) {
+            LogUploadResult.Rejected(413, "larger than ${RelayLogUpload.MAX_BODY_BYTES} bytes gzipped")
+        } else {
+            val target = RelayLogUpload.uploadUrl(url, level, installId, appVersion, day, file.name)
+            RelayLogUpload.resultOf(transport.post(target, body, RelayLogUpload.CONTENT_TYPE))
+        }
+    } catch (e: IOException) {
+        LogUploadResult.Failed(e.message ?: e.javaClass.simpleName)
+    } catch (e: RuntimeException) {
+        // A broken URL or a TLS problem the platform reports unchecked: still only a failed try.
+        LogUploadResult.Failed(e.message ?: e.javaClass.simpleName)
+    }
+}
+
+/** One run's outcome: files taken, files dropped as never takeable, and what stopped it (null: it went through). */
+data class LogRun(val sent: Int, val dropped: Int, val stoppedBy: LogUploadResult?, val turnedOff: Boolean = false)
+
+/** Sends finished log files one at a time, oldest first, through [sender]. */
+class RelayLogQueue(private val sender: LogSender) {
+
+    /**
+     * Sends [files] in order. A file the relay took or will never take is deleted; a limit or a
+     * failure stops the run, the rest stay for the next one. [wanted] is asked before each file:
+     * turned off meanwhile, nothing more goes (and the switch deletes what is left).
+     */
+    fun send(files: List<File>, wanted: () -> Boolean): LogRun {
+        var sent = 0
+        var dropped = 0
+        for (file in files) {
+            if (!wanted()) return LogRun(sent, dropped, null, turnedOff = true)
+            if (!file.exists()) continue
+            when (val result = sender.send(file)) {
+                LogUploadResult.Sent -> { file.delete(); sent++ }
+                is LogUploadResult.Rejected -> { file.delete(); dropped++ }
+                is LogUploadResult.RateLimited, is LogUploadResult.Failed -> return LogRun(sent, dropped, result)
+            }
+        }
+        return LogRun(sent, dropped, null)
+    }
+}
+
+/** When logs go: at most once a day; after a failure, an hour later; after a limit, when it says (#336). */
+object LogSchedule {
+    const val HOUR_MS = 3_600_000L
+    const val DAY_MS = 24 * HOUR_MS
+
+    fun due(nextAt: Long, now: Long): Boolean = now >= nextAt
+
+    fun nextAfter(run: LogRun, now: Long): Long = now + when (val stop = run.stoppedBy) {
+        null, LogUploadResult.Sent, is LogUploadResult.Rejected -> DAY_MS
+        is LogUploadResult.Failed -> HOUR_MS
+        is LogUploadResult.RateLimited -> ((stop.retryAfterSeconds ?: 0L) * 1000L).coerceIn(HOUR_MS, DAY_MS)
+    }
+}
+
+/** Who records debug logs, at which level, and who sends them (#336). */
+object LogChoice {
+    /**
+     * The level logs are recorded at, or null when none are: Debug mode its full log, always (Share
+     * logs works without a relay); "Anonymous typing stats" ([stats]) only with a relay, with the
+     * corrected words when [words] is on too.
+     */
+    fun level(debugMode: Boolean, stats: Boolean, words: Boolean, relay: Boolean): LogLevel? = when {
+        debugMode -> LogLevel.FULL
+        stats && relay -> if (words) LogLevel.WORDS else LogLevel.ANON
+        else -> null
+    }
+
+    /** Logs leave by themselves only through the relay, at the level recorded. */
+    fun uploads(debugMode: Boolean, stats: Boolean, words: Boolean, relay: Boolean): Boolean =
+        relay && level(debugMode, stats, words, relay) != null
+
+    /**
+     * Whether going [from] a level [to] another deletes the logs waiting: any step down, so lines are
+     * never sent at a lower level than they were written at.
+     */
+    fun deletesPending(from: LogLevel?, to: LogLevel?): Boolean = from != null && (to == null || to < from)
+}
+
+/** Where "Anonymous typing stats" keeps its choices and its next upload time. */
+interface LogUploadStore {
+    /** "Anonymous typing stats". */
+    var autoSend: Boolean
+    /** "Also send corrected words", on top of [autoSend]. */
+    var words: Boolean
+    var nextUploadAt: Long
+}
+
+/**
+ * "Anonymous typing stats" (#336): on makes the install id the logs go under (the switch's
+ * explanation names it) and waits a day, so the first upload holds a day of typing; off deletes the
+ * logs not sent yet ([deletePending]) and turns "Also send corrected words" off with it.
+ */
+class RelayLogSwitch(private val store: LogUploadStore, private val installId: InstallId, private val deletePending: () -> Unit) {
+
+    /** Turns it on at [now]; returns the install id the logs go under. */
+    fun turnOn(now: Long): String {
+        val id = installId.getOrCreate()
+        store.nextUploadAt = now + LogSchedule.DAY_MS
+        store.autoSend = true
+        return id
+    }
+
+    fun turnOff() {
+        store.autoSend = false
+        store.words = false
+        deletePending()
+    }
+}

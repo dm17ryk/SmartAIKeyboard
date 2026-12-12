@@ -77,7 +77,7 @@ class DumpScrubberTest {
         val out = DumpScrubber.events(events)
         assertEquals("""{"t":1000,"e":"key","k":"letter","mode":"ALPHA","dx":0.12,"dy":-0.3,"hold":85}""", out[0])
         assertEquals(
-            """{"t":1006,"e":"word","corrected":true,"why":"margin","checked":true,"known":false,"typedScore":-3.25,"ms":12,"lang":"en"}""",
+            """{"t":1006,"e":"word","corrected":true,"why":"margin","checked":true,"known":false,"typedScore":-3.25,"candidates":1,"ms":12,"lang":"en"}""",
             out[6],
         )
         assertEquals("""{"t":1007,"e":"suggest","fragment":false,"lang":"ru"}""", out[7])
@@ -266,5 +266,123 @@ class DumpScrubberTest {
     fun `scrubbing twice changes nothing more`() {
         val once = DumpScrubber.dump(CrashDump.format(state, events, log))
         assertEquals(once, DumpScrubber.dump(once))
+    }
+
+    // "Anonymous typing stats" (#336): the word-free fields added to word, undo and pick.
+
+    @Test
+    fun `a word, an undo and a pick keep their lengths, edits and candidate count, never a letter`() {
+        val lines = listOf(
+            """{"t":1,"e":"word","typed":"Zebrafis","len":8,"edits":1,"committed":"Zebrafish","corrected":true,"known":false,""" +
+                """"candidates":[["Zebrafish","WORD",-1.5,2],["Quokka","WORD",-4,3]],"ms":3,"lang":"en"}""",
+            """{"t":2,"e":"undo","committed":"Zebrafish","restored":"Zebrafis","len":8,"edits":1,"learnsIfKept":"Zebrafis","lang":"en"}""",
+            """{"t":3,"e":"pick","typed":"Quokk","picked":"Quokka","len":5,"edits":1,"lang":"en"}""",
+            """{"t":4,"e":"learn_undo","restored":"Zebrafis","learned":"Zebrafis","lang":"en"}""",
+        )
+        val out = DumpScrubber.events(lines)
+        assertEquals(
+            listOf(
+                """{"t":1,"e":"word","len":8,"edits":1,"corrected":true,"known":false,"candidates":2,"ms":3,"lang":"en"}""",
+                """{"t":2,"e":"undo","len":8,"edits":1,"lang":"en"}""",
+                """{"t":3,"e":"pick","len":5,"edits":1,"lang":"en"}""",
+                """{"t":4,"e":"learn_undo","lang":"en"}""",
+            ),
+            out,
+        )
+        // Past the field names, the language code and true / false, nothing in them is a letter.
+        out.forEach { line ->
+            val values = Regex("\"[a-zA-Z]+\":").replace(line.replace(Regex("\"e\":\"[a-z_]+\""), ""), "")
+                .replace("\"en\"", "").replace("true", "").replace("false", "")
+            assertFalse("a letter is left in $line", values.any(Char::isLetter))
+        }
+    }
+
+    // "Also send corrected words" (#336): Mode.WORDS keeps common dictionary words of corrections only.
+
+    /** The common words of the tests' dictionaries. */
+    private val common = DumpScrubber.CommonWords { lang, word ->
+        when (lang) {
+            "en" -> word in setOf("form", "from", "the", "they", "then", "in", "to", "into", "don't")
+            "ru" -> word in setOf("привет", "пока")
+            else -> false
+        }
+    }
+
+    private fun words(line: String) = DumpScrubber.event(line, DumpScrubber.Mode.WORDS, common)
+
+    @Test
+    fun `a correction between two common words keeps both, and the common candidates`() {
+        assertEquals(
+            """{"t":1,"e":"word","typed":"form","committed":"from","corrected":true,""" +
+                """"candidates":[["from","WORD",-1.5,1],["form","WORD",-2,0],[8,"COMPLETION",-6,2]],"lang":"en"}""",
+            words(
+                """{"t":1,"e":"word","typed":"form","context":"the","committed":"from","corrected":true,""" +
+                    """"candidates":[["from","WORD",-1.5,1],["form","WORD",-2,0],["formulas","COMPLETION",-6,2],["forum","WORD",-7,1]],"lang":"en"}""",
+            ),
+        )
+        assertEquals("""{"t":2,"e":"pick","typed":"привет","picked":"пока","lang":"ru"}""", words("""{"t":2,"e":"pick","typed":"привет","picked":"пока","lang":"ru"}"""))
+        assertEquals(
+            """{"t":3,"e":"contraction","typed":4,"committed":"don't","lang":"en"}""",
+            words("""{"t":3,"e":"contraction","typed":"dont","committed":"don't","lang":"en"}"""),
+        )
+    }
+
+    @Test
+    fun `an uncommon word, a name, a number, an address and a link become their length`() {
+        listOf("zebrafish", "From", "Paris", "1234", "fr0m", "me@x.io", "x.io/the", "tHe", "the1").forEach { typed ->
+            val out = words("""{"t":1,"e":"word","typed":"$typed","committed":"the","corrected":true,"lang":"en"}""")!!
+            assertEquals("$typed: $out", """{"t":1,"e":"word","typed":${typed.length},"committed":"the","corrected":true,"lang":"en"}""", out)
+        }
+        // A word common in another language is not common in this one; without a language, no word is.
+        assertEquals("""{"t":2,"e":"undo","committed":6,"restored":4}""", words("""{"t":2,"e":"undo","committed":"привет","restored":"пока"}"""))
+        assertEquals(
+            """{"t":3,"e":"undo","committed":6,"restored":4,"lang":"en"}""",
+            words("""{"t":3,"e":"undo","committed":"привет","restored":"пока","lang":"en"}"""),
+        )
+        // Words split by spaces are judged one by one.
+        assertEquals(
+            """{"t":4,"e":"learn_undo","restored":["in",5],"lang":"en"}""",
+            words("""{"t":4,"e":"learn_undo","restored":"in Paris","lang":"en"}"""),
+        )
+        assertEquals(
+            """{"t":5,"e":"merge","parts":["in",2],"merged":"into","lang":"en"}""",
+            words("""{"t":5,"e":"merge","parts":["in","tp"],"context":"they","merged":"into","lang":"en"}"""),
+        )
+    }
+
+    @Test
+    fun `a word not corrected keeps no word, even a common one`() {
+        assertEquals(
+            """{"t":1,"e":"word","corrected":false,"candidates":1,"lang":"en"}""",
+            words("""{"t":1,"e":"word","typed":"the","context":"in","committed":"the","corrected":false,"candidates":[["the","WORD",-1,0]],"lang":"en"}"""),
+        )
+    }
+
+    @Test
+    fun `context, field text, shown words, phrases, the clipboard and the app never survive, even when every word is common`() {
+        val everyWord = DumpScrubber.CommonWords { _, _ -> true }
+        val lower = listOf(
+            """{"t":1,"e":"word","typed":"the","context":"mysecret","committed":"then","corrected":true,"lang":"en"}""",
+            """{"t":2,"e":"suggest","word":"mysecret","shown":["mysecret","pastaword"],"auto":"mysecret","phrase":"pastaword","lang":"en"}""",
+            """{"t":3,"e":"text","why":"finish","app":"whatsapp","text":"mysecret pastaword"}""",
+            """{"t":4,"e":"clip_paste","chars":9,"text":"mysecret"}""",
+            """{"t":5,"e":"phrase","phrase":"pastaword","lang":"en"}""",
+            """{"t":6,"e":"merge","parts":["the","y"],"context":"mysecret","merged":"they","lang":"en"}""",
+            """{"t":7,"e":"field","app":"whatsapp","inputType":1}""",
+        )
+        val out = (lower + events).mapNotNull { DumpScrubber.event(it, DumpScrubber.Mode.WORDS, everyWord) }.joinToString("\n")
+        listOf("mysecret", "pastaword", "whatsapp").forEach { assertFalse("\"$it\" is left in:\n$out", out.contains(it)) }
+        // Capitalised words, the scrubbed events' names and the emoji: none of the shared test words either.
+        assertNoWords(out)
+        assertTrue(out.contains(""""typed":"the","committed":"then""""))
+    }
+
+    @Test
+    fun `scrubbing words twice changes nothing more, and the anonymous level drops them all`() {
+        val line = """{"t":1,"e":"word","typed":"form","committed":"from","corrected":true,"candidates":[["from","WORD",-1.5,1],["Paris","NAME",-9,2]],"lang":"en"}"""
+        val once = words(line)!!
+        assertEquals(once, words(once))
+        assertEquals(once, DumpScrubber.event(once, DumpScrubber.Mode.WORDS, DumpScrubber.CommonWords { _, _ -> true }))
+        assertEquals("""{"t":1,"e":"word","corrected":true,"candidates":2,"lang":"en"}""", DumpScrubber.event(once))
     }
 }

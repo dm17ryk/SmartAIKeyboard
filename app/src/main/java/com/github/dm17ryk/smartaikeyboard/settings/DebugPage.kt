@@ -14,6 +14,7 @@ import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.debug.DebugPrefs
 import com.github.dm17ryk.smartaikeyboard.debug.DebugSync
 import com.github.dm17ryk.smartaikeyboard.debug.InstallId
+import com.github.dm17ryk.smartaikeyboard.debug.RelayLogs
 import com.github.dm17ryk.smartaikeyboard.debug.TokenStore
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
 import com.github.dm17ryk.smartaikeyboard.ui.KeyHaptics
@@ -22,8 +23,9 @@ import java.util.concurrent.Executors
 
 /**
  * Debug mode: typing logs are recorded on the phone after the user agrees (#231), shared by any app
- * with Share logs, and with a GitHub token limited to the private debug repository uploaded there;
- * new development builds are installed from it too.
+ * with Share logs, and sent through the crash relay once a day on an unmetered network (#336): the
+ * consent to Debug mode covers it. A GitHub token, read-only on the private debug repository, only
+ * installs new development builds from it.
  */
 fun debugPage(host: SettingsHost): PageContent {
     val ctx = host.activity
@@ -53,7 +55,7 @@ fun debugPage(host: SettingsHost): PageContent {
     }
     fun showInstallId() {
         val id = InstallId.of(ctx).current()
-        installId.text = if (id == null) "Install id: none yet (made when Debug mode is first turned on)" else "Install id: $id"
+        installId.text = if (id == null) "Install id: none yet (made when logs are first turned on)" else "Install id: $id"
     }
     showInstallId()
     // What Debug mode records, what never, where it goes and who reads it, and how to stop (#307).
@@ -65,6 +67,8 @@ fun debugPage(host: SettingsHost): PageContent {
         addView(ctx.note(texts.never))
         addView(ctx.subheading("Where it goes"))
         addView(ctx.note(texts.where))
+        addView(ctx.note(ctx.getString(R.string.logs_access)))
+        if (!RelayLogs.available) addView(ctx.note("This build has no crash relay: its logs leave only with Share logs."))
         addView(ctx.subheading("How to stop"))
         addView(ctx.note(texts.stop))
         addView(debugSwitch(ctx, prefs) { on ->
@@ -72,7 +76,7 @@ fun debugPage(host: SettingsHost): PageContent {
             show(if (on) "Debug mode on: recording on this phone" else "Debug mode off: the logs on this phone were deleted")
         })
         addView(installId)
-        addView(ctx.note("A new id starts a new upload folder."))
+        addView(ctx.note("A new id starts a new folder of logs on the relay."))
         addView(ctx.row(
             ctx.button("Share logs") {
                 if (!prefs.enabled) {
@@ -87,9 +91,10 @@ fun debugPage(host: SettingsHost): PageContent {
             ctx.button("New install id") {
                 val renewed = InstallId.of(ctx).renew()
                 showInstallId()
-                show(if (renewed == null) "There is no install id yet: it is made when Debug mode is turned on" else "New install id saved")
+                show(if (renewed == null) "There is no install id yet: it is made when logs are turned on" else "New install id saved")
             },
         ))
+        addView(ctx.button("Send logs now") { show("Sending…"); RelayLogs.uploadNow(ctx) { show(it) } })
         addView(ctx.section("GitHub token"))
         addView(ctx.note(texts.tokenIntro))
         val guide = SettingsPage.TOKEN_GUIDE
@@ -122,12 +127,7 @@ fun debugPage(host: SettingsHost): PageContent {
                 }
             },
         ))
-        addView(ctx.row(
-            ctx.button("Send logs") {
-                if (!prefs.enabled) show("Turn on Debug mode first") else { show("Sending…"); DebugSync.uploadNow(ctx) { show(it) } }
-            },
-            ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } },
-        ))
+        addView(ctx.button("Check for update") { show("Checking…"); DebugSync.checkUpdateNow(ctx) { show(it) } })
         addView(status)
 
         // Debug builds only (#171): try the crash report end to end.

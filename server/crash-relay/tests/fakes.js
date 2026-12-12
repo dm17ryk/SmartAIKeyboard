@@ -1,5 +1,5 @@
-// Test doubles for the Worker's bindings (#248): D1, the rate limiters, the waitUntil context and
-// GitHub's API. No dependencies: the D1 fake runs the real schema.sql on Node's built-in SQLite.
+// Test doubles for the Worker's bindings (#248): D1, R2 (#336), the rate limiters, the waitUntil
+// context and GitHub's API. No dependencies: the D1 fake runs the real schema.sql on Node's built-in SQLite.
 
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -106,6 +106,51 @@ export function fakeLimiter(allowed = Infinity) {
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
       return { success: count <= allowed };
+    },
+  };
+}
+
+/**
+ * An R2 bucket in memory, for the calls the relay makes: put, get, list and delete (#336). [now] gives
+ * each object's upload time; [failing] names the calls that throw ("put", "get", "list", "delete").
+ */
+export function fakeR2({ now = () => Date.now(), failing = [] } = {}) {
+  const objects = new Map();
+  const fail = new Set(failing);
+  const check = (kind) => { if (fail.has(kind)) throw new Error(`R2 ${kind} failed`); };
+  const toBytes = async (value) => {
+    if (value instanceof Uint8Array) return new Uint8Array(value);
+    if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
+    if (typeof value === 'string') return new TextEncoder().encode(value);
+    return new Uint8Array(await new Response(value).arrayBuffer());
+  };
+  const meta = (key, o) => ({ key, size: o.bytes.byteLength, uploaded: new Date(o.uploaded), httpMetadata: o.httpMetadata, customMetadata: o.customMetadata });
+  return {
+    objects,
+    async put(key, value, options = {}) {
+      check('put');
+      const o = { bytes: await toBytes(value), uploaded: now(), httpMetadata: options.httpMetadata ?? {}, customMetadata: options.customMetadata ?? {} };
+      objects.set(key, o);
+      return meta(key, o);
+    },
+    async get(key) {
+      check('get');
+      const o = objects.get(key);
+      if (!o) return null;
+      const bytes = o.bytes;
+      return { ...meta(key, o), body: new Blob([bytes]).stream(), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+    },
+    async list({ prefix = '', cursor, limit = 1000 } = {}) {
+      check('list');
+      // The cursor is the last key of the page before, so deleting listed objects skips nothing.
+      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix) && (!cursor || k > cursor)).sort();
+      const page = keys.slice(0, limit);
+      const truncated = keys.length > limit;
+      return { objects: page.map((k) => meta(k, objects.get(k))), truncated, cursor: truncated ? page.at(-1) : undefined, delimitedPrefixes: [] };
+    },
+    async delete(keys) {
+      check('delete');
+      for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
     },
   };
 }

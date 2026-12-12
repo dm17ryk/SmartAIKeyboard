@@ -30,12 +30,30 @@ class RelayPrefs(context: Context) {
         get() = prefs.getLong(KEY_AUTO_SEND_SINCE, Long.MAX_VALUE)
         set(v) = prefs.edit().putLong(KEY_AUTO_SEND_SINCE, v).apply()
 
+    /** "Anonymous typing stats" (#336): record and send the word-free debug log without Debug mode. Off by default. */
+    var logsAutoSend: Boolean
+        get() = prefs.getBoolean(KEY_LOGS_AUTO_SEND, false)
+        set(v) = prefs.edit().putBoolean(KEY_LOGS_AUTO_SEND, v).apply()
+
+    /** "Also send corrected words" (#336), on top of [logsAutoSend]. Off by default. */
+    var logsWords: Boolean
+        get() = prefs.getBoolean(KEY_LOGS_WORDS, false)
+        set(v) = prefs.edit().putBoolean(KEY_LOGS_WORDS, v).apply()
+
+    /** When the next automatic log upload may run (Debug mode's or the switch's), ms since the epoch. */
+    var logsNextUploadAt: Long
+        get() = prefs.getLong(KEY_LOGS_NEXT_UPLOAD, 0L)
+        set(v) = prefs.edit().putLong(KEY_LOGS_NEXT_UPLOAD, v).apply()
+
     companion object {
         /** Shared-preferences file; excluded from backup (backup_rules.xml, data_extraction_rules.xml). */
         const val FILE = "crash_relay"
         private const val KEY_CONSENT = "consent"
         private const val KEY_AUTO_SEND = "auto_send"
         private const val KEY_AUTO_SEND_SINCE = "auto_send_since"
+        private const val KEY_LOGS_AUTO_SEND = "logs_auto_send"
+        private const val KEY_LOGS_NEXT_UPLOAD = "logs_next_upload"
+        private const val KEY_LOGS_WORDS = "logs_words"
     }
 }
 

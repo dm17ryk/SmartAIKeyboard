@@ -1,0 +1,164 @@
+package com.github.dm17ryk.smartaikeyboard.debug
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Log
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashCatcher
+import com.github.dm17ryk.smartaikeyboard.feedback.CrashRelay
+import com.github.dm17ryk.smartaikeyboard.feedback.HttpsRelayTransport
+import com.github.dm17ryk.smartaikeyboard.feedback.RelayPrefs
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * Debug logs through the crash relay (#336), on the phone: the only way logs leave by themselves.
+ * Debug mode (its consent covers it: the full log) and "Anonymous typing stats" (no words; with "Also
+ * send corrected words", the common words of corrections) both send this way, at their [LogLevel]:
+ * when the keyboard hides, at most once a day, on an unmetered network, under this install's random
+ * id. A build without a relay sends nothing; Share logs still works.
+ */
+object RelayLogs {
+    private const val TAG = "RelayLogs"
+
+    /** The relay's logs address from the build ([CrashRelay.url]); empty without a relay. */
+    val url: String get() = RelayLogUpload.logsUrl(CrashRelay.url)
+
+    /** Whether this build can send logs at all. */
+    val available: Boolean get() = url.isNotEmpty()
+
+    /** One run at a time, in the order asked. */
+    private val work = Executors.newSingleThreadExecutor { r -> Thread(r, "relay-logs").apply { isDaemon = true } }
+
+    /** Whether "Anonymous typing stats" is on (in a build with a relay). */
+    fun statsOn(context: Context): Boolean = available && RelayPrefs(context).logsAutoSend
+
+    /** Whether "Also send corrected words" is on, with the stats. */
+    fun wordsOn(context: Context): Boolean = statsOn(context) && RelayPrefs(context).logsWords
+
+    /** What is recorded on the phone now ([LogChoice.level]); null: nothing. */
+    fun level(context: Context): LogLevel? {
+        val relay = RelayPrefs(context)
+        return LogChoice.level(DebugPrefs(context).enabled, relay.logsAutoSend, relay.logsWords, available)
+    }
+
+    /** Whether logs leave by themselves now ([LogChoice.uploads]). */
+    fun uploads(context: Context): Boolean = available && level(context) != null
+
+    private fun store(context: Context) = object : LogUploadStore {
+        private val prefs = RelayPrefs(context)
+        override var autoSend: Boolean
+            get() = prefs.logsAutoSend
+            set(v) { prefs.logsAutoSend = v }
+        override var words: Boolean
+            get() = prefs.logsWords
+            set(v) { prefs.logsWords = v }
+        override var nextUploadAt: Long
+            get() = prefs.logsNextUploadAt
+            set(v) { prefs.logsNextUploadAt = v }
+    }
+
+    /**
+     * Turns "Anonymous typing stats" on or off. On returns the install id the logs go under; off
+     * turns the corrected words off too, deletes the logs not sent yet and returns null (with Debug
+     * mode on, its full log goes on).
+     */
+    fun setStats(context: Context, on: Boolean): String? {
+        val app = context.applicationContext
+        val switch = RelayLogSwitch(store(app), InstallId.of(app)) { DebugLog.deletePending(app) }
+        val id = if (on) switch.turnOn(System.currentTimeMillis()) else { switch.turnOff(); null }
+        DebugLog.refresh(app)
+        return id
+    }
+
+    /** Turns "Also send corrected words" on or off; off deletes the logs not sent yet (they may hold words). */
+    fun setWords(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        RelayPrefs(app).logsWords = on
+        DebugLog.refresh(app)
+    }
+
+    /** Called when the keyboard hides: sends the finished logs when a day has passed and the network is unmetered. */
+    fun onKeyboardHidden(context: Context) {
+        if (!available) return
+        val app = context.applicationContext
+        if (!uploads(app)) return
+        val prefs = RelayPrefs(app)
+        val now = System.currentTimeMillis()
+        if (!LogSchedule.due(prefs.logsNextUploadAt, now) || !unmetered(app)) return
+        // Marked before the run, so a second hide meanwhile does not queue another.
+        prefs.logsNextUploadAt = now + LogSchedule.HOUR_MS
+        work.execute { run(app) }
+    }
+
+    /** Send logs on the Debug page: at once, on any network; [done] gets a short status on the sending thread. */
+    fun uploadNow(context: Context, done: (String) -> Unit) {
+        val app = context.applicationContext
+        work.execute { done(run(app)) }
+    }
+
+    /**
+     * Sends every finished log file, oldest first; a file is deleted once the relay took it. Asked
+     * again before each file: a switch turned off meanwhile stops the rest.
+     * Returns a short status, also kept for the Debug page.
+     */
+    private fun run(context: Context): String {
+        val prefs = DebugPrefs(context)
+        if (!available) return report(prefs, "This build has no crash relay: logs cannot be sent, use Share logs")
+        val at = level(context) ?: return report(prefs, "Logs are off: turn on Debug mode or Anonymous typing stats to send them")
+        return try {
+            DebugLog.ensureInit(context)
+            val files = DebugLog.closeAndList()
+            if (files.isEmpty()) {
+                RelayPrefs(context).logsNextUploadAt = System.currentTimeMillis() + LogSchedule.DAY_MS
+                return report(prefs, "No new logs")
+            }
+            val install = InstallId.of(context).getOrCreate()
+            val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val transport = HttpsRelayTransport()
+            val sender = RelayLogSender(url, at, install, CrashCatcher.version(context), day, transport::postBody)
+            // Asked again before each file: a switch turned off, or down a level, meanwhile stops the rest.
+            val result = RelayLogQueue(sender).send(files) { level(context)?.let { it >= at } == true }
+            RelayPrefs(context).logsNextUploadAt = LogSchedule.nextAfter(result, System.currentTimeMillis())
+            DebugLog.event("log_upload", "files" to files.size, "sent" to result.sent, "dropped" to result.dropped, "stop" to stopName(result))
+            report(prefs, statusOf(result, files.size))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "logs not sent", e)
+            report(prefs, "Logs not sent: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** What stopped a run, for the log: null when it went through. */
+    private fun stopName(run: LogRun): String? = when (val stop = run.stoppedBy) {
+        null -> if (run.turnedOff) "off" else null
+        is LogUploadResult.RateLimited -> stop.code ?: "limit"
+        is LogUploadResult.Failed -> "failed"
+        else -> null
+    }
+
+    private fun statusOf(run: LogRun, total: Int): String {
+        val dropped = if (run.dropped > 0) ", ${run.dropped} too large to send" else ""
+        return when (val stop = run.stoppedBy) {
+            null -> if (run.turnedOff) "Turned off: sent ${run.sent} of $total logs" else "Sent ${run.sent} logs$dropped"
+            is LogUploadResult.RateLimited -> "Sent ${run.sent} of $total logs: the relay's limit for today is reached, the rest go later"
+            is LogUploadResult.Failed -> "Sent ${run.sent} of $total logs: ${stop.reason}"
+            else -> "Sent ${run.sent} of $total logs"
+        }
+    }
+
+    /** True on Wi-Fi or another network Android counts as unmetered. */
+    private fun unmetered(context: Context): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun report(prefs: DebugPrefs, status: String): String {
+        val stamp = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        prefs.status = "$stamp $status"
+        Log.i(TAG, status)
+        return status
+    }
+}

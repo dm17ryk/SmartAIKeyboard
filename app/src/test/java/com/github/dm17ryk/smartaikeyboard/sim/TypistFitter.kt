@@ -17,12 +17,17 @@ import kotlin.math.sqrt
  * and what slips are made ([SlipFit]). [layouts] are the phone layouts the logs were typed on, by id.
  *
  * Only statistics come out. Log text is read in memory, compared, and dropped. One instance makes one fit.
+ *
+ * Logs without letters ("Anonymous typing stats", #336) fit too: a letter key is logged as `letter`
+ * with its `row`, so its touch point counts for the global and row offsets, the hold times, and the
+ * key intervals ([LETTERS], [TO_SPACE], [FROM_SPACE]); not for the offsets of a key or of a place in
+ * its row (groups), nor the moves between keys (which need the letter's place on the layout).
  */
 internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
 
     private val layoutOf: Map<Char, String> = layouts.flatMap { (id, kb) -> kb.letters.map { it to id } }.toMap()
 
-    /** One logged letter press with its touch point. */
+    /** One logged letter press with its touch point; in a log without letters, [ch] is [ANON_KEY] and [move] null. */
     class Press(
         val layout: String, val ch: Char, val slot: SimKeyboard.Slot,
         val dx: Double, val dy: Double, val hold: Int?, val move: Pair<Double, Double>?,
@@ -53,11 +58,14 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
         val offsets = Offsets(keyHeight)
         val global = offsets.of(presses)
         val rows = levels { TypistModel.rowName(it.slot) }.mapValues { offsets.of(it.value) }
-        val groups = levels { TypistModel.groupName(it.slot) }.mapValues { offsets.of(it.value) }
-        val keys = levels { "${it.layout}:${it.ch}" }.mapValues { offsets.of(it.value) }
+        // A press without its letter has no known place in its row: it is in no group.
+        val groups = presses.filter { it.layout != ANON }.groupBy { TypistModel.groupName(it.slot) }
+            .filterValues { it.size >= MIN_LEVEL }.mapValues { offsets.of(it.value) }
+        val keys = levels { "${it.layout}:${it.ch}" }.filterKeys { it != "$ANON:$ANON_KEY" }.mapValues { offsets.of(it.value) }
         fun level(p: Press) = keys["${p.layout}:${p.ch}"] ?: groups[TypistModel.groupName(p.slot)] ?: rows[TypistModel.rowName(p.slot)] ?: global
         val residuals = presses.map { p -> level(p).let { p.dx - it.mx to p.dy - it.my } }
-        val moves = presses.indices.groupBy { Moves.name(presses[it].move) }
+        // A press without its letter has no move: it is no "start" of one either.
+        val moves = presses.indices.filter { presses[it].layout != ANON }.groupBy { Moves.name(presses[it].move) }
             .filterValues { it.size >= MIN_MOVE }
             .mapValues { (_, idx) -> offsets.ofPairs(idx.map { residuals[it] }) }
         val omission = Rate.of(slips.slips[SlipKind.OMISSION] ?: 0, slips.letters, PRIOR_LOST)
@@ -101,6 +109,7 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
     private fun key(ev: Map<String, Any?>, t: Long, prev: Prev?): Prev? {
         if (ev.str("mode") != "ALPHA") return null
         val k = ev.str("k") ?: return null
+        if (k in SlipEvents.KEY_CLASSES) return anonKey(ev, k, t, prev)
         val c = k.singleOrNull()?.lowercaseChar()
         val layout = c?.let { layoutOf[it] }
         val recent = prev?.takeIf { t - it.t in 0..MOVE_WINDOW_MS }
@@ -131,12 +140,40 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
         }
     }
 
+    /**
+     * A key of a log without letters: a `letter` with its row, or `space` / `delete`. The finger's
+     * place is unknown, so only the times between keys are noted, not how far it moved.
+     */
+    private fun anonKey(ev: Map<String, Any?>, k: String, t: Long, prev: Prev?): Prev? {
+        val recent = prev?.takeIf { t - it.t in 0..MOVE_WINDOW_MS }
+        return when (k) {
+            "letter" -> {
+                when (recent?.kind) {
+                    Kind.LETTER -> interval(LETTERS, t - recent.t)
+                    Kind.SPACE -> interval(FROM_SPACE, t - recent.t)
+                    else -> Unit
+                }
+                val slot = anonSlot(ev.str("row"))
+                val dx = ev.num("dx")
+                val dy = ev.num("dy")
+                if (slot != null && dx != null && dy != null) presses += Press(ANON, ANON_KEY, slot, dx, dy, ev.num("hold")?.toInt(), null)
+                Prev(0.0 to 0.0, ANON, t, Kind.LETTER)
+            }
+            "space" -> {
+                if (recent?.kind == Kind.LETTER) interval(TO_SPACE, t - recent.t)
+                Prev(0.0 to 0.0, ANON, t, Kind.SPACE)
+            }
+            "delete" -> Prev(0.0 to 0.0, ANON, t, Kind.DELETE)
+            else -> null
+        }
+    }
+
     private fun interval(name: String, ms: Long) {
         if (ms in 1..SlipFit.MAX_INTERVAL_MS) intervals.getOrPut(name) { ArrayList() } += ms
     }
 
     private fun holds(): Map<String, Timing> {
-        val byMove = presses.filter { it.hold != null }.groupBy { p ->
+        val byMove = presses.filter { it.hold != null && it.layout != ANON }.groupBy { p ->
             Moves.name(p.move).let { if (it == Moves.START || it == Moves.SAME) it else Moves.distance(hypot(p.move!!.first, p.move.second)) }
         }
         return byMove.filterValues { it.size >= MIN_TIMING }.mapValues { (_, ps) -> timing(ps.map { it.hold!!.toLong() }) } +
@@ -198,7 +235,18 @@ internal class TypistFitter(private val layouts: Map<String, SimKeyboard>) {
         const val MOVE_WINDOW_MS = 1500L
         const val TO_SPACE = "toSpace"
         const val FROM_SPACE = "fromSpace"
-        private val DISTANCES = setOf(Moves.SAME, "near", "mid", "far")
+        /** Letter to letter in a log without letters: how far apart the keys were is unknown. */
+        const val LETTERS = "letters"
+        /** The layout and key of a press in a log without letters (#336). */
+        const val ANON = "anon"
+        const val ANON_KEY = '?'
+        private val DISTANCES = setOf(Moves.SAME, "near", "mid", "far", LETTERS)
+
+        /** The place a logged row stands for: that row out of three; its column is not known (the press is in no group). */
+        fun anonSlot(row: String?): SimKeyboard.Slot? {
+            val r = listOf("top", "middle", "bottom").indexOf(row).takeIf { it >= 0 } ?: return null
+            return SimKeyboard.Slot(r, 1, 3, 3)
+        }
         private val SECTOR_ANGLES = listOf("E", "SE", "S", "SW", "W", "NW", "N", "NE")
             .mapIndexed { i, s -> s to i * Math.PI / 4 }.toMap()
         /** A typical length (key widths) of each move class of [Moves.distance]. */
