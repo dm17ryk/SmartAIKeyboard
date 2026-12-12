@@ -147,7 +147,7 @@ internal class FontGallery(private val host: SettingsHost) {
         }
         val name = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(ctx.dp(4), ctx.dp(6), 0, 0)
+            setPaddingRelative(ctx.dp(4), ctx.dp(6), 0, 0)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val view = ctx.column {
@@ -158,7 +158,7 @@ internal class FontGallery(private val host: SettingsHost) {
                 text = font.category.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 alpha = 0.7f
-                setPadding(ctx.dp(4), 0, 0, ctx.dp(2))
+                setPaddingRelative(ctx.dp(4), 0, 0, ctx.dp(2))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
             setOnClickListener { pickFont(font) }

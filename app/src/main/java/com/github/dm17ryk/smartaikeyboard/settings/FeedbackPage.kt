@@ -478,7 +478,7 @@ private fun Context.formField(
         isCounterEnabled = true
         counterMaxLength = max
     }
-    val edit = TextInputEditText(layout.context).apply {
+    val edit = TextInputEditText(layout.context).typedText().apply {
         this.inputType = inputType
         imeOptions = FEEDBACK_FIELD_IME_OPTIONS or (if (multiLine) EditorInfo.IME_ACTION_NONE else EditorInfo.IME_ACTION_NEXT)
         filters = arrayOf(InputFilter.LengthFilter(max))
