@@ -22,6 +22,9 @@ object RecentInstructions {
     fun forget(recent: List<String>, instruction: String): List<String> =
         recent.filter { key(it) != key(instruction) }
 
+    /** Whether [a] and [b] are the same instruction for the list (spaces and letter case aside). */
+    fun same(a: String, b: String) = key(a) == key(b)
+
     fun format(recent: List<String>): String = recent.joinToString("\n")
 
     fun parse(saved: String?): List<String> =

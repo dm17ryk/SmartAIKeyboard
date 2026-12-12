@@ -92,6 +92,8 @@ class StylePanelController(
      */
     private var instructionPrivate = false
     private var privateBefore = false
+    /** Recent instructions deleted while the current run goes on: its end must not bring them back. */
+    private var forgottenDuringRun = emptyList<String>()
     /** The recent own instructions, newest first ([RecentInstructions]). */
     private var recent = emptyList<String>()
 
@@ -296,11 +298,16 @@ class StylePanelController(
         }
         // Nothing to run yet: the last style's answer, or the one on its way, goes, so Insert cannot
         // put it in under "Your own".
+        dropAnswer()
+        if (recent.isEmpty()) startOwnTyping()
+    }
+
+    /** Stops a run on its way and clears the answer: the text shows again, and Insert has nothing to put in. */
+    private fun dropAnswer() {
         if (running) stop(null)
         answer = ""
         scope?.let { view.showAnswer(it.text, hint = true) }
         refresh()
-        if (recent.isEmpty()) startOwnTyping()
     }
 
     /** The keys type the instruction, on the line over them; the field is not touched. */
@@ -330,7 +337,8 @@ class StylePanelController(
         instruction = OwnPrompt.clean(instruction)
         host.stopTyping()
         showOwn()
-        if (instruction.isNotEmpty()) run() else refresh()
+        // An emptied instruction replaced the one the answer was made with: that answer goes too.
+        if (instruction.isNotEmpty()) run() else dropAnswer()
     }
 
     /** Cancel or Back: back to the panel with the instruction as it was. */
@@ -356,6 +364,7 @@ class StylePanelController(
 
     private fun forgetRecent(chosen: String) {
         recent = RecentInstructions.forget(recent, chosen)
+        if (running) forgottenDuringRun = forgottenDuringRun + chosen
         ownPrefs.edit().putString(KEY_OWN_RECENT, RecentInstructions.format(recent)).apply()
         showOwn()
     }
@@ -397,6 +406,7 @@ class StylePanelController(
         // (onError) before start returns, and nothing after it may show the panel running again.
         val previous = answer
         answer = ""
+        forgottenDuringRun = emptyList()
         running = true
         view.showAnswer("")
         view.showStatus("Starting…")
@@ -419,7 +429,9 @@ class StylePanelController(
              */
             override fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) {
                 running = false
-                if (ownInstruction != null && mayRemember && host.remembers) rememberInstruction(ownInstruction)
+                // A chip deleted while this ran stays deleted.
+                val forgotten = forgottenDuringRun.any { ownInstruction != null && RecentInstructions.same(it, ownInstruction) }
+                if (ownInstruction != null && mayRemember && host.remembers && !forgotten) rememberInstruction(ownInstruction)
                 refresh()
                 runner.status { s ->
                     if (!runner.isCurrent(run)) return@status

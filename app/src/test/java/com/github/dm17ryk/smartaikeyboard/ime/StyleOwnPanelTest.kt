@@ -228,6 +228,39 @@ class StyleOwnPanelTest {
     }
 
     @Test
+    fun aChipDeletedWhileItRunsStaysDeleted() {
+        ownPrefs.edit().putString(StylePanelController.KEY_OWN_RECENT, "make it polite").commit()
+        val engine = FakeEngine()
+        val panel = open(PanelHost(), engine)
+        pickOwn(panel)
+        click(panel, useDescription("make it polite"))
+
+        click(panel, forgetDescription("make it polite"))
+        engine.finish("ok")
+
+        assertEquals(emptyList<String>(), RecentInstructions.parse(ownPrefs.getString(StylePanelController.KEY_OWN_RECENT, null)))
+        assertNull(find(panel, useDescription("make it polite")))
+    }
+
+    @Test
+    fun anEmptiedInstructionTakesItsAnswerAway() {
+        val engine = FakeEngine(answer = "Short.")
+        val panel = open(PanelHost(), engine)
+        pickOwn(panel)
+        "make it shorter".forEach { panel.type(it.toString()) }
+        panel.doneTyping()
+        assertTrue(find(panel, "Replace the text with the answer")!!.isEnabled)
+
+        click(panel, context.getString(R.string.style_own_field_desc))
+        repeat("make it shorter".length) { panel.backspace() }
+        panel.doneTyping()
+
+        assertFalse("Insert still offers the old answer", find(panel, "Replace the text with the answer")!!.isEnabled)
+        assertFalse("Short." in texts(panel))
+        assertEquals(1, engine.ownRuns.size)
+    }
+
+    @Test
     fun yourOwnIsTheStyleNextTime() {
         ownPrefs.edit().putString(StylePanelController.KEY_OWN_RECENT, "make it polite").commit()
         val first = open(PanelHost())
@@ -299,7 +332,16 @@ class StyleOwnPanelTest {
             return answer(listener)
         }
 
+        /** The latest run's listener, to answer later a run started with no [answer]. */
+        var held: LlmClient.Listener? = null
+
+        fun finish(text: String) {
+            held?.onPiece(text)
+            held?.onDone(null, false, false)
+        }
+
         private fun answer(listener: LlmClient.Listener): Int {
+            held = listener
             val run = ++generation
             answer?.let {
                 listener.onPiece(it)
