@@ -7,7 +7,7 @@
 
 ## Typegrain in one paragraph
 
-Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free and open source: anyone can read the code at <https://github.com/dm17ryk/SmartAIKeyboard>.
+Typegrain is a keyboard for Android. It is made for typing in any language; English, Russian and Hebrew are the first languages with full dictionaries, and more are coming. It corrects, suggests and learns on your phone. It is free, and its source code is public: anyone can read the code at <https://github.com/dm17ryk/SmartAIKeyboard>.
 
 This policy covers the Typegrain app as published on Google Play by `[developer name exactly as shown on the Google Play listing]` ("we"). **The Google Play version has no Debug mode.** This policy describes the Google Play version, except for one section near the end, [Test builds with Debug mode](#test-builds-with-debug-mode). Test builds that the developer gives to testers outside Google Play can include Debug mode, which records typing and can send it to the developer. That section describes it.
 

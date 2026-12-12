@@ -264,3 +264,8 @@ CI runs them on every pull request.
 - `src/feedback.js`: the feedback check and its issue texts; `src/feedback-store.js`: its D1 queries.
 - `src/github.js`: issue, comment and dump texts; `src/github-api.js`: the GitHub calls.
 - `src/http.js`: answers and the capped body read.
+
+## License
+
+Part of Typegrain, under the repository's [PolyForm Noncommercial License 1.0.0](../../LICENSE).
+Commercial use needs a license from the author: see [COMMERCIAL.md](../../COMMERCIAL.md).

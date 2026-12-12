@@ -88,12 +88,16 @@ class CaseDrawable(
 
     private val grain = Path()
 
-    /** A walnut board: wavy grain along the keyboard, lit from above, with a darker front edge. */
+    /**
+     * A wooden board: wavy grain along the keyboard, lit from above, with a darker front edge.
+     * Walnut on a dark theme, maple on a light one.
+     */
     private fun drawWood(canvas: Canvas) {
         val b = bounds
         val corner = WOOD_CORNER_DP * density
         rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
-        paint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, WOOD_LIGHT, WOOD_DARK, Shader.TileMode.CLAMP)
+        val (top, bottom) = if (dark) WOOD_LIGHT to WOOD_DARK else MAPLE_LIGHT to MAPLE_DARK
+        paint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, top, bottom, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(rect, corner, corner, paint)
         paint.shader = null
 
@@ -161,6 +165,9 @@ class CaseDrawable(
     private companion object {
         const val WOOD_LIGHT = 0xFF7C4C2B.toInt()
         const val WOOD_DARK = 0xFF4B2C18.toInt()
+        /** Maple, the board of a light theme (#311): walnut stays with the dark side. */
+        const val MAPLE_LIGHT = 0xFFE3C79A.toInt()
+        const val MAPLE_DARK = 0xFFC49A63.toInt()
         const val WOOD_CORNER_DP = 10f
     }
 }
