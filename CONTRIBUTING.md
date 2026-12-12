@@ -1,7 +1,7 @@
 # Contributing
 
 Thank you for helping. How to build, test and open a pull request:
-[Building and contributing](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing).
+[Building and contributing](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing).
 In short: every change starts with an issue that has labels and a milestone, the pull request says
 `Closes #N`, passes CI and a code review, and is squash-merged.
 

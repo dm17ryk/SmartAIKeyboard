@@ -99,4 +99,4 @@ You can end this agreement at any time by uninstalling the app. If you break the
 
 ## 14. Contact
 
-Questions about these terms: open an issue at <https://github.com/dm17ryk/SmartAIKeyboard/issues>. Issues are public, so please do not post private information there. `[DECISION: private contact channel, as in the Privacy Policy.]`
+Questions about these terms: open an issue at <https://github.com/TypeGrain-SW/SmartAIKeyboard/issues>. Issues are public, so please do not post private information there. `[DECISION: private contact channel, as in the Privacy Policy.]`

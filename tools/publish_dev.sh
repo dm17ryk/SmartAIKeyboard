@@ -4,7 +4,7 @@
 # The APK is signed with this machine's debug key, the same key as the build first installed on the phone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REPO=dm17ryk/SmartAIKeyboard-debug
+REPO=TypeGrain-SW/SmartAIKeyboard-debug
 CODE=$(bash tools/dev_release.sh reserve "$REPO")   # creates the tag dev-N; shared with CI's dev-build.yml
 SHA=$(git rev-parse --short HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)

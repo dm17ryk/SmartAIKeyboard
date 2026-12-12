@@ -74,6 +74,11 @@ enum class SettingsScreen(
     THEMES_LIGHT("themes_mode_light", SettingsPage.THEMES, mode = ThemeMode.LIGHT),
     THEMES_DARK("themes_mode_dark", SettingsPage.THEMES, mode = ThemeMode.DARK),
     THEMES_AMOLED("themes_mode_amoled", SettingsPage.THEMES, mode = ThemeMode.AMOLED),
+    /**
+     * Keys & look's font gallery (#324), as with Play services: each built-in font's card in its own
+     * font, the cloud fonts' cards with the placeholder while their previews are on the way.
+     */
+    KEYS_FONTS("keys_fonts", SettingsPage.KEYS, at = "Font"),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -90,6 +95,9 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
 
     @get:Rule
     val relay = RelayShown()
+
+    @get:Rule
+    val fontPreviews = FontPreviewsPending()
 
     @Test
     fun settings() {
@@ -209,17 +217,20 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val debugRtl = listOf(SettingsScreen.DEBUG, SettingsScreen.TOKEN_GUIDE).map { SettingsCase(it, Device.PHONE, Look.RTL) }
             val guideSteps = listOf(SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END)
                 .flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
+            // The font gallery: the phone, light, dark and Hebrew (#324).
+            val fonts = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.KEYS_FONTS, Device.PHONE, it) }
             val own = setOf(
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
                 SettingsScreen.THEMES, SettingsScreen.THEMES_LIGHT, SettingsScreen.THEMES_DARK, SettingsScreen.THEMES_AMOLED,
                 SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END,
+                SettingsScreen.KEYS_FONTS,
             )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
             // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
             val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
-            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps + fonts
         }
     }
 }
