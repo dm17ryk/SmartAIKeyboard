@@ -21,8 +21,8 @@ function setup({ github = fakeGithub(), env = {}, now = NOW } = {}) {
     INSTALL_LIMITER: fakeLimiter(),
     GLOBAL_LIMITER: fakeLimiter(),
     GITHUB_TOKEN: 'test-token',
-    ISSUE_REPO: 'dm17ryk/SmartAIKeyboard',
-    DUMP_REPO: 'dm17ryk/SmartAIKeyboard-debug',
+    ISSUE_REPO: 'TypeGrain-SW/SmartAIKeyboard',
+    DUMP_REPO: 'TypeGrain-SW/SmartAIKeyboard-debug',
     ...env,
   };
   /** Sends [body] (an object is sent as JSON) and waits for the GitHub work too. */
@@ -50,7 +50,7 @@ test('a new signature opens one labelled issue without the dump', async () => {
   const { send, github, env } = setup();
   const { json } = await send(javaReport({ dump: 'PRIVATE-DUMP' }));
   const [call] = github.of('issue');
-  assert.equal(call.path, '/repos/dm17ryk/SmartAIKeyboard/issues');
+  assert.equal(call.path, '/repos/TypeGrain-SW/SmartAIKeyboard/issues');
   assert.deepEqual(call.body.labels, ['type: bug', 'area: release']);
   assert.equal(call.body.title, 'Crash: IllegalStateException in SettingsActivity.onCreate');
   assert.doesNotMatch(call.body.body, /PRIVATE-DUMP/);
@@ -74,7 +74,7 @@ test('a known signature in a new app version adds one comment', async () => {
   await send(javaReport({ appVersion: '1.5.0 (build 10500)' }));
   const comments = github.of('comment');
   assert.equal(comments.length, 1);
-  assert.equal(comments[0].path, '/repos/dm17ryk/SmartAIKeyboard/issues/300/comments');
+  assert.equal(comments[0].path, '/repos/TypeGrain-SW/SmartAIKeyboard/issues/300/comments');
   assert.match(comments[0].body.body, /1\.5\.0 \(build 10500\)/);
 });
 
@@ -127,7 +127,7 @@ test('the dump goes to the private repo under the signature and report id', asyn
   const { send, github } = setup();
   const { json } = await send(javaReport({ dump: 'State\nbattery: 80%' }));
   const [call] = github.of('file');
-  assert.match(call.path, new RegExp(`^/repos/dm17ryk/SmartAIKeyboard-debug/contents/crashes/relay/${json.signature}/r-\\d+\\.txt$`));
+  assert.match(call.path, new RegExp(`^/repos/TypeGrain-SW/SmartAIKeyboard-debug/contents/crashes/relay/${json.signature}/r-\\d+\\.txt$`));
   assert.match(Buffer.from(call.body.content, 'base64').toString('utf8'), /battery: 80%/);
 });
 

@@ -165,6 +165,12 @@ class KeyboardHarness(private val look: Look) : AutoCloseable {
     /** The symbols page ("{&="). */
     fun showSymbols() = showMode("SYM")
 
+    /** The number field's digit pad (#146). */
+    fun showPad() = showMode("PAD")
+
+    /** The letters page again, after another page. */
+    fun showLetters() = showMode("ALPHA")
+
     /** The emoji panel, once the emoji list has loaded (off the main thread). */
     fun openEmoji() {
         idleUntil("the emoji list") { field("emojiGroups") != null }

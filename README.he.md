@@ -9,7 +9,7 @@
 # Typegrain
 > מקלדת לאנדרואיד שמתקנת ולומדת על הטלפון עצמו.
 
-[![CI](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dm17ryk/SmartAIKeyboard/actions/workflows/ci.yml)
+[![CI](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/TypeGrain-SW/SmartAIKeyboard/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Android%207%2B-brightgreen)
 ![Offline](https://img.shields.io/badge/typing-100%25%20offline-success)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
@@ -25,7 +25,7 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 ההקלדה, התיקון האוטומטי והלמידה פועלים כולם **על הטלפון**. אין חשבון, ואין לנו שירות ענן, אלא אם אתם שולחים דוח קריסה. מה שאתם מקלידים נשאר בטלפון.
 האפליקציה חינמית, וקוד המקור שלה גלוי לכולם תחת הרישיון [PolyForm Noncommercial](LICENSE): שימוש אישי ושימוש לא מסחרי אחר הם בחינם, ושימוש מסחרי מחייב [רישיון מהמחבר](COMMERCIAL.md). היא בדרך ל-Google Play.
 
-**[ויקי](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Home-he)** · **[צעדים ראשונים](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-he)** · **[דיווח על בעיה](#דיווח-על-בעיה)** · **[מפת דרכים](https://github.com/dm17ryk/SmartAIKeyboard/milestones)**
+**[ויקי](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Home-he)** · **[צעדים ראשונים](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-he)** · **[דיווח על בעיה](#דיווח-על-בעיה)** · **[מפת דרכים](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
 
 ## מה יש בה
 
@@ -71,11 +71,11 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 </p>
 
 ## התקנה
-1. **הורידו את קובץ ה-APK.** מדף ה-[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases), או מהקישור שקיבלתם. פתחו את הקובץ בטלפון. אם אנדרואיד שואל, אפשרו לדפדפן או לאפליקציית הקבצים לבצע "התקנת אפליקציות לא מוכרות". ההפצה ב-Google Play [מתוכננת](https://github.com/dm17ryk/SmartAIKeyboard/milestones).
+1. **הורידו את קובץ ה-APK.** מדף ה-[Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases), או מהקישור שקיבלתם. פתחו את הקובץ בטלפון. אם אנדרואיד שואל, אפשרו לדפדפן או לאפליקציית הקבצים לבצע "התקנת אפליקציות לא מוכרות". ההפצה ב-Google Play [מתוכננת](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones).
 2. **הפעילו אותה.** פתחו את **Typegrain** מרשימת האפליקציות והקישו על **Enable keyboard** (הפעלת המקלדת). ברשימה שנפתחת, הפעילו את **Typegrain**. אנדרואיד יזהיר שמקלדת יכולה לאסוף את מה שאתם מקלידים: הוא מציג את האזהרה הזו לכל מקלדת. ראו [פרטיות](#פרטיות).
 3. **בחרו בה.** חזרו ל-Typegrain, הקישו על **Switch keyboard** (החלפת מקלדת) ובחרו **Typegrain**. באפליקציות אחרות מחליפים מקלדת עם סמל המקלדת שבסרגל הניווט.
 
-שמות התפריטים קצת שונים מטלפון לטלפון. עוד עזרה: [התקנה והפעלה](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Install-and-enable-he).
+שמות התפריטים קצת שונים מטלפון לטלפון. עוד עזרה: [התקנה והפעלה](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable-he).
 
 ## צעדים ראשונים
 - הקלידו בשדה **Try typing here** (נסו להקליד כאן) בדף הבית של Typegrain.
@@ -85,7 +85,7 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 - הקישו על **כפתור הרשת** שמעל המקשים כדי לראות את כל הכלים. נגיעה ממושכת בכלי מצמידה אותו לסרגל או מסירה אותו ממנו.
 - בחרו ערכת נושא ב-**Settings > Themes**. המקלדת החיה בתחתית הדף מראה כל שינוי.
 
-בדף הוויקי [צעדים ראשונים](https://github.com/dm17ryk/SmartAIKeyboard/wiki/First-steps-he) יש עוד.
+בדף הוויקי [צעדים ראשונים](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-he) יש עוד.
 
 ## פרטיות
 **במילים פשוטות:**
@@ -109,13 +109,13 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 - **שירות העברת דוחות הקריסה.** בגרסאות שיש בהן שירות כזה, **Report** בכרטיס הקריסה שולח את הקריסה לשירות של המפתח, אחרי שאתם מסכימים פעם אחת למה שהדוח כולל, ו-**Send crash reports automatically** (שליחה אוטומטית של דוחות קריסה, כבויה כברירת מחדל) שולח קריסות חדשות בהפעלה הבאה. נשלחים הטלפון, גרסת האפליקציה, שורות הקוד ו-dump קטן, ואף פעם לא מה שהקלדתם, בשום מצב (ב-Debug mode ה-dump כולל גם אירועי ניפוי באגים, אבל כל המילים מוסרות מהם קודם). השירות פותח issue ציבורי ב-GitHub בלי ה-dump; ה-dump מגיע רק למאגר הפרטי של המפתח, שם הוא מעובד אוטומטית ונמחק, לכל המאוחר אחרי 30 יום. השירות לא שומר כתובות IP ומוחק את רישומי הדוחות אחרי 90 יום.
 - **Debug mode** (מצב ניפוי באגים) מיועד לבודקים וכבוי כברירת מחדל. כשהוא פועל ויש בו טוקן GitHub שמור של בודק, הוא מעלה יומני הקלדה למאגר הפרטי של המפתח: מקשים, איפה כל מקש נלחץ ולכמה זמן, תיקונים וטקסט מהשדות, ואף פעם לא משדות סיסמה. הבדיקה אם יש גרסאות בדיקה רצה בכל פעם שיש טוקן שמור, גם כש-Debug mode כבוי. כדי לעצור אותה, מחקו את הטוקן.
 
-עוד פרטים: דף הוויקי [פרטיות](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Privacy-he) וטיוטת [מדיניות הפרטיות](docs/legal/privacy-policy.md).
+עוד פרטים: דף הוויקי [פרטיות](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Privacy-he) וטיוטת [מדיניות הפרטיות](docs/legal/privacy-policy.md).
 
 ## דיווח על בעיה
 - באפליקציה: **Settings > Help & feedback > Report a bug**. נפתח טופס באג ב-GitHub, עם הגרסה והטלפון כבר ממולאים.
-- או פתחו [דיווח באג](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) בעצמכם. כתבו מה עשיתם, מה ציפיתם שיקרה ומה קרה בפועל. מספר הגרסה (build) נמצא ב-**Settings > About**.
+- או פתחו [דיווח באג](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) בעצמכם. כתבו מה עשיתם, מה ציפיתם שיקרה ומה קרה בפועל. מספר הגרסה (build) נמצא ב-**Settings > About**.
 - אם Typegrain נסגרת פתאום, דף הבית של ההגדרות מציע את דוח הקריסה בפעם הבאה שהוא נפתח. הקישו על **Report on GitHub** כדי לשלוח אותו, או על **Dismiss** כדי לסגור אותו. הדוח כולל את הגרסה, דגם הטלפון ושורות הקוד שבהן קרתה התקלה, ואף פעם לא משהו שהקלדתם. בגרסאות עם שירות העברת הדוחות, **Report** שולח את הדוח למפתח בלי חשבון GitHub, ו-**Open on GitHub** נשאר כאפשרות השנייה.
-- רעיונות ושאלות יתקבלו בשמחה ב-[Discussions](https://github.com/dm17ryk/SmartAIKeyboard/discussions).
+- רעיונות ושאלות יתקבלו בשמחה ב-[Discussions](https://github.com/TypeGrain-SW/SmartAIKeyboard/discussions).
 
 ## למפתחים
 
@@ -130,7 +130,7 @@ Typegrain היא מקלדת לכל השפות, כמו כל מקלדת אחרת �
 
 **CI.** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) מריץ את בדיקות היחידה, בונה APK מסוג debug ומשווה צילומי מסך לכל pull request ולכל push ל-`master`, ומצרף להרצה את ה-APK ואת דוחות הבדיקות (ואת ההבדלים בתמונות כשצילום מסך השתנה). Dependabot דואג שה-actions והתלויות של Gradle יישארו מעודכנים.
 
-**גרסאות (Releases).** דחיפה של תג גרסה מפרסמת APK חתום בדף ה-[Releases](https://github.com/dm17ryk/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
+**גרסאות (Releases).** דחיפה של תג גרסה מפרסמת APK חתום בדף ה-[Releases](https://github.com/TypeGrain-SW/SmartAIKeyboard/releases) ([`release.yml`](.github/workflows/release.yml)):
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
@@ -138,7 +138,7 @@ git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-releas
 
 התג קובע את `versionName` (`0.2.0`) ואת `versionCode` (`major*10000 + minor*100 + patch`). הערות הגרסה נבנות מה-pull requests שמוזגו. החתימה משתמשת בסודות של המאגר: `ANDROID_KEYSTORE_BASE64` (קובץ ה-`.jks` בקידוד base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` ו-`ANDROID_KEY_PASSWORD`. שמרו גיבוי של ה-keystore מחוץ ל-GitHub: אנדרואיד מתקין עדכון רק אם הוא חתום באותו מפתח.
 
-**תרומה לפרויקט.** כל שינוי מתחיל ב-[issue](https://github.com/dm17ryk/SmartAIKeyboard/issues/new/choose) עם תוויות (labels) ואבן דרך (milestone). בתיאור של pull request כותבים `Closes #N`; הוא צריך לעבור CI וסקירת קוד, ואז הוא ממוזג ב-squash. פרטים: [בנייה ותרומה לפרויקט](https://github.com/dm17ryk/SmartAIKeyboard/wiki/Contributing-he). תרומה מתקבלת רק לפי הסכם רישיון לתורמים (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). רעיונות ממקלדות אחרות יתקבלו בשמחה, אבל לא הקוד, הנכסים (assets) והטקסטים שלהן: כל מה שיש כאן נכתב מאפס. [`docs/feature-inventory.md`](docs/feature-inventory.md) הוא סקר הפיצ'רים שעליו מבוססת מפת הדרכים.
+**תרומה לפרויקט.** כל שינוי מתחיל ב-[issue](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) עם תוויות (labels) ואבן דרך (milestone). בתיאור של pull request כותבים `Closes #N`; הוא צריך לעבור CI וסקירת קוד, ואז הוא ממוזג ב-squash. פרטים: [בנייה ותרומה לפרויקט](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing-he). תרומה מתקבלת רק לפי הסכם רישיון לתורמים (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). רעיונות ממקלדות אחרות יתקבלו בשמחה, אבל לא הקוד, הנכסים (assets) והטקסטים שלהן: כל מה שיש כאן נכתב מאפס. [`docs/feature-inventory.md`](docs/feature-inventory.md) הוא סקר הפיצ'רים שעליו מבוססת מפת הדרכים.
 
 **מסמכים משפטיים.** טיוטות להפצה ב-Google Play, שעורך דין יבדוק לפני ההפצה: [מדיניות פרטיות](docs/legal/privacy-policy.md), [תנאי שימוש](docs/legal/terms-of-use.md), וה[תשובות לטופס Data safety של Google Play](docs/legal/data-safety.md), שנבנו מתוך [מלאי הנתונים](docs/legal/data-inventory.md): כל קריאת רשת וכל פריט מידע שנשמר.
 
