@@ -262,6 +262,40 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `held by the service's time limit, running downloads go back to the queue and nothing starts until released`() {
+        val q = queue(maxRunning = 1)
+        val running = q.add(request(1))!!.id
+        val queued = q.add(request(2))!!.id
+        q.hold()
+        assertTrue(q.held)
+        runPending() // the running transfer sees the hold between blocks
+        assertEquals(listOf(State.QUEUED, State.QUEUED), listOf(running, queued).map { q.item(it)!!.state })
+        assertTrue(q.partFile(running).exists()) // kept for the resume
+        assertTrue(pending.isEmpty())
+        q.add(request(3))
+        q.kick()
+        assertTrue(pending.isEmpty()) // neither a new download nor the network starts one while held
+        assertEquals(3, q.activeCount()) // still to do
+        q.release()
+        assertFalse(q.held)
+        assertEquals(State.RUNNING, q.item(running)!!.state)
+        runPending()
+        runPending()
+        runPending()
+        assertTrue(q.items().all { it.state == State.DONE })
+    }
+
+    @Test
+    fun `a pause the user asked for stays a pause through a hold`() {
+        val q = queue()
+        val id = q.add(request())!!.id
+        q.pause(id)
+        q.hold()
+        runPending()
+        assertEquals(State.PAUSED, q.item(id)!!.state)
+    }
+
+    @Test
     fun `only https links are queued, and the same link only once`() {
         val q = queue()
         assertNull(q.add(request().copy(url = "http://example.com/m.gguf")))

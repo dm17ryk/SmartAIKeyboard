@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.github.dm17ryk.smartaikeyboard.debug.DebugLog
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
@@ -55,10 +56,38 @@ class DownloadService : Service() {
                 ?.apply { acquire(WAKE_LIMIT_MS) }
         }
         watchNetwork()
+        getSystemService(NotificationManager::class.java)?.cancel(HELD_NOTIFICATION_ID)
         main.removeCallbacks(tick)
         main.post(tick)
         return START_NOT_STICKY
     }
+
+    /**
+     * Android 15+ gives a data sync service 6 hours a day in the background (a long download, or one
+     * waiting all night for Wi-Fi). At the limit it must stop within seconds or the app is killed: the
+     * downloads go back to the queue with what they have, and a notice says how to go on.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) = timedOut()
+
+    /** Android 14's form of [onTimeout] (short services); stopped the same way should it ever come. */
+    override fun onTimeout(startId: Int) = timedOut()
+
+    private fun timedOut() {
+        ModelDownloads.queue(this).hold()
+        DebugLog.event("model_download", "action" to "service_timeout")
+        stop()
+        getSystemService(NotificationManager::class.java)?.notify(HELD_NOTIFICATION_ID, heldNotice())
+    }
+
+    /** "Model downloads stopped for now": tapping it opens Downloads, where they go on. */
+    private fun heldNotice(): android.app.Notification =
+        NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Model downloads stopped for now")
+            .setContentText("Android lets downloads run only some hours in the background. Open Downloads to go on.")
+            .setAutoCancel(true)
+            .setContentIntent(openDownloads())
+            .build()
 
     override fun onDestroy() {
         main.removeCallbacks(tick)
@@ -93,10 +122,7 @@ class DownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager?.getNotificationChannel(CHANNEL) == null) {
             manager?.createNotificationChannel(NotificationChannel(CHANNEL, "Model downloads", NotificationManager.IMPORTANCE_LOW))
         }
-        val open = Intent(this, SettingsActivity::class.java)
-            .putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.DOWNLOADS.name)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pending = openDownloads()
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(notice.title)
@@ -108,9 +134,19 @@ class DownloadService : Service() {
             .build()
     }
 
+    /** Opens Settings at Downloads. */
+    private fun openDownloads(): PendingIntent {
+        val open = Intent(this, SettingsActivity::class.java)
+            .putExtra(SettingsActivity.EXTRA_PAGE, SettingsPage.DOWNLOADS.name)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     companion object {
         private const val CHANNEL = "model_downloads"
         private const val NOTIFICATION_ID = 327
+        /** The notice that the time limit stopped the downloads; its own, so stopping the service keeps it. */
+        internal const val HELD_NOTIFICATION_ID = 328
         private const val TICK_MS = 1_000L
         private const val PERCENT = 100
         /** A wake lock is never held forever: a stuck download gives the phone back its sleep after this. */

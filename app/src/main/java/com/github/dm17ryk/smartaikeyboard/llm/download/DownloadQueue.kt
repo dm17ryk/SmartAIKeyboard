@@ -141,6 +141,35 @@ class DownloadQueue(
         if (items.removeAll { it.state == State.DONE }) changed()
     }
 
+    /** Running downloads stopped by [hold], to be queued again (not paused) when they stop. */
+    private val heldIds = HashSet<String>()
+
+    /** Set by [hold]: no download starts until [release]. */
+    @Volatile var held = false
+        private set
+
+    /**
+     * Android stopped the download service (its time limit for background transfers): running downloads
+     * stop between blocks and go back to the queue with their part files, and none starts until
+     * [release] (the user is back in the app). A download the user paused stays paused.
+     */
+    fun hold() = synchronized(lock) {
+        held = true
+        items.filter { it.state == State.RUNNING && flags[it.id]?.paused != true }.forEach { r ->
+            heldIds += r.id
+            flags[r.id]?.paused = true
+        }
+    }
+
+    /** Ends a [hold]: queued downloads start again. */
+    fun release() {
+        synchronized(lock) {
+            if (!held) return
+            held = false
+        }
+        schedule()
+    }
+
     /** The network may have changed: waiting downloads try again. */
     fun kick() {
         synchronized(lock) {
@@ -153,6 +182,7 @@ class DownloadQueue(
     /** Starts queued downloads while fewer than [maxRunning] run and the network rule says go. */
     fun schedule() {
         val start = synchronized(lock) {
+            if (held) return
             val queued = items.filter { it.state == State.QUEUED }
             if (queued.isEmpty()) return
             val free = maxRunning - items.count { it.state == State.RUNNING || it.state == State.CHECKING }
@@ -215,8 +245,9 @@ class DownloadQueue(
     }
 
     private fun end(id: String, outcome: DownloadRun.Outcome) = update(id, save = true) {
+        val wasHeld = heldIds.remove(id)
         when (outcome) {
-            DownloadRun.Outcome.Paused -> it.copy(state = State.PAUSED, bytesPerSecond = 0)
+            DownloadRun.Outcome.Paused -> it.copy(state = if (wasHeld) State.QUEUED else State.PAUSED, bytesPerSecond = 0)
             is DownloadRun.Outcome.Waiting -> it.copy(
                 state = if (outcome.decision == NetworkRule.Decision.WAIT_FOR_WIFI) State.WAITING_WIFI else State.WAITING_NETWORK,
                 bytesPerSecond = 0,
@@ -230,6 +261,7 @@ class DownloadQueue(
     }
 
     private fun drop(id: String) = synchronized(lock) {
+        heldIds.remove(id)
         items.removeAll { it.id == id }
         flags.remove(id)
         partFile(id).delete()

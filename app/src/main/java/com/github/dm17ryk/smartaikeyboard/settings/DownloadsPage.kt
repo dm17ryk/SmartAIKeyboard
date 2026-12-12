@@ -7,12 +7,12 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelCheck
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.llm.download.DownloadItem
 import com.github.dm17ryk.smartaikeyboard.llm.download.ModelDownloads
-import java.util.concurrent.Executors
 
 // "Downloads" (#327): the models downloading (progress, speed, Pause, Resume, Retry, Cancel), the ones
 // just finished, the models on this phone with Delete, and the download settings.
@@ -22,12 +22,12 @@ fun downloadsPage(host: SettingsHost): PageContent {
     val registry = ModelRegistry(ctx)
     val store = ModelStore(ctx)
     val queue = ModelDownloads.queue(ctx)
+    ModelDownloads.goOnIfHeld(ctx) // back after Android's time limit stopped them (the notification opens here)
     // Lets the model process drop a deleted model at once; closed with the page.
     val client = LlmClient(ctx)
     val runningBox = ctx.column()
     val finishedBox = ctx.column()
     val phoneBox = ctx.column()
-    var verifying = false
 
     fun downloadDefault() {
         host.askForNotifications()
@@ -45,15 +45,11 @@ fun downloadsPage(host: SettingsHost): PageContent {
         }
     }
 
-    /** Checks the default's whole file once (a few seconds of reading), off the main thread. */
-    fun verifyDefault() {
-        if (verifying) return
-        verifying = true
-        verifier.execute {
-            val ok = store.verify(LlmModel.GEMMA4_E4B)
+    /** Checks the default's whole file when it is [state] Checking (the one check Models and the AI page share). */
+    fun verifyDefault(state: ModelStore.State) {
+        ModelCheck.whenChecking(store, state, LlmModel.GEMMA4_E4B) { ok ->
             ctx.runOnUiThread {
-                verifying = false
-                if (!ok) Toast.makeText(ctx, "The download was damaged and was deleted. Download it again.", Toast.LENGTH_LONG).show()
+                if (!ok) Toast.makeText(ctx, DAMAGED_DEFAULT, Toast.LENGTH_LONG).show()
                 renderPhone()
             }
         }
@@ -63,7 +59,7 @@ fun downloadsPage(host: SettingsHost): PageContent {
         val items = queue.items()
         runningBox.removeAllViews()
         val defaultState = store.state(LlmModel.GEMMA4_E4B)
-        if (defaultState == ModelStore.State.Checking) verifyDefault()
+        verifyDefault(defaultState)
         defaultDownloadRow(ctx, defaultState, cancel = { store.delete(LlmModel.GEMMA4_E4B) }, retry = ::downloadDefault)
             ?.let { runningBox.addView(it, navRowParams(ctx)) }
         items.filter { it.state != DownloadItem.State.DONE }.forEach { runningBox.addView(downloadRow(ctx, it), navRowParams(ctx)) }
@@ -121,5 +117,6 @@ fun downloadsPage(host: SettingsHost): PageContent {
     return PageContent(root, onStart = { renderPhone() })
 }
 
-private val verifier = Executors.newSingleThreadExecutor { r -> Thread(r, "model-verify").apply { isDaemon = true } }
+/** What a page says when the default's check found its file damaged (the check deleted it). */
+internal const val DAMAGED_DEFAULT = "The download was damaged and was deleted. Download it again."
 private const val POLL_MS = 500L

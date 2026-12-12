@@ -11,6 +11,7 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import com.github.dm17ryk.smartaikeyboard.llm.LlmClient
 import com.github.dm17ryk.smartaikeyboard.llm.LlmModel
+import com.github.dm17ryk.smartaikeyboard.llm.ModelCheck
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelImporter
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
@@ -148,6 +149,7 @@ fun modelsPage(host: SettingsHost): PageContent {
     }
 
     CatalogStore.load(ctx)
+    ModelDownloads.goOnIfHeld(ctx) // back after Android's time limit stopped the downloads
     renderInstalled()
     renderCatalog()
     showImport()
@@ -199,7 +201,16 @@ fun modelsPage(host: SettingsHost): PageContent {
             // the DONE items' count: the list keeps five, so a sixth replaces one and the count stays.
             val finished = ModelDownloads.queue(ctx).finished
             // The default's card follows its own download: downloading, checking, ready (not each byte).
-            val defaultState = ModelStore(ctx).state(LlmModel.GEMMA4_E4B)::class
+            val store = ModelStore(ctx)
+            val state = store.state(LlmModel.GEMMA4_E4B)
+            val defaultState = state::class
+            // A download that finished while this page shows is checked from here too, as on Downloads.
+            ModelCheck.whenChecking(store, state, LlmModel.GEMMA4_E4B) { ok ->
+                ctx.runOnUiThread {
+                    if (!ok) Toast.makeText(ctx, DAMAGED_DEFAULT, Toast.LENGTH_LONG).show()
+                    renderInstalled()
+                }
+            }
             if (finished != seenDownloads || defaultState != seenDefault) {
                 seenDownloads = finished
                 seenDefault = defaultState
@@ -221,9 +232,10 @@ fun modelsPage(host: SettingsHost): PageContent {
     return PageContent(root, onStart = { renderInstalled() }, actions = listOf(refresh, downloads))
 }
 
-/** Downloads running or waiting, the default's own download included: the Downloads badge. */
+/** Downloads running, waiting or being checked, the default's own download included: the Downloads badge. */
 internal fun runningDownloads(ctx: android.content.Context): Int {
-    val default = if (ModelStore(ctx).state(LlmModel.GEMMA4_E4B) is ModelStore.State.Downloading) 1 else 0
+    val state = ModelStore(ctx).state(LlmModel.GEMMA4_E4B)
+    val default = if (state is ModelStore.State.Downloading || state == ModelStore.State.Checking) 1 else 0
     return ModelDownloads.queue(ctx).activeCount() + default
 }
 

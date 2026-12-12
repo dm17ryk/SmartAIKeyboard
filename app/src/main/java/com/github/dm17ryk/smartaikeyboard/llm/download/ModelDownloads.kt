@@ -62,9 +62,14 @@ object ModelDownloads {
         keepRunning(context)
     }
 
-    /** Starts the foreground service when something is to be downloaded and none runs. */
+    /**
+     * Starts the foreground service when something is to be downloaded and none runs. Called on the
+     * user's actions, so it also ends a [DownloadQueue.hold] (the user is back in the app).
+     */
     fun keepRunning(context: Context) {
-        if (queueForTests != null || queue(context).activeCount() == 0) return
+        val queue = queue(context)
+        queue.release()
+        if (queueForTests != null || queue.activeCount() == 0) return
         val app = context.applicationContext
         try {
             ContextCompat.startForegroundService(app, android.content.Intent(app, DownloadService::class.java))
@@ -72,6 +77,14 @@ object ModelDownloads {
             // Not allowed from the background (Android 12+): the next start from the screen starts it.
             DebugLog.event("model_download", "action" to "service_refused")
         }
+    }
+
+    /**
+     * A page of the downloads opened (Models, Downloads): downloads Android stopped at the service's time
+     * limit go on, as the app is in front again (which also gives the service a new time budget).
+     */
+    fun goOnIfHeld(context: Context) {
+        if (queue(context).held) keepRunning(context)
     }
 
     private fun build(app: Context): DownloadQueue {
