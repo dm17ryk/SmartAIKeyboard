@@ -90,6 +90,7 @@ fun aiPage(host: SettingsHost): PageContent {
         val target = targetSpinner.selectedItemPosition.takeIf { it > 0 }?.let { targets[it] }
         // Read once per run, as the panel does: the file, chat format and context it would use.
         val model = registry.activeRun()
+        val runOn = device
         val prompt = StylePrompt.prompt(model.format, style, target, text)
         val answer = StringBuilder()
         var loadNote = ""
@@ -97,7 +98,7 @@ fun aiPage(host: SettingsHost): PageContent {
         info.text = "Starting ${model.entry.displayName}…"
         running = true
         showModel()
-        requestId = client.generate(model.path, device, prompt, maxTokens = 256, temperature = 0.7f, contextTokens = model.contextTokens,
+        requestId = client.generate(model.path, runOn, prompt, maxTokens = 256, temperature = 0.7f, contextTokens = model.contextTokens,
             listener = object : LlmClient.Listener {
                 override fun onLoading() { info.text = "Loading ${model.entry.displayName}…" }
                 override fun onLoaded(device: String, millis: Long) {
@@ -131,8 +132,11 @@ fun aiPage(host: SettingsHost): PageContent {
                     info.text = message
                 }
 
-                /** As in the panel: a model of the user's own that does not run gives way to the default. */
-                override fun onModelFailed(message: String) = onError(registry.fallBack(model.entry, message) ?: message)
+                /**
+                 * An experiment's failure stays here (#342 review): the keyboard's model is left as it is.
+                 * The panel asks for Auto with its own limits and falls back on its own failures.
+                 */
+                override fun onModelFailed(message: String) = onError(tryItFailure(model.entry, runOn, message))
             })
     }
 

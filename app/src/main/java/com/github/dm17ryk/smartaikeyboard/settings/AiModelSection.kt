@@ -3,6 +3,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 import com.github.dm17ryk.smartaikeyboard.ime.StylePanelLogic
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
+import com.github.dm17ryk.smartaikeyboard.llm.NativeLlm
 
 // The On-device AI page's Model section (#341): the model the keyboard runs now, the default or one of
 // the user's own, as the Models page chose it.
@@ -43,6 +44,14 @@ internal fun modelReadiness(entry: ModelEntry, ready: Boolean, defaultState: Mod
         is ModelStore.State.Failed -> defaultState.reason
     }
 }
+
+/**
+ * What Try it says when [entry] failed to load or stopped the model process on [device]. A forced
+ * backend may simply be missing on this phone (the engine tries only that one), so it is named and Auto
+ * suggested. Try it never changes the keyboard's model for a failure: the panel's own run decides that.
+ */
+internal fun tryItFailure(entry: ModelEntry, device: NativeLlm.Device, message: String): String =
+    if (device == NativeLlm.Device.AUTO) message else "${entry.displayName} did not run on the ${device.name}; it may run on Auto. $message"
 
 /** Try it's info line: the model that answered, where ([device]; "Done" when not known), then [tail]. */
 internal fun tryItInfo(entry: ModelEntry, device: String, tail: String): String =
