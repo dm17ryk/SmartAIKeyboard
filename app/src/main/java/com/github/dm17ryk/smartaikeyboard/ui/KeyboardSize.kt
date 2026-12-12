@@ -63,7 +63,44 @@ object KeyboardSize {
      * first; [fit] as for [keyRowPx] (the gaps keep their size).
      */
     fun pageHeightPx(style: KeyboardStyle, density: Float, fit: Float = 1f): Int =
-        4 * keyRowPx(style, density, fit) + bottomRowPx(style, density, fit) + 4 * rowGapPx(style, density)
+        LETTER_PAGE_KEY_ROWS * keyRowPx(style, density, fit) + bottomRowPx(style, density, fit) +
+            LETTER_PAGE_KEY_ROWS * rowGapPx(style, density)
+
+    /** The rows of keys above the bottom row on the letters page: the digit row and three letter rows. */
+    const val LETTER_PAGE_KEY_ROWS = 4
+
+    /** The height of every row of keys of a page and of its bottom row (space bar), from [pageRows]. */
+    data class PageRows(val keyRowPx: Int, val bottomRowPx: Int)
+
+    /**
+     * The rows of a page with [keyRows] rows of keys above the bottom row (#265): every page is as tall
+     * as the letters page ([pageHeightPx]), so the keyboard keeps its height, and the app behind it stays
+     * where it is, when the page changes. A page with fewer rows (digits and symbols have three) shares
+     * the room of the missing ones among its rows, each in proportion to its own height, so the keys keep
+     * their proportions; the pixels left over from rounding go to the bottom row, which stays the taller.
+     * A page with as many rows as the letters page (or more) keeps the rows' own height; [fit] as for
+     * [keyRowPx].
+     */
+    fun pageRows(style: KeyboardStyle, density: Float, fit: Float = 1f, keyRows: Int): PageRows {
+        val key = keyRowPx(style, density, fit)
+        val bottom = bottomRowPx(style, density, fit)
+        if (keyRows !in 1 until LETTER_PAGE_KEY_ROWS) return PageRows(key, bottom)
+        val room = pageHeightPx(style, density, fit) - keyRows * rowGapPx(style, density)
+        val stretched = (key.toLong() * room / (keyRows * key + bottom)).toInt()
+        return PageRows(stretched, room - keyRows * stretched)
+    }
+
+    /**
+     * The rows of a digit pad (#146) with [rows] rows and no bottom row: equal rows that fill the letters
+     * page's height ([pageHeightPx]) with the gaps between them, the pixels left over from rounding to the
+     * last row, so the keyboard keeps its height when a pad opens; [fit] as for [keyRowPx].
+     */
+    fun padRowsPx(style: KeyboardStyle, density: Float, fit: Float = 1f, rows: Int): List<Int> {
+        val count = rows.coerceAtLeast(1)
+        val room = pageHeightPx(style, density, fit) - (count - 1) * rowGapPx(style, density)
+        val row = room / count
+        return List(count) { if (it == count - 1) room - (count - 1) * row else row }
+    }
 
     /** The share of a window's height the whole keyboard (toolbar row and keys) takes at most when it can (#263). */
     const val WINDOW_SHARE = 0.5f
