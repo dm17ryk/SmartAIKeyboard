@@ -23,7 +23,7 @@ Typegrain is a keyboard for every language, like any other keyboard on your phon
 Typing, autocorrect and learning all run **on the phone**. There is no account, and no cloud service of ours unless you send a crash report. What you type stays on the phone.
 The app is free, and its source code is public under the [PolyForm Noncommercial License](LICENSE): free for personal and other noncommercial use, while commercial use needs a [license from the author](COMMERCIAL.md). It is headed for Google Play.
 
-**[Wiki](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
+**[Install guide](docs/install-guide.md)** · **[Wiki](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki)** · **[First steps](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps)** · **[Report a problem](#report-a-problem)** · **[Roadmap](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
 
 ## Highlights
 
@@ -74,6 +74,8 @@ The app is free, and its source code is public under the [PolyForm Noncommercial
 3. **Choose it.** Back in Typegrain, tap **Switch keyboard** and pick **Typegrain**. In other apps, use the keyboard icon in the navigation bar to switch.
 
 The menu names differ a little between phones. More help: [Install and enable](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable).
+
+**Step by step**, with checking the download, the first run, updates and reporting a problem: the [install guide](docs/install-guide.md).
 
 ## First steps
 - Type in the **Try typing here** field on the Typegrain home page.
@@ -134,7 +136,7 @@ More detail: the wiki page [Privacy](https://github.com/TypeGrain-SW/SmartAIKeyb
 git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
 ```
 
-The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100 + patch`). Release notes come from the merged pull requests. Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Keep a backup of the keystore outside GitHub: Android installs an update only if it is signed with the same key.
+The tag sets `versionName` (`0.2.0`) and `versionCode` (`major*10000 + minor*100 + patch`). Release notes start with a "How to install" line that links to the [install guide](docs/install-guide.md), followed by the merged pull requests. Signing uses the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Keep a backup of the keystore outside GitHub: Android installs an update only if it is signed with the same key.
 
 **Contributing.** Every change starts with an [issue](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) that has labels and a milestone. Pull requests say `Closes #N`, pass CI and a code review, and are squash-merged. Details: [Building and contributing](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing). A contribution is accepted only under a contributor license agreement ([CONTRIBUTING.md](CONTRIBUTING.md)). Ideas from other keyboards are welcome, but their code, assets and texts are not: everything here is written from scratch. [`docs/feature-inventory.md`](docs/feature-inventory.md) is the feature survey behind the roadmap.
 

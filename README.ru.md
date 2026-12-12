@@ -23,7 +23,7 @@ Typegrain — клавиатура для любого языка, как и л�
 Набор, автозамена и обучение работают **прямо на телефоне**. Нет ни учётной записи, ни нашего облачного сервиса, если только вы не отправляете отчёт о сбое. Всё, что вы набираете, остаётся на телефоне.
 Приложение бесплатное, а его исходный код открыт для чтения по лицензии [PolyForm Noncommercial](LICENSE): некоммерческое и личное использование бесплатно, для коммерческого нужна [лицензия от автора](COMMERCIAL.md). Приложение готовится к выходу в Google Play.
 
-**[Вики](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Home-ru)** · **[Первые шаги](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-ru)** · **[Сообщить о проблеме](#сообщить-о-проблеме)** · **[Планы](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
+**[Как установить](docs/install-guide.ru.md)** · **[Вики](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Home-ru)** · **[Первые шаги](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/First-steps-ru)** · **[Сообщить о проблеме](#сообщить-о-проблеме)** · **[Планы](https://github.com/TypeGrain-SW/SmartAIKeyboard/milestones)**
 
 ## Главное
 
@@ -74,6 +74,8 @@ Typegrain — клавиатура для любого языка, как и л�
 3. **Выберите её.** Вернитесь в Typegrain, нажмите **Switch keyboard** («Сменить клавиатуру») и выберите **Typegrain**. В других приложениях клавиатуру переключают значком клавиатуры на панели навигации.
 
 Названия пунктов меню на разных телефонах немного отличаются. Подробнее: [Установка и включение](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Install-and-enable-ru).
+
+**По шагам**, с проверкой файла, первым запуском, обновлениями и сообщением о проблеме: [инструкция по установке](docs/install-guide.ru.md).
 
 ## Первые шаги
 - Попробуйте печатать в поле **Try typing here** («Попробуйте набрать здесь») на главной странице Typegrain.
@@ -134,7 +136,7 @@ Typegrain — клавиатура для любого языка, как и л�
 git tag v0.2.0 && git push origin v0.2.0      # v0.2.0-beta.1 makes a pre-release
 ```
 
-Тег задаёт `versionName` (`0.2.0`) и `versionCode` (`major*10000 + minor*100 + patch`). Примечания к релизу собираются из влитых pull request. Для подписи используются секреты репозитория `ANDROID_KEYSTORE_BASE64` (файл `.jks` в base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните резервную копию хранилища ключей вне GitHub: Android устанавливает обновление, только если оно подписано тем же ключом.
+Тег задаёт `versionName` (`0.2.0`) и `versionCode` (`major*10000 + minor*100 + patch`). Примечания к релизу начинаются строкой «How to install» со ссылкой на [инструкцию по установке](docs/install-guide.ru.md), а дальше собираются из влитых pull request. Для подписи используются секреты репозитория `ANDROID_KEYSTORE_BASE64` (файл `.jks` в base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храните резервную копию хранилища ключей вне GitHub: Android устанавливает обновление, только если оно подписано тем же ключом.
 
 **Участие.** Любое изменение начинается с [issue](https://github.com/TypeGrain-SW/SmartAIKeyboard/issues/new/choose) с метками и вехой (milestone). В pull request пишут `Closes #N`, он проходит CI и код-ревью и вливается через squash merge. Подробнее: [Сборка и участие](https://github.com/TypeGrain-SW/SmartAIKeyboard/wiki/Contributing-ru). Вклад принимается только по лицензионному соглашению с участником (CLA, [CONTRIBUTING.md](CONTRIBUTING.md)). Идеи из других клавиатур приветствуются, а их код, ресурсы и тексты — нет: здесь всё написано с нуля. [`docs/feature-inventory.md`](docs/feature-inventory.md) — обзор функций, на котором основаны планы.
 
