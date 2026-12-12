@@ -96,7 +96,9 @@ class DownloadRun(
             else -> return Outcome.Failed(Failure.SERVER, kept = true)
         }
         noRoom(total, done)?.let { return it }
-        return copy(r, part, done, total, validator ?: item.validator, control, progress)
+        // From the start, only this answer's validator names the bytes; the old one named the old file.
+        val kept = if (done == 0L) validator else validator ?: item.validator
+        return copy(r, part, done, total, kept, control, progress)
     }
 
     private fun copy(

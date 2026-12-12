@@ -205,6 +205,61 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `Retry of a link whose file was replaced by one of another size downloads the new file`() {
+        val replaced = content + ByteArray(7) // the link now serves a bigger file
+        server = { HttpResponse(200, mapOf("etag" to "\"v2\"", "content-length" to replaced.size.toString()), ByteArrayInputStream(replaced)) }
+        val q = queue()
+        val id = q.add(request())!!.id // a link: no SHA-256 to hold it to, only the size it had
+        runPending()
+        assertEquals(Failure.FILE_CHANGED, q.item(id)!!.failure)
+        q.resume(id) // Retry
+        val retried = q.item(id)!!
+        assertEquals(-1L, retried.totalBytes) // the old size is forgotten, the answer gives the new one
+        assertNull(retried.validator)
+        assertEquals(0L, retried.doneBytes)
+        runPending()
+        assertEquals(State.DONE, q.item(id)!!.state)
+        assertEquals(listOf(replaced.size.toLong()), checked)
+    }
+
+    @Test
+    fun `Retry of a Hugging Face file still refuses a changed file`() {
+        val replaced = content + ByteArray(7)
+        server = { HttpResponse(200, mapOf("content-length" to replaced.size.toString()), ByteArrayInputStream(replaced)) }
+        val q = queue()
+        val id = q.add(request().copy(sha256 = "a".repeat(64)))!!.id // pinned: its size and hash are Hugging Face's
+        runPending()
+        q.resume(id)
+        assertEquals(SIZE.toLong(), q.item(id)!!.totalBytes)
+        runPending()
+        assertEquals(Failure.FILE_CHANGED, q.item(id)!!.failure)
+        assertTrue(checked.isEmpty())
+    }
+
+    @Test
+    fun `a download that starts over from nothing forgets the old file's validator at once`() {
+        // A part of the old file and its ETag; the server no longer resumes and gives no validator.
+        val base = DownloadItem("a", "A", "a.gguf", "https://example.com/a.gguf", SIZE.toLong(), validator = "\"old\"", doneBytes = 9, state = State.PAUSED)
+        store.saved = listOf(base)
+        var savedWhenWriting: String? = "not read"
+        val body = object : java.io.InputStream() {
+            private val bytes = ByteArrayInputStream(content)
+            override fun read(): Int = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (savedWhenWriting == "not read") savedWhenWriting = store.saved.single().validator
+                return bytes.read(b, off, len)
+            }
+        }
+        server = { HttpResponse(200, mapOf("content-length" to SIZE.toString()), body) }
+        val q = queue()
+        q.partFile("a").writeBytes(ByteArray(9))
+        q.resume("a")
+        runPending()
+        assertNull(savedWhenWriting) // a restore would not send the old ETag for the new bytes
+        assertEquals(State.DONE, q.item("a")!!.state)
+    }
+
+    @Test
     fun `after the app stopped, running and checking downloads are queued again`() {
         val base = DownloadItem("a", "A", "a.gguf", "https://example.com/a.gguf", SIZE.toLong())
         store.saved = listOf(

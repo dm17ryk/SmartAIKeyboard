@@ -103,12 +103,23 @@ class DownloadQueue(
         }
     }
 
-    /** Queues a paused or failed download again (Resume, Retry); it goes on from its part file. */
+    /**
+     * Queues a paused or failed download again (Resume, Retry); it goes on from its part file. A failed
+     * one whose part file is gone (the file changed on the server, or its check refused it) starts from
+     * nothing and forgets the old file's validator. A link (no SHA-256) also forgets the old size, so a
+     * file replaced by one of another size downloads; a Hugging Face file keeps its size and still
+     * refuses a changed file.
+     */
     fun resume(id: String) {
         synchronized(lock) {
             val item = items.firstOrNull { it.id == id } ?: return
             if (item.state != State.PAUSED && item.state != State.FAILED) return
-            set(id) { it.copy(state = State.QUEUED, failure = null, message = "") }
+            val fromNothing = item.state == State.FAILED && !partFile(id).exists()
+            set(id) {
+                val queued = it.copy(state = State.QUEUED, failure = null, message = "")
+                if (!fromNothing) queued
+                else queued.copy(doneBytes = 0, validator = null, totalBytes = if (it.sha256 == null) UNKNOWN_SIZE else it.totalBytes)
+            }
         }
         schedule()
     }
@@ -208,10 +219,12 @@ class DownloadQueue(
         val control = synchronized(lock) { flags[id] } ?: Flags()
         val part = partFile(id).also { dir.mkdirs() }
         val outcome = engine.run(item, part, control) { done, total, speed, validator ->
-            // A new validator is saved at once (the run reports it before it writes the body): a process
-            // killed mid-file must resume with the If-Range that names the bytes in the part file.
-            val learned = validator != null && validator != item(id)?.validator
-            update(id, save = learned) { it.copy(doneBytes = done, totalBytes = total, bytesPerSecond = speed, validator = validator ?: it.validator) }
+            // A changed validator is saved at once (the run reports it before it writes the body): a process
+            // killed mid-file must resume with the If-Range that names the bytes in the part file. From the
+            // start (nothing written yet) only the answer's validator counts, even none.
+            val now = item(id)?.validator
+            val next = if (done == 0L) validator else validator ?: now
+            update(id, save = next != now) { it.copy(doneBytes = done, totalBytes = total, bytesPerSecond = speed, validator = next) }
         }
         when {
             outcome is DownloadRun.Outcome.Cancelled || control.cancelled -> drop(id)
@@ -297,6 +310,8 @@ class DownloadQueue(
         const val MAX_RUNNING = 2
         const val MAX_FINISHED = 5
         const val PART = ".part"
+        /** [DownloadItem.totalBytes] when the size is not known yet: the server's answer gives it. */
+        private const val UNKNOWN_SIZE = -1L
         /** The states a download is queued again from when the app starts. */
         private val RESTARTED = setOf(State.RUNNING, State.CHECKING, State.WAITING_WIFI, State.WAITING_NETWORK)
     }

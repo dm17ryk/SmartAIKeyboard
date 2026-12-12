@@ -121,6 +121,13 @@ class DownloadRunTest {
     }
 
     @Test
+    fun `starting over from nothing keeps no validator of the old file`() {
+        havePart(HALF)
+        server = { HttpResponse(200, mapOf("content-length" to SIZE.toString()), ByteArrayInputStream(content)) } // no ETag now
+        assertEquals(Outcome.Complete(SIZE.toLong(), null), go(item.copy(validator = "\"old\"")))
+    }
+
+    @Test
     fun `a whole file of another size than expected means the file changed`() {
         server = { whole(body = content.copyOf(SIZE - 1)) }
         assertEquals(Outcome.Failed(Failure.FILE_CHANGED, kept = false), go())
