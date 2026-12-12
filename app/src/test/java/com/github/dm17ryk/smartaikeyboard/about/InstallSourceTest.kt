@@ -32,8 +32,9 @@ class InstallSourceTest {
 
     @Test
     fun `the keyboard's own updater is named`() {
-        assertEquals("Typegrain updater (debug mode)", label(own))
-        assertEquals("Typegrain updater (debug mode)", label("com.google.android.packageinstaller", own))
+        // Debug mode's dev builds and a release build's own updates (#335) alike.
+        assertEquals("Typegrain updater", label(own))
+        assertEquals("Typegrain updater", label("com.google.android.packageinstaller", own))
     }
 
     @Test

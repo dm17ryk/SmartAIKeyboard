@@ -18,13 +18,14 @@ object InstallSource {
     )
 
     /**
-     * A short label: "adb", "Play Store", "Typegrain updater (debug mode)" (DebugSync installs the dev
-     * builds itself), "APK file", "APK file, opened from <app>", or the installer's package name.
+     * A short label: "adb", "Play Store", "Typegrain updater" (the app installed the update itself:
+     * Debug mode's dev builds, or a release build's update from the Releases, #335), "APK file",
+     * "APK file, opened from <app>", or the installer's package name.
      */
     fun label(installing: String?, initiating: String?, ownPackage: String): String {
         val by = installing ?: initiating
         return when {
-            by == ownPackage || initiating == ownPackage -> "Typegrain updater (debug mode)"
+            by == ownPackage || initiating == ownPackage -> "Typegrain updater"
             by == null || by in SHELL -> "adb"
             by == PLAY_STORE -> "Play Store"
             by in PACKAGE_INSTALLERS ->

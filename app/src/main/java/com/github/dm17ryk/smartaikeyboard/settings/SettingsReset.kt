@@ -18,6 +18,7 @@ import com.github.dm17ryk.smartaikeyboard.llm.ModelStore
 import com.github.dm17ryk.smartaikeyboard.translate.MlKitStart
 import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
 import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import com.github.dm17ryk.smartaikeyboard.update.UpdatePrefs
 
 /**
  * Restore defaults (#61): every keyboard setting goes back to its default, while the languages, the
@@ -101,6 +102,7 @@ object SettingsReset {
         RelayPrefs.FILE to Keep("the crash relay consent and whether crashes are sent automatically (privacy choices)"),
         FirstRunPrefs.FILE to Keep("whether the first-run help step was already shown (#260)"),
         FeedbackPrefs.FILE to Keep("the feedback form's random id, the relay's per-phone daily limit key (#278)"),
+        UpdatePrefs.FILE to Keep("the release updates' last check and version found, and Beta versions: which builds this phone takes (#335)"),
     )
 
     /** Puts every setting back to its default and keeps everything else (see [files]). */
