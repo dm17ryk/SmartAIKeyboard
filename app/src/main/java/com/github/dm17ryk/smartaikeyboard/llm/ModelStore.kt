@@ -23,7 +23,7 @@ class ModelStore(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val downloads = app.getSystemService(DownloadManager::class.java)
-    private val dir = File(app.getExternalFilesDir(null) ?: app.filesDir, DIR)
+    private val dir = ModelStore.dir(app)
 
     fun file(model: LlmModel) = File(dir, model.fileName)
 
@@ -107,8 +107,11 @@ class ModelStore(context: Context) {
         const val DIR = "models"
         const val PREFS = "llm_models"
 
+        /** The models folder; the user's own models (#327) live in its [ModelRegistry.USER_DIR]. */
+        fun dir(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, DIR)
+
         /** Room left for the phone after the model, so a download never fills it to the last byte. */
-        private const val SPARE_BYTES = 1L shl 30
+        private const val SPARE_BYTES = ModelLimits.SPARE_BYTES
 
         fun gb(bytes: Long) = "%.1f GB".format(bytes / 1e9)
 
