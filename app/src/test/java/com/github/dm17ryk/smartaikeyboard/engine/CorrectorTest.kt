@@ -1,5 +1,6 @@
 package com.github.dm17ryk.smartaikeyboard.engine
 
+import com.github.dm17ryk.smartaikeyboard.settings.AutocorrectStrength
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -323,6 +324,11 @@ class CorrectorTest {
         // "га" with no word before it to judge it by (the word before was not a dictionary word).
         assertEquals("на", c.correct("га").autoCorrection)
         assertEquals("на", c.correct("га", "и").autoCorrection)
+        // Gentle autocorrect keeps the rare word: the user's words do not override the setting.
+        c.strength = AutocorrectStrength.GENTLE.boldness
+        assertNull(c.correct("Ана", BigramModel.START).autoCorrection)
+        c.strength = AutocorrectStrength.STRONG.boldness
+        assertEquals("Ага", c.correct("Ана", BigramModel.START).autoCorrection)
     }
 
     @Test

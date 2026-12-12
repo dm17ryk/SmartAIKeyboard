@@ -470,8 +470,8 @@ class Corrector(
                     val typedReal = lp(id) + personalBonus(lower)
                     pickAutoCorrection(lower, otherWords, search.maxCost, typedReal + config.realWordMargin - boldness / 2,
                         afterOtherScript = afterOtherScript)
-                }.let { usual -> commonPick(lower, common, usual ?: Pick(null, Kept.KNOWN), otherWords, search.maxCost, afterOtherScript) }
-            else -> commonPick(lower, common, Pick(null, Kept.KNOWN), otherWords, search.maxCost, afterOtherScript)
+                }.let { usual -> commonPick(lower, common, usual ?: Pick(null, Kept.KNOWN), otherWords, search.maxCost, boldness, afterOtherScript) }
+            else -> commonPick(lower, common, Pick(null, Kept.KNOWN), otherWords, search.maxCost, boldness, afterOtherScript)
         }
         val auto = pick.text
         // A far more common word one key away leads the strip even where it does not replace the word.
@@ -576,6 +576,8 @@ class Corrector(
      * The user's words only lower the bar the typed word sets, to [common]'s own score: [common]
      * must still win over every other reading in [pool] as any correction does ([pickAutoCorrection]).
      * Another word as likely ("анна" for "ана" after "и") makes a close call the user settles.
+     * The user's [boldness] moves that bar by half, as it does for every other real word, so a
+     * gentle setting keeps the typed word.
      */
     private fun commonPick(
         typed: String,
@@ -583,12 +585,14 @@ class Corrector(
         usual: Pick,
         pool: List<Suggestion>,
         maxCost: Double,
+        boldness: Double,
         afterOtherScript: Boolean,
     ): Pick {
         val me = habits
         if (usual.text != null || common == null || me == null) return usual
         if (me.wordCount(common.text) < 1.0 || me.wordCount(typed) > 0.0) return usual
-        val pick = pickAutoCorrection(typed, pool, maxCost, common.score - config.oovMargin, afterOtherScript = afterOtherScript)
+        val bar = common.score - config.oovMargin - boldness / 2
+        val pick = pickAutoCorrection(typed, pool, maxCost, bar, afterOtherScript = afterOtherScript)
         return pick.takeIf { it.text == common.text } ?: Pick(null, pick.kept ?: usual.kept)
     }
 
