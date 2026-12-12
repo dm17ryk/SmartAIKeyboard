@@ -32,7 +32,7 @@ import java.time.Duration
 /**
  * A page of Settings in an image; [crash] keeps a crash first, so home shows its card. [highlight]
  * opens Settings the way the first-run step's Turn it on does: at a setting, pointed out. [atEnd] shows
- * the page scrolled to its end.
+ * the page scrolled to its end; [at] scrolls it so the heading just above the text [at] is at the top.
  */
 enum class SettingsScreen(
     val id: String,
@@ -40,6 +40,7 @@ enum class SettingsScreen(
     val crash: Boolean = false,
     val highlight: Highlight? = null,
     val atEnd: Boolean = false,
+    val at: String? = null,
 ) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
@@ -57,6 +58,13 @@ enum class SettingsScreen(
     FEEDBACK("feedback", SettingsPage.FEEDBACK),
     /** Themes, with the live keyboard under the page: its hints as the keyboard draws them, also in Hebrew. */
     THEMES("themes", SettingsPage.THEMES),
+    /** Debug: what it records, where it goes, how to stop, and the way to the token guide (#307). */
+    DEBUG("debug", SettingsPage.DEBUG),
+    /** The token guide (#307): its top, the form's steps with their pictures, and its end. */
+    TOKEN_GUIDE("token_guide", SettingsPage.TOKEN_GUIDE),
+    TOKEN_GUIDE_FORM("token_guide_form", SettingsPage.TOKEN_GUIDE, at = "Check the owner and the expiry"),
+    TOKEN_GUIDE_GENERATE("token_guide_generate", SettingsPage.TOKEN_GUIDE, at = "Check the permission and generate"),
+    TOKEN_GUIDE_END("token_guide_end", SettingsPage.TOKEN_GUIDE, atEnd = true),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -113,6 +121,14 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         if (case.screen.atEnd) {
             // Not Int.MAX_VALUE: ScrollView's clamp adds it to its height and overflows.
             scroll.scrollTo(0, (scroll.getChildAt(0).height - scroll.height).coerceAtLeast(0))
+            idle()
+        }
+        case.screen.at?.let { text ->
+            val target = descendants(activity.window.decorView).filterIsInstance<TextView>().first { it.text == text }
+            val page = scroll.getChildAt(0) as ViewGroup
+            // The step's section heading sits just above its title: it shows too.
+            val above = page.getChildAt((page.indexOfChild(target) - 1).coerceAtLeast(0))
+            scroll.scrollTo(0, above.top)
             idle()
         }
         capture(activity, case.image)
@@ -174,16 +190,22 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val feedback = FEEDBACK_LOOKS.map { SettingsCase(SettingsScreen.FEEDBACK, Device.PHONE, it) }
             // A page with the live keyboard, English and Hebrew: its "[ ]" and "( )" hints are not mirrored.
             val themes = listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.THEMES, Device.PHONE, it) }
+            // Debug and the token guide's top get the usual set below, and Hebrew; the guide's pictures
+            // further down: the phone, light, dark and Hebrew (#307).
+            val debugRtl = listOf(SettingsScreen.DEBUG, SettingsScreen.TOKEN_GUIDE).map { SettingsCase(it, Device.PHONE, Look.RTL) }
+            val guideSteps = listOf(SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END)
+                .flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
             val own = setOf(
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
-                SettingsScreen.THEMES,
+                SettingsScreen.THEMES, SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE,
+                SettingsScreen.TOKEN_GUIDE_END,
             )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }
             // Help & feedback in Hebrew: a page of English and Hebrew rows under the back arrow (#269, #274).
             val helpRtl = listOf(SettingsCase(SettingsScreen.HELP, Device.PHONE, Look.RTL))
-            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes
+            return home + rest + helpRtl + helpUs + spotlight + emoticons + feedback + themes + debugRtl + guideSteps
         }
     }
 }
