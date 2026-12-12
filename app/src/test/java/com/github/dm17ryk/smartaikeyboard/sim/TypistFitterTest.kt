@@ -197,6 +197,55 @@ class TypistFitterTest {
         assertEquals(emptyMap<String, Int>(), anon.substitutionDirections)
     }
 
+    @Test
+    fun `a log without letters counts its spaces, so its space slip rates come from the data`() {
+        val log = LogWriter()
+        repeat(20) {
+            listOf("a", "b", "SPACE").forEach { log.key(it) }
+            log.word("ab")
+        }
+        // Three missed spaces the keyboard split: "ofthe" became "of the".
+        repeat(3) {
+            listOf("o", "f", "t", "h", "e", "SPACE").forEach { log.key(it) }
+            log.word("ofthe", "of the", corrected = true)
+        }
+        val full = fitOf(log.lines)
+        val anonLines = sentAs(log.lines, DumpScrubber.Mode.ANON)
+        assertTrue(anonLines.any { it.contains("\"k\":\"space\"") })
+        assertFalse(anonLines.any { it.contains("\"k\":\"SPACE\"") })
+        assertTrue(anonLines.any { it.contains("MISSED_SPACE") })
+        val anon = fitOf(anonLines)
+        // The scrubbed key is "space": counted like "SPACE", the spaces are the rates' chances.
+        assertEquals(23, full.source["spaces"])
+        assertEquals(full.source["spaces"], anon.source["spaces"])
+        assertEquals(Rate(3, 23, 3.0 / 23, true), anon.missedSpace)
+        assertEquals(full.missedSpace, anon.missedSpace)
+        assertTrue(anon.letterForSpace.of == 23 && anon.spaceForLetter.of == 23)
+    }
+
+    @Test
+    fun `a common word corrected into an uncommon one still gives its slip at level 1_5`() {
+        val log = LogWriter()
+        repeat(20) {
+            listOf("a", "b", "SPACE").forEach { log.key(it) }
+            log.word("ab")
+        }
+        // "cat" is common, "cast" is not: "Also send corrected words" sends "cast" as its length.
+        listOf("c", "a", "t", "SPACE").forEach { log.key(it) }
+        log.word("cat", "cast", corrected = true)
+        listOf("c", "a", "t").forEach { log.key(it) }
+        log.event("""{"e":"pick","typed":"cat","picked":"cast","lang":"en"}""")
+        val full = fitOf(log.lines)
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, setOf("cat"))
+        assertTrue(wordsLines.any { it.contains("\"e\":\"word\"") && it.contains("\"typed\":\"cat\"") && it.contains("\"committed\":4") })
+        assertTrue(wordsLines.any { it.contains("\"e\":\"pick\"") && it.contains("\"typed\":\"cat\"") && it.contains("\"picked\":4") })
+        val words = fitOf(wordsLines)
+        assertEquals(2, full.slips.getValue(SlipKind.OMISSION).count)
+        // The mixed events take the word-free way, by their slip, where in the word and length.
+        assertEquals(full.slips.getValue(SlipKind.OMISSION).count, words.slips.getValue(SlipKind.OMISSION).count)
+        assertEquals(full.source["words"], words.source["words"])
+    }
+
     /**
      * A log made of [steps]: typed keys ('<' Delete, '_' Space), a special key by name ("[SHIFT]"),
      * or an event ("{...}"). It shows [slips], [timed] lost presses with their key times, and
