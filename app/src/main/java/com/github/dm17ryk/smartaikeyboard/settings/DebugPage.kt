@@ -56,21 +56,23 @@ fun debugPage(host: SettingsHost): PageContent {
         installId.text = if (id == null) "Install id: none yet (made when Debug mode is first turned on)" else "Install id: $id"
     }
     showInstallId()
+    // What Debug mode records, what never, where it goes and who reads it, and how to stop (#307).
+    val texts = TokenGuide()
     val root = ctx.column {
         addView(ctx.section("Debug"))
-        addView(ctx.note(
-            "While Debug mode is on, the keyboard records on this phone the keys you press, what it suggested and " +
-                "corrected, and the text of fields where it may learn. Never in password, e-mail, web address or " +
-                "incognito fields. Share logs sends them, with the crash reports kept on the phone, by any app you pick. " +
-                "With a GitHub token they are also uploaded to the developer's private repository, and updates come " +
-                "from there. Turning Debug mode off deletes the logs waiting on the phone."
-        ))
+        addView(ctx.subheading("What it records"))
+        addView(ctx.note(texts.records))
+        addView(ctx.note(texts.never))
+        addView(ctx.subheading("Where it goes"))
+        addView(ctx.note(texts.where))
+        addView(ctx.subheading("How to stop"))
+        addView(ctx.note(texts.stop))
         addView(debugSwitch(ctx, prefs) { on ->
             showInstallId()
             show(if (on) "Debug mode on: recording on this phone" else "Debug mode off: the logs on this phone were deleted")
         })
         addView(installId)
-        addView(ctx.note("Uploads go to a folder named after this random id, not after you or your phone. A new id starts a new folder."))
+        addView(ctx.note("A new id starts a new upload folder."))
         addView(ctx.row(
             ctx.button("Share logs") {
                 if (!prefs.enabled) {
@@ -88,6 +90,10 @@ fun debugPage(host: SettingsHost): PageContent {
                 show(if (renewed == null) "There is no install id yet: it is made when Debug mode is turned on" else "New install id saved")
             },
         ))
+        addView(ctx.section("GitHub token"))
+        addView(ctx.note(texts.tokenIntro))
+        val guide = SettingsPage.TOKEN_GUIDE
+        addView(ctx.navRow(guide.glyph, "How to get a token", guide.description) { host.open(guide) }, navRowParams(ctx))
         addView(token, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(ctx.row(
             ctx.button("Save token") {

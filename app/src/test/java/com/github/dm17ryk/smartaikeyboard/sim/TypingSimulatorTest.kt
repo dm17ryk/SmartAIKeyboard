@@ -69,15 +69,19 @@ class TypingSimulatorTest {
     fun `every key centre hits its own key and the space bar sits below the letters`() {
         // The app's languages and the test-only ones (#250).
         for (lang in SimLanguage.all()) {
+            val keyboard = SimLanguage.load(lang).keyboard()
             val rows = SimLanguage.load(lang).letterRows
-            val keyboard = SimKeyboard(rows)
             for (ch in rows.flatten().mapNotNull { it.singleOrNull() }) {
                 val (x, y) = keyboard.center(ch)!!
                 assertEquals("$lang '$ch'", ch.lowercaseChar(), (keyboard.hit(x, y) as SimKeyboard.Hit.Key).ch)
             }
             val (sx, sy) = keyboard.space
             assertEquals(SimKeyboard.Hit.Space, keyboard.hit(sx, sy))
-            assertEquals(SimKeyboard.Hit.Off, keyboard.hit(0.2, sy - SimKeyboard.ROW_HEIGHT)) // Shift
+            // The left end of the last row: Shift, or the first letter on a page without Shift (#297).
+            val leftEnd = keyboard.hit(0.2, sy - SimKeyboard.ROW_HEIGHT)
+            if (keyboard.shiftKey) assertEquals(lang, SimKeyboard.Hit.Off, leftEnd)
+            else assertTrue(lang, leftEnd is SimKeyboard.Hit.Key)
+            assertEquals(SimKeyboard.Hit.Off, keyboard.hit(keyboard.delete.first, keyboard.delete.second)) // Delete
             assertEquals(SimKeyboard.Hit.Off, keyboard.hit(0.2, sy)) // beside the space bar
         }
     }

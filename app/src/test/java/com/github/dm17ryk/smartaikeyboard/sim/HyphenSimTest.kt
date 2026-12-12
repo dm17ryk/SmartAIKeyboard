@@ -20,7 +20,7 @@ class HyphenSimTest {
 
     /** What the editor holds after an exact typist types [sentence] with correction on. */
     private fun typed(lang: String, sentence: String): String {
-        val keyboard = SimKeyboard(TestData.letterRows(lang))
+        val keyboard = SimKeyboard(TestData.letterRows(lang), TestData.shiftKey(lang))
         val strokes = TypingSimulator.strokes(sentence, keyboard, Typist(keyboard, EXACT, Random(SEED)))
         return TypingSimulator.replay(strokes, corrector(lang), correct = true).text
     }
