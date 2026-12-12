@@ -21,6 +21,9 @@ internal fun modelDetails(entry: ModelEntry): String = buildList {
     if (entry.contextLength > 0) add("trained for %,d tokens".format(entry.contextLength))
 }.joinToString(" · ")
 
+/** "Name in the file: MiniCPM5-15B-A2.5B-job1616654-iter000164": the GGUF's own name, as a detail (#341). */
+internal fun nameInFileLine(name: String) = "Name in the file: $name"
+
 /** When [entry] came to the phone: its own date, else its file's (the default's download). */
 internal fun addedOn(registry: ModelRegistry, entry: ModelEntry): Long =
     entry.addedAt.takeIf { it > 0 } ?: if (entry.builtIn && registry.ready(entry)) registry.file(entry).lastModified() else 0
@@ -48,10 +51,12 @@ internal fun installedCard(
     val downloading = if (entry.builtIn && !ready) defaultDownloadNote(defaultState ?: ModelStore(ctx).state(LlmModel.GEMMA4_E4B)) else null
     val marks = listOfNotNull("Default".takeIf { entry.builtIn }, "In use".takeIf { inUse && ready }).joinToString(" · ")
     return ctx.card {
-        addView(ctx.cardTitle(entry.name))
+        addView(ctx.cardTitle(entry.displayName))
         if (marks.isNotEmpty()) addView(ctx.cardMarks(marks))
         val from = if (entry.builtIn) "From ${entry.source}, ${entry.license}" else "From ${entry.source}"
         addView(ctx.dataLine(modelDetails(entry)))
+        // A download is titled by its repository (#341); the name its file gives stays here.
+        entry.nameInFile?.let { addView(ctx.dataLine(nameInFileLine(it))) }
         val added = addedOn(registry, entry)
         if (added > 0) addView(ctx.note("Added " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(added))))
         if (entry.tags.isNotEmpty()) addView(ctx.dataLine(entry.tags.joinToString(" · ")))
@@ -80,7 +85,7 @@ internal fun installedCard(
 private fun confirmDelete(ctx: Context, registry: ModelRegistry, entry: ModelEntry, onDone: () -> Unit) {
     val back = if (entry.builtIn) "You can download it again here." else "If the panel uses it, ${ModelEntry.DEFAULT.name} comes back."
     MaterialAlertDialogBuilder(ctx)
-        .setTitle("Delete ${entry.name}?")
+        .setTitle("Delete ${entry.displayName}?")
         .setMessage("Its file (${ModelStore.size(entry.sizeBytes)}) is deleted from this phone. $back")
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Delete") { _, _ ->

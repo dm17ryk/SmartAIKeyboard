@@ -1,8 +1,14 @@
 package com.github.dm17ryk.smartaikeyboard.screenshots
 
+import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
@@ -14,6 +20,8 @@ import com.github.dm17ryk.smartaikeyboard.feedback.CrashInfo
 import com.github.dm17ryk.smartaikeyboard.feedback.CrashKind
 import com.github.dm17ryk.smartaikeyboard.feedback.FeedbackKind
 import com.github.dm17ryk.smartaikeyboard.llm.ChatFormat
+import com.github.dm17ryk.smartaikeyboard.llm.LlmProtocol
+import com.github.dm17ryk.smartaikeyboard.llm.LlmService
 import com.github.dm17ryk.smartaikeyboard.llm.ModelEntry
 import com.github.dm17ryk.smartaikeyboard.llm.ModelRegistry
 import java.nio.ByteBuffer
@@ -62,6 +70,8 @@ enum class SettingsScreen(
     val catalog: CatalogShot? = null,
     /** A newer release was found by an earlier check (#335): About shows it with its notes. */
     val updateOffer: Boolean = false,
+    /** The model process answers status as a phone with an NPU, the model loaded on it ([fakeModelService]). */
+    val modelService: Boolean = false,
 ) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
@@ -106,6 +116,16 @@ enum class SettingsScreen(
     /** Downloads: one running with its speed, one failed, one finished, then the models on the phone. */
     DOWNLOADS("downloads", SettingsPage.DOWNLOADS, ownModel = true, catalog = CatalogShot.DOWNLOADS),
     /**
+     * Models' Your models (#341): the catalogue model of the user's own, in use, titled by its repository
+     * with the name in its file under it.
+     */
+    MODELS_YOURS("models_yours", SettingsPage.MODELS, at = "Add your own: a file or a link", ownModel = true, catalog = CatalogShot.LIST),
+    /**
+     * On-device AI (#341) with that model in use: its Model section, where it last ran (a model process
+     * that loaded it on the NPU), Change model and Try it.
+     */
+    AI("ai", SettingsPage.AI, ownModel = true, modelService = true),
+    /**
      * Keys & look's font gallery (#324), as with Play services: each built-in font's card in its own
      * font, the cloud fonts' cards with the placeholder while their previews are on the way.
      */
@@ -144,6 +164,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         CatalogScreens.prepare(app, case.screen.catalog)
         if (case.screen.ownModel) addOwnModel(app)
         if (case.screen.updateOffer) UpdatePrefs(app).offer = UPDATE
+        if (case.screen.modelService) fakeModelService(app as Application)
         // The form's draft lives as long as the process: each image starts from a new, empty one.
         FeedbackDraft.startWith(FeedbackKind.BUG)
         FeedbackDraft.clearMessage()
@@ -237,16 +258,19 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         )
 
         /**
-         * A small model as the user would add it, chosen. Its file has the model's full size but is
-         * sparse: no disk space is taken for the image.
+         * A small model as the user would download it from the catalogue, chosen: titled by its
+         * repository, with the name its file gives as a detail (#341). Its file has the model's full
+         * size but is sparse: no disk space is taken for the image.
          */
         private fun addOwnModel(app: Context) {
             val registry = ModelRegistry(app)
             val sha = "5e".repeat(32)
             val entry = ModelEntry(
-                id = ModelEntry.userId(sha), name = "SmolLM2 360M Instruct", fileName = "${ModelEntry.userId(sha)}.gguf",
+                id = ModelEntry.userId(sha), name = "Smollm2 360M 8k Lc100K Mix1 Ep2", fileName = "${ModelEntry.userId(sha)}.gguf",
                 sizeBytes = 386_404_992L, quantisation = "Q8_0", contextLength = 8192, architecture = "llama",
-                source = "SmolLM2-360M-Instruct-Q8_0.gguf", sha256 = sha, format = ChatFormat.CHATML,
+                source = "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/" +
+                    "${"3a".repeat(20)}/smollm2-360m-instruct-q8_0.gguf",
+                sha256 = sha, format = ChatFormat.CHATML,
             )
             registry.userDir.mkdirs()
             val path = registry.file(entry).toPath()
@@ -257,6 +281,26 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             }
             registry.add(entry)
             registry.choose(entry.id)
+        }
+
+        /**
+         * The model process (LlmService), as a phone with an NPU reports it, with the model in use loaded
+         * on it: Robolectric otherwise connects the page to a service with no binder.
+         */
+        private fun fakeModelService(app: Application) {
+            val service = Messenger(Handler(Looper.getMainLooper()) { msg ->
+                if (msg.what == LlmProtocol.STATUS) {
+                    msg.replyTo.send(Message.obtain(null, LlmProtocol.STATUS_REPLY, msg.arg1, 0).apply {
+                        data = Bundle().apply {
+                            putBoolean(LlmProtocol.KEY_AVAILABLE, true)
+                            putString(LlmProtocol.KEY_DEVICES, "HTP0\tHexagon NPU\nGPUOpenCL\tAdreno GPU\nCPU\tCPU")
+                            putString(LlmProtocol.KEY_DEVICE, "HTP0")
+                        }
+                    })
+                }
+                true
+            })
+            shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, LlmService::class.java), service.binder)
         }
 
         /** The first-run step: phone both ways, the small tablet upright, the large one turned. */
@@ -287,9 +331,11 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val debugRtl = listOf(SettingsScreen.DEBUG, SettingsScreen.TOKEN_GUIDE).map { SettingsCase(it, Device.PHONE, Look.RTL) }
             val guideSteps = listOf(SettingsScreen.TOKEN_GUIDE_FORM, SettingsScreen.TOKEN_GUIDE_GENERATE, SettingsScreen.TOKEN_GUIDE_END)
                 .flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
-            // Models, its Filters row, a model's page and Downloads (#327): the phone, light, dark and Hebrew.
+            // Models, its Filters row, a model's page and Downloads (#327), and On-device AI with the
+            // model in use (#341): the phone, light, dark and Hebrew.
             val catalogScreens = listOf(
                 SettingsScreen.MODELS, SettingsScreen.MODELS_LIST, SettingsScreen.MODELS_FILTERS, SettingsScreen.MODEL, SettingsScreen.DOWNLOADS,
+                SettingsScreen.MODELS_YOURS, SettingsScreen.AI,
             )
             val models = catalogScreens.flatMap { s -> listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(s, Device.PHONE, it) } }
             // The font gallery: the phone, light, dark and Hebrew (#324).
@@ -298,7 +344,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
             val update = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.ABOUT_UPDATE, Device.PHONE, it) }
             val own = setOf(
                 SettingsScreen.MODELS, SettingsScreen.MODELS_LIST, SettingsScreen.MODELS_FILTERS, SettingsScreen.MODEL, SettingsScreen.DOWNLOADS,
-                SettingsScreen.ABOUT_UPDATE,
+                SettingsScreen.MODELS_YOURS, SettingsScreen.AI, SettingsScreen.ABOUT_UPDATE,
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
                 SettingsScreen.THEMES, SettingsScreen.THEMES_LIGHT, SettingsScreen.THEMES_DARK, SettingsScreen.THEMES_AMOLED,

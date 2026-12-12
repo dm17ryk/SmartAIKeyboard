@@ -1,6 +1,10 @@
 package com.github.dm17ryk.smartaikeyboard.llm
 
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.CatalogModel
+import com.github.dm17ryk.smartaikeyboard.llm.catalog.Https
 import org.json.JSONObject
+import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * A model the keyboard can run (#327): the built-in default ([DEFAULT], Gemma 4 E4B from [LlmModel]),
@@ -32,6 +36,24 @@ data class ModelEntry(
 
     /** The first characters of [sha256], enough to tell two files apart in a log. */
     val shaPrefix: String get() = sha256.take(SHA_PREFIX)
+
+    /**
+     * The repository's name ("MiniCPM5 15B A2.5B") for a model downloaded from Hugging Face, read from
+     * its [source] link (#341); null for a picked file or another site.
+     */
+    val repoName: String? get() = hfRepo(source)?.let { CatalogModel.displayName(it.substringAfter('/')) }
+
+    /**
+     * The name the model is shown by (#341): a Hugging Face download's repository and quantisation
+     * ("MiniCPM5 15B A2.5B · Q4_K_M"), else [name], the name in its file. Worked out from [source], so
+     * the models listed before it came are titled the same way.
+     */
+    val displayName: String get() = repoName?.let { repo ->
+        listOf(repo, quantisation).filter { it.isNotBlank() && it != Gguf.UNKNOWN_QUANT }.joinToString(" · ")
+    } ?: name
+
+    /** [name], the name in the file, when the model is shown by another one: kept as a detail. */
+    val nameInFile: String? get() = repoName?.let { repo -> name.takeIf { it.isNotBlank() && !it.equals(repo, ignoreCase = true) } }
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("file", fileName).put("size", sizeBytes)
@@ -70,6 +92,26 @@ data class ModelEntry(
 
         /** The id of a user model: from its file's hash, so the same file added twice is the same model. */
         fun userId(sha256: String) = "user-${sha256.take(SHA_PREFIX)}"
+
+        /**
+         * The repository ("openbmb/MiniCPM5-15B-A2.5B-GGUF") of a Hugging Face file download link
+         * ("https://huggingface.co/<owner>/<repo>/resolve/<revision>/<file>"), or null for anything else.
+         */
+        fun hfRepo(source: String): String? {
+            val uri = try {
+                URI(source.trim())
+            } catch (e: URISyntaxException) {
+                return null
+            }
+            if (!uri.scheme.equals("https", ignoreCase = true) || !uri.host.equals(Https.HF_HOST, ignoreCase = true)) return null
+            val parts = uri.path.orEmpty().split('/').drop(1)
+            val (owner, repo, resolve) = parts.take(HF_FILE_AT).takeIf { it.size == HF_FILE_AT } ?: return null
+            val fileGiven = parts.size > HF_FILE_AT + 1 && parts.last().isNotBlank()
+            return if (resolve == "resolve" && owner.isNotBlank() && repo.isNotBlank() && fileGiven) "$owner/$repo" else null
+        }
+
+        /** In a file link's path: the owner, the repository and "resolve"; then the revision and the file. */
+        private const val HF_FILE_AT = 3
     }
 }
 

@@ -139,7 +139,7 @@ object ModelDownloads {
             return DownloadQueue.Finished.Refused(Failure.DAMAGED, Failure.DAMAGED.message)
         }
         DebugLog.event("model_download", "action" to "done", "file" to item.fileName, "bytes" to entry.sizeBytes)
-        return DownloadQueue.Finished.Listed(entry.name)
+        return DownloadQueue.Finished.Listed(entry.displayName)
     }
 }
 

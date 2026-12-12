@@ -50,6 +50,20 @@ class ModelRegistry(context: Context) {
         return if (chosen.builtIn || ready(chosen)) chosen else ModelEntry.DEFAULT
     }
 
+    /**
+     * What a run of [entry] needs: its file, its chat format and its context (#341). The one place the
+     * Fix & style panel, AI translation and the On-device AI page's Try it get them from.
+     */
+    fun runOf(entry: ModelEntry): ModelRun = ModelRun(
+        entry = entry,
+        path = file(entry).path,
+        format = entry.format,
+        contextTokens = entry.contextLength.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+    )
+
+    /** [runOf] the model the panel runs ([active]). */
+    fun activeRun(): ModelRun = runOf(active())
+
     /** Makes [id] the model the panel runs; false when there is no such model. */
     fun choose(id: String): Boolean = synchronized(LOCK) {
         if (byId(id) == null) return false
@@ -88,7 +102,7 @@ class ModelRegistry(context: Context) {
      */
     fun fallBack(failed: ModelEntry, why: String): String? = synchronized(LOCK) {
         if (failed.builtIn || prefs.getString(KEY_ACTIVE, null) != failed.id) return null
-        val text = fallbackNotice(failed.name, why)
+        val text = fallbackNotice(failed.displayName, why)
         prefs.edit().remove(KEY_ACTIVE).putString(KEY_NOTICE, text).apply()
         return text
     }

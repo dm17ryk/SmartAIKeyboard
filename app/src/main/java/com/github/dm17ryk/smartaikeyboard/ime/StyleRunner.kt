@@ -103,9 +103,11 @@ class StyleRunner(private val context: Context) : StyleEngine {
             return null
         }
         val c = client ?: LlmClient(context).also { client = it }
+        // The file, chat format and context the On-device AI page's Try it uses too (#341).
+        val r = registry.runOf(m)
         requestId = c.generate(
-            registry.file(m).path, NativeLlm.Device.AUTO, prompt(m.format), maxTokens, TEMPERATURE,
-            contextTokens = m.contextLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            r.path, NativeLlm.Device.AUTO, prompt(r.format), maxTokens, TEMPERATURE,
+            contextTokens = r.contextTokens,
             listener = object : LlmClient.Listener {
                 override fun onLoading() {
                     if (isCurrent(run)) listener.onLoading()
