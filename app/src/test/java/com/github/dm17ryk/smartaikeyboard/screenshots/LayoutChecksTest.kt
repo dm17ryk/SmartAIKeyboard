@@ -30,6 +30,25 @@ class LayoutChecksTest {
         view.layout(0, 0, width, height)
     }
 
+    /** A tool tile [height] px tall at mdpi with an icon box from [iconTop] and a label box down to [labelBottom]. */
+    private fun tile(height: Int, iconTop: Int, labelBottom: Int): FrameLayout {
+        val tile = FrameLayout(context)
+        tile.addView(View(context), FrameLayout.LayoutParams(28, 28).apply { topMargin = iconTop; leftMargin = 36 })
+        tile.addView(View(context), FrameLayout.LayoutParams(88, 16).apply { topMargin = labelBottom - 16; leftMargin = 6 })
+        layOut(tile, 100, height)
+        return tile
+    }
+
+    @Test
+    fun aToolTileWhoseIconOrLabelRunsOverItsDrawnShapeIsFound() {
+        // The drawn shape starts 4dp in (the margin) and its outline takes 2dp more: content from 6dp on.
+        assertEquals(emptyList<String>(), LayoutChecks.tileContent(tile(height = 64, iconTop = 8, labelBottom = 56), 1f))
+        // An icon at the tile's 4dp padding sits on the outline: the old smallest tile, a short window.
+        assertEquals(1, LayoutChecks.tileContent(tile(height = 56, iconTop = 4, labelBottom = 50), 1f).size)
+        // A label running to the bottom of the cell crosses the shape's bottom edge.
+        assertEquals(1, LayoutChecks.tileContent(tile(height = 56, iconTop = 8, labelBottom = 54), 1f).size)
+    }
+
     @Test
     fun aChildSticksOutOfItsParent() {
         val parent = FrameLayout(context)

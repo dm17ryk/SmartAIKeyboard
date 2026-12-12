@@ -150,8 +150,31 @@ object LayoutChecks {
                 problems += "$name at ${top}-${bottom}px cannot be shown whole: the grid shows ${scroll.height}px " +
                     "and scrolls ${reached}px"
             }
+            problems += tileContent(tile, density)
         }
         return problems
+    }
+
+    /**
+     * A tool tile's icon and label lie inside the tile it draws: inside the margin round the drawn shape
+     * ([ToolsGrid.TILE_MARGIN_DP]) and clear of a pinned tile's outline ([ToolsGrid.TILE_OUTLINE_DP]), so
+     * no icon pokes over the top edge and no label line runs over the bottom one. What counts is each
+     * child's content, inside its own padding: the label's padding is room, not text.
+     */
+    fun tileContent(tile: View, density: Float): List<String> {
+        val group = tile as? ViewGroup ?: return emptyList()
+        val edge = (ToolsGrid.TILE_MARGIN_DP + ToolsGrid.TILE_OUTLINE_DP) * density
+        val name = describe(tile)
+        return (0 until group.childCount).map { group.getChildAt(it) }
+            .filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
+            .mapNotNull {
+                val content = Rect(it.left + it.paddingLeft, it.top + it.paddingTop, it.right - it.paddingRight, it.bottom - it.paddingBottom)
+                val inside = content.left >= edge - SLACK_PX && content.top >= edge - SLACK_PX &&
+                    content.right <= tile.width - edge + SLACK_PX && content.bottom <= tile.height - edge + SLACK_PX
+                if (inside) null
+                else "$name: ${describe(it)} at ${content.toShortString()} is not inside the drawn tile, " +
+                    "${edge.toInt()}px in from the edges of ${tile.width}x${tile.height}"
+            }
     }
 
     /** The height [tile]'s padding and its children (icon, label) take, one under the other. */
