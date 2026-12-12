@@ -103,6 +103,9 @@ class DownloadRun(
         r: HttpResponse, part: File, start: Long, total: Long, validator: String?, control: Control, progress: Progress,
     ): Outcome {
         var done = start
+        // As part 1's import does: the reserve is kept against the bytes actually written, as the size
+        // the server gave may be missing or wrong.
+        val room = freeBytes() - ModelLimits.SPARE_BYTES
         val speed = Speed(clock(), done)
         var lastCheck = clock()
         progress.update(done, total, 0, validator)
@@ -127,6 +130,7 @@ class DownloadRun(
                     return Outcome.Failed(Failure.NETWORK_LOST, kept = true)
                 }
                 if (n < 0) break
+                if (done - start + n > room) return Outcome.Failed(Failure.NO_SPACE, kept = true)
                 try {
                     output.write(buf, 0, n)
                 } catch (e: IOException) {

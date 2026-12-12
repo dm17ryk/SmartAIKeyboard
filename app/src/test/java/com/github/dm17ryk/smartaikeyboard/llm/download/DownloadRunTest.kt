@@ -204,6 +204,14 @@ class DownloadRunTest {
     }
 
     @Test
+    fun `a file of unknown size stops before it eats the spare gigabyte, keeping what fits`() {
+        free = ModelLimits.SPARE_BYTES + BLOCK + BLOCK / 2
+        server = { HttpResponse(200, emptyMap(), ByteArrayInputStream(content)) } // no length given
+        assertEquals(Outcome.Failed(Failure.NO_SPACE, kept = true), go(item.copy(totalBytes = -1)))
+        assertEquals(BLOCK.toLong(), part.length())
+    }
+
+    @Test
     fun `pause stops between blocks and keeps the part`() {
         assertEquals(Outcome.Paused, go(control = Flags(pauseAt = 2)))
         assertEquals(BLOCK.toLong(), part.length())
