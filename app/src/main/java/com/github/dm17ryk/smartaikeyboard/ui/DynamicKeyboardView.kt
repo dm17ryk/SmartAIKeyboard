@@ -69,7 +69,8 @@ class DynamicKeyboardView(
     /**
      * [touch]: where a letter key was hit, relative to its centre in key widths (for the corrector);
      * [holdMs]: how long it was held, from down to up (debug log); [count]: how many words
-     * [SpecialKey.DELETE_WORD] deletes or [SpecialKey.SELECT_WORDS] selects.
+     * [SpecialKey.DELETE_WORD] deletes or [SpecialKey.SELECT_WORDS] selects; [upAt]: when the finger
+     * left a tapped letter (SystemClock.uptimeMillis), to tell how long the key waited (#292).
      */
     data class KeyEvent(
         val text: String? = null,
@@ -77,6 +78,7 @@ class DynamicKeyboardView(
         val touch: Touch? = null,
         val holdMs: Long? = null,
         val count: Int = 1,
+        val upAt: Long? = null,
     )
 
     /** Look and feel of the keys; takes effect on the next [buildInto]. */
@@ -679,7 +681,7 @@ class DynamicKeyboardView(
                     } else {
                         val out = labelForTap()
                         consumeOneShot()
-                        onKey(KeyEvent(text = out, touch = touch, holdMs = ev.eventTime - pressedAt))
+                        onKey(KeyEvent(text = out, touch = touch, holdMs = ev.eventTime - pressedAt, upAt = ev.eventTime))
                         handler.postDelayed(hidePopupRunnable, singlePreviewDurationMs)
                     }
                 }
