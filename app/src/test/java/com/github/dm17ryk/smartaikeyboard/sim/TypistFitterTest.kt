@@ -366,6 +366,58 @@ class TypistFitterTest {
         for ((name, slips) in levels) assertEquals(name, full, slips)
     }
 
+    /** "then" corrected to "them" in lower case, word number 5: level 1.5 keeps the correction's words. */
+    private fun lowerCaseCorrection() = fillerLog().apply {
+        listOf("t", "h", "e", "n", "SPACE").forEach { key(it) }
+        event("""{"e":"word","typed":"then","committed":"them","corrected":true,"n":5,"lang":"en"}""")
+        event("""{"e":"text","why":"finish"}""")
+    }
+
+    @Test
+    fun `a lower-case correction put back by hand as a capitalized word counts no slip at any level`() {
+        val log = lowerCaseCorrection()
+        // Put back as "Then": the check's capital flag sends its words as lengths, the claim has words.
+        log.event("""{"e":"learn_revert","typed":"then","corrected":"them","capital":true,"n":5,"lang":"en"}""")
+        val common = setOf("then", "them")
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, common)
+        assertTrue(wordsLines.any { it.contains("\"e\":\"word\"") && it.contains("\"typed\":\"then\"") && it.contains("\"committed\":\"them\"") })
+        assertTrue(wordsLines.any { it.contains("\"e\":\"learn_revert\"") && it.contains("\"typed\":4") && it.contains("\"n\":5") })
+        for ((name, slips) in slipsAtLevels(log, common)) assertEquals(name, emptyMap<SlipKind, Int>(), slips)
+    }
+
+    @Test
+    fun `a lower-case correction edited by hand into a capitalized word counts once, as its final edit, at every level`() {
+        val log = lowerCaseCorrection()
+        // Edited into "Than": one slip, "then" to "than"; the correction to "them" is not counted too.
+        log.event("""{"e":"learn_fix","typed":"then","committed":"them","final":"than","corrected":true,"forgotten":false,"capital":true,"n":5,"lang":"en"}""")
+        val common = setOf("then", "them", "than")
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, common)
+        assertTrue(wordsLines.any { it.contains("\"e\":\"learn_fix\"") && it.contains("\"typed\":4") && it.contains("\"n\":5") })
+        val levels = slipsAtLevels(log, common)
+        val full = levels.first().second
+        assertEquals(1, full.values.sum())
+        for ((name, slips) in levels) assertEquals(name, full, slips)
+    }
+
+    @Test
+    fun `a merged word sent as lengths takes back the correction of a part that kept its words`() {
+        val log = fillerLog()
+        // "ti" corrected to "to" (common, kept as words), then "day", merged into "Today" at the start
+        // of a sentence: its capital sends the parts as lengths.
+        listOf("t", "i", "SPACE").forEach { log.key(it) }
+        log.event("""{"e":"word","typed":"ti","committed":"to","corrected":true,"n":7,"lang":"en"}""")
+        listOf("d", "a", "y", "SPACE").forEach { log.key(it) }
+        log.event("""{"e":"word","typed":"day","committed":"day","corrected":false,"n":8,"lang":"en"}""")
+        log.event("""{"e":"merge","parts":["ti","day"],"merged":"Today","n":9,"lang":"en"}""")
+        val common = setOf("ti", "to", "day", "today")
+        val wordsLines = sentAs(log.lines, DumpScrubber.Mode.WORDS, common)
+        assertTrue(wordsLines.any { it.contains("\"e\":\"word\"") && it.contains("\"typed\":\"ti\"") })
+        assertTrue(wordsLines.any { it.contains("\"e\":\"merge\"") && it.contains("\"lens\":[2,3]") && !it.contains("\"parts\":[\"") })
+        val levels = slipsAtLevels(log, common)
+        val full = levels.first().second
+        for ((name, slips) in levels) assertEquals(name, full, slips)
+    }
+
     @Test
     fun `a capitalized word edited by hand sends no word at level 1_5, and counts its slip at every level`() {
         val log = fillerLog()

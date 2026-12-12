@@ -38,7 +38,7 @@ import kotlin.math.min
  * pick, merge or finished-text edit, its `slip` kind and `slipAt` position, worked out on the phone
  * (debug.WordFree), and the typed length `len`. Such a claim is counted by its kind; an `undo` takes
  * back the latest correction, and a `learn_revert` or `learn_fix` names the open claim of its number,
- * or in an older log the earliest open claim of the same typed length. What such a log cannot give: slips fixed by hand with Delete (the letters
+ * with words or not, or in an older log the earliest open claim of the same typed length. What such a log cannot give: slips fixed by hand with Delete (the letters
  * are needed to compare), the direction of a substitution, a merge taking back the corrections of
  * its first part, and a pick-up taking a correction back.
  */
@@ -277,9 +277,9 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          */
         fun learnFix(typed: String?, committed: String?, final: String?, len: Int?, n: Int?, at: Int) {
             if (typed == null || final == null) return
-            // A word replaced (corrected or picked) whose claim is word-free: see [openOrWordFree].
-            val replaced = committed?.takeIf { it.lowercase() != typed.lowercase() }
-            val claim = replaced?.let { openOrWordFree(typed, it, len, n) } ?: committed?.let { open(typed, it, n) }
+            // A word replaced (corrected or picked) may have a word-free claim: of its typed length then.
+            val replaced = committed != null && committed.lowercase() != typed.lowercase()
+            val claim = named(n, typed, committed, len = if (replaced) len ?: typed.length else null)
             claim?.settled = true
             if (claim != null && !claim.gone && !claim.wordFree) {
                 claim.kept = final
@@ -297,17 +297,8 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
          */
         fun learnRevert(typed: String?, corrected: String?, len: Int?, n: Int?) {
             if (typed == null || corrected == null) return
-            openOrWordFree(typed, corrected, len, n)?.let { it.settled = true; it.gone = true }
+            named(n, typed, corrected, len ?: typed.length)?.let { it.settled = true; it.gone = true }
         }
-
-        /**
-         * The claim a finished-text event with both its words names: the open claim of those words, or
-         * else the earliest open word-free claim of the typed length ([len], or [typed]'s); of word
-         * number [n] when the event has one. The claim's own event may have been sent without its words
-         * when the check's are there: an uncommon word is sent as its length (#336).
-         */
-        private fun openOrWordFree(typed: String, committed: String, len: Int?, n: Int?): Claim? =
-            open(typed, committed, n) ?: openWordFree(len ?: typed.length, n)
 
         /**
          * An undo or pick-up soon after the keyboard's correction takes it back. An undo logs the
@@ -338,39 +329,59 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
         /** A `learn_revert` without its words (#336): the open claim of its number, or of the same typed length. */
         fun learnRevertWordFree(len: Int?, n: Int?) {
-            val claim = openWordFree(len, n) ?: return
+            val claim = named(n, null, null, len) ?: return
             claim.settled = true
             claim.gone = true
         }
 
         /**
-         * A `learn_fix` without all its words (#336): the claim it names now shows the slip from the
-         * typed word to the final one; with none, a new claim. When its typed and committed words are
-         * still there (the final one was not common), that is the open claim of those words first, as
-         * [learnFix] finds it; only then the earliest open word-free claim of the same typed length.
-         * The final word is not known, so a claim of words found so counts by the slip only.
+         * A `learn_fix` without all its words (#336): the claim it names ([named]: its typed and committed
+         * words when they are still there, the final one not common) now shows the slip from the typed
+         * word to the final one; with none, a new claim. The final word is not known, so a claim of
+         * words found so counts by the slip only.
          */
         fun learnFixWordFree(ev: Map<String, Any?>, at: Int) {
-            val len = ev.num("len")?.toInt()
-            val n = ev.wordId()
-            val textual = if (ev.allText("typed", "committed")) open(ev.str("typed")!!, ev.str("committed")!!, n) else null
-            val claim = textual ?: openWordFree(len, n)
+            val words = ev.allText("typed", "committed")
+            val claim = named(ev.wordId(), ev.str("typed")?.takeIf { words }, ev.str("committed")?.takeIf { words }, ev.num("len")?.toInt())
             if (claim != null) {
+                val textual = !claim.wordFree
                 claim.settled = true
                 claim.gone = false
                 claim.slip = null
                 claim.space = null
                 // Edited back to the typed word when no slip comes: nothing changed.
-                if (textual != null) claim.kept = claim.typed
+                if (textual) claim.kept = claim.typed
                 ev.str("slip")?.let { applySlip(claim, it, ev.num("slipAt")?.toInt()) }
             } else {
                 wordFreeClaim(ev, null, at, byKeyboard = false)?.let { it.settled = true; claims += it }
             }
         }
 
-        private fun openWordFree(len: Int?, n: Int?): Claim? {
-            val open = claims.filter { it.wordFree && !it.settled && !it.dropped && it.at >= checkedBefore && it.len == len && numbered(it, n) }
-            return open.firstOrNull { it.gone } ?: open.firstOrNull()
+        /**
+         * The claim a finished-text event names, of those no such event named yet, still in the
+         * learner's journal and not checked before; the one lookup of every such event, so a claim's
+         * kind (with words or word-free) never hides it from an event of the other kind (#336):
+         * - with a word number [n], the claim of that number, whatever its kind: the number is the word;
+         * - without one, or when no claim has it, a claim that [names] the same word, by [typed] and
+         *   [committed] or by [len], and has no other number ([numbered]).
+         * Of those, one taken back first, then the earliest (see [SlipFit]).
+         */
+        private fun named(n: Int?, typed: String?, committed: String?, len: Int?): Claim? {
+            val open = claims.filter { !it.settled && !it.dropped && it.at >= checkedBefore }
+            fun first(of: List<Claim>) = of.firstOrNull { it.gone } ?: of.firstOrNull()
+            if (n != null) first(open.filter { it.n == n })?.let { return it }
+            return first(open.filter { numbered(it, n) && names(it, typed, committed, len) })
+        }
+
+        /**
+         * Whether an event of [typed] committed as [committed] (when it has them), or of the typed
+         * length [len], names [claim]: a claim with words by its words when the event has them (their
+         * length would match other words too), otherwise by the typed length; a word-free claim by length.
+         */
+        private fun names(claim: Claim, typed: String?, committed: String?, len: Int?): Boolean = when {
+            !claim.wordFree && typed != null ->
+                claim.typed.lowercase() == typed.lowercase() && claim.committed.lowercase() == committed?.lowercase()
+            else -> len != null && len == (if (claim.wordFree) claim.len else claim.typed.length)
         }
 
         /**
@@ -406,14 +417,15 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
 
         /**
          * Takes back the latest correction of an earlier part of a merged word: the claim of its word, or
-         * a word-free claim of its length when the part or its claim came without words (#336).
+         * a claim of its length when the part or its claim came without words (#336), as [names] says.
          */
         private fun takeBackPart(part: Any?, now: Int) {
             val recent = claims.filter { it.byKeyboard && !it.gone && now - it.at <= SETTLE_EVENTS }
             val claim = when (part) {
+                // A part has no committed word of its own: its typed word only.
                 is String -> recent.lastOrNull { !it.wordFree && it.typed.lowercase() == part.lowercase() }
                     ?: recent.lastOrNull { it.wordFree && it.len == part.length }
-                is Number -> recent.lastOrNull { it.wordFree && it.len == part.toInt() }
+                is Number -> recent.lastOrNull { names(it, null, null, part.toInt()) }
                 else -> null
             }
             claim?.let { it.gone = true; it.dropped = true }
@@ -424,19 +436,6 @@ internal class SlipFit(private val layouts: Map<String, SimKeyboard>) {
             boundary()
             claims.filter { !it.gone }.forEach { if (it.wordFree) countWordFree(it) else compare(it.typed, it.kept, it.keys) }
             claims.clear()
-        }
-
-        /**
-         * The claim a finished-text event of [typed] committed as [committed] names, of those no such event
-         * named yet, still in the learner's journal and not checked before: one taken back first, then
-         * the earliest (see [SlipFit]).
-         */
-        private fun open(typed: String, committed: String, n: Int?): Claim? {
-            val open = claims.filter {
-                !it.settled && !it.dropped && it.at >= checkedBefore && numbered(it, n) &&
-                    it.typed.lowercase() == typed.lowercase() && it.committed.lowercase() == committed.lowercase()
-            }
-            return open.firstOrNull { it.gone } ?: open.firstOrNull()
         }
 
         /** The keys of [typed], copied: the word being typed is cleared when it ends. */
