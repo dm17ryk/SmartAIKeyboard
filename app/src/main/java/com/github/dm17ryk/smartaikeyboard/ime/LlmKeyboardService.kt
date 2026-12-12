@@ -508,7 +508,7 @@ class LlmKeyboardService : InputMethodService() {
         clipText = text.takeIf { label != null }
         clipKey = key.takeIf { label != null }
         clipEventKey = eventKey.takeIf { label != null }
-        toolbar?.showClip(label)
+        toolbar?.showClip(label, if (label != null && text != null) ClipChip.describe(text, sensitive) else null)
         if (label != null) mainHandler.postDelayed(clipExpiry, window - (now - copiedAt))
     }
 
@@ -521,7 +521,7 @@ class LlmKeyboardService : InputMethodService() {
         clipKey = null
         clipEventKey = null
         mainHandler.removeCallbacks(clipExpiry)
-        toolbar?.showClip(null)
+        toolbar?.showClip(null, null)
     }
 
     private fun pasteClip() {
