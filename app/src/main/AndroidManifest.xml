@@ -4,10 +4,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Debug mode: logs go to the private debug repository, development builds come from it. -->
+    <!-- Debug mode: logs go to the private debug repository, development builds come from it.
+         Release builds get their updates from this repository's public Releases (#335). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Lets later self-updates (development builds) install without a confirmation prompt. -->
+    <!-- Lets later self-updates install without a confirmation prompt. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Settings > Translation language packs says when a Wi-Fi only download must wait (#199). ML Kit
          Translate's own manifest already adds this permission; it is named here because our code uses it.
@@ -16,7 +17,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Model downloads (#327) keep going with the screen off: a foreground service of the data-sync type
          (DownloadService) with a notification of the progress, and a partial wake lock while it runs.
-         Android 13+ asks the user before the notification shows; downloads run either way. -->
+         Android 13+ asks the user before the notification shows; downloads run either way.
+         POST_NOTIFICATIONS also lets a release build announce a new release (#335), asked for from About. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -92,7 +94,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
-            android:name="com.github.dm17ryk.smartaikeyboard.debug.InstallResultReceiver"
+            android:name="com.github.dm17ryk.smartaikeyboard.update.InstallResultReceiver"
             android:exported="false" />
 
         <!-- Share logs (#231): hands the debug log zip to the app picked in the share sheet, with a

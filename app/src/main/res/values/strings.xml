@@ -224,4 +224,26 @@
     <string name="emoticons_intro">Type one of these at the start of a word and the suggestions offer its emoji. Put in one of the emoji and they offer its text form. Tap one to swap, press Delete right after to swap back. The switch is in Autocorrect &amp; suggestions.</string>
     <string name="emoticons_to_emoji">Typed → emoji</string>
     <string name="emoticons_to_text">Emoji → text</string>
+
+    <!-- Updates for release builds, on About and in a notification (#335); values-ru and values-iw have them too -->
+    <string name="updates_title">Updates</string>
+    <string name="updates_available">Typegrain %1$s is out</string>
+    <string name="updates_available_beta">Typegrain %1$s (beta) is out</string>
+    <string name="updates_install">Download and install</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_checking">Checking…</string>
+    <string name="updates_downloading">Downloading and checking…</string>
+    <string name="updates_note">Typegrain looks for a new version on its GitHub page once a day, with no account. It downloads one only when you tap Download and install, and installs it only if it matches its published SHA-256 checksum. Your settings, dictionaries and models stay.</string>
+    <string name="updates_betas">Beta versions</string>
+    <string name="updates_betas_note">Also offer test versions (beta) before they are released. A beta version installed already gets the next ones anyway.</string>
+    <string name="updates_status_never">Not checked yet</string>
+    <string name="updates_status_up_to_date">Up to date (%1$s). Checked %2$s</string>
+    <string name="updates_status_found">Version %1$s found. Checked %2$s</string>
+    <string name="updates_status_check_failed">Could not check for updates: %1$s</string>
+    <string name="updates_status_download_failed">The download failed: %1$s</string>
+    <string name="updates_status_mismatch">The download did not match its checksum, so it was deleted and not installed. Try again later.</string>
+    <string name="updates_status_installing">Installing %1$s…</string>
+    <string name="updates_status_install_failed">Not installed: %1$s</string>
+    <string name="updates_channel">Updates</string>
+    <string name="updates_notification_text">Tap to see what is new and install it</string>
 </resources>
