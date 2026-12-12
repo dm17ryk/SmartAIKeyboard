@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Typegrain</string>
+    <string name="app_name" translatable="false">Typegrain</string>
 
     <!-- Подписи подтипов -->
     <string name="subtype_ru">Русский</string>
