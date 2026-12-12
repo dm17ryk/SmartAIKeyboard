@@ -18,6 +18,9 @@ import com.github.dm17ryk.smartaikeyboard.settings.FirstRunHelp
 import com.github.dm17ryk.smartaikeyboard.settings.Highlight
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsActivity
 import com.github.dm17ryk.smartaikeyboard.settings.SettingsPage
+import com.github.dm17ryk.smartaikeyboard.ui.theme.KeyboardStyle
+import com.github.dm17ryk.smartaikeyboard.ui.theme.StylePrefs
+import com.github.dm17ryk.smartaikeyboard.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,7 +35,7 @@ import java.time.Duration
 /**
  * A page of Settings in an image; [crash] keeps a crash first, so home shows its card. [highlight]
  * opens Settings the way the first-run step's Turn it on does: at a setting, pointed out. [atEnd] shows
- * the page scrolled to its end.
+ * the page scrolled to its end. [mode] is the keyboard's Light / Dark / AMOLED mode, saved before the page opens.
  */
 enum class SettingsScreen(
     val id: String,
@@ -40,6 +43,7 @@ enum class SettingsScreen(
     val crash: Boolean = false,
     val highlight: Highlight? = null,
     val atEnd: Boolean = false,
+    val mode: ThemeMode? = null,
 ) {
     HOME("home", null),
     CRASH_CARD("crash_card", null, crash = true),
@@ -57,6 +61,10 @@ enum class SettingsScreen(
     FEEDBACK("feedback", SettingsPage.FEEDBACK),
     /** Themes, with the live keyboard under the page: its hints as the keyboard draws them, also in Hebrew. */
     THEMES("themes", SettingsPage.THEMES),
+    /** Themes with the mode forced (#311): every card and the keyboard show that side, whatever the phone says. */
+    THEMES_LIGHT("themes_mode_light", SettingsPage.THEMES, mode = ThemeMode.LIGHT),
+    THEMES_DARK("themes_mode_dark", SettingsPage.THEMES, mode = ThemeMode.DARK),
+    THEMES_AMOLED("themes_mode_amoled", SettingsPage.THEMES, mode = ThemeMode.AMOLED),
 }
 
 data class SettingsCase(val screen: SettingsScreen, val device: Device, val look: Look) {
@@ -81,6 +89,7 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
         // The first-run step must not take over the page an image is meant to show.
         FirstRunHelp.step(app).markShown()
         if (case.screen.crash) CrashCatcher.store(app).save(CRASH)
+        case.screen.mode?.let { StylePrefs.save(app, KeyboardStyle(themeMode = it)) }
         // The form's draft lives as long as the process: each image starts from a new, empty one.
         FeedbackDraft.startWith(FeedbackKind.BUG)
         FeedbackDraft.clearMessage()
@@ -173,11 +182,15 @@ class SettingsScreenshotTest(private val case: SettingsCase) {
                 listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.EMOTICONS_END, Device.PHONE, it) }
             val feedback = FEEDBACK_LOOKS.map { SettingsCase(SettingsScreen.FEEDBACK, Device.PHONE, it) }
             // A page with the live keyboard, English and Hebrew: its "[ ]" and "( )" hints are not mirrored.
-            val themes = listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.THEMES, Device.PHONE, it) }
+            val themes = listOf(Look.LIGHT, Look.DARK, Look.RTL).map { SettingsCase(SettingsScreen.THEMES, Device.PHONE, it) } +
+                // Each forced mode on a phone of the other brightness (#311); AMOLED also right to left.
+                SettingsCase(SettingsScreen.THEMES_LIGHT, Device.PHONE, Look.DARK) +
+                SettingsCase(SettingsScreen.THEMES_DARK, Device.PHONE, Look.LIGHT) +
+                listOf(Look.LIGHT, Look.RTL).map { SettingsCase(SettingsScreen.THEMES_AMOLED, Device.PHONE, it) }
             val own = setOf(
                 SettingsScreen.HOME, SettingsScreen.HELP_US, SettingsScreen.SPOTLIGHT,
                 SettingsScreen.EMOTICONS, SettingsScreen.EMOTICONS_END, SettingsScreen.FEEDBACK,
-                SettingsScreen.THEMES,
+                SettingsScreen.THEMES, SettingsScreen.THEMES_LIGHT, SettingsScreen.THEMES_DARK, SettingsScreen.THEMES_AMOLED,
             )
             val rest = SettingsScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { SettingsCase(s, d, it) } } }

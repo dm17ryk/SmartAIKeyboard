@@ -6,7 +6,8 @@ import android.view.inputmethod.EditorInfo
  * Incognito (#36): what the keyboard may learn and keep while the user types. Incognito, switched on
  * from the toolbar or the settings, makes every field like one whose app asks for no learning
  * ([EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING], such as a browser's incognito tab). The on-device AI
- * tools stay available. Pure, so it can be tested.
+ * tools stay available, in incognito and in such fields alike ([FieldPrivacy.NO_LEARNING], #303). Pure,
+ * so it can be tested.
  */
 object Incognito {
 

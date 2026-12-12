@@ -110,7 +110,7 @@ class PictureArtPanelController(private val context: Context, private val host: 
      * "Draw me": the request at the end of [text] (the text before the cursor, or the selection) is drawn
      * for [app] (null: unknown; [remember] as for [open]). [typed]: the text is the one before the cursor, so
      * Insert replaces the request; a selection is replaced by Insert anyway. [useModel]: the on-device
-     * model may pick the emoji when nothing else does (never in a private field).
+     * model may pick the emoji when nothing else does (never in a password field).
      */
     fun draw(text: String, typed: Boolean, app: String?, remember: Boolean, useModel: Boolean) {
         // Drawn emoji start in Braille: it keeps one width in most phone fonts; invert, contrast and taller stay.

@@ -82,7 +82,10 @@ data class KeyboardTheme(
     fun hintFor(palette: KeyPalette): Int = if (palette == letter) hint else ThemeColors.hintOn(palette.top, palette.legend)
 }
 
-/** Built-in themes. Colors are our own; every legend keeps at least 4.5:1 contrast (see KeyboardThemeTest). */
+/**
+ * Built-in themes, as the gallery lists them. Colors are our own; every legend keeps at least 4.5:1
+ * contrast (see KeyboardThemeTest). Each theme also has a side of the other brightness: see [ThemeSides].
+ */
 object Themes {
     val PAPER = KeyboardTheme(
         id = "paper", name = "Paper", dark = false,

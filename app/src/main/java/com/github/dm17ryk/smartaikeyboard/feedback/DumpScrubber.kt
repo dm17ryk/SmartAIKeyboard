@@ -48,7 +48,7 @@ object DumpScrubber {
         "keys_back" to mapOf("shown" to ID, "panelOpen" to B, "typing" to B),
         "clip_paste" to mapOf("chars" to N),
         "clip_history_paste" to mapOf("chars" to N, "pinned" to B),
-        "field" to mapOf("inputType" to N, "restarting" to B),
+        "field" to mapOf("inputType" to N, "imeOptions" to N, "restarting" to B),
         "text" to mapOf("why" to ID),
         "emoji" to mapOf(LANG),
         "emoji_after" to mapOf(LANG),
