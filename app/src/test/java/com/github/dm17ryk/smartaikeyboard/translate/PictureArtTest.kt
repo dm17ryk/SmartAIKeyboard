@@ -170,6 +170,33 @@ class PictureArtTest {
         assertEquals(50f, size.rows.toFloat() / size.columns, 15f)
     }
 
+    @Test
+    fun `a wide photo is drawn the full 256 columns`() {
+        // 16:9 at the size a picked photo is read at: Braille's 512 dots keep the shape in 72 rows.
+        val photo = picture(640, 360) { x, y -> ((x * 7 + y * 13) % 256) / 255f }
+        val art = render(photo, Mode.BRAILLE, PictureArt.MAX_WIDTH)
+        val rows = art.split('\n')
+        assertEquals(PictureArt.MAX_WIDTH, rows.maxOf { it.length })
+        assertTrue(rows.size <= PictureArt.MAX_ROWS)
+    }
+
+    @Test
+    fun `256 columns are drawn quickly (#300)`() {
+        // A photo as it is picked (longest side 640) and a drawn emoji (256 square), in every mode.
+        val photo = picture(640, 480) { x, y -> ((x * 31 + y * 17) % 256) / 255f }
+        val emoji = picture(256, 256) { x, y -> if ((x - 128) * (x - 128) + (y - 128) * (y - 128) < 100 * 100) 0.2f else 1f }
+        fun drawAll() = Mode.entries.sumOf { mode ->
+            render(photo, mode, PictureArt.MAX_WIDTH).length + render(emoji, mode, PictureArt.MAX_WIDTH).length
+        }
+        repeat(3) { drawAll() } // warm up the JIT, as a phone's ART has warmed up after the first redraws
+        val runs = 5
+        val start = System.nanoTime()
+        repeat(runs) { drawAll() }
+        val perDrawMs = (System.nanoTime() - start) / 1e6 / runs / (Mode.entries.size * 2)
+        println("picture-art: 256 columns in ${"%.1f".format(perDrawMs)} ms a drawing")
+        assertTrue("$perDrawMs ms a drawing", perDrawMs < 50)
+    }
+
     // ------------------------------------------------------------------ code block and the field
 
     @Test
