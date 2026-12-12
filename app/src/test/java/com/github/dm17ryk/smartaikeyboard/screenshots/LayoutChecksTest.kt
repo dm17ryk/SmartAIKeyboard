@@ -114,6 +114,25 @@ class LayoutChecksTest {
         assertEquals(emptyList<String>(), LayoutChecks.rightToLeft(screen))
     }
 
+    @Test
+    fun aKeyboardHintTakingThePagesDirectionIsFound() = rightToLeft({ text = "["; textDirection = View.TEXT_DIRECTION_RTL }) { screen ->
+        // Laid out right to left, "[" is drawn as "]" (#296 review).
+        assertTrue(LayoutChecks.keyboardText(screen).single().startsWith("keyboard label laid out right to left"))
+    }
+
+    @Test
+    fun aKeyboardHintInItsOwnDirectionIsFine() = rightToLeft({
+        // As the keyboard sets it up: keys left to right, labels by their first letter.
+        text = "["; layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+    }) { screen ->
+        assertEquals(emptyList<String>(), LayoutChecks.keyboardText(screen))
+    }
+
+    @Test
+    fun aHebrewKeyboardLabelIsFine() = rightToLeft({ text = "א"; textDirection = View.TEXT_DIRECTION_RTL }) { screen ->
+        assertEquals(emptyList<String>(), LayoutChecks.keyboardText(screen))
+    }
+
     /**
      * A page of three 300px rows in a scrolling view [scrollHeight] tall, in a window part [windowHeight]
      * tall (mdpi: px = dp).

@@ -216,6 +216,22 @@ object LayoutChecks {
         .toList()
 
     /**
+     * A keyboard's labels (#296 review): one without a right-to-left letter is laid out left to right,
+     * as in the keyboard's own window, so a "[" or "(" hint is drawn as itself, not mirrored, whatever
+     * page the keyboard is shown on.
+     */
+    fun keyboardText(root: View): List<String> = descendants(root)
+        .filterIsInstance<TextView>()
+        .filter { it.isShown && !it.text.isNullOrEmpty() && it.text.none(::isRightToLeftLetter) }
+        .filter { tv -> tv.layout?.let { it.getParagraphDirection(0) != Layout.DIR_LEFT_TO_RIGHT } == true }
+        .map { "keyboard label laid out right to left, its brackets mirrored: ${describe(it)}" }
+        .toList()
+
+    private fun isRightToLeftLetter(c: Char): Boolean = Character.getDirectionality(c).let {
+        it == Character.DIRECTIONALITY_RIGHT_TO_LEFT || it == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+    }
+
+    /**
      * On a right-to-left screen, text laid out left to right (#269): it would start at the left while
      * the rows around it are mirrored. Fields typed in and text pinned left to right on purpose (an
      * emoticon such as ":)", a chevron) are left alone.
