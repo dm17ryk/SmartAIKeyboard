@@ -216,7 +216,7 @@ In a test build, Debug mode changes the promises above. **While Debug mode is on
 
 Debug mode is **off** by default.
 
-**Asking first.** Before Debug mode turns on, the app shows a dialog: what it records, what it never records, that turning it on is consent to send the full log, words and text included, to the developer, who sees it, and that turning it off deletes the logs not sent yet. Debug mode turns on only when you tap **Turn on**. **Cancel** leaves it off.
+**Asking first.** Before Debug mode turns on, the app shows a dialog: what it records, what it never records, that turning it on is consent to send the full log, words and text included, to the developer, who sees it, and that turning it off deletes its full logs not sent yet. Turning it off asks again, and says whether Anonymous typing stats (and corrected words) go on because their own switch is on. Debug mode turns on only when you tap **Turn on**. **Cancel** leaves it off.
 
 **Recording on the phone.** While Debug mode is on, the keyboard writes a log in the app's private storage. The log holds:
 

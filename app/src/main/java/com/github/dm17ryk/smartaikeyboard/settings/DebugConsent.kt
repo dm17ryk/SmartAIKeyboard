@@ -2,6 +2,7 @@ package com.github.dm17ryk.smartaikeyboard.settings
 
 import android.app.Activity
 import com.github.dm17ryk.smartaikeyboard.R
+import com.github.dm17ryk.smartaikeyboard.debug.RelayLogs
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 // Debug mode asks before it starts recording and before it deletes (#231). Plain words: a tester
@@ -21,11 +22,26 @@ internal fun Activity.confirmDebugOn(onYes: () -> Unit) {
         .show()
 }
 
-/** Asks before Debug mode stops and deletes the waiting logs; [onYes] only when the user agrees. */
+/**
+ * What turning Debug mode off says, as string ids in order, by the typing logs switches now (#336):
+ * with the stats off all recording stops; with them on only the full log stops, and the stats (with
+ * the corrected words, when on) go on. Either way only the full log's waiting files are deleted.
+ */
+internal fun debugOffText(statsOn: Boolean, wordsOn: Boolean): List<Int> = listOf(
+    when {
+        !statsOn -> R.string.debug_off_stops
+        wordsOn -> R.string.debug_off_stats_words_go_on
+        else -> R.string.debug_off_stats_go_on
+    },
+    R.string.debug_off_after,
+)
+
+/** Asks before Debug mode stops and deletes its waiting logs; [onYes] only when the user agrees. */
 internal fun Activity.confirmDebugOff(onYes: () -> Unit) {
+    val text = debugOffText(RelayLogs.statsOn(this), RelayLogs.wordsOn(this)).joinToString(" ") { getString(it) }
     MaterialAlertDialogBuilder(this)
         .setTitle(R.string.debug_off_title)
-        .setMessage(R.string.debug_off_text)
+        .setMessage(text)
         .setPositiveButton(R.string.debug_off_yes) { _, _ -> onYes() }
         .setNegativeButton(R.string.logs_cancel, null)
         .show()

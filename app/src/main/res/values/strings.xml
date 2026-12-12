@@ -246,7 +246,11 @@
     <string name="debug_consent_title">Turn on Debug mode?</string>
     <string name="debug_consent_text">While Debug mode is on, the keyboard keeps a full log on this phone of:\n• the keys you press, with where you touched them\n• the words and text you type, and the suggestions and corrections it shows\n• the name of the app you type in, and the kind of field\n• the text of fields where it may learn, when you close the keyboard\n\nIt never records password, e-mail or web address fields, fields that ask not to be learned from, incognito fields, or anything while learning from typing is off.\n\nTurning Debug mode on is your consent to send this full log, which includes the words and text you type, to the developer: once a day, on Wi-Fi or another unmetered network, through the developer\'s crash relay, under a random install id. Share logs also sends it to an app you pick.\n\nYou can turn Debug mode off at any time. Turning it off deletes the logs not sent yet.</string>
     <string name="debug_off_title">Turn off Debug mode?</string>
-    <string name="debug_off_text">Recording stops, and the logs not sent yet are deleted from this phone. Logs you already shared stay where they went; logs already sent are deleted after 30 days. Crash reports stay on the crash card.</string>
+    <!-- The "Turn off Debug mode?" text: one of the three openings, by the typing logs switches, then debug_off_after -->
+    <string name="debug_off_stops">Recording stops, and the full logs not sent yet are deleted from this phone.</string>
+    <string name="debug_off_stats_go_on">The full log stops, and its logs not sent yet are deleted from this phone. Anonymous typing stats stay on and keep being sent, with no words or text.</string>
+    <string name="debug_off_stats_words_go_on">The full log stops, and its logs not sent yet are deleted from this phone. Anonymous typing stats and Also send corrected words stay on and keep being sent.</string>
+    <string name="debug_off_after">Logs you already shared stay where they went; logs already sent are deleted after 30 days. Crash reports stay on the crash card.</string>
     <string name="debug_off_yes">Turn off and delete</string>
 
     <!-- Updates for release builds, on About and in a notification (#335); values-ru and values-iw have them too -->
