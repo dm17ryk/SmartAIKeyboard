@@ -22,6 +22,8 @@ enum class KeyboardScreen(val id: String, val language: String = "en", val keys:
     EMOJI("emoji", keys = false),
     /** Every tool as a tile: the toolbar's grid button. */
     TOOLS("tools", keys = false),
+    /** The open tool row above the keys: X, the pinned tools (#289's defaults), More, Hide. */
+    TOOL_ROW("tool_row"),
     /** One tool's panel in place of the keys: the editing panel. */
     EDIT_PANEL("edit_panel", keys = false),
     /** The strip offering the text forms of 🙂 on the Hebrew keys: ":)" reads left to right (#288). */
@@ -63,6 +65,7 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             KeyboardScreen.SYMBOLS -> keyboard.showSymbols()
             KeyboardScreen.EMOJI -> keyboard.openEmoji()
             KeyboardScreen.TOOLS -> keyboard.openTools()
+            KeyboardScreen.TOOL_ROW -> keyboard.openToolRow()
             KeyboardScreen.EDIT_PANEL -> keyboard.useTool(Tool.EDIT)
             KeyboardScreen.EMOTICON_OFFER_HE ->
                 keyboard.showSwapOffer(Emoticons.offerFor("🙂", fieldStart = true, emojiJustPut = true)!!)
@@ -95,7 +98,9 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
                     (if (layout.height + grid.paddingTop + grid.paddingBottom > scroll.height) ", scrolls" else ""),
             )
         }
-        return LayoutChecks.toolTiles(keyboard.keysContainer, Tool.entries.map { it.label }, density)
+        // Each tile is read as its tool's description, translated for the tools that have one (#289).
+        val context = keyboard.keysContainer.context
+        return LayoutChecks.toolTiles(keyboard.keysContainer, Tool.entries.map { it.description(context) }, density)
     }
 
     companion object {
@@ -112,11 +117,13 @@ class KeyboardScreenshotTest(private val case: KeyboardCase) {
             val rest = KeyboardScreen.entries.filter { it !in own }
                 .flatMap { s -> Device.FEW.flatMap { d -> Look.LIGHT_DARK.map { KeyboardCase(s, d, it) } } }
             // The tools grid follows the window (#267): also the shortest window, right to left, and a
-            // large font, whose rows do not all fit and scroll.
+            // large font, whose rows do not all fit and scroll. The tool row in Hebrew too, right to left,
+            // with its translated labels and the one-tap tools (#289).
             val tools = listOf(
                 KeyboardCase(KeyboardScreen.TOOLS, Device.SPLIT, Look.LIGHT),
                 KeyboardCase(KeyboardScreen.TOOLS, Device.PHONE, Look.RTL),
                 KeyboardCase(KeyboardScreen.TOOLS, Device.PHONE, Look.LARGE_FONT),
+                KeyboardCase(KeyboardScreen.TOOL_ROW, Device.PHONE, Look.RTL),
             )
             // The strip's emoticon offer, where it could turn around: Hebrew, right to left.
             val emoticonOffer = KeyboardCase(KeyboardScreen.EMOTICON_OFFER_HE, Device.PHONE, Look.RTL)

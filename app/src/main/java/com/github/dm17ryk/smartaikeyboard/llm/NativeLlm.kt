@@ -18,6 +18,15 @@ object NativeLlm {
     data class Stats(val promptTokens: Int, val outputTokens: Int, val promptMs: Long, val outputMs: Long) {
         val outputPerSecond get() = if (outputMs > 0) outputTokens * 1000.0 / outputMs else 0.0
 
+        /**
+         * Whether the answer stopped at its length limit, not at the model's own end. The engine
+         * (tg_engine.cpp, generate) writes at most min([maxTokens], [contextTokens] - promptTokens)
+         * tokens and does not count the end-of-text token, so an answer that reached that limit was cut
+         * off. One that happened to end exactly there counts as cut too: the safe side.
+         */
+        fun cutOff(maxTokens: Int, contextTokens: Int): Boolean =
+            outputTokens > 0 && outputTokens >= minOf(maxTokens, contextTokens - promptTokens)
+
         companion object {
             /** Parses nativeGenerate's "promptTokens outputTokens promptMs outputMs". */
             fun parse(line: String): Stats? {

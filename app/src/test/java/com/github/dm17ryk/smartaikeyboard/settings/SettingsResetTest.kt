@@ -75,7 +75,13 @@ class SettingsResetTest {
     @Test
     fun `sound, the pinned tools and the panels' last choices go back, their languages stay`() {
         assertEquals(emptyMap<String, String>(), restored(SoundPrefs.FILE, mapOf(SoundPrefs.KEY_PROFILE to "x", SoundPrefs.KEY_VOLUME to "5")))
-        assertEquals(emptyMap<String, String>(), restored(LlmKeyboardService.TOOL_PREFS, mapOf("pinned" to "STYLE")))
+        assertEquals(
+            mapOf(LlmKeyboardService.KEY_PINS_VERSION to "2"),
+            restored(
+                LlmKeyboardService.TOOL_PREFS,
+                mapOf(LlmKeyboardService.KEY_PINNED to "STYLE", LlmKeyboardService.KEY_PINS_VERSION to "2"),
+            ),
+        )
         assertEquals(
             mapOf(StylePanelController.KEY_TARGET to "ru"),
             restored(StylePanelController.PREFS, mapOf(StylePanelController.KEY_TARGET to "ru", StylePanelController.KEY_STYLE to "FORMAL")),

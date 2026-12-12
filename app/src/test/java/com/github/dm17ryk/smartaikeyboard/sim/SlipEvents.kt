@@ -26,7 +26,8 @@ package com.github.dm17ryk.smartaikeyboard.sim
  * | `emoticon` | RESET | an emoticon offered its emoji or an emoji its text form (#288), or one was tapped or undone: emoticons are not words, so the word being typed (the "D" of ":D") is dropped, not judged |
  * | `emoji_after`, `keys_back`, `translate`, `picture_art`, `draw_me` | RESET | text put in or panels used between keys |
  * | `keys_empty` | RESET | the keys were shown empty after a show and were built again (#286): what came before was typed blind |
- * | `tool_*` | RESET | a toolbar tool opened (style, translate, clipboard...): it may change the text |
+ * | `tool_*` | RESET | a toolbar tool used (style, translate, clipboard...; `tool_fix_errors` and `tool_punctuation` run a fix at once, #289): it may change the text |
+ * | `quick_fix`, `quick_fix_undo` | RESET | a one-tap fix ended (#289), its answer maybe put in place of the text, or an undo put the text back |
  * | `undo_kept` | IGNORED | an undo kept: the `undo` already took its claim back (`learn_undo` follows when the learner had the word) |
  * | `space_after_punct`, `punct_glue`, `dash_join` | IGNORED | spaces and dashes the keyboard fixed: not letter slips |
  * | `colon_unglue` | IGNORED | a letter right after a colon gives back the spaces the colon took ("so :rose"): spaces only, logged after the key of that letter, which stays the first of the word |
@@ -63,6 +64,7 @@ internal object SlipEvents {
         listOf(
             "field", "text", "clip_paste", "clip_history_paste", "emoji", "emoji_code", "emoticon", "phrase",
             "emoji_after", "keys_back", "keys_empty", "translate", "picture_art", "draw_me",
+            "quick_fix", "quick_fix_undo",
         ).forEach { put(it, Use.RESET) }
         listOf(
             "log_start", "undo_kept", "space_after_punct", "punct_glue", "colon_unglue", "dash_join", "learn_word", "suggest",
@@ -71,7 +73,10 @@ internal object SlipEvents {
         ).forEach { put(it, Use.IGNORED) }
     }
 
-    /** Events logged with a name made at run time: the fixed start of the name. */
+    /**
+     * Events logged with a name made at run time: the fixed start of the name. "tool_" also covers the
+     * one-tap fixes, `tool_fix_errors` and `tool_punctuation` (#289).
+     */
     val PREFIXES: Map<String, Use> = mapOf("tool_" to Use.RESET, "settings_" to Use.IGNORED)
 
     fun use(event: String): Use? = EVENTS[event] ?: PREFIXES.entries.firstOrNull { event.startsWith(it.key) }?.value

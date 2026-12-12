@@ -145,7 +145,10 @@ class LlmService : Service() {
             when {
                 hot -> hot(to, id)
                 stats == null -> error(to, id, NativeLlm.nativeLastError())
-                else -> done(to, id, stats, slowed = limits.slowed)
+                else -> done(
+                    to, id, stats, slowed = limits.slowed,
+                    cutOff = NativeLlm.Stats.parse(stats)?.cutOff(limits.maxTokens, N_CTX) == true,
+                )
             }
         } finally {
             running.finish()
@@ -154,11 +157,15 @@ class LlmService : Service() {
         }
     }
 
-    /** The answer is complete; [slowed] when the phone's heat held the run below full speed. */
-    private fun done(to: Messenger, id: Int, stats: String, slowed: Boolean = false) {
+    /**
+     * The run ended; [slowed] when the phone's heat held the run below full speed, [cutOff] when the
+     * answer stopped at its length limit rather than at its end (the engine reports both as success).
+     */
+    private fun done(to: Messenger, id: Int, stats: String, slowed: Boolean = false, cutOff: Boolean = false) {
         send(to, LlmProtocol.DONE, id, Bundle().apply {
             putString(LlmProtocol.KEY_STATS, stats)
             putBoolean(LlmProtocol.KEY_SLOWED, slowed)
+            putBoolean(LlmProtocol.KEY_CUT_OFF, cutOff)
         })
     }
 

@@ -61,8 +61,9 @@ The step **Screenshot tests** fails when an image changed or a layout check fail
 |---|---|---|
 | Keyboard letters (English) | all 7 | light, dark, large font |
 | Keyboard letters (Hebrew) | all 7 | right to left |
-| Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, editing panel | phone, phone turned, large tablet turned | light, dark |
+| Keyboard: Russian letters, digits, symbols, one-handed, emoji panel, tools panel, open tool row, editing panel | phone, phone turned, large tablet turned | light, dark |
 | Keyboard: tools panel (#267) | split screen; phone | light; right to left, large font |
+| Keyboard: open tool row (#289) | phone | right to left |
 | Keyboard (Hebrew): the strip offering the text forms of 🙂 | phone | right to left |
 | Settings home | all 7 | light, dark, right to left, large font |
 | Settings: crash card, Help & feedback, About | phone, phone turned, large tablet turned | light, dark |

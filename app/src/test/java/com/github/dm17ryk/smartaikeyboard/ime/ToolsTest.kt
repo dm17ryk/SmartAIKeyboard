@@ -1,7 +1,9 @@
 package com.github.dm17ryk.smartaikeyboard.ime
 
+import com.github.dm17ryk.smartaikeyboard.llm.Style
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,8 +20,53 @@ class ToolsTest {
     fun `Translate is on the default bar, and only the AI tools hide in private fields`() {
         assertTrue(Tool.TRANSLATE in Tools.DEFAULT_PINNED)
         assertTrue(Tools.DEFAULT_PINNED.size <= Tools.MAX_PINNED)
-        // Draw me reads the field's text and may ask the model (#217), so it is hidden in private fields too.
-        assertEquals(listOf(Tool.STYLE, Tool.TRANSLATE, Tool.DRAW_ME), Tool.entries.filter { it.ai })
+        // Draw me reads the field's text and may ask the model (#217), so it is hidden in private fields too;
+        // so are the one-tap fixes (#289), which send the field's text to the model.
+        assertEquals(
+            listOf(Tool.STYLE, Tool.TRANSLATE, Tool.FIX_ERRORS, Tool.PUNCTUATION, Tool.DRAW_ME),
+            Tool.entries.filter { it.ai },
+        )
+    }
+
+    @Test
+    fun `the default row is Fix & style, Translate, Fix errors and Punctuation (#289)`() {
+        assertEquals(listOf(Tool.STYLE, Tool.TRANSLATE, Tool.FIX_ERRORS, Tool.PUNCTUATION), Tools.DEFAULT_PINNED)
+        // Clipboard and Next language left the row; both stay in the tools panel.
+        assertFalse(Tool.CLIPBOARD in Tools.DEFAULT_PINNED)
+        assertFalse(Tool.LANGUAGE in Tools.DEFAULT_PINNED)
+        assertTrue(Tool.CLIPBOARD in Tool.entries && Tool.LANGUAGE in Tool.entries)
+    }
+
+    @Test
+    fun `the one-tap tools run the first two tasks of Fix & style, the others open something`() {
+        assertEquals(Style.FIX, Tool.FIX_ERRORS.style)
+        assertEquals(Style.PUNCTUATION, Tool.PUNCTUATION.style)
+        assertEquals(listOf(Tool.FIX_ERRORS, Tool.PUNCTUATION), Tool.entries.filter { it.oneTap })
+    }
+
+    @Test
+    fun `the old default row moves to the new defaults`() {
+        val old = Tools.format(Tools.OLD_DEFAULT_PINNED)
+        assertEquals("STYLE,TRANSLATE,CLIPBOARD,LANGUAGE", old)
+        // Nothing saved: the new defaults load.
+        assertNull(Tools.migrate(old))
+        assertEquals(Tools.DEFAULT_PINNED, Tools.parse(Tools.migrate(old)))
+        // Written with spaces or a stray unknown name, it is still the old default row.
+        assertNull(Tools.migrate("STYLE, TRANSLATE,CLIPBOARD,GONE,LANGUAGE"))
+    }
+
+    @Test
+    fun `a row the user picked is kept as it is`() {
+        val custom = listOf(
+            "STYLE,CLIPBOARD,LANGUAGE,TRANSLATE", // the old tools in another order
+            "STYLE,TRANSLATE,CLIPBOARD", // one taken off
+            "SETTINGS,EMOJI",
+            "", // every tool taken off
+        )
+        custom.forEach { assertEquals(it, Tools.migrate(it)) }
+        assertEquals(listOf(Tool.STYLE, Tool.CLIPBOARD, Tool.LANGUAGE, Tool.TRANSLATE), Tools.parse(Tools.migrate(custom[0])))
+        // Nothing saved stays nothing: the new defaults.
+        assertNull(Tools.migrate(null))
     }
 
     @Test

@@ -41,6 +41,31 @@
     <string name="menu_close">Close</string>
     <string name="menu_close_desc">Close the list</string>
 
+    <!-- One-tap Fix errors and Punctuation in the toolbar (#289); values-ru and values-iw have them too -->
+    <string name="tool_fix_errors">Fix errors</string>
+    <string name="tool_fix_errors_desc">Fix errors in the text</string>
+    <string name="tool_punctuation">Punctuation</string>
+    <string name="tool_punctuation_desc">Fix the punctuation</string>
+    <string name="quick_fix_running">Fixing… ✕</string>
+    <string name="quick_fix_running_fix_desc">Fixing errors. Tap to stop</string>
+    <string name="quick_fix_running_punctuation_desc">Fixing the punctuation. Tap to stop</string>
+    <string name="quick_fix_running_button_desc">%1$s: running. Tap to stop</string>
+    <string name="quick_fix_done">Fixed · Undo</string>
+    <string name="quick_fix_done_desc">Fixed. Tap to undo</string>
+    <string name="quick_fix_no_errors">No errors found</string>
+    <string name="quick_fix_punctuation_ok">Punctuation is fine</string>
+    <string name="quick_fix_empty">Type or select some text first</string>
+    <string name="quick_fix_too_long">Too long: select up to %1$d characters</string>
+    <string name="quick_fix_no_model">Get the AI model · Open</string>
+    <string name="quick_fix_no_model_desc">The AI model is not downloaded. Tap to open Settings, On-device AI</string>
+    <string name="quick_fix_unreadable">This field\'s text cannot be read</string>
+    <string name="quick_fix_changed">The text changed meanwhile: left as it was</string>
+    <string name="quick_fix_no_answer">No answer came. Try again</string>
+    <string name="quick_fix_cut_off">Too long to fix in one go: select a part</string>
+    <string name="quick_fix_stopped">Stopped</string>
+    <string name="quick_fix_undone">Undone</string>
+    <string name="quick_fix_cannot_undo">The text has changed: nothing to undo</string>
+
     <!-- Settings > On-device AI > Translation language packs (#199) -->
     <string name="packs_title">Translation language packs</string>
     <string name="packs_about">The Translate panel uses Google ML Kit for the languages it covers. Each language needs a pack of about %1$d MB, downloaded from Google only when you tap Download, here or in the panel. English is built in. The translation itself runs on the phone. ML Kit starts only once you open the Translate panel or tap Download here; from then on it sends Google usage and diagnostics data (not your text). See Privacy in the README.</string>

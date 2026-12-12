@@ -38,4 +38,10 @@ internal object LlmProtocol {
      * alone applies the limits, so only it knows.
      */
     const val KEY_SLOWED = "slowed"
+
+    /**
+     * Boolean in DONE: the answer stopped at its length limit (the token budget, or the room the prompt
+     * left in the context), not at the model's own end, so it is cut off (NativeLlm.Stats.cutOff).
+     */
+    const val KEY_CUT_OFF = "cutOff"
 }

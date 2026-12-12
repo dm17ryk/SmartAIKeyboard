@@ -60,7 +60,9 @@ object SettingsReset {
         // photo gets its matching keys again when it is put back behind them.
         StylePrefs.FILE to Reset(keep = setOf(KeyboardStyle.PHOTO_TINT, KeyboardStyle.PHOTO_REV)),
         SoundPrefs.FILE to Reset(),
-        LlmKeyboardService.TOOL_PREFS to Reset(),
+        // The pinned tools go back to the defaults; the record that the #289 move of the old default bar
+        // was done stays, so a bar the user pins afterwards is never taken for the old defaults.
+        LlmKeyboardService.TOOL_PREFS to Reset(keep = setOf(LlmKeyboardService.KEY_PINS_VERSION)),
         TypingPrefs.FILE to Reset(
             keep = setOf(
                 // The languages: which one a field opens in.

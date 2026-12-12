@@ -33,6 +33,12 @@ class LlmClient(context: Context) {
          * service applied it (LlmProtocol.KEY_SLOWED). By default it is [onDone] without it.
          */
         fun onDone(stats: NativeLlm.Stats?, slowed: Boolean) = onDone(stats)
+
+        /**
+         * As above; [cutOff] when the answer stopped at its length limit, not at its end
+         * (LlmProtocol.KEY_CUT_OFF): it is incomplete. By default it is [onDone] without it.
+         */
+        fun onDone(stats: NativeLlm.Stats?, slowed: Boolean, cutOff: Boolean) = onDone(stats, slowed)
         fun onError(message: String) {}
 
         /**
@@ -148,6 +154,7 @@ class LlmClient(context: Context) {
                 listener.onDone(
                     NativeLlm.Stats.parse(data.getString(LlmProtocol.KEY_STATS).orEmpty()),
                     data.getBoolean(LlmProtocol.KEY_SLOWED),
+                    data.getBoolean(LlmProtocol.KEY_CUT_OFF),
                 )
             }
             LlmProtocol.ERROR -> {
